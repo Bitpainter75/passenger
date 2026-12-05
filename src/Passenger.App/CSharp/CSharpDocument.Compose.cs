@@ -73,14 +73,9 @@ public sealed partial class CSharpDocument
         {
             foreach (ComposeGap gap in gaps.Where(g => PathNames.Same(g.Project, read.Project) && g.Name.Equals(read.Name, StringComparison.OrdinalIgnoreCase)))
             {
-                found.Add(new Diagnostic
-                {
-                    Range = new LspRange(new LspPosition(read.At.Line, read.At.Character), new LspPosition(read.End.Line, read.End.Character)),
-                    Severity = gap.Weak ? DiagnosticSeverity.Information : DiagnosticSeverity.Warning,
-                    Source = ComposeDiagnosticSource,
-                    Message = $"{Path.GetFileName(gap.Compose)}: {gap.Said}",
-                    Data = DataOf(new ComposeGapMark(gap.Compose, gap.Service, gap.Name)),
-                });
+                Words said = AssistWords.InComposeFile(Path.GetFileName(gap.Compose), gap.Said);
+                found.Add(Own(ComposeDiagnosticSource, said, new LspRange(new LspPosition(read.At.Line, read.At.Character), new LspPosition(read.End.Line, read.End.Character)),
+                    new ComposeGapMark(gap.Compose, gap.Service, gap.Name), gap.Weak ? DiagnosticSeverity.Information : DiagnosticSeverity.Warning));
             }
         }
         return found;

@@ -34,12 +34,7 @@ internal sealed class WpfPreviewHost : ChildPreviewHost
             preview.SayUnbuilt(inputs);
             return null;
         }
-        if (!File.Exists(Previewer))
-        {
-            preview.Say("WPF's previewer is missing from Passenger's folder (wpfpreview/)");
-            return null;
-        }
-        if (await CopyAsync(preview, built) is not { } copied)
+        if (await ShadowedAsync(preview, built, Previewer, "WPF", "wpfpreview") is not { } copied)
         {
             return null;
         }
@@ -49,7 +44,7 @@ internal sealed class WpfPreviewHost : ChildPreviewHost
             if (await started.RunAsync(inputs) is { } refused)
             {
                 started.Dispose();
-                preview.Say($"The previewer could not start: {refused}");
+                preview.Say(XamlWords.CouldNotStart(refused));
                 return null;
             }
             return started;
@@ -57,7 +52,7 @@ internal sealed class WpfPreviewHost : ChildPreviewHost
         catch (Exception error) when (ChildFailures.Of(error))
         {
             started.Dispose();
-            preview.Say($"The previewer could not start: {error.Message}");
+            preview.Say(XamlWords.CouldNotStart(RefusedException.Of(error)));
             return null;
         }
     }
@@ -65,7 +60,7 @@ internal sealed class WpfPreviewHost : ChildPreviewHost
     /// <summary>The previewer started on the copy with the project's runtime configuration and dependencies, on the x86 .NET
     /// for a build for 32-bit x86 (<see cref="X86Programs"/>), whose assembly no 64-bit process loads; null once started,
     /// else why not.</summary>
-    private async Task<string?> RunAsync(ProjectInputs inputs)
+    private async Task<Words?> RunAsync(ProjectInputs inputs)
     {
         string name = Path.GetFileNameWithoutExtension(Assembly);
         string configuration = Path.Combine(Shadow, name + ".runtimeconfig.json");
@@ -77,16 +72,10 @@ internal sealed class WpfPreviewHost : ChildPreviewHost
         {
             configuration = Path.ChangeExtension(Previewer, ".runtimeconfig.json");
         }
-        string? x86 = null;
-        if (OperatingSystem.IsWindows() && await BackgroundWork.Run(() => X86Programs.Requires(assembly)))
+        (string? x86, Words? refused) = await X86Async(assembly, own ? Previewer : assembly);
+        if (refused is not null)
         {
-            x86 = X86Programs.Root(new Dictionary<string, string>());
-            string root = x86;
-            string configured = own ? Previewer : assembly;
-            if (await BackgroundWork.Run(() => X86Programs.Lacking(root, configured, new Dictionary<string, string>())) is { Count: > 0 } lacking)
-            {
-                return Refusals.X86RuntimeMissing(root, lacking);
-            }
+            return refused;
         }
         List<string> arguments = ["exec", "--runtimeconfig", configuration];
         string dependencies = Path.Combine(Shadow, name + ".deps.json");
@@ -95,7 +84,7 @@ internal sealed class WpfPreviewHost : ChildPreviewHost
             arguments.AddRange(["--depsfile", dependencies]);
         }
         // A class library's build leaves its packages where restore put them, which its dependencies name as a cache does.
-        foreach (string cache in inputs.PackageFolders.Values.Select(f => Path.GetDirectoryName(Path.GetDirectoryName(f))).OfType<string>().Distinct(StringComparer.Ordinal))
+        foreach (string cache in PackageCaches(inputs))
         {
             arguments.AddRange(["--additionalprobingpath", cache]);
         }
@@ -108,7 +97,7 @@ internal sealed class WpfPreviewHost : ChildPreviewHost
             // Its own configuration rolls forward to the newest runtime, which a project on a preview of .NET needs.
             start.Environment[RuntimeVariables.RollForwardToPrerelease] = "1";
         }
-        await StartAsync(start, $"Starting the previewer on {Path.GetFileName(Assembly)}…");
+        await StartAsync(start, XamlWords.StartingPreviewerOn(Words.Verbatim(Path.GetFileName(Assembly))));
         return null;
     }
 

@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.CSharp;
 
@@ -13,30 +14,27 @@ namespace Passenger.App.CSharp;
 /// stays open saying why. Escape cancels.</summary>
 public abstract class RefactoringDialog : IdeWindow
 {
-    private readonly TextBlock problem = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, Gaps.Wide, 0) };
+    private readonly TextBlock problem = new WrappingWords { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, Gaps.Wide, 0) };
     private readonly Decorator body = new();
     private bool running;
 
-    protected RefactoringDialog(string title, string page, string description, double width = DialogWidths.Form)
+    protected RefactoringDialog(Words title, Words page, Words description, double width = DialogWidths.Form)
     {
         FormRows.Scope(this);
-        Title = title;
-        Width = width;
-        SizeToContent = SizeToContent.Height;
-        CanResize = false;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        this[ShownWords.TitleProperty] = title;
+        DialogWidths.Fix(this, width);
 
-        NextButton = DialogFooter.Default("Next");
+        NextButton = DialogFooter.Default(AssistWords.Next);
         NextButton.Click += (_, _) => IdeErrors.Observe(Next());
         problem.Classes.Add(StyleClasses.Error);
-        TextBlock about = new() { Text = description, TextWrapping = TextWrapping.Wrap, Classes = { StyleClasses.Muted } };
+        TextBlock about = new WrappingWords { [ShownWords.TextProperty] = description, Classes = { StyleClasses.Muted } };
         Content = DialogFooter.Headed(page, about, body, DialogFooter.OkCancel(NextButton, () => Close(false), problem));
     }
 
     /// <summary>Makes the refactoring with the options as they stand.</summary>
     public Button NextButton { get; }
 
-    /// <summary>Why the options will not do, or why the refactoring was refused; empty when neither.</summary>
+    /// <summary>Why the options will not do, or why the refactoring was refused, in the person's language; empty when neither.</summary>
     public string Problem => problem.Text ?? string.Empty;
 
     /// <summary>The page's options, between its title and its buttons.</summary>
@@ -47,25 +45,28 @@ public abstract class RefactoringDialog : IdeWindow
     }
 
     /// <summary>Why the options as they stand will not do, checked as they change; null when they will.</summary>
-    protected abstract string? Check();
+    protected abstract Words? Check();
 
     /// <summary>The refactoring made with the options as they stand: null once it is, else why not.</summary>
-    protected abstract Task<string?> MakeAsync();
+    protected abstract Task<Words?> MakeAsync();
 
     /// <summary>Checks the options again, for a dialog whose options just changed: Next refuses them while they will not do,
     /// saying why once the person has had a hand in them (the options it opens with say nothing yet).</summary>
     protected void Changed()
     {
-        string? why = Check();
+        Words? why = Check();
         Refuse(IsVisible ? why : null);
-        NextButton.IsEnabled = why is null && !running;
+        GreyNext(why);
     }
 
-    private void Refuse(string? why)
+    private void Refuse(Words? why)
     {
-        problem.Text = why;
-        NextButton.IsEnabled = why is null && !running;
+        ShownWords.Set(problem, TextBlock.TextProperty, why);
+        GreyNext(why);
     }
+
+    /// <summary>Next greyed, saying why, while the options will not do or what it makes is under way.</summary>
+    private void GreyNext(Words? why) => ToolButtons.Grey(NextButton, why ?? (running ? Refusals.UnderWay : null));
 
     /// <summary>Puts the keys in a control once the dialog shows, a text box's text chosen to type over.</summary>
     protected void FocusOnOpen(Control control) => Opened += (_, _) => Dispatcher.UIThread.Post(() =>
@@ -89,9 +90,9 @@ public abstract class RefactoringDialog : IdeWindow
             return;
         }
         running = true;
-        NextButton.IsEnabled = false;
+        GreyNext(null);
         BackgroundWork.Begin();
-        string? refused;
+        Words? refused;
         try
         {
             refused = await MakeAsync();
@@ -110,7 +111,11 @@ public abstract class RefactoringDialog : IdeWindow
     }
 
     /// <summary>A label and what it names, a form's row (<see cref="FormRows"/>), the label at the top of a tall field.</summary>
-    protected static Control Row(string? label, Control editor, bool top = false) => FormRows.Of(label, editor, top);
+    protected static Control Row(Words? label, Control editor, bool top = false) => FormRows.Of(label, editor, top);
 
     protected static TextBox Field(string text) => new() { Text = text };
+
+    /// <summary>A check of Passenger's extension (<see cref="Passenger.Roslyn.Extension.RefactoringChecks"/>), by which the
+    /// language server refuses the refactoring too, said in the person's language.</summary>
+    protected static Words? Checked(Passenger.Roslyn.Extension.Wording? why) => why?.Said;
 }

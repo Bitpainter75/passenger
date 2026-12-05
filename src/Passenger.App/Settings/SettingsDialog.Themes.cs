@@ -3,13 +3,15 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.Settings;
 
 /// <summary>Appearance's themes: the theme and the code colour scheme, each chosen from every source's (<see
-/// cref="ThemePicker"/>), and the sources themselves: Passenger's themes repository, listed always, and those the person
-/// adds (a folder, a GitHub repository or an address), each read before it is added, one refused saying why and changing
-/// nothing; Remove takes one back, and Refresh reads every source again, taking the newer copy of each theme kept from it.</summary>
+/// cref="ThemePicker"/>), and the sources themselves (<see cref="ListTable"/>): Passenger's themes repository, listed always,
+/// its × greyed, and those the person adds (a folder, a GitHub repository or an address), each read before it is added, one refused saying
+/// why and changing nothing; a row's × takes one back, and Refresh reads every source again, taking the newer copy of each
+/// theme kept from it.</summary>
 public sealed partial class SettingsDialog
 {
     /// <summary>The theme's drop-down and Add from File.</summary>
@@ -21,51 +23,34 @@ public sealed partial class SettingsDialog
     /// <summary>The explorer of VS Code colour themes from Open VSX.</summary>
     public ThemeExplorer ThemeExplorer { get; private set; } = null!;
 
-    /// <summary>The theme sources listed: Passenger's themes repository, then the person's.</summary>
-    public ListBox ThemeSourceList { get; } = new() { Classes = { StyleClasses.Tree }, Height = 96 };
+    /// <summary>The theme sources listed: Passenger's themes repository, then the person's, each with its ×.</summary>
+    public ListTable ThemeSources { get; } = new(SettingsWords.SourceColumn, SettingsWords.Remove);
 
     /// <summary>Where a source to add is written.</summary>
     public TextBox ThemeSourceBox { get; } = new()
     {
-        PlaceholderText = "A folder, owner/repository or https:// address",
+        [ShownWords.PlaceholderTextProperty] = SettingsWords.ThemeSourcePlaceholder,
     };
 
-    public Button AddThemeSourceButton { get; } = new() { Content = "Add" };
+    public Button AddThemeSourceButton { get; } = new() { [ShownWords.ContentProperty] = SettingsWords.Add };
 
-    public Button RemoveThemeSourceButton { get; } = new() { Content = "Remove", IsEnabled = false };
-
-    public Button RefreshThemesButton { get; } = new() { Content = "Refresh" };
+    public Button RefreshThemesButton { get; } = new() { [ShownWords.ContentProperty] = SettingsWords.Refresh };
 
     /// <summary>Why the last source asked for was not added, or what a refresh came to.</summary>
-    public TextBlock ThemeSourceWords { get; } = new() { TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false };
+    public TextBlock ThemeSourceWords { get; } = new WrappingWords { HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false };
 
-    private void AddThemes()
+    /// <summary>The rows after the colour scheme's: the explorer of VS Code themes, then the theme sources.</summary>
+    private void AddThemeSources()
     {
-        ThemePicker = new ThemePicker(Declared.Look, () => Working, Change);
-        SchemePicker = new ThemePicker(Declared.ColourScheme, () => Working, Change);
-        Add(Declared.Look, ThemePicker);
-        Add(Declared.Theme);
-        Add(Declared.ColourScheme, SchemePicker);
         ThemeExplorer = new ThemeExplorer(() => Working, Change, () => ThemePicker.Refill());
         ThemeExplorer.Under(ThemePicker.Box, ThemePicker.AddFile);
-        Add(Appearance, "VS Code themes", ThemeExplorer, "theme themes vscode vs code visual studio code open vsx openvsx extension vsix colour color dracula monokai one dark solarized github",
-            "Colour themes made for VS Code, from Open VSX, most downloaded first. Passenger reaches Open VSX only while this is open; a theme "
-            + "you choose is shown at once, kept so it works offline, and follows the window and the code's colours at AA contrast.");
+        Add(Appearance, SettingsWords.VsCodeThemesLabel, ThemeExplorer, SettingsWords.VsCodeThemesWords, SettingsWords.VsCodeThemesNote);
 
-        void List()
+        void List() => ThemeSources.Set([(ThemeSource.Repository.Shown.Shown, Refusals.ThemesRepositoryAlways)], Working.ThemeSources);
+        ThemeSources.Changed += (_, _) =>
         {
-            ThemeSourceList.ItemsSource = (string[])[ThemeSource.Repository.Shown, .. Working.ThemeSources];
-            RemoveThemeSourceButton.IsEnabled = ThemeSourceList.SelectedIndex > 0;
-        }
-        ThemeSourceList.SelectionChanged += (_, _) => RemoveThemeSourceButton.IsEnabled = ThemeSourceList.SelectedIndex > 0;
-        RemoveThemeSourceButton.Click += (_, _) =>
-        {
-            if (ThemeSourceList.SelectedIndex > 0 && ThemeSourceList.SelectedItem is string source)
-            {
-                Change(s => s with { ThemeSources = [.. s.ThemeSources.Where(t => t != source)] });
-                List();
-                Sources();
-            }
+            Change(s => s with { ThemeSources = [.. ThemeSources.Names] });
+            Sources();
         };
         AddThemeSourceButton.Click += (_, _) => IdeErrors.Observe(AddSourceAsync());
         ThemeSourceBox.KeyDown += (_, e) =>
@@ -77,8 +62,8 @@ public sealed partial class SettingsDialog
             }
         };
         RefreshThemesButton.Click += (_, _) => IdeErrors.Observe(RefreshThemesAsync());
-        AutomationProperties.SetName(ThemeSourceList, "Theme sources");
-        AutomationProperties.SetName(ThemeSourceBox, "Theme source to add");
+        ShownWords.Set(ThemeSources, Avalonia.Automation.AutomationProperties.NameProperty, SettingsWords.ThemeSourcesLabel);
+        ShownWords.Set(ThemeSourceBox, Avalonia.Automation.AutomationProperties.NameProperty, SettingsWords.ThemeSourceToAdd);
         List();
         StackPanel sources = new()
         {
@@ -86,15 +71,13 @@ public sealed partial class SettingsDialog
             MaxWidth = OptionRow.EditorWidth,
             Children =
             {
-                new Border { Classes = { StyleClasses.Framed }, Child = ThemeSourceList },
+                ThemeSources,
                 new NarrowingField(ThemeSourceBox, AddThemeSourceButton),
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = Gaps.Normal, Children = { RemoveThemeSourceButton, RefreshThemesButton } },
+                RefreshThemesButton,
                 ThemeSourceWords,
             },
         };
-        Add(Appearance, "Theme sources", sources, "theme themes colour color scheme source sources repository github folder address url add remove refresh passenger-themes",
-            "Where themes and code colour schemes come from. Passenger reads a source only when you look at its themes, choose one or "
-            + "refresh. A theme you choose is kept, so it works offline; Refresh takes a newer copy.");
+        Add(Appearance, SettingsWords.ThemeSourcesLabel, sources, SettingsWords.ThemeSourcesWords, SettingsWords.ThemeSourcesNote);
 
         // Sources read again in the lists, as one is added or removed.
         void Sources()
@@ -120,15 +103,15 @@ public sealed partial class SettingsDialog
     }
 
     /// <summary>A source added from the words naming it, once read; why not where it names none or cannot be read.</summary>
-    private async Task<string?> ThemeSourceAdded(string words)
+    private async Task<Words?> ThemeSourceAdded(string words)
     {
-        if (ThemeSource.Of(words, out string? why) is not { } source)
+        if (ThemeSource.Of(words, out Words? why) is not { } source)
         {
-            return $"This source is not added: {why}";
+            return SettingsWords.SourceNotAdded(why ?? Words.Verbatim(string.Empty));
         }
         if (source.Kind is not (ThemeSourceKind.Folder or ThemeSourceKind.GitHub or ThemeSourceKind.Web))
         {
-            return $"{words.Trim()} names Passenger's own themes, listed always";
+            return SettingsWords.SourceIsPassengers(words.Trim());
         }
         if (source.Kind == ThemeSourceKind.Folder && Directory.Exists(source.Name))
         {
@@ -136,12 +119,12 @@ public sealed partial class SettingsDialog
         }
         if (source == ThemeSource.Repository || Working.ThemeSources.Contains(source.Name, StringComparer.Ordinal))
         {
-            return $"{source.Shown} is listed already";
+            return SettingsWords.SourceListedAlready(source.Shown);
         }
         SourceRead read = await ThemeListing.ReadAsync(source);
         if (read.Refused is { } refused)
         {
-            return $"{source.Shown} is not added: {refused}";
+            return SettingsWords.NamedSourceNotAdded(source.Shown, refused);
         }
         Change(s => s with { ThemeSources = [.. s.ThemeSources, source.Name] });
         return null;
@@ -149,24 +132,25 @@ public sealed partial class SettingsDialog
 
     private async Task RefreshThemesAsync()
     {
-        RefreshThemesButton.IsEnabled = false;
+        ToolButtons.Grey(RefreshThemesButton, Refusals.UnderWay);
         try
         {
             ThemeSource[] sources = [ThemeSource.Repository, .. Working.ThemeSources.Select(s => ThemeSource.Of(s, out _)).OfType<ThemeSource>()];
             int taken = await ThemeListing.RefreshAsync(sources);
-            string[] refused = [.. sources.Select(ThemeListing.Read).OfType<SourceRead>().Where(r => r.Refused is not null).Select(r => $"{r.Source.Shown} could not be read: {r.Refused}")];
-            SayOfSources(refused.Length > 0 ? string.Join("\n", refused) : taken == 0 ? "Every kept theme is as its source has it" : $"{Plural.Of(taken, "kept theme")} taken anew from {Plural.Agreeing(taken, "its source", "their sources")}",
+            Words[] refused = [.. sources.Select(ThemeListing.Read).OfType<SourceRead>().Where(r => r.Refused is not null)
+                .Select(r => SettingsWords.SourceUnread(r.Source.Shown, r.Refused!))];
+            SayOfSources(refused.Length > 0 ? refused.Aggregate(SettingsWords.LineThenLine) : taken == 0 ? SettingsWords.EveryThemeKept : SettingsWords.ThemesTakenAnew(taken),
                 problem: refused.Length > 0);
         }
         finally
         {
-            RefreshThemesButton.IsEnabled = true;
+            ToolButtons.Grey(RefreshThemesButton, null);
         }
     }
 
-    private void SayOfSources(string? words, bool problem)
+    private void SayOfSources(Words? words, bool problem)
     {
-        ThemeSourceWords.Text = words;
+        ShownWords.Set(ThemeSourceWords, TextBlock.TextProperty, words);
         ThemeSourceWords.IsVisible = words is not null;
         ThemeSourceWords.Classes.Set(StyleClasses.Error, problem);
         ThemeSourceWords.Classes.Set(StyleClasses.Muted, !problem);

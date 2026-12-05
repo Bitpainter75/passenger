@@ -44,14 +44,15 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
         Flow.StepApart("a window closed as its preview waits for the previewer is let go", () => new XamlTests(app), t => t.A_window_closed_as_its_preview_waits_for_the_previewer_is_let_go());
     }
 
-    /// <summary>XAML completed and checked as its compiler reads it: a resource's keys and a binding's path; an x:Class
-    /// no C# declares marked; the compiler's error after a build at the editor's line below a lone carriage return; and
-    /// markup nested past a stack, a type its own base or a cycle, or half a surrogate pair leaving the XAML checked
-    /// and the IDE running.</summary>
+    /// <summary>XAML completed and checked as its compiler reads it: a resource's keys and a binding's path; Enter between
+    /// a property's empty quotes writing its element where an event's breaks the line; an x:Class no C# declares marked;
+    /// the compiler's error after a build at the editor's line below a lone carriage return; and markup nested past a
+    /// stack, a type its own base or a cycle, or half a surrogate pair leaving the XAML checked and the IDE running.</summary>
     [AvaloniaFact]
     public void Xaml_is_completed_and_checked_as_its_compiler_reads_it_and_no_text_ends_the_ide()
     {
         Flow.StepApart("a resource reference offers the keys the app merges in, and a binding its data type's properties through a path", () => new XamlTests(app), t => t.A_resource_reference_offers_the_keys_the_app_merges_in_and_a_binding_its_data_types_properties_through_a_path());
+        Flow.StepApart("Enter between a property's empty quotes writes its element, and between an event's, a directive's or an unknown element's breaks the line", () => new XamlTests(app), t => t.Enter_between_a_propertys_empty_quotes_writes_its_element_and_between_an_events_a_directives_or_an_unknown_elements_breaks_the_line());
         Flow.StepApart("an x:Class no C# declares is marked as Avalonia's compiler refuses it", () => new XamlTests(app), t => t.An_x_class_no_csharp_declares_is_marked_as_avalonias_compiler_refuses_it());
         Flow.StepApart("after a build, the XAML compiler's error below a lone carriage return is listed, marked and gone to at the editor's line", () => new XamlTests(app), t => t.After_a_build_the_xaml_compilers_error_below_a_lone_carriage_return_is_listed_marked_and_gone_to_at_the_editors_line());
         Flow.StepApart("a value of markup extensions nested a hundred thousand deep leaves the XAML checked and the IDE running", () => new XamlTests(app), t => t.A_value_of_markup_extensions_nested_a_hundred_thousand_deep_leaves_the_xaml_checked_and_the_ide_running());
@@ -85,8 +86,8 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
         Flow.StepApart("a project holding folder links back up its own tree gets its XAML help", () => new XamlTests(app), t => t.A_project_holding_folder_links_back_up_its_own_tree_gets_its_xaml_help());
     }
 
-    /// <summary>XAML and the C# it names: Go to Declaration from XAML; a bound property and a handler with their XAML
-    /// among their usages, however the path reaches them, and Safe Delete naming it; renames from the C#, of an
+    /// <summary>XAML and the C# it names: Go to Declaration from XAML; a library's type, a bound property and a handler
+    /// with their XAML among their usages, however the path reaches them, and Safe Delete naming it; renames from the C#, of an
     /// element's field from the code-behind and of an element's name, refused where the name would break the code,
     /// keeping a line written meanwhile and waiting for the server to read a XAML file just written or saved.</summary>
     [AvaloniaFact]
@@ -126,7 +127,7 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
         Flow.StepApart("an Avalonia preview outlines the caret's element, and a click on one selects its start tag", () => new XamlTests(app), t => t.An_avalonia_preview_outlines_the_carets_element_and_a_click_on_one_selects_its_start_tag());
         Flow.StepApart("an Avalonia preview draws its root at a phone's and a tablet's size beside its design size", () => new XamlTests(app), t => t.An_avalonia_preview_draws_its_root_at_a_phones_and_a_tablets_size_beside_its_design_size());
         Flow.StepApart("an app on Avalonia 11 with its obj and bin folders moved previews from its package's previewer", () => new XamlTests(app), t => t.An_app_on_Avalonia_11_with_its_obj_and_bin_folders_moved_previews_from_its_packages_previewer());
-        Flow.StepApart("in the XAML workspace the preview shows what the caret's element sets itself while no app runs", () => new XamlTests(app), t => t.In_the_xaml_workspace_the_preview_shows_what_the_carets_element_sets_itself_while_no_app_runs());
+        Flow.StepApart("the Properties window shows what the caret's element sets itself beside its preview, whose header brings it back", () => new XamlTests(app), t => t.The_Properties_window_shows_what_the_carets_element_sets_itself_beside_its_preview_whose_header_brings_it_back());
         Flow.Step("a shared library's view previews in the desktop head that runs it, once Build for XAML Preview built that head", XamlLibraryPreviewTests.A_shared_librarys_view_previews_in_the_desktop_head_that_runs_it);
     }
 
@@ -253,6 +254,52 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
         window.Close();
     }
 
+    /// <summary>Enter between the empty quotes of an attribute the project's types read as a property's writes it as a
+    /// property element, the element's first child with the caret inside, one step of Undo, an attached property's in an
+    /// element it opens; an event's (<c>Click</c>) sets no property, and neither does a directive's or one of an element
+    /// whose type nothing names, so Enter there breaks the line as anywhere.</summary>
+    private void Enter_between_a_propertys_empty_quotes_writes_its_element_and_between_an_events_a_directives_or_an_unknown_elements_breaks_the_line()
+    {
+        MainWindow window = app.Open(app.PathOf("MainWindow.axaml"));
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        OpenDocument view = window.EditorArea.Active!;
+        string written = editor.Document.Snapshot.ToString();
+        const string Last = "<TextBlock Text=\"{Binding #Go.Content}\" />\n";
+        string before = written.Replace("<StackPanel Margin=\"12\" Spacing=\"8\">", "<StackPanel Background=\"\" Margin=\"12\" Spacing=\"8\">", StringComparison.Ordinal)
+            .Replace(Last, Last + "        <Button Click=\"\" Grid.Row=\"\" />\n        <TextBlock x:Name=\"\" />\n        <Mystery Width=\"\" />\n", StringComparison.Ordinal);
+        editor.ApplyEdits([new TextEdit(0, written.Length, before)]);
+        Ui.WaitFor(() => window.XamlService.For(view)?.IsLoaded == true, "the project's XAML read");
+
+        Ui.PlaceAfter(editor, "<StackPanel Background=\"");
+        Ui.Press(window, "ENTER");
+        string backed = before.Replace("<StackPanel Background=\"\" Margin=\"12\" Spacing=\"8\">\n",
+            "<StackPanel Margin=\"12\" Spacing=\"8\">\n        <StackPanel.Background></StackPanel.Background>\n", StringComparison.Ordinal);
+        Assert.True(Text(editor) == backed, $"Enter between Background's empty quotes did not write <StackPanel.Background> as the panel's first child:\n{Text(editor)}");
+        Assert.Equal("        <StackPanel.Background>|</StackPanel.Background>", CaretLine(editor));
+        Ui.Run(window, EditorActions.Undo);
+        Assert.True(Text(editor) == before, $"One Undo did not take back Enter and the property element it wrote:\n{Text(editor)}");
+
+        Ui.PlaceAfter(editor, "<Button Click=\"\" Grid.Row=\"");
+        Ui.Press(window, "ENTER");
+        Assert.True(Text(editor).Contains("        <Button Click=\"\">\n            <Grid.Row></Grid.Row>\n        </Button>\n", StringComparison.Ordinal),
+            $"Enter between an attached property's empty quotes did not open the button and write <Grid.Row> inside it:\n{Text(editor)}");
+
+        Ui.PlaceAfter(editor, "<Button Click=\"");
+        Ui.Press(window, "ENTER");
+        Assert.True(!Text(editor).Contains("Button.Click", StringComparison.Ordinal) && Text(editor).Contains("<Button Click=\"\n", StringComparison.Ordinal),
+            $"Enter between an event's empty quotes wrote it as a property element, which XAML has none of for an event:\n{Text(editor)}");
+        Ui.PlaceAfter(editor, "<TextBlock x:Name=\"");
+        Ui.Press(window, "ENTER");
+        Ui.PlaceAfter(editor, "<Mystery Width=\"");
+        Ui.Press(window, "ENTER");
+        Assert.True(Text(editor).Contains("<TextBlock x:Name=\"\n", StringComparison.Ordinal) && Text(editor).Contains("<Mystery Width=\"\n", StringComparison.Ordinal)
+            && !Text(editor).Contains("x:Name>", StringComparison.Ordinal) && !Text(editor).Contains("Mystery.Width", StringComparison.Ordinal),
+            $"Enter between a directive's or an unknown element's empty quotes did more than break the line:\n{Text(editor)}");
+        window.Close();
+    }
+
+    private static string Text(CodeEditor editor) => editor.Document.Snapshot.ToString();
+
     private void A_misspelt_property_enum_value_resource_and_binding_path_are_marked_as_typed_listed_in_problems_and_go_once_put_right()
     {
         MainWindow window = app.Open(app.PathOf("MainWindow.axaml"));
@@ -275,6 +322,18 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
         Replace(editor, "Greting", "Greeting");
         Ui.WaitFor(() => document.Markers.Count == 2, "the two put right no longer marked");
         Assert.DoesNotContain(document.Markers, m => m.Message.Contains("Foregrund", StringComparison.Ordinal));
+
+        // Past a Nullable<T>, its own Value and HasValue, else T's members; past ?., T's alone (Avalonia 12.2.1).
+        window.OpenFile(app.PathOf("ViewModels/MainViewModel.cs"));
+        Ui.Settle();
+        Replace(window.EditorArea.CodeEditor, "public int Count { get; set; }", "public int Count { get; set; }\n\n    public System.DateTime? Due { get; set; }");
+        window.OpenFile(app.PathOf("MainWindow.axaml"));
+        Ui.Settle();
+        editor = window.EditorArea.CodeEditor;
+        Replace(editor, "<TextBlock Text=\"{Binding #Go.Content}\" />", "<TextBlock Text=\"{Binding #Go.Content}\" />\n        <TextBlock Text=\"{Binding Due.Value.Year}\" Tag=\"{Binding Due.HasValue}\" />\n"
+            + "        <TextBlock Text=\"{Binding Due.Month}\" Tag=\"{Binding Due?.HasValue}\" />");
+        Ui.WaitFor(() => document.Markers.Count == 3, () => $"the ?. step to the nullable's own HasValue marked beside the two left: {string.Join("; ", document.Markers.Select(m => m.Message))}");
+        Assert.Equal("Cannot resolve property 'HasValue' on DateTime", MarkerOn(editor, document, "HasValue").Message);
         window.Close();
     }
 
@@ -1022,14 +1081,41 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
         Ui.WaitFor(() => window.Assist.HoverText is not null, "the card describing the tag's type");
         Assert.Equal("class Avalonia.Controls.Button : ContentControl", window.Assist.HoverText);
         Ui.Press(window, "ESCAPE");
+        // A library's type is the language server's to show, as from C#, once it has loaded the gallery.
+        Ui.WaitFor(() => window.CSharpService?.IsReady == true, "the language server to load the gallery");
         Ui.Run(window, AppActions.GoToDeclaration);
         Ui.WaitFor(() => window.Assist.Offered.Count == 2, "the class and its control theme to choose from");
         Ui.Press(window, "ENTER");
         Ui.Settle();
         OpenDocument library = window.EditorArea.Active!;
-        Assert.Equal("Avalonia.Controls.Button.cs", library.Name);
+        Assert.True(library.Name == "Button.cs" && !PathNames.IsUnder(library.Path, PathNames.Canonical(Passenger.App.Xaml.LibrarySources.Folder)),
+            $"Go to Declaration from XAML at a library type opened {library.Path}, not the language server's code of it, which it reads on from");
         Assert.True(library.IsReadOnly, "the library's code opened editable");
         Assert.Contains("class |Button", CaretLine(window.EditorArea.CodeEditor), StringComparison.Ordinal);
+        // From its code, the field Avalonia makes for the button the window names, the button, and its declaration here.
+        IReadOnlyList<string> buttonUses = FoundUsages(window);
+        Assert.True(buttonUses.Any(u => u.Contains("Button Go", StringComparison.Ordinal)) && buttonUses.Any(u => u.StartsWith("MainWindow.axaml:12 <Button Name=\"Go\"", StringComparison.Ordinal))
+            && DeclaredIn(window) == library.Path, $"Find Usages of the decompiled Button lists {string.Join(" | ", buttonUses)}, declared in {DeclaredIn(window)}, not {library.Path}");
+        window.EditorArea.Activate(library);
+        Ui.PlaceAfter(window.EditorArea.CodeEditor, "class Button : Content");
+        Ui.Run(window, AppActions.GoToDeclaration);
+        Ui.WaitFor(() => window.EditorArea.Active?.Name == "ContentControl.cs", "Go to Declaration from the decompiled Button to the type it derives from, in its own file");
+        // From the XAML, the same; from C#, a library type's tag and its declaration where Go to Declaration goes.
+        window.OpenFile(app.PathOf("MainWindow.axaml"));
+        Ui.Settle();
+        Ui.PlaceAfter(window.EditorArea.CodeEditor, "<Butt");
+        buttonUses = FoundUsages(window);
+        Assert.True(buttonUses.Any(u => u.StartsWith("MainWindow.axaml:12 <Button Name=\"Go\"", StringComparison.Ordinal)) && DeclaredIn(window) == library.Path,
+            $"Find Usages of the library's Button from XAML lists {string.Join(" | ", buttonUses)}, declared in {DeclaredIn(window)}, not {library.Path}");
+        window.OpenFile(app.PathOf("MainWindow.axaml.cs"));
+        Ui.Settle();
+        Ui.PlaceAfter(window.EditorArea.CodeEditor, " : Win");
+        IReadOnlyList<string> windowUses = FoundUsages(window);
+        string? declaring = DeclaredIn(window);
+        Ui.Run(window, AppActions.GoToDeclaration);
+        Ui.WaitFor(() => window.EditorArea.Active?.Name == "Window.cs", "Go to Declaration from the code-behind to the library's Window");
+        Assert.True(windowUses.Any(u => u.StartsWith("MainWindow.axaml:1 <Window ", StringComparison.Ordinal)) && declaring == window.EditorArea.Active!.Path,
+            $"Find Usages of the library's Window from C# lists {string.Join(" | ", windowUses)}, declared in {declaring}, not where Go to Declaration goes, {window.EditorArea.Active!.Path}");
 
         window.OpenFile(app.PathOf("MainWindow.axaml"));
         Ui.Settle();
@@ -1374,6 +1460,12 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
         return DialogButtonsTests.Check(window.OwnedWindows.OfType<ConfirmDialog>().Single());
     }
 
+    /// <summary>The one file of a library's code among the usages the Find window lists, which declares their symbol; null
+    /// where there is none, or more.</summary>
+    private static string? DeclaredIn(MainWindow window) =>
+        window.Find.Rows.Where(r => r.Usage is not null && Passenger.Lsp.MetadataAsSource.Holds(r.Usage.Path)).Select(r => r.Usage!.Path).Distinct(StringComparer.Ordinal).ToList()
+            is [{ } only] ? only : null;
+
     /// <summary>The usages Find Usages lists from the caret, each as its file's name, its line and its code.</summary>
     internal static IReadOnlyList<string> FoundUsages(MainWindow window)
     {
@@ -1659,45 +1751,90 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
         window.Close();
     }
 
+    /// <summary>Go to Declaration reaches the theme's own XAML from Source Link for a control, a template part and a theme
+    /// resource; that XAML, read as the gallery references the theme, says what a name in it is and leads to its declaration
+    /// as the gallery's own XAML does, and to a file it includes, had through Source Link where it was not yet.</summary>
     private void Go_to_declaration_reaches_the_themes_own_xaml_for_a_control_a_template_part_and_a_theme_resource()
     {
         MainWindow window = app.Open(app.PathOf("MainWindow.axaml"));
-        // Fluent's sources as its Source Link gives them, stood in: FluentControls.xaml merges Button.xaml in.
-        ThemeSources sources = new(TestFolders.Create("xaml-theme-"));
-        window.XamlService.LibraryFiles = sources;
-        CodeEditor editor = window.EditorArea.CodeEditor;
-        Ui.PlaceAfter(editor, "<Butt");
-        Ui.Run(window, AppActions.GoToDeclaration);
-        Ui.WaitFor(() => window.Assist.Offered.Count == 2, "the class and its control theme to choose from");
-        Assert.Equal(["Avalonia.Controls.Button", "Button's control theme"], window.Assist.Offered);
-        Ui.Press(window, "DOWN");
-        Ui.Press(window, "ENTER");
-        Ui.Settle();
-        OpenDocument theme = window.EditorArea.Active!;
-        Assert.Equal("Button.xaml", theme.Name);
-        Assert.True(theme.IsReadOnly, "the theme's XAML opened editable");
-        Assert.Contains("<|ControlTheme x:Key=\"{x:Type Button}\" TargetType=\"Button\">", CaretLine(window.EditorArea.CodeEditor), StringComparison.Ordinal);
-        Assert.Equal([("Avalonia.Themes.Fluent", "/FluentTheme.xaml"), ("Avalonia.Themes.Fluent", "/Controls/FluentControls.xaml"), ("Avalonia.Themes.Fluent", "/Controls/Button.xaml")],
-            sources.Asked);
+        try
+        {
+            // Fluent's sources as its Source Link gives them, stood in: FluentControls.xaml merges Button.xaml in.
+            ThemeSources sources = new();
+            window.XamlService.LibraryFiles = sources;
+            CodeEditor editor = window.EditorArea.CodeEditor;
+            Ui.PlaceAfter(editor, "<Butt");
+            Ui.Run(window, AppActions.GoToDeclaration);
+            Ui.WaitFor(() => window.Assist.Offered.Count == 2, "the class and its control theme to choose from");
+            Assert.Equal(["Avalonia.Controls.Button", "Button's control theme"], window.Assist.Offered);
+            Ui.Press(window, "DOWN");
+            Ui.Press(window, "ENTER");
+            Ui.Settle();
+            OpenDocument theme = window.EditorArea.Active!;
+            Assert.Equal("Button.xaml", theme.Name);
+            Assert.True(theme.IsReadOnly, "the theme's XAML opened editable");
+            Assert.Contains("<|ControlTheme x:Key=\"{x:Type Button}\" TargetType=\"Button\">", CaretLine(window.EditorArea.CodeEditor), StringComparison.Ordinal);
+            Assert.Equal([("Avalonia.Themes.Fluent", "/FluentTheme.xaml"), ("Avalonia.Themes.Fluent", "/Controls/FluentControls.xaml"), ("Avalonia.Themes.Fluent", "/Controls/Button.xaml")],
+                sources.Asked);
 
-        window.OpenFile(app.PathOf("App.axaml"));
-        Ui.Settle();
-        Ui.PlaceAfter(window.EditorArea.CodeEditor, "<FluentTheme />");
-        window.KeyTextInput("\n        <Style Selector=\"Button /template/ ContentPresenter#PART_ContentPresenter\">\n            <Setter Property=\"Background\" Value=\"{DynamicResource ButtonBackground}\" />\n        </Style>");
-        Ui.PlaceAfter(window.EditorArea.CodeEditor, "#PART_Con");
-        Ui.Run(window, AppActions.GoToDeclaration);
-        Ui.Settle();
-        Assert.Equal("Button.xaml", window.EditorArea.Active?.Name);
-        Assert.Contains("<ContentPresenter x:Name=\"|PART_ContentPresenter\"", CaretLine(window.EditorArea.CodeEditor), StringComparison.Ordinal);
+            // The theme's own XAML read as the gallery references Fluent: what a name there is, and its declaration where the gallery's XAML finds it.
+            Ui.PlaceAfter(window.EditorArea.CodeEditor, "TargetType=\"Butt");
+            Ui.Run(window, AppActions.QuickDocumentation);
+            Ui.WaitFor(() => window.Assist.HoverText is not null, "the card describing the type the theme is for");
+            Assert.Equal("class Avalonia.Controls.Button : ContentControl", window.Assist.HoverText);
+            Ui.Press(window, "ESCAPE");
+            Ui.WaitFor(() => window.CSharpService?.IsReady == true, "the language server to load the gallery");
+            Ui.Run(window, AppActions.GoToDeclaration);
+            Ui.WaitFor(() => window.EditorArea.Active?.Name == "Button.cs",
+                () => $"Go to Declaration on the theme's TargetType to open Button's code, where the window shows {window.EditorArea.Active?.Path}, saying {window.Status}");
+            Assert.True(!PathNames.IsUnder(window.EditorArea.Active!.Path, PathNames.Canonical(Passenger.App.Xaml.LibrarySources.Folder)),
+                $"Go to Declaration from the theme's XAML opened {window.EditorArea.Active.Path}, not the language server's code of Button, as from the gallery's XAML");
+            Assert.Contains("class |Button", CaretLine(window.EditorArea.CodeEditor), StringComparison.Ordinal);
 
-        window.OpenFile(app.PathOf("App.axaml"));
-        Ui.Settle();
-        Ui.PlaceAfter(window.EditorArea.CodeEditor, "{DynamicResource ButtonBack");
-        Ui.Run(window, AppActions.GoToDeclaration);
-        Ui.Settle();
-        Assert.Equal("FluentControlResources.xaml", window.EditorArea.Active?.Name);
-        Assert.Contains("x:Key=\"|ButtonBackground\"", CaretLine(window.EditorArea.CodeEditor), StringComparison.Ordinal);
-        window.Close();
+            window.OpenFile(app.PathOf("App.axaml"));
+            Ui.Settle();
+            Ui.PlaceAfter(window.EditorArea.CodeEditor, "<FluentTheme />");
+            window.KeyTextInput("\n        <Style Selector=\"Button /template/ ContentPresenter#PART_ContentPresenter\">\n            <Setter Property=\"Background\" Value=\"{DynamicResource ButtonBackground}\" />\n        </Style>");
+            Ui.PlaceAfter(window.EditorArea.CodeEditor, "#PART_Con");
+            Ui.Run(window, AppActions.GoToDeclaration);
+            Ui.Settle();
+            Assert.Equal("Button.xaml", window.EditorArea.Active?.Name);
+            Assert.Contains("<ContentPresenter x:Name=\"|PART_ContentPresenter\"", CaretLine(window.EditorArea.CodeEditor), StringComparison.Ordinal);
+
+            window.OpenFile(app.PathOf("App.axaml"));
+            Ui.Settle();
+            Ui.PlaceAfter(window.EditorArea.CodeEditor, "{DynamicResource ButtonBack");
+            Ui.Run(window, AppActions.GoToDeclaration);
+            Ui.Settle();
+            Assert.Equal("FluentControlResources.xaml", window.EditorArea.Active?.Name);
+            Assert.Contains("x:Key=\"|ButtonBackground\"", CaretLine(window.EditorArea.CodeEditor), StringComparison.Ordinal);
+
+            // From the theme's control list, an include no search had yet comes through Source Link; one it cannot give says why.
+            string controls = Path.Combine(Path.GetDirectoryName(theme.Path)!, "FluentControls.xaml");
+            window.OpenFile(controls);
+            Ui.Settle();
+            Ui.PlaceAfter(window.EditorArea.CodeEditor, "Controls/Check");
+            Ui.Run(window, AppActions.GoToDeclaration);
+            Ui.Settle();
+            Assert.True(window.EditorArea.Active?.Name == "CheckBox.xaml",
+                $"Go to Declaration on the control list's include of CheckBox.xaml, never read before, left {window.EditorArea.Active?.Name} shown, saying {window.Status}");
+            Assert.True(window.EditorArea.Active!.IsReadOnly, "the theme's include opened editable");
+            Assert.Equal(("Avalonia.Themes.Fluent", "/Controls/CheckBox.xaml"), sources.Asked[^1]);
+            window.OpenFile(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(theme.Path))!, "FluentTheme.xaml"));
+            Ui.Settle();
+            Ui.PlaceAfter(window.EditorArea.CodeEditor, "Accents/BaseColors");
+            Ui.Run(window, AppActions.GoToDeclaration);
+            Ui.Settle();
+            Assert.Equal("FluentTheme.xaml", window.EditorArea.Active?.Name);
+            Assert.True(window.Status?.Contains("/Accents/BaseColorsPalette.xaml is not in the stand-in", StringComparison.Ordinal) == true,
+                $"Go to Declaration on an include Source Link cannot give said {window.Status}, not why");
+            window.Close();
+        }
+        finally
+        {
+            // The run's other tests ask Source Link for Fluent's files afresh.
+            TestFolders.Delete(Path.Combine(Passenger.App.Xaml.LibrarySources.Folder, "SourceLink", "Avalonia.Themes.Fluent"));
+        }
     }
 
     private void A_themes_include_that_climbs_out_of_its_sources_folder_is_refused_and_nothing_is_written_outside_it()
@@ -1742,17 +1879,17 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
         }
     }
 
-    /// <summary>A theme library's files as its Source Link would give them, laid out as Fluent 12.2's are, written into a
-    /// folder of the test's, each as <paramref name="written"/> rewrites it where given; what was asked for, in order. The
+    /// <summary>A theme library's files as its Source Link would give them, laid out as Fluent 12.2's are, kept where Source
+    /// Link keeps them, each as <paramref name="written"/> rewrites it where given; what was asked for, in order. The
     /// theme's root merges in the resources its controls share (by theme variant, as Fluent keeps a control's colours) and
     /// the control list, which merges in each control's file, and is compiled into the root rather than on its own.</summary>
-    private sealed class ThemeSources(string folder, Func<string, string>? written = null) : Passenger.App.Xaml.ILibraryFiles
+    private sealed class ThemeSources(Func<string, string>? written = null) : Passenger.App.Xaml.ILibraryFiles
     {
         private const string Namespaces = "xmlns=\"https://github.com/avaloniaui\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"";
 
         public List<(string Assembly, string Path)> Asked { get; } = [];
 
-        public Task<string?> FileAsync(string assembly, string assemblyName, string path, IProgress<string>? why, CancellationToken cancel)
+        public Task<string?> FileAsync(string assembly, string assemblyName, string path, IProgress<Words>? why, CancellationToken cancel)
         {
             Asked.Add((assemblyName, path));
             string? text = path switch
@@ -1775,11 +1912,13 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
                     + "  </ResourceDictionary.ThemeDictionaries>\n</ResourceDictionary>\n",
                 "/Controls/FluentControls.xaml" => $"<ResourceDictionary {Namespaces}>\n  <ResourceDictionary.MergedDictionaries>\n"
                     + "    <MergeResourceInclude Source=\"avares://Avalonia.Themes.Fluent/Controls/Button.xaml\" />\n"
+                    + "    <MergeResourceInclude Source=\"avares://Avalonia.Themes.Fluent/Controls/CheckBox.xaml\" />\n"
                     + "  </ResourceDictionary.MergedDictionaries>\n</ResourceDictionary>\n",
                 "/Controls/Button.xaml" => $"<ResourceDictionary {Namespaces}>\n"
                     + "  <ControlTheme x:Key=\"{x:Type Button}\" TargetType=\"Button\">\n    <Setter Property=\"Template\">\n      <ControlTemplate>\n"
                     + "        <ContentPresenter x:Name=\"PART_ContentPresenter\" Content=\"{TemplateBinding Content}\" />\n      </ControlTemplate>\n    </Setter>\n"
                     + "  </ControlTheme>\n</ResourceDictionary>\n",
+                "/Controls/CheckBox.xaml" => $"<ResourceDictionary {Namespaces}>\n  <ControlTheme x:Key=\"{{x:Type CheckBox}}\" TargetType=\"CheckBox\" />\n</ResourceDictionary>\n",
                 _ => null,
             };
             if (text is null)
@@ -1787,8 +1926,9 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
                 why?.Report($"{path} is not in the stand-in");
                 return Task.FromResult<string?>(null);
             }
-            // Kept as Source Link's files are, under a MetadataAsSource folder, which the editor shows read-only.
-            string local = Path.Combine(folder, "MetadataAsSource", "SourceLink", assemblyName, path.TrimStart('/'));
+            // Kept in its library's version's folder, as Source Link's files are, which the editor shows read-only.
+            string local = Passenger.App.Xaml.LibrarySources.Inside(Passenger.App.Xaml.LibrarySources.Entry("SourceLink", assemblyName, assembly)!,
+                path.TrimStart('/').Replace('/', Path.DirectorySeparatorChar))!;
             Directory.CreateDirectory(Path.GetDirectoryName(local)!);
             File.WriteAllText(local, written?.Invoke(text) ?? text);
             return Task.FromResult<string?>(local);
@@ -1871,8 +2011,8 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
         Replace(editor, "</StackPanel>", "</StackPane>");
         Ui.WaitFor(() => preview.Error is not null, "the previewer saying why the XAML did not load", TimeSpan.FromSeconds(30));
         Assert.Equal(13, editor.Document.Snapshot.GetLineFromOffset(editor.Document.Snapshot.ToString().IndexOf("</StackPane>", StringComparison.Ordinal)));
-        Assert.Contains("(line 14, column ", preview.Error, StringComparison.Ordinal);
-        Assert.DoesNotContain("15", preview.Error, StringComparison.Ordinal);
+        Assert.Contains("(line 14, column ", preview.Error?.English, StringComparison.Ordinal);
+        Assert.DoesNotContain("15", preview.Error?.English, StringComparison.Ordinal);
         Assert.Equal(orange, Below());
         Replace(editor, "</StackPane>", "</StackPanel>");
         Ui.WaitFor(() => preview.Error is null, "the error gone once the XAML loads again", TimeSpan.FromSeconds(30));
@@ -1936,32 +2076,104 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
         window.Close();
     }
 
-    /// <summary>In the XAML workspace, with no app running, the preview shows under its frame what the caret's element sets
-    /// itself, as its XAML says it: the title's binding with its path, the button's own content and its resource with its key,
-    /// and the Name each takes as a property; turned off, it shows none.</summary>
-    private void In_the_xaml_workspace_the_preview_shows_what_the_carets_element_sets_itself_while_no_app_runs()
+    /// <summary>In the XAML workspace, with no app running, the Properties window shows beside the preview what the caret's
+    /// element sets itself, as its XAML says it: the title's binding with its path, the button's own content and its resource
+    /// with its key, and the Name each takes as a property. With the workspace off it goes on following the caret beside the
+    /// preview, the preview's header bringing the window back once closed; with the preview off too, it shows none.</summary>
+    private void The_Properties_window_shows_what_the_carets_element_sets_itself_beside_its_preview_whose_header_brings_it_back()
     {
         MainWindow window = app.Open(app.PathOf("MainWindow.axaml"));
         CodeEditor editor = window.EditorArea.CodeEditor;
         OpenDocument document = window.EditorArea.Active!;
         Ui.PlaceAfter(editor, "<TextBlock Name=\"T");
         window.ApplySettings(window.Settings with { XamlWorkspace = true });
-        Ui.WaitFor(() => window.PreviewPaneOf(document) is { PropertiesShown.Element: "TextBlock #Title" },
-            () => $"the title's own values under the preview, where it shows {window.PreviewPaneOf(document)?.PropertiesShown.Element}");
-        Passenger.App.Xaml.XamlPreviewPane pane = window.PreviewPaneOf(document)!;
-        Assert.Equal([("Name", "Title", "Local"), ("Text", "{Binding Greeting}", "Binding · Greeting")], pane.PropertiesShown.Values);
+        Ui.WaitFor(() => window.XamlValuesShown is { Shown.Element: "TextBlock #Title" },
+            () => $"the title's own values in the Properties window, where it shows {window.XamlValuesShown?.Shown.Element}");
+        Passenger.App.Xaml.XamlValues values = window.XamlValuesShown!;
+        Assert.True(window.DockHost.IsShown(ToolWindowIds.Properties) && window.PropertiesWindow.Shown == values, "The Properties window did not come beside the preview with the title's values");
+        Assert.Equal([("Name", "Title", "Local"), ("Text", "{Binding Greeting}", "Binding · Greeting")], values.Shown.Values.Select(v => (v.Property, v.Value, v.From.English)));
 
         Ui.PlaceAfter(editor, "<Button Name=\"G");
-        Ui.WaitFor(() => pane.PropertiesShown.Element == "Button #Go", () => $"the button's own values under the preview, not {pane.PropertiesShown.Element}'s");
-        Assert.Equal([("Name", "Go", "Local"), ("Content", "Go", "Local"), ("Background", "{StaticResource Accent}", "Resource · Accent")], pane.PropertiesShown.Values);
+        Ui.WaitFor(() => values.Shown.Element == "Button #Go", () => $"the button's own values in the Properties window, not {values.Shown.Element}'s");
+        Assert.Equal([("Name", "Go", "Local"), ("Content", "Go", "Local"), ("Background", "{StaticResource Accent}", "Resource · Accent")], values.Shown.Values.Select(v => (v.Property, v.Value, v.From.English)));
+        // The widest name, measured in the list's own font, has its value beside it, as every narrower one has.
+        Ui.WaitFor(() => values.GetVisualDescendants().OfType<Passenger.App.LiveTree.PropertyRow>().Count(r => r.IsEffectivelyVisible) == 3,
+            "the button's three rows in the Properties window");
+        Assert.All(values.GetVisualDescendants().OfType<Passenger.App.LiveTree.PropertyRow>().Where(r => r.IsEffectivelyVisible),
+            row => Assert.False(row.Stacked, $"{row.Label.Text}'s value dropped to the line under its name in a list {row.Bounds.Width} wide"));
+        // The one list of the Properties window: its filter, and Go to Source, F4 and the row's link to where the value is written.
+        values.List.Filter.Text = "back";
+        Ui.WaitFor(() => values.Rows.Select(v => v.Property).SequenceEqual(["Background"]), () => $"the filter to leave Background alone, not {string.Join(", ", values.Rows.Select(v => v.Property))}");
+        values.List.List.SelectedItem = values.Rows[0];
+        Ui.Settle();
+        Assert.Equal(["Copy Value", "Go to Source"], values.List.List.ContextMenu?.ItemsSource?.OfType<Avalonia.Controls.MenuItem>().Select(m => m.Header as string) ?? []);
+        Passenger.App.LiveTree.PropertyRow background = values.GetVisualDescendants().OfType<Passenger.App.LiveTree.PropertyRow>().Single(r => r.IsEffectivelyVisible);
+        Assert.Equal("MainWindow.axaml:12", background.Place?.Content as string);
+        Passenger.App.ListKeys.Hold(values.List.List);
+        Ui.Press(window, "F4");
+        Assert.EndsWith("Background=\"{StaticResource Accent}\" />", editor.Document.Snapshot.GetLineText(editor.Document.Snapshot.GetLineFromOffset(editor.Selections.Primary.Caret)), StringComparison.Ordinal);
+        values.List.Filter.Text = string.Empty;
+
+        // At the window's least size an attached property's name the frame has room for stands whole, the Properties window
+        // as wide as that name with all that stands around it in its row.
+        const string Fits = "ScrollViewer.HorizontalScrollBarVisibility";
+        Typing.Replace(window, "<Button Name=\"Go\"", $"<Button Name=\"Go\" {Fits}=\"Auto\"");
+        Ui.WaitFor(() => values.Shown.Values.Any(v => v.Property == Fits), () => $"the button's {Fits} in the Properties window, not {string.Join(", ", values.Shown.Values.Select(v => v.Property))}");
+        (double width, double height) = (window.Width, window.Height);
+        window.Width = MainWindow.SmallestWidth;
+        window.Height = MainWindow.SmallestHeight;
+        Ui.Settle();
+        Passenger.App.Docking.DockHost dock = window.DockHost;
+        Passenger.App.ToolWindows.PropertiesView properties = window.PropertiesWindow;
+        Avalonia.Controls.TextBlock whole = values.GetVisualDescendants().OfType<Passenger.App.LiveTree.PropertyRow>().Single(r => r.IsEffectivelyVisible && r.Label.Text == Fits).Label;
+        Assert.True(Math.Abs(properties.Bounds.Width - properties.WidthWanted) <= 0.5 && !whole.TextLayout.TextLines.Any(l => l.HasCollapsed),
+            $"At the window's least size the Properties window is {properties.Bounds.Width:0.#} px of the {properties.WidthWanted:0.#} it wants for {Fits} whole, the name "
+                + $"{(whole.TextLayout.TextLines.Any(l => l.HasCollapsed) ? "cut" : "whole")} in {whole.Bounds.Width:0.#} px, the frame's columns "
+                + string.Join(", ", dock.ColumnDefinitions.Select(c => $"{c.ActualWidth:0.##} (least {c.MinWidth:0.##})")));
+        // The open tab stands whole beside the strip's XAML Preview toggle, its name cut short where it must be, its × in sight.
+        EditorGroup group = window.EditorArea.ActiveGroup;
+        Avalonia.Controls.Border open = group.TabStrip.GetVisualDescendants().OfType<Avalonia.Controls.Border>()
+            .Single(b => b.Classes.Contains(StyleClasses.Tab) && b.Classes.Contains(StyleClasses.Active));
+        Avalonia.Controls.Button close = open.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Single(b => b.Classes.Contains(StyleClasses.TabClose));
+        Avalonia.Controls.ScrollViewer tabs = group.TabStrip.GetVisualDescendants().OfType<Avalonia.Controls.ScrollViewer>().First();
+        double tabStart = open.TranslatePoint(default, group.TabStrip)?.X ?? double.NaN;
+        double tabEnd = close.TranslatePoint(new Avalonia.Point(close.Bounds.Width, 0), group.TabStrip)?.X ?? double.NaN;
+        double toggle = group.PreviewToggle.TranslatePoint(default, group.TabStrip)?.X ?? double.NaN;
+        double sight = tabs.TranslatePoint(default, group.TabStrip)?.X ?? double.NaN;
+        Assert.True(group.PreviewToggle.IsVisible && tabStart >= sight - 0.5 && tabEnd <= toggle + 0.5,
+            $"At the window's least size the open tab runs from {tabStart:0.#} to its × at {tabEnd:0.#} px in a strip whose sight begins at {sight:0.#} px, "
+                + $"under the XAML Preview toggle at {toggle:0.#} px (shown {group.PreviewToggle.IsVisible}), its name cut or under the toggle");
+
+        // An attached property's name longer than the frame holds beside the Explorer and the editors leaves the window whole:
+        // the Properties window within it, its header and the stripe beside it, the name cut.
+        const string Attached = "ScrollViewer.HorizontalScrollBarVisibilityOfTheContent";
+        Typing.Replace(window, $"<Button Name=\"Go\" {Fits}=\"Auto\"", $"<Button Name=\"Go\" {Attached}=\"Auto\"");
+        Ui.WaitFor(() => values.Shown.Values.Any(v => v.Property == Attached), () => $"the button's {Attached} in the Properties window, not {string.Join(", ", values.Shown.Values.Select(v => v.Property))}");
+        Ui.Settle();
+        double edge = (properties.TranslatePoint(new Avalonia.Point(properties.Bounds.Width, 0), dock)?.X ?? double.PositiveInfinity) + dock.ColumnDefinitions[6].ActualWidth;
+        Avalonia.Controls.TextBlock longest = values.GetVisualDescendants().OfType<Passenger.App.LiveTree.PropertyRow>().Single(r => r.IsEffectivelyVisible && r.Label.Text == Attached).Label;
+        Assert.True(edge <= dock.Bounds.Width + 0.5 && properties.Bounds.Width < properties.WidthWanted && longest.TextLayout.TextLines.Any(l => l.HasCollapsed),
+            $"At the window's least size the Properties window ends {edge:0.#} px across a frame {dock.Bounds.Width:0.#} px wide, {properties.Bounds.Width:0.#} px of the "
+                + $"{properties.WidthWanted:0.#} it wants for {Attached} whole, the name {(longest.TextLayout.TextLines.Any(l => l.HasCollapsed) ? "cut" : "whole")}, the frame's columns "
+                + string.Join(", ", dock.ColumnDefinitions.Select(c => $"{c.ActualWidth:0.##} (least {c.MinWidth:0.##})")));
+        window.Width = width;
+        window.Height = height;
+        Typing.Replace(window, $"<Button Name=\"Go\" {Attached}=\"Auto\"", "<Button Name=\"Go\"");
+        Ui.Settle();
 
         window.ApplySettings(window.Settings with { XamlWorkspace = false });
         Ui.Settle();
-        Assert.Null(pane.PropertiesShown.Element);
-        if (window.PreviewOf(document) is not null)
-        {
-            Assert.True(window.Perform(AppActions.XamlPreview) && window.PreviewOf(document) is null, "XAML Preview stayed on");
-        }
+        Passenger.App.Xaml.XamlPreviewPane pane = window.PreviewPaneOf(document) ?? throw new InvalidOperationException("The preview the workspace opened went with the workspace");
+        Ui.PlaceAfter(editor, "<TextBlock Name=\"T");
+        Ui.WaitFor(() => values.Shown.Element == "TextBlock #Title", () => $"the title's values beside its preview with the workspace off, not {values.Shown.Element}'s");
+        window.DockHost.Close(ToolWindowIds.Properties);
+        Ui.Settle();
+        Ui.Click(pane.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Single(b => Passenger.App.ActionTips.ActionOf(b) == AppActions.ShowProperties));
+        Assert.True(window.DockHost.IsShown(ToolWindowIds.Properties) && window.PropertiesWindow.Shown == values && values.Shown.Element == "TextBlock #Title",
+            $"The preview's Properties button showed {(window.DockHost.IsShown(ToolWindowIds.Properties) ? window.PropertiesWindow.Said ?? values.Shown.Element : "no window")}, not the title's values");
+        Assert.True(window.Perform(AppActions.XamlPreview) && window.PreviewOf(document) is null, "XAML Preview stayed on");
+        Ui.Settle();
+        Assert.True(values.Shown.Element is null && window.PropertiesWindow.Shown is null, "The Properties window still shows an element's values with neither the XAML workspace nor its preview on");
         window.Close();
     }
 
@@ -1983,8 +2195,8 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
             TimeSpan.FromSeconds(60));
         Size design = preview.FrameSize;
         Assert.True(pane.Sizes.IsVisible, "The preview of a window offers no sizes beside its design's");
-        Assert.Equal([Passenger.App.Xaml.XamlPreviewPane.DesignSize, "Phone (412 × 915)", "Phone, turned (915 × 412)", "Tablet (800 × 1280)", "Tablet, turned (1280 × 800)"],
-            pane.Sizes.Items.Cast<string>());
+        Assert.Equal([Passenger.App.Xaml.XamlPreviewPane.DesignSize.English, "Phone (412 × 915)", "Phone, turned (915 × 412)", "Tablet (800 × 1280)", "Tablet, turned (1280 × 800)"],
+            SettingsTests.Choices(pane.Sizes).OfType<string>());
         foreach (int chosen in (int[])[1, 3, 0])
         {
             pane.Sizes.SelectedIndex = chosen;
@@ -2106,7 +2318,7 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
         Ui.Click(group.PreviewToggle);
         Ui.Settle();
         Passenger.App.Xaml.XamlPreview preview = window.PreviewOf(document) ?? throw new InvalidOperationException("The tab strip's toggle showed no preview beside the file");
-        Assert.StartsWith("Build Eleven to preview its XAML", preview.Status, StringComparison.Ordinal);
+        Assert.StartsWith("Build Eleven to preview its XAML", preview.Status.English, StringComparison.Ordinal);
         Ui.Run(window, AppActions.Build);
         Ui.Settle();
         Ui.WaitFor(() => preview.Frame is not null, () => $"the Avalonia 11 previewer's first frame (the pane says: {preview.Status})", TimeSpan.FromSeconds(60));
@@ -2262,9 +2474,9 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
             {
                 Ui.Click(group.PreviewToggle);
                 Passenger.App.Xaml.XamlPreview preview = window.PreviewOf(document) ?? throw new InvalidOperationException($"Round {round}: the toggle showed no preview");
-                Ui.WaitFor(() => preview.Status.StartsWith("The previewer ended ", StringComparison.Ordinal),
+                Ui.WaitFor(() => preview.Status.English.StartsWith("The previewer ended ", StringComparison.Ordinal),
                     () => $"round {round}'s previewer to end, the pane saying so, not '{preview.Status}'", TimeSpan.FromSeconds(60));
-                Assert.Equal("The previewer ended with exit code 3: the previewer's last words", preview.Status);
+                Assert.Equal("The previewer ended with exit code 3: the previewer's last words", preview.Status.English);
                 Ui.Click(group.PreviewToggle);
                 Ui.Settle();
             }
@@ -2314,13 +2526,13 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
             int killed = Assert.Single(Previewers());
 
             OwnProcess.Of(killed).Kill(alone: true);
-            Ui.WaitFor(() => preview.Status.StartsWith("The previewer ended", StringComparison.Ordinal), () => $"the pane saying the previewer ended, not '{preview.Status}'");
+            Ui.WaitFor(() => preview.Status.English.StartsWith("The previewer ended", StringComparison.Ordinal), () => $"the pane saying the previewer ended, not '{preview.Status}'");
             // Process.Kill ends it with TerminateProcess's -1 on Windows, and with SIGKILL on macOS and Linux.
             string exit = OperatingSystem.IsWindows() ? "exit code -1 (0xFFFFFFFF)" : "exit code 137 (SIGKILL)";
             string ended = $"The previewer ended with {exit}: ";
-            Assert.True(preview.Status.StartsWith(ended, StringComparison.Ordinal), $"The pane said '{preview.Status}', not how the previewer ended ('{ended}')");
+            Assert.True(preview.Status.English.StartsWith(ended, StringComparison.Ordinal), $"The pane said '{preview.Status}', not how the previewer ended ('{ended}')");
             Assert.False(preview.Running, "The preview kept the previewer that ended as its own");
-            string last = preview.Status[ended.Length..];
+            string last = preview.Status.English[ended.Length..];
             IdeErrors.Flush();
             string log = Ui.Shared(IdeErrors.LogPath);
             string? line = log.Split('\n').LastOrDefault(l => l.Contains($"The Avalonia previewer of MainWindow.axaml ended with {exit}: ", StringComparison.Ordinal));
@@ -2336,7 +2548,7 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
             window.KeyTextInput(" Background=\"#E2A33F\"");
             Ui.WaitFor(() => Previewers().Length == 2, () => $"a new previewer started by the edit after the last ended (the pane says: {preview.Status})", TimeSpan.FromSeconds(30));
             Ui.WaitFor(() => Below() == orange, () => $"the new previewer drawing the panel's new background (the pane says: {preview.Status})", TimeSpan.FromSeconds(60));
-            Assert.True(preview.Running && preview.Status == "Live", $"The new previewer is not live: the pane says '{preview.Status}'");
+            Assert.True(preview.Running && preview.Status.English == "Live", $"The new previewer is not live: the pane says '{preview.Status}'");
         }
         finally
         {
@@ -2363,7 +2575,7 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
 
         Ui.Run(window, AppActions.Build);
         Ui.Settle();
-        string uncompiled = Refusals.XamlUncompiled(["Gallery"]);
+        string uncompiled = Refusals.XamlUncompiled(["Gallery"]).Shown;
         Assert.True(window.Status == uncompiled, $"The build after it, nothing changed, said '{window.Status}', not that the app's XAML was never compiled");
         Passenger.App.ToolWindows.OutputView console = window.BottomPanel.Build;
         Assert.True(console.Offered == uncompiled && console.OfferLink == "Rebuild Solution",
@@ -2371,7 +2583,11 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
 
         Assert.True(window.Perform(AppActions.XamlPreview), $"XAML Preview could not run: {window.Status}");
         Passenger.App.Xaml.XamlPreview preview = window.PreviewOf(document) ?? throw new InvalidOperationException("XAML Preview showed no preview beside the file");
-        Ui.WaitFor(() => preview.Status == uncompiled, () => $"the preview saying its build's XAML was never compiled, not '{preview.Status}'", TimeSpan.FromSeconds(60));
+        Ui.WaitFor(() => preview.Status.Shown == uncompiled, () => $"the preview saying its build's XAML was never compiled, not '{preview.Status}'", TimeSpan.FromSeconds(60));
+        // Said once, in the drawing's place, the header saying nothing until there is a drawing.
+        Passenger.App.Xaml.XamlPreviewPane shownPane = window.PreviewPaneOf(document)!;
+        int said = shownPane.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>().Count(t => t.IsEffectivelyVisible && t.Text == uncompiled);
+        Assert.True(said == 1 && shownPane.HeaderSaid is null, $"The preview says why it draws nothing {said} times, its header saying '{shownPane.HeaderSaid}'");
         Avalonia.Controls.Button rebuild = window.PreviewPaneOf(document)!.GetVisualDescendants().OfType<Avalonia.Controls.Button>()
             .SingleOrDefault(b => b.IsEffectivelyVisible && b.Content as string == "Rebuild Solution")
             ?? throw new InvalidOperationException($"The preview offers no Rebuild Solution under '{preview.Status}' (it offers {preview.Offers ?? "nothing"})");
@@ -2380,6 +2596,7 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
         Ui.Click(rebuild);
         Ui.WaitFor(() => preview.Frame is not null && preview.Error is null, () => $"the preview drawing the rebuilt app, not '{preview.Status}' {preview.Error} (the status bar: {window.Status})",
             TimeSpan.FromMinutes(2));
+        Ui.WaitFor(() => shownPane.HeaderSaid == preview.Status.Shown, () => $"the header over the drawing saying '{preview.Status}', not '{shownPane.HeaderSaid}'");
         Assert.True(window.Status?.StartsWith("Rebuild succeeded", StringComparison.Ordinal) == true, $"The rebuild the preview offered said '{window.Status}'");
         Assert.Null(console.Offered);
         // XAML Preview is kept on for the next window, which the class's other tests open with it off.
@@ -2436,7 +2653,7 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
             window.KeyTextInput(" ");
             Ui.Settle();
             Assert.True(standIn.Loads == 2, $"The edit was sent as load {standIn.Loads}, not the second");
-            Assert.True(Math.Abs(preview.FrameSize.Width - StandInPreviewer.WidthOf(2)) < 0.5 && preview.Status == "Live",
+            Assert.True(Math.Abs(preview.FrameSize.Width - StandInPreviewer.WidthOf(2)) < 0.5 && preview.Status.English == "Live",
                 $"The window settled on a frame {preview.FrameSize.Width} wide ('{preview.Status}'), the replaced window's, not the {StandInPreviewer.WidthOf(2)} of the edit's own: "
                 + "a screenshot or a test taken then shows the text before the edit");
         }
@@ -2630,7 +2847,7 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
 
             Assert.Null(window.OpenFile(app.PathOf("One.axaml")));
             Ui.Settle();
-            Assert.True(Started().Length == 3 && Preview(one).Running && Preview(one).Status == "Live",
+            Assert.True(Started().Length == 3 && Preview(one).Running && Preview(one).Status.English == "Live",
                 $"One, hidden last, was shown again with {Plural.Of(Started().Length - 3, "new previewer")}, its pane saying '{Preview(one).Status}'");
 
             Ui.Run(window, AppActions.Build);
@@ -2647,7 +2864,7 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
             Ui.Settle();
             Assert.True(Started().Length == before + 1,
                 $"A build started {Plural.Of(Started().Length - before, "previewer")} again, where only the shown view's should start again, the status bar saying '{window.Status}'");
-            Assert.True(Preview(one).Running && Preview(one).Status == "Live", $"One's new previewer is not live: the pane says '{Preview(one).Status}'");
+            Assert.True(Preview(one).Running && Preview(one).Status.English == "Live", $"One's new previewer is not live: the pane says '{Preview(one).Status}'");
             Assert.True(!Preview(two).Running, "The build left the hidden view's previewer running on the build before it");
             Ui.WaitFor(() => Ended(Started()[1]), "One's previewer of the build before to end with the build");
             Ui.WaitFor(() => Ended(Started()[2]), "Two's previewer to end with the build, its view hidden");
@@ -2680,7 +2897,7 @@ public sealed class XamlTests : IClassFixture<XamlTests.Gallery>
         {
             Ui.Settle();
             Passenger.App.Xaml.XamlPreview preview = Preview(document);
-            Ui.WaitFor(() => preview.Frame is not null && preview.Status == "Live", () => $"{what}'s preview drawn (the pane says: {preview.Status})", TimeSpan.FromSeconds(60));
+            Ui.WaitFor(() => preview.Frame is not null && preview.Status.English == "Live", () => $"{what}'s preview drawn (the pane says: {preview.Status})", TimeSpan.FromSeconds(60));
         }
 
         // A previewer Passenger started that has since ended.

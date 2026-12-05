@@ -10,8 +10,9 @@ namespace Passenger.App.Workspace;
 /// changes may lose some unsaid (macOS's watcher drops the word that it did), so what is in each kept folder is recorded
 /// as it was handed over, and after a burst the folders it touched or whose entries changed are listed again against the
 /// record; changes lost past finding have the folder walked again, and what the record held that the walk no longer finds
-/// is handed over as gone. Which folders are kept, which of their entries recorded, what a change is taken for and where
-/// a batch goes are the watcher's own.</summary>
+/// is handed over as gone. A file macOS's watcher says made again as it is written soon after it was made is handed over
+/// as written. Which folders are kept, which of their entries recorded, what a change is taken for and where a batch goes
+/// are the watcher's own.</summary>
 public abstract class WatchedTree : IDisposable
 {
     private static readonly TimeSpan Gather = TimeSpan.FromMilliseconds(150);
@@ -28,6 +29,10 @@ public abstract class WatchedTree : IDisposable
 
     /// <summary>The most entries the record keeps, and a burst's listing reads; past it, changes at risk are taken for lost.</summary>
     private const int RecordLimit = 200_000;
+
+    /// <summary>How long after a file was handed over as come macOS's watcher may still say each change of it made: until
+    /// fseventsd next flushes its history, tens of seconds apart, later while the watcher is behind (<see cref="WatchLag"/>).</summary>
+    private static readonly TimeSpan MadeFlagKept = TimeSpan.FromMinutes(2);
 
     private readonly FolderWatching watching;
 
@@ -49,6 +54,18 @@ public abstract class WatchedTree : IDisposable
 
     /// <summary>The paths come or gone in the batch gathering, which the record follows once it is handed over.</summary>
     private readonly HashSet<string> cameOrWent = new(StringComparer.Ordinal);
+
+    /// <summary>On macOS, each of <see cref="cameOrWent"/> the watcher takes in: what it was taken as, and whether the system
+    /// said it made and nothing else of it (<see cref="WrittenThoughMade"/>).</summary>
+    private readonly Dictionary<string, (Notice Notice, bool MadeAlone)> coming = new(StringComparer.Ordinal);
+
+    /// <summary>On macOS, the files handed over as come in the last <see cref="MadeFlagKept"/>, each by when, a timestamp of
+    /// <see cref="Stopwatch.GetTimestamp"/>'s: read and changed only by the work that keeps the record.</summary>
+    private readonly Dictionary<string, long> handedCome = new(StringComparer.Ordinal);
+
+    /// <summary>When the watcher began, on the wall clock, as a file's making is set against it: the system's word that a file
+    /// made before then was made is one it kept from before.</summary>
+    private DateTime began;
 
     /// <summary>The paths found changed by listing a folder again in the last moments, each with its last write then (none
     /// for one gone), so its own change heard late is not handed over twice.</summary>
@@ -139,6 +156,10 @@ public abstract class WatchedTree : IDisposable
     /// cref="Begin"/>'s walk's), a moment old elsewhere.</summary>
     public (int Folders, int Entries) RecordSize => (record.Count, Volatile.Read(ref recorded));
 
+    /// <summary>The names the record keeps of each folder, for a test to measure what they hold: as they are in the work
+    /// that keeps the record, a moment old elsewhere.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> RecordedNames => [.. record.Values.Select(listed => listed.Names)];
+
     /// <summary>Whether the watcher handed over, from its first walk, whatever was written since before it watched, so a burst
     /// begun before its record was made, or made again, is listed against the record rather than taken for lost.</summary>
     protected virtual bool FoundFromStart => false;
@@ -206,6 +227,7 @@ public abstract class WatchedTree : IDisposable
 
     /// <summary>The system's watch of <paramref name="at"/> failing with <paramref name="error"/>, as the system fails it
     /// (its watches used up, too many changes at once, its folder gone), heard however deaf: for a test.</summary>
+    [VerbatimWords("a call made wrongly, which only a bug reaches and a bug report reads")]
     public void Fail(string at, Exception error)
     {
         Watch? failed;
@@ -298,6 +320,7 @@ public abstract class WatchedTree : IDisposable
     /// listings.</summary>
     protected void Begin(DateTime? since = null, Action<List<string>>? walked = null, Task? after = null)
     {
+        began = DateTime.UtcNow;
         Start(Top, recursive: !eachFolder);
         FollowWalk(() =>
         {
@@ -342,9 +365,9 @@ public abstract class WatchedTree : IDisposable
     /// <summary>Whether a folder, the top or one under it, is watched and recorded, and walked into.</summary>
     protected abstract bool Kept(string path);
 
-    /// <summary>Whether a kept folder's entry is recorded, and so found come, gone or written by a listing: every one,
-    /// unless the watcher wants fewer.</summary>
-    protected virtual bool Records(string at, string name, bool folder) => true;
+    /// <summary>Whether a kept folder's entry, by its folder, name and path, is recorded, and so found come, gone or written
+    /// by a listing: every one, unless the watcher wants fewer.</summary>
+    protected virtual bool Records(string at, string name, string path, bool folder) => true;
 
     /// <summary>Whether a folder's entry, by its name, may be one <see cref="Records"/> keeps, asked before a walk makes a
     /// string of it: an entry it says no to is passed over as if not there (a build's output no registration can match).</summary>
@@ -355,6 +378,12 @@ public abstract class WatchedTree : IDisposable
 
     /// <summary>Takes in a change <see cref="Noticed"/> said it takes, under the gate.</summary>
     protected abstract void Take(string path, bool created, Notice notice);
+
+    /// <summary>A file the batch took in as made that was written (<see cref="WrittenThoughMade"/>), by what it was taken as,
+    /// under the gate before the batch is gathered: the watcher hands it over as written, not come.</summary>
+    protected virtual void TakeAsWritten(Notice made)
+    {
+    }
 
     /// <summary>The batch gathered, let go of under the gate so the next change gathers another, with whether changes were
     /// lost, or the system said it overflowed, since the last batch; null when it has nothing to hand over.</summary>
@@ -379,15 +408,17 @@ public abstract class WatchedTree : IDisposable
 
     /// <summary>Lets go of the batch gathered and hands it over, as the work that keeps the record, after what it asked for
     /// before: a folder come or gone in it brings in each file in it (<see cref="Spread"/>), what came or went is looked at
-    /// on disk off the gate, and the record takes each as it was then (<see cref="Keep"/>), before anything the batch goes
-    /// to looks.</summary>
+    /// on disk off the gate, a file said made that was written handed over as written (<see cref="WrittenThoughMade"/>), and
+    /// the record takes each as it was then (<see cref="Keep"/>), before anything the batch goes to looks.</summary>
     private void HandOver()
     {
         List<string> named;
+        List<string> madeAlone;
         Action? then;
         lock (gate)
         {
             named = disposed ? [] : [.. cameOrWent];
+            madeAlone = disposed || lost ? [] : [.. coming.Where(c => c.Value.MadeAlone).Select(c => c.Key)];
             then = meanwhile;
             meanwhile = null;
         }
@@ -397,26 +428,41 @@ public abstract class WatchedTree : IDisposable
         {
             seen[path] = Seen.Now(path);
         }
+        // Read before the batch changes the record.
+        List<string> written = WrittenThoughMade(madeAlone, seen);
         Spread(seen);
         FolderChanges? changes;
         List<string> comeOrGone;
+        List<string> taken;
         bool watching;
         bool again;
         lock (gate)
         {
+            foreach (string path in written)
+            {
+                // One said gone or moved in since came after all.
+                if (!lost && coming.TryGetValue(path, out (Notice Notice, bool MadeAlone) made) && made.MadeAlone)
+                {
+                    cameOrWent.Remove(path);
+                    TakeAsWritten(made.Notice);
+                }
+            }
             changes = Gathered(lost, overflowed);
             again = unlooked && !disposed;
             lost = overflowed = false;
             pending = again;
             watching = !disposed;
             comeOrGone = watching ? [.. cameOrWent] : [];
+            taken = [.. comeOrGone.Where(coming.ContainsKey)];
             cameOrWent.Clear();
+            coming.Clear();
         }
         foreach (string path in comeOrGone.Where(path => !seen.ContainsKey(path)))
         {
             seen[path] = Seen.Now(path);
         }
         Keep([.. comeOrGone.Select(path => seen[path])]);
+        KeepHandedCome(taken, seen);
         if (changes is not null && watching)
         {
             Hand(changes);
@@ -499,6 +545,67 @@ public abstract class WatchedTree : IDisposable
         public static Seen Now(string path) => Directory.Exists(path) ? new(path, Folder: true, There: true) : new(path, Folder: false, There: File.Exists(path));
     }
 
+    /// <summary>The files of a batch the system said made, and nothing else of, that were written rather than made: macOS's
+    /// watcher keeps a file's made flag on each change of it until fseventsd next flushes its history, tens of seconds on,
+    /// so a file written soon after it was made is said made again. Such a file is one the record held, standing as a file,
+    /// made before the watcher began or handed over as come in the last moments (<see cref="MadeFlagKept"/>); read before
+    /// the batch changes the record.</summary>
+    private List<string> WrittenThoughMade(List<string> made, Dictionary<string, Seen> seen)
+    {
+        List<string> written = [];
+        if (made.Count == 0 || recordedAt is null)
+        {
+            return written;
+        }
+        long now = Stopwatch.GetTimestamp();
+        foreach (string path in made)
+        {
+            if (seen.GetValueOrDefault(path) is not { There: true, Folder: false } || record.ContainsKey(path)
+                || Path.GetDirectoryName(path) is not { } parent || record.GetValueOrDefault(parent)?.Contains(Path.GetFileName(path)) != true)
+            {
+                continue;
+            }
+            bool handed = handedCome.TryGetValue(path, out long at) && Stopwatch.GetElapsedTime(at, now) < MadeFlagKept;
+            if (handed || MadeBefore(path))
+            {
+                written.Add(path);
+            }
+        }
+        return written;
+    }
+
+    /// <summary>Whether a file was made before the watcher began, by its making's own time.</summary>
+    private bool MadeBefore(string path)
+    {
+        FileInfo file = new(path);
+        return file.Exists && file.CreationTimeUtc < began;
+    }
+
+    /// <summary>Keeps the files a batch handed over as come, standing as files, for <see cref="MadeFlagKept"/>, and lets go of
+    /// those kept longer.</summary>
+    private void KeepHandedCome(List<string> taken, Dictionary<string, Seen> seen)
+    {
+        if (handedCome.Count == 0 && taken.Count == 0)
+        {
+            return;
+        }
+        long now = Stopwatch.GetTimestamp();
+        foreach ((string path, long at) in handedCome)
+        {
+            if (Stopwatch.GetElapsedTime(at, now) >= MadeFlagKept)
+            {
+                handedCome.Remove(path);
+            }
+        }
+        foreach (string path in taken)
+        {
+            if (seen[path] is { There: true, Folder: false })
+            {
+                handedCome[path] = now;
+            }
+        }
+    }
+
     /// <summary>Starts watching a folder, or the whole tree under it; false when it is gone or cannot be watched.</summary>
     private bool Start(string path, bool recursive)
     {
@@ -574,6 +681,7 @@ public abstract class WatchedTree : IDisposable
 
     /// <summary>Reads a folder, or the whole tree under it, through a shared watcher (<see cref="SharedWatch"/>), its word
     /// that it dropped changes taken as too many at once, its folder moved or deleted as gone, and its failure as a watch's.</summary>
+    [VerbatimWords("the system's word about a folder's watch, which the watcher acts on and the log names")]
     private bool StartShared(Watch watch, bool recursive)
     {
         if (!Directory.Exists(watch.Path))
@@ -613,6 +721,7 @@ public abstract class WatchedTree : IDisposable
         return watching;
     }
 
+    [VerbatimWords("the system's word about a folder's watch, which the watcher acts on and the log names")]
     private void OnShared(Watch watch, FolderEvent heard)
     {
         if (IsDeaf)
@@ -671,7 +780,7 @@ public abstract class WatchedTree : IDisposable
                 WatchFrom(path, file => Found(file, created: true));
             });
         }
-        Note(path, created: true);
+        Note(path, created: true, made: made);
     }
 
     private void OnDeleted(string path)
@@ -702,6 +811,7 @@ public abstract class WatchedTree : IDisposable
 
     /// <summary>The name <see cref="UnheardVariable"/> gives, or null; a value that is more than a file's name is fatal, as a
     /// malformed flag is.</summary>
+    [VerbatimWords("a stand-in variable's value refused as Passenger starts, read in English by the developer or test run that set it")]
     private static readonly string? Unheard = Environment.GetEnvironmentVariable(UnheardVariable) switch
     {
         null or "" => null,
@@ -880,7 +990,7 @@ public abstract class WatchedTree : IDisposable
         foreach ((string at, Listed listed) in before ?? [])
         {
             record.TryGetValue(at, out Listed? now);
-            foreach (string name in listed.Names.Where(n => now?.Names.Contains(n) != true))
+            foreach (string name in listed.Names.Where(n => now?.Contains(n) != true))
             {
                 string path = Path.Join(at, name);
                 if (!File.Exists(path) && !Directory.Exists(path))
@@ -910,10 +1020,12 @@ public abstract class WatchedTree : IDisposable
             {
                 continue;
             }
-            Keep(at, entries.Stamp, Recorded(at, entries.Entries));
-            foreach (Entry entry in entries.Entries)
+            string[] paths = Paths(at, entries.Entries);
+            Keep(at, entries.Stamp, Recorded(at, entries.Entries, paths));
+            for (int i = 0; i < paths.Length; i++)
             {
-                string path = Path.Join(at, entry.Name);
+                Entry entry = entries.Entries[i];
+                string path = paths[i];
                 // A linked folder is not followed, since it can loop.
                 if (entry.Folder && !entry.Link && Kept(path))
                 {
@@ -944,7 +1056,7 @@ public abstract class WatchedTree : IDisposable
         DateTime stamp = Directory.GetLastWriteTimeUtc(at);
         try
         {
-            FileSystemEnumerable<Entry> entries = new(at, (ref FileSystemEntry entry) => new Entry(entry.FileName.ToString(), entry.IsDirectory,
+            FileSystemEnumerable<Entry> entries = new(at, (ref FileSystemEntry entry) => new Entry(SharedNames.Of(entry.FileName), entry.IsDirectory,
                 entry.IsDirectory && FileLinks.Is(ref entry), written && !entry.IsDirectory ? entry.LastWriteTimeUtc.UtcDateTime : default,
                 since is null || Passes(entry.FileName, entry.IsDirectory)), Everything)
             {
@@ -959,8 +1071,30 @@ public abstract class WatchedTree : IDisposable
         }
     }
 
-    /// <summary>The entries of a folder's listing the record keeps.</summary>
-    private List<Entry> Recorded(string at, List<Entry> entries) => [.. entries.Where(entry => entry.Passed && Records(at, entry.Name, entry.Folder))];
+    /// <summary>The entries of a folder's listing the record keeps, by their paths (<see cref="Paths"/>).</summary>
+    private List<Entry> Recorded(string at, List<Entry> entries, string[] paths)
+    {
+        List<Entry> recorded = new(entries.Count);
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (entries[i].Passed && Records(at, entries[i].Name, paths[i], entries[i].Folder))
+            {
+                recorded.Add(entries[i]);
+            }
+        }
+        return recorded;
+    }
+
+    /// <summary>Each entry's path in a folder's listing, made once for all that asks of it.</summary>
+    private static string[] Paths(string at, List<Entry> entries)
+    {
+        string[] paths = new string[entries.Count];
+        for (int i = 0; i < paths.Length; i++)
+        {
+            paths[i] = Path.Join(at, entries[i].Name);
+        }
+        return paths;
+    }
 
     private static readonly EnumerationOptions Everything = new() { AttributesToSkip = 0, IgnoreInaccessible = false, RecurseSubdirectories = false };
 
@@ -968,8 +1102,36 @@ public abstract class WatchedTree : IDisposable
     /// it is one the watcher may record (<see cref="Passes"/>), not listed for its time alone.</summary>
     private readonly record struct Entry(string Name, bool Folder, bool Link, DateTime Written, bool Passed);
 
-    /// <summary>A folder as the record last had it.</summary>
-    private sealed record Listed(HashSet<string> Names, DateTime Stamp);
+    /// <summary>A folder as the record last had it: its stamp, and its entries' names in ordinal order, each the string every
+    /// listing of that name shares (<see cref="SharedNames"/>), as a build's output repeats its files' names in each
+    /// project's folder.</summary>
+    private sealed class Listed(string[] names, DateTime stamp)
+    {
+        public string[] Names { get; private set; } = names;
+
+        public DateTime Stamp { get; } = stamp;
+
+        public int Count => Names.Length;
+
+        public static Listed Of(IEnumerable<string> names, DateTime stamp)
+        {
+            string[] sorted = [.. names];
+            Array.Sort(sorted, StringComparer.Ordinal);
+            return new(sorted, stamp);
+        }
+
+        public bool Contains(string name) => Array.BinarySearch(Names, name, StringComparer.Ordinal) >= 0;
+
+        /// <summary>Takes in names come and lets go of names gone, in one array made anew: how many more it holds.</summary>
+        public int Change(List<string> came, List<string> went)
+        {
+            string[] now = [.. Names.Except(went, StringComparer.Ordinal).Union(came, StringComparer.Ordinal)];
+            Array.Sort(now, StringComparer.Ordinal);
+            int more = now.Length - Names.Length;
+            Names = now;
+            return more;
+        }
+    }
 
     /// <summary>Records a folder as listed, unless the record is past its limit.</summary>
     private void Keep(string at, DateTime stamp, List<Entry> entries)
@@ -978,15 +1140,15 @@ public abstract class WatchedTree : IDisposable
         {
             return;
         }
-        recorded += entries.Count - (record.TryGetValue(at, out Listed? was) ? was.Names.Count : 0);
-        record[at] = new(new HashSet<string>(entries.Select(e => e.Name), StringComparer.Ordinal), stamp);
+        recorded += entries.Count - (record.TryGetValue(at, out Listed? was) ? was.Count : 0);
+        record[at] = Listed.Of(entries.Select(e => e.Name), stamp);
     }
 
     /// <summary>Keeps the record of what a batch handed over came or went: each name in or out of its folder's record as it
     /// was when handed, so a change since, which what it was handed to may not have seen, still differs from the record
     /// and is found if it goes unheard; a folder come recorded with what is in it, what the batch did not hand found, and
     /// one gone let go of with every folder recorded under it. The folders' stamps stay as they were, so a change lost
-    /// beside these still shows.</summary>
+    /// beside these still shows. Each folder's names change once for the batch, however many of them it changed.</summary>
     private void Keep(List<Seen> batch)
     {
         if (recordedAt is null)
@@ -994,6 +1156,7 @@ public abstract class WatchedTree : IDisposable
             return;
         }
         HashSet<string> handedOver = new(batch.Select(seen => seen.Path), StringComparer.Ordinal);
+        Dictionary<string, (Listed Listed, List<string> Came, List<string> Went)> changed = new(StringComparer.Ordinal);
         // A folder before what is in it, so its files are kept as handed once it is recorded.
         foreach (Seen seen in batch.OrderBy(seen => seen.Path.Length))
         {
@@ -1001,10 +1164,14 @@ public abstract class WatchedTree : IDisposable
             {
                 continue;
             }
-            string name = Path.GetFileName(seen.Path);
-            if (seen.There && Records(parent, name, seen.Folder))
+            string name = SharedNames.Of(Path.GetFileName(seen.Path.AsSpan()));
+            if (!changed.TryGetValue(parent, out (Listed Listed, List<string> Came, List<string> Went) changes) || !ReferenceEquals(changes.Listed, listed))
             {
-                recorded += listed.Names.Add(name) ? 1 : 0;
+                changed[parent] = changes = (listed, [], []);
+            }
+            if (seen.There && Records(parent, name, seen.Path, seen.Folder))
+            {
+                changes.Came.Add(name);
                 if (seen.Folder && !record.ContainsKey(seen.Path) && Kept(seen.Path))
                 {
                     WatchFrom(seen.Path, file =>
@@ -1018,8 +1185,16 @@ public abstract class WatchedTree : IDisposable
             }
             else if (!seen.There)
             {
-                recorded -= listed.Names.Remove(name) ? 1 : 0;
+                changes.Went.Add(name);
                 Forget(seen.Path);
+            }
+        }
+        foreach ((string at, (Listed listed, List<string> came, List<string> went)) in changed)
+        {
+            // A folder let go of since its names changed keeps none of them.
+            if (record.TryGetValue(at, out Listed? now) && ReferenceEquals(now, listed))
+            {
+                recorded += listed.Change(came, went);
             }
         }
     }
@@ -1038,7 +1213,7 @@ public abstract class WatchedTree : IDisposable
             {
                 gone?.Invoke(Path.Join(under, name));
             }
-            recorded -= record[under].Names.Count;
+            recorded -= record[under].Count;
             record.Remove(under);
         }
     }
@@ -1237,7 +1412,7 @@ public abstract class WatchedTree : IDisposable
             {
                 return null;
             }
-            List<Entry> entries = Recorded(at, now.Entries);
+            List<Entry> entries = Recorded(at, now.Entries, Paths(at, now.Entries));
             HashSet<string> names = new(entries.Select(e => e.Name), StringComparer.Ordinal);
             foreach (string name in was.Names.Where(n => !names.Contains(n)))
             {
@@ -1249,7 +1424,7 @@ public abstract class WatchedTree : IDisposable
             foreach (Entry entry in entries)
             {
                 string path = Path.Join(at, entry.Name);
-                if (!was.Names.Contains(entry.Name) || entry.Folder && !entry.Link && Kept(path) && !record.ContainsKey(path))
+                if (!was.Contains(entry.Name) || entry.Folder && !entry.Link && Kept(path) && !record.ContainsKey(path))
                 {
                     // Come, or a folder now where a file was: what is in it comes with it.
                     Find(path, created: true);
@@ -1363,8 +1538,9 @@ public abstract class WatchedTree : IDisposable
     }
 
     /// <summary>Takes in what the system saw at a path, as the watcher takes it (<see cref="Noticed"/>). One not
-    /// <paramref name="heard"/> was found by listing a folder again, and counts toward no burst.</summary>
-    protected void Note(string path, bool created, bool heard = true)
+    /// <paramref name="heard"/> was found by listing a folder again, and counts toward no burst; one the system said
+    /// <paramref name="made"/> may have been written (<see cref="WrittenThoughMade"/>).</summary>
+    protected void Note(string path, bool created, bool heard = true, bool made = false)
     {
         Notice notice = Noticed(path, created);
         if (!notice.Takes && !notice.Counts)
@@ -1408,7 +1584,12 @@ public abstract class WatchedTree : IDisposable
                 }
                 if (created)
                 {
-                    cameOrWent.Add(notice.Named ?? path);
+                    string key = notice.Named ?? path;
+                    cameOrWent.Add(key);
+                    if (FolderWatching.ReadsMacEvents && notice.Takes && notice.Canonical is not null)
+                    {
+                        coming[key] = (notice, made && (!coming.TryGetValue(key, out (Notice Notice, bool MadeAlone) was) || was.MadeAlone));
+                    }
                 }
             }
             if (pending)

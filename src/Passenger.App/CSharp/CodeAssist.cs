@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -6,6 +7,7 @@ using Passenger.App.MSBuild;
 using Passenger.App.Web;
 using Passenger.App.Workspace;
 using Passenger.App.Xaml;
+using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Lsp;
 using Passenger.Text;
@@ -18,7 +20,7 @@ namespace Passenger.App.CSharp;
 /// <summary>A fix Passenger offers itself at a place in a file, beside the language server's (a running app's failed binding's
 /// nearest member, a compose file's undefined name): what Show Context Actions lists, a quieter detail, and the text it puts
 /// in place of a range.</summary>
-public sealed record EditorFix(string Title, string Detail, TextRange Range, string Text)
+public sealed record EditorFix(Words Title, Words Detail, TextRange Range, string Text)
 {
     /// <summary>The fix worked out again on the file's text as it stands when it is chosen, null when that text no longer
     /// has what it fixes; none for a fix made as it was offered.</summary>
@@ -50,11 +52,23 @@ public sealed record EditorFix(string Title, string Detail, TextRange Range, str
 
 /// <summary>What a fix asks before it is made: the question, whether the answer is a secret, and the fix made from the
 /// answer, given an agent's call's patience, saying what it came to (never the answer).</summary>
-public sealed record ValueAsked(string Question, bool Secret, Func<string, Patience?, Task<RefactorOutcome>> Make);
+public sealed record ValueAsked(Words Question, bool Secret, Func<string, Patience?, Task<RefactorOutcome>> Make)
+{
+    /// <summary>The fix made from an answer, a secret's known as one from then on, so wherever a program or a log says it
+    /// again it is masked (<see cref="Containers.ContainerSecrets.Mark"/>).</summary>
+    public Task<RefactorOutcome> MadeFrom(string answer, Patience? patience)
+    {
+        if (Secret)
+        {
+            Containers.ContainerSecrets.Mark(answer);
+        }
+        return Make(answer, patience);
+    }
+}
 
 /// <summary>What a fix asks the person to agree to before it is made: the question as the files then stand (null once it
 /// no longer fits), the button that agrees, and the fix made, given an agent's call's patience, saying what it came to.</summary>
-public sealed record FixConfirmed(Func<Task<string?>> Question, string Yes, Func<Patience?, Task<RefactorOutcome>> Make);
+public sealed record FixConfirmed(Func<Task<Words?>> Question, Words Yes, Func<Patience?, Task<RefactorOutcome>> Make);
 
 /// <summary>What the language services add to the editor as you work, for the window to wire once: completion as you type
 /// (<see cref="CodeCompletion"/>), a card when the pointer rests (<see cref="QuickInfo"/>), signature help after an opening
@@ -82,16 +96,17 @@ public sealed class CodeAssist
         completion = new CodeCompletion(context, popups);
         navigation = new CodeNavigation(context, popups, quickInfo);
         actions = new CodeActions(context, popups, navigation);
-        XamlAssist xaml = new(context, popups, completion, actions);
+        XamlAssist xaml = new(context, popups, completion, parameterInfo, actions);
         CSharpAssist csharp = new(context, popups, completion, parameterInfo, navigation, actions, xaml);
         GDScriptAssist gdscript = new(context, completion, parameterInfo, navigation, actions);
         parameterInfo.Own = gdscript;
+        parameterInfo.Served = xaml;
         context.Languages = new LanguageAssists(new LinkAssist(context), new HttpAssist(context, navigation), new EditorConfigAssist(context, completion, navigation),
             new GitAttributesAssist(context, completion), new GitIgnoreAssist(context, completion), new MSBuildAssist(context, popups, completion), xaml,
             new ComposeAssist(context, popups, completion, navigation, actions), new SettingsAssist(context, completion, navigation),
-            new CssClassAssist(context, completion, navigation), gdscript, new WebAssist(context, popups, completion, parameterInfo, actions),
+            new CssClassAssist(context, completion, navigation), gdscript, new AppHostAssist(context, popups, completion, navigation, actions), new WebAssist(context, popups, completion, parameterInfo, actions),
             new GodotShaderAssist(context, completion, navigation, csharp), new GodotAssist(context, popups, completion, navigation, actions, csharp),
-            new GherkinAssist(context, popups, completion, navigation, actions), csharp);
+            new GherkinAssist(context, popups, completion, navigation, actions), new SqlAssist(context, completion), csharp);
         // Every editor a split makes is wired the same; what it asks is answered for the active one, which it is.
         editors.ForEachEditor(editor =>
         {
@@ -103,6 +118,11 @@ public sealed class CodeAssist
                     if (e.Annotation is { } annotation)
                     {
                         quickInfo.ShowAnnotation(annotation, e.Point);
+                        return;
+                    }
+                    if (e.Above is { } above)
+                    {
+                        quickInfo.ShowAbove(above, e.Point);
                         return;
                     }
                     IdeErrors.Observe(e.Hint is { } hint ? quickInfo.ShowHint(hint, e.Point) : quickInfo.Show(e.Offset, e.Point));
@@ -117,7 +137,7 @@ public sealed class CodeAssist
             };
             editor.HoverEnded += (_, _) => quickInfo.PointerLeft();
             editor.ClickReach = (action, offset, cancel) => editor == Editor && action == AppActions.GoToDeclaration ? DeclaredFromAsync(offset, cancel) : NoReach;
-            editor.FormatsTyped = typed => editor == Editor && context.Languages.CSharp.FormatsTyped(typed);
+            editor.FormatsTyped = typed => editor == Editor && context.Languages.FormatsTyped(typed);
             editor.LeftBlock += (_, closer) =>
             {
                 if (editor == Editor)
@@ -136,7 +156,7 @@ public sealed class CodeAssist
             {
                 if (editor == Editor)
                 {
-                    context.Languages.CSharp.FormatLineBreak();
+                    context.Languages.FormatLineBreak();
                 }
             };
             editor.Typed += (_, text) =>
@@ -191,6 +211,30 @@ public sealed class CodeAssist
         side.DetachedFromVisualTree += (_, _) => quickInfo.LetGo(side, layer);
     }
 
+    /// <summary>An editor of the window's own that no language server reads (Compiled Code's) answers the pointer resting on
+    /// it with the card <paramref name="words"/> fills for the offset, none where it fills nothing, placed on
+    /// <paramref name="layer"/>, over the editor's own place, as every card is (<see cref="CardAtCaret"/> by a key).</summary>
+    internal void CardsIn(CodeEditor editor, Canvas layer, Action<int, IHoverCard> words)
+    {
+        editor.Hovered += (_, e) =>
+        {
+            if (!quickInfo.InUse && e.Annotation is null && e.Hint is null)
+            {
+                quickInfo.ShowOwn(editor, layer, e.Offset, e.Point, card => words(e.Offset, card), byKey: false);
+            }
+        };
+        editor.HoverEnded += (_, _) => quickInfo.PointerLeft();
+        editor.ScrollChanged += (_, _) => quickInfo.LetGo(editor, null);
+        editor.DetachedFromVisualTree += (_, _) => quickInfo.LetGo(editor, layer);
+    }
+
+    /// <summary>The card of <see cref="CardsIn"/> for the caret of that editor, told to a screen reader: its Quick Documentation.</summary>
+    internal void CardAtCaret(CodeEditor editor, Canvas layer, Action<int, IHoverCard> words)
+    {
+        int offset = editor.Document.Snapshot.GetOffset(editor.CaretPosition);
+        quickInfo.ShowOwn(editor, layer, offset, editor.PointOf(offset), card => words(offset, card), byKey: true);
+    }
+
     /// <summary>A place to go: a file and a line and column (from zero).</summary>
     public event EventHandler<(string Path, TextPosition Position)>? Navigate
     {
@@ -206,7 +250,7 @@ public sealed class CodeAssist
     }
 
     /// <summary>Something to say in the status bar ("No usages found").</summary>
-    public event EventHandler<string>? Message
+    public event EventHandler<Words>? Message
     {
         add => context.Message += value;
         remove => context.Message -= value;
@@ -269,7 +313,7 @@ public sealed class CodeAssist
     }
 
     /// <summary>The keys that follow a link (Go to Declaration's), as a tip shows them; null with none.</summary>
-    public Func<string?> FollowKeys
+    public Func<Words?> FollowKeys
     {
         set => context.FollowKeys = value;
     }
@@ -391,6 +435,10 @@ public sealed class CodeAssist
     /// <summary>What the open list of choices is titled ("Select expression to parenthesize"); null with none open.</summary>
     public string? OfferedTitle => popups.OfferedTitle;
 
+    /// <summary>A titled list of choices at the caret (Inspect This), the one chosen handed on, or null where it was given up.</summary>
+    public void OfferAtCaret(Words title, IReadOnlyList<Choice> choices, Func<Choice?, Task> done) =>
+        popups.ShowModal(new ChoicePopup(title, choices), context.Caret, title, done);
+
     /// <summary>While the debugger is paused, the value of what the pointer rests on, which the hover card shows
     /// instead of the symbol's description; in a debugged app's .axaml file, a binding's.</summary>
     public Func<int, CancellationToken, Task<DebuggerHover?>>? DebuggerValue
@@ -408,12 +456,153 @@ public sealed class CodeAssist
         closeOwn = close;
     }
 
+    /// <summary>Scrolls the active editor so a popup of the window's own fits whole under the line starting at
+    /// <paramref name="start"/> (<see cref="PopupPlacement.RoomUnder"/>), before it is placed there.</summary>
+    public void RoomUnder(Control popup, int start) => popups.RoomUnder(popup, start);
+
     /// <summary>What closes the window's own popup placed at a line (<see cref="PlaceAtLine"/>); null with none placed since
     /// the active editor last changed.</summary>
     private Action? closeOwn;
 
     /// <summary>A value read for the card at an offset of the file shown, its row taking the keys (Quick Evaluate Expression).</summary>
     public void ShowValue(int offset, DebuggerHover value) => quickInfo.ShowValue(offset, value);
+
+    /// <summary>How many places Quick Implementations shows the code of, and how many lines of each.</summary>
+    private const int MostPeeked = 4;
+
+    private const int MostPeekedLines = 30;
+
+    /// <summary>Quick Implementations: the code of what implements the symbol at the caret, else of its declaration, each
+    /// under its file and line, in a card at the caret.</summary>
+    public Task QuickImplementationsAsync(Words title) => quickInfo.PeekAsync(title, Refusals.NothingImplements, async (card, cancel) =>
+    {
+        if (context.Editors.Active is not { } file || context.ServerOf(file)?.Lsp is not { } lsp)
+        {
+            return;
+        }
+        int offset = context.Caret;
+        IReadOnlyList<LspLocation> places = await lsp.ImplementationAsync(offset, cancel);
+        if (places.Count == 0)
+        {
+            places = await lsp.DefinitionAsync(offset, cancel);
+        }
+        string root = context.Root ?? string.Empty;
+        foreach (LspLocation place in places.Take(MostPeeked))
+        {
+            string path = DocumentUris.ToPath(place.Uri);
+            TextSnapshot? open = ServerPlaces.TextOf(context.Editors, path);
+            if (await BackgroundWork.Run(() => Peeked(open ?? ServerPlaces.Read(path), path, place.Range.Start), cancel) is { } peeked)
+            {
+                card.AddText(string.Create(CultureInfo.InvariantCulture, $"{PathNames.Shown(path, root)}:{peeked.Line + 1}"));
+                card.AddCode(peeked.Code, Passenger.Languages.Language.ForPath(path));
+            }
+        }
+    });
+
+    /// <summary>The code a place declares, from where its declaration begins (a C# member or type whole, by the file's parse;
+    /// in another language, the place's line), its lines but the first set back by the first's indent, at most
+    /// <see cref="MostPeekedLines"/> of them; null for a file that could not be read.</summary>
+    private static (int Line, string Code)? Peeked(TextSnapshot? text, string path, LspPosition at)
+    {
+        if (text is null)
+        {
+            return null;
+        }
+        int offset = text.GetOffset(ServerPlaces.PositionOf(text, at));
+        LineSpan placed = text.GetLine(text.GetLineFromOffset(offset));
+        TextRange whole = Passenger.Languages.Language.ForPath(path) == Passenger.Languages.Language.CSharp
+            && Passenger.Languages.CSharp.CodeStructure.Containing(new Passenger.Languages.CSharp.ParsedText(Passenger.Languages.CSharp.CSharpParsing.Parse(text.ToString()), text), new TextRange(offset, 0), select: true) is { } found
+                ? found.Whole
+                : new TextRange(placed.Start, placed.Length);
+        int line = text.GetLineFromOffset(whole.Start);
+        int indent = whole.Start - text.GetLineStart(line);
+        string[] lines = text.GetText(whole.Start, whole.Length).Split('\n');
+        IEnumerable<string> shown = lines.Take(MostPeekedLines).Select((each, i) => i > 0 && each.Length >= indent && string.IsNullOrWhiteSpace(each[..indent]) ? each[indent..] : each);
+        return (line, string.Join('\n', shown) + (lines.Length > MostPeekedLines ? "\n…" : string.Empty));
+    }
+
+    /// <summary>Error Description: the problems on the caret's line, each in its kind's colour, in a card at the caret.</summary>
+    public Task ErrorDescriptionAsync(Words title) => quickInfo.PeekAsync(title, Refusals.NoProblemHere, (card, _) =>
+    {
+        TextSnapshot text = context.Editor.Document.Snapshot;
+        LineSpan line = text.GetLine(text.GetLineFromOffset(Math.Min(context.Caret, text.Length)));
+        foreach (Marker marker in context.Editor.Markers.Where(m => m.Range.Start <= line.End && (m.Range.End > line.Start || m.Range.Start == line.Start)))
+        {
+            card.AddText(marker.Shown, marker.Kind switch
+            {
+                MarkerKind.Error => InfoCard.Brush(TokenKeys.Error),
+                MarkerKind.Warning => InfoCard.Brush(TokenKeys.Warning),
+                _ => null,
+            });
+        }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>Expression Type Info: the type of the expression at the caret, as C# writes it there, in a card.</summary>
+    public Task ExpressionTypeAsync(Words title) => quickInfo.PeekAsync(title, Refusals.NoExpressionType, async (card, cancel) =>
+    {
+        if (context.Editors.Active is { } file && file.Language == Passenger.Languages.Language.CSharp && context.ServerOf(file)?.Lsp is { } lsp
+            && (await lsp.ExtensionAsync<Roslyn.Extension.ExpressionTyped>(Roslyn.Extension.Handlers.ExpressionType, new Roslyn.Extension.Caret(lsp.PlaceOf(context.Caret)), cancel)).Type is { } type)
+        {
+            card.AddCode(type, Passenger.Languages.Language.CSharp);
+        }
+    });
+
+    /// <summary>Copy Reference's text: the symbol at the caret named whole where C# names one there (<see
+    /// cref="Roslyn.Extension.SymbolReferenced"/>), else the file's path in <paramref name="folder"/>, or whole outside it,
+    /// and the caret's line.</summary>
+    public async Task<string> ReferenceAsync(OpenDocument file, int caret, string? folder)
+    {
+        if (file.Language == Passenger.Languages.Language.CSharp && context.ServerOf(file)?.Lsp is { } lsp
+            && (await lsp.ExtensionAsync<Roslyn.Extension.SymbolReferenced>(Roslyn.Extension.Handlers.SymbolReference, new Roslyn.Extension.Caret(lsp.PlaceOf(caret)),
+                CancellationToken.None)).Reference is { } named)
+        {
+            return named;
+        }
+        string path = folder is not null && PathNames.Relative(file.Path, folder) is { } relative ? relative : file.Path;
+        return string.Create(CultureInfo.InvariantCulture, $"{path}:{file.Text.Snapshot.GetLineFromOffset(Math.Min(caret, file.Text.Snapshot.Length)) + 1}");
+    }
+
+    /// <summary>Show File Path: the file shown and each folder above it, in a list at the caret; the one chosen is shown in
+    /// the system's file manager by <paramref name="reveal"/>.</summary>
+    public void ShowFilePath(Words title, OpenDocument file, Action<string> reveal)
+    {
+        List<Choice> choices = [new Choice(Words.Verbatim(Path.GetFileName(file.Path)), Words.Verbatim(file.Path), file.Path)];
+        foreach (string folder in FoldersUp.From(Path.GetDirectoryName(file.Path) ?? string.Empty))
+        {
+            choices.Add(new Choice(Words.Verbatim(Path.GetFileName(folder) is { Length: > 0 } name ? name : folder), Words.Verbatim(folder), folder));
+        }
+        popups.ShowModal(new ChoicePopup(title, choices), context.Caret, title, choice =>
+        {
+            if (choice?.Value is string chosen)
+            {
+                reveal(chosen);
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>Places of the file shown to go to, by their names (Go to Region's): straight to one, else a list at the
+    /// caret to choose from; <paramref name="none"/> said where there are none.</summary>
+    public void ShowPlaces(Words title, OpenDocument file, IReadOnlyList<int> offsets, IReadOnlyList<string> names, Words none)
+    {
+        ServerLines lines = ServerLines.Of(file.Text.Snapshot);
+        string uri = DocumentUris.FromPath(file.Path);
+        navigation.Go([.. offsets.Select(offset => Place(lines.PositionOf(offset)))], context.Caret, title, none, [.. names.Select(n => (Words?)Words.Verbatim(n))]);
+
+        LspLocation Place(LspPosition at) => new(uri, new LspRange(at, at));
+    }
+
+    /// <summary>Places in any file to go to, by their names (Go to Test's): straight to one, else a list at the caret to
+    /// choose from; <paramref name="none"/> said where there are none.</summary>
+    public void ShowPlaces(Words title, IReadOnlyList<(string Path, TextSnapshot Text, int Offset, string Name)> places, Words none)
+    {
+        navigation.Go([.. places.Select(p =>
+        {
+            LspPosition at = ServerLines.Of(p.Text).PositionOf(p.Offset);
+            return new LspLocation(DocumentUris.FromPath(p.Path), new LspRange(at, at));
+        })], context.Caret, title, none, [.. places.Select(p => p.Name)]);
+    }
 
     /// <summary>What the hover card says of a line-end annotation of the file shown (<see cref="QuickInfo.AnnotationCard"/>).</summary>
     internal Func<LineAnnotation, IHoverCard, bool>? AnnotationCard
@@ -427,6 +616,13 @@ public sealed class CodeAssist
     {
         get => quickInfo.GutterWords;
         set => quickInfo.GutterWords = value;
+    }
+
+    /// <summary>What a rest over a word of a row above a line says (<see cref="QuickInfo.AboveWords"/>).</summary>
+    public Func<RowAboveWord, Words?>? AboveWords
+    {
+        get => quickInfo.AboveWords;
+        set => quickInfo.AboveWords = value;
     }
 
     /// <summary>The window's JavaScript, TypeScript, HTML, CSS and JSON, for a web file shown.</summary>
@@ -477,6 +673,20 @@ public sealed class CodeAssist
         set => context.GodotScenes = value;
     }
 
+    /// <summary>The project of a game engine keeping companions beside its files that a path is of (<see cref="Passenger.Workspace.CompanionFiles"/>).</summary>
+    public Func<string, Passenger.Workspace.CompanionProject?> CompanionsOf
+    {
+        get => context.CompanionsOf;
+        set => context.CompanionsOf = value;
+    }
+
+    /// <summary>The session's reading of each open AppHost of another language than C#, which its code help answers from.</summary>
+    internal Func<Aspire.AppHostChecks?>? AppHostChecks
+    {
+        get => context.Languages.AppHosts.Checks;
+        set => context.Languages.AppHosts.Checks = value;
+    }
+
     /// <summary>The solution's projects, which a Dockerfile's project is found among.</summary>
     public Func<IReadOnlyList<ProjectModel>>? Projects
     {
@@ -510,6 +720,20 @@ public sealed class CodeAssist
     {
         get => context.Languages.EditorConfig.Indexed;
         set => context.Languages.EditorConfig.Indexed = value;
+    }
+
+    /// <summary>How Reformat Code writes a SQL file's keywords, as Settings leaves it.</summary>
+    public Database.SqlKeywordCase SqlKeywords
+    {
+        get => context.Languages.Sql.Keywords;
+        set => context.Languages.Sql.Keywords = value;
+    }
+
+    /// <summary>A SQL file's database and what its connection holds, where it is a console (<see cref="SqlAssist.Live"/>).</summary>
+    public Func<OpenDocument, (Database.DatabaseKind Kind, Task<Database.SqlCatalog?> Catalog)?>? SqlLive
+    {
+        get => context.Languages.Sql.Live;
+        set => context.Languages.Sql.Live = value;
     }
 
     /// <summary>The open folder's repository, whose configuration declares a .gitattributes' drivers and which says what a
@@ -547,16 +771,24 @@ public sealed class CodeAssist
         set => actions.EditorFixes = value;
     }
 
+    /// <summary>The fixes Passenger offers itself at an offset of a file that a language server is asked for first, listed
+    /// after <see cref="EditorFixes"/>; none by default.</summary>
+    public Func<OpenDocument, int, Task<IReadOnlyList<EditorFix>>>? EditorFixesAsked
+    {
+        get => actions.EditorFixesAsked;
+        set => actions.EditorFixesAsked = value;
+    }
+
     /// <summary>Asks the person for a value a fix sets (a title, what is asked, whether it is a secret, masked as typed);
     /// null when they gave none.</summary>
-    public Func<string, string, bool, Task<string?>>? AskValue
+    public Func<Words, Words, bool, Task<string?>>? AskValue
     {
         get => actions.AskValue;
         set => actions.AskValue = value;
     }
 
     /// <summary>Asks the person to agree to a fix (a title, what is asked, the button that agrees); whether they did.</summary>
-    public Func<string, string, string, Task<bool>>? ConfirmFix
+    public Func<Words, Words, Words, Task<bool>>? ConfirmFix
     {
         get => actions.ConfirmFix;
         set => actions.ConfirmFix = value;
@@ -638,6 +870,11 @@ public sealed class CodeAssist
     /// saying whether one was.</summary>
     public bool Dismiss(Avalonia.Controls.TopLevel window) => popups.Dismiss(window);
 
+    /// <summary>A refactoring a GDScript script has of Passenger's own, over its reading of the project's scripts
+    /// (<see cref="CodeActions.GDScriptRefactor"/>), and other code has as <paramref name="csharp"/> makes it.</summary>
+    private Task ScriptOrCSharp(ActionContext context, string id, GDScriptRefactoring script, Func<Task> csharp) =>
+        CodeActions.IsGDScript(context.File) ? actions.AskingAsync(id, () => actions.GDScriptRefactor(script)) : csharp();
+
     /// <summary>The code actions, on the active editor's caret: those that ask the language server need a C# file of a
     /// folder it runs for; the error steps and Quick Documentation (the problems there, a paused program's values) only a
     /// file.</summary>
@@ -645,107 +882,106 @@ public sealed class CodeAssist
     {
         context.Work = registry.Work;
         WebAssist web = context.Languages.Web;
-        Code(AppActions.Complete, "Basic Completion", context => IdeErrors.Observe(completion.Start(null)), new("Code/Code Completion", 0, 0), xaml: true, msbuild: true,
+        Code(AppActions.Complete, ActionTitles.Complete, context => IdeErrors.Observe(completion.Start(null)), new("Code/Code Completion", 0, 0), xaml: true, msbuild: true,
             godot: true, shader: true, writes: true, config: true);
-        Code(AppActions.CompleteStatement, "Complete Current Statement", _ => completion.CompleteStatement(), new("Code/Code Completion", 1, 0), server: false, syntax: true, writes: true);
-        registry.Add(new IdeAction(AppActions.NextOverload, "Next Overload", "Code", _ => parameterInfo.Step(1))
+        Code(AppActions.SmartTypeCompletion, ActionTitles.SmartTypeCompletion, _ => IdeErrors.Observe(context.Current?.Lsp is { } lsp ? completion.FittingAsync(lsp) : Task.CompletedTask),
+            new("Code/Code Completion", 0, 1), writes: true, csharp: true);
+        Code(AppActions.CompleteStatement, ActionTitles.CompleteStatement, _ => completion.CompleteStatement(), new("Code/Code Completion", 1, 0), server: false, syntax: true, writes: true);
+        registry.Add(new IdeAction(AppActions.NextOverload, ActionTitles.NextOverload, ActionGroups.Code, _ => parameterInfo.Step(1))
         {
             WhyNot = _ => parameterInfo.Steps ? null : Refusals.NoOverloadsShown,
         });
-        registry.Add(new IdeAction(AppActions.PreviousOverload, "Previous Overload", "Code", _ => parameterInfo.Step(-1))
+        registry.Add(new IdeAction(AppActions.PreviousOverload, ActionTitles.PreviousOverload, ActionGroups.Code, _ => parameterInfo.Step(-1))
         {
             WhyNot = _ => parameterInfo.Steps ? null : Refusals.NoOverloadsShown,
         });
         foreach (MemberKinds kind in MemberKindsOf.All)
         {
             // The list's keys while it shows its filters, the editor's own anywhere else.
-            registry.Add(new IdeAction(MemberKindsOf.ActionOf(kind), $"Completion Filter: {MemberKindsOf.Words(kind)}", "Code", _ => completion.ToggleFilter(kind))
+            registry.Add(new IdeAction(MemberKindsOf.ActionOf(kind), ActionTitles.CompletionFilter(MemberKindsOf.Named(kind)), ActionGroups.Code, _ => completion.ToggleFilter(kind))
             {
                 InEditor = true,
                 WhyNot = _ => completion.WhyNotFilter(kind),
             });
         }
         // Passenger's own fixes first, which a file the server does not read (a XAML file) may have too.
-        registry.Add(new IdeAction(AppActions.QuickFix, "Show Context Actions", "Code", context => IdeErrors.Observe(actions.ShowFixes(AppActions.QuickFix)))
+        registry.Add(new IdeAction(AppActions.QuickFix, ActionTitles.QuickFix, ActionGroups.Code, context => IdeErrors.Observe(actions.ShowFixes(AppActions.QuickFix)))
         {
             WhyNot = context => (actions.OwnFixes(context.File, context.Editor.Selections.Primary.Caret).Count > 0 ? null : WhyNot(context, server: true, xaml: true))
                 ?? context.ReadOnlyWhy,
             Menus = [new("Code", 0, 1)],
         });
         // Generate: the server's actions that write code for the type (constructors, equality, members, overrides).
-        Code(AppActions.Generate, "Generate…", context => IdeErrors.Observe(actions.ShowFixes(AppActions.Generate, a => RoslynNames.Generate.Any(w => a.Title.StartsWith(w, StringComparison.Ordinal)), "Generate")),
+        Code(AppActions.Generate, ActionTitles.Generate, context => IdeErrors.Observe(actions.ShowFixes(AppActions.Generate, a => RoslynNames.Generate.Any(w => a.Title.StartsWith(w, StringComparison.Ordinal)), ActionTitles.Generate.TrimmedEnd('…'),
+            none: AssistWords.NothingToGenerateHere)),
             new("Code", 0, 2), writes: true);
-        Code(AppActions.SurroundWith, "Surround With…", _ => completion.ShowSurround(), new("Code", 0, 3), server: false, syntax: true, markup: true, writes: true);
-        // A file the folder's formatter lays out (Prettier, Oxfmt, Biome), a GDScript and a .feature file need no language server.
-        registry.Add(OverChosen(Tidying.Reformat, new IdeAction(AppActions.Reformat, "Reformat Code", "Code", context => IdeErrors.Observe(actions.Reformat()))
+        Code(AppActions.SurroundWith, ActionTitles.SurroundWith, _ => completion.ShowSurround(), new("Code", 0, 3), server: false, syntax: true, markup: true, writes: true);
+        // A file the folder's formatter lays out (Prettier, Oxfmt, Biome), a GDScript, a .feature, a SQL and an XML file need no language server.
+        registry.Add(OverChosen(Tidying.Reformat, new IdeAction(AppActions.Reformat, ActionTitles.Reformat, ActionGroups.Code, context => IdeErrors.Observe(actions.Reformat()))
         {
-            WhyNot = context => (context.File is { } file && (web.FolderReformats(file) || Godot.GodotScriptTypes.IsScript(file.Path) || Passenger.App.Bdd.FeatureChecks.IsFeature(file.Path))
+            WhyNot = context => (context.File is { } file && (web.FolderReformats(file) || Godot.GodotScriptTypes.IsScript(file.Path) || Passenger.App.Bdd.FeatureChecks.IsFeature(file.Path)
+                || file.Language == Passenger.Languages.Language.Sql || XamlAssist.LaysOut(file.Path))
                 ? null : WhyNot(context, server: true, markup: true)) ?? context.ReadOnlyWhy,
             Menus = [new("Code", 1, 0)],
         }));
         web.AddLintingActions(registry);
-        registry.Add(OverChosen(Tidying.Cleanup, CodeAction(AppActions.CodeCleanup, "Code Cleanup", context => IdeErrors.Observe(actions.Cleanup()), new("Code", 1, 1), markup: true, writes: true)));
-        registry.Add(OverChosen(Tidying.OptimizeImports, CodeAction(AppActions.OptimizeUsings, "Optimize Imports", context => IdeErrors.Observe(actions.OptimizeUsings()), new("Code", 1, 2), writes: true)));
-        registry.Add(new IdeAction(AppActions.FindUnusedStepDefinitions, "Find Unused Step Definitions", "Code",
+        registry.Add(OverChosen(Tidying.Cleanup, CodeAction(AppActions.CodeCleanup, ActionTitles.CodeCleanup, context => IdeErrors.Observe(actions.Cleanup()), new("Code", 1, 1), markup: true, writes: true)));
+        registry.Add(OverChosen(Tidying.OptimizeImports, CodeAction(AppActions.OptimizeUsings, ActionTitles.OptimizeUsings, context => IdeErrors.Observe(actions.OptimizeUsings()), new("Code", 1, 2), writes: true)));
+        registry.Add(new IdeAction(AppActions.FindUnusedStepDefinitions, ActionTitles.FindUnusedStepDefinitions, ActionGroups.Code,
             context => IdeErrors.Observe(this.context.Languages.Gherkin.ShowUnusedAsync()))
         {
             WhyNot = _ => this.context.Languages.Gherkin.Source?.Invoke() is { } bdd && bdd.Session.Steps.Projects.Any() ? null : Refusals.NoReqnrollProject,
             Menus = [new("Navigate", 2, 9)],
         });
-        registry.Add(new IdeAction(AppActions.OrderScriptParts, "Order Script's Parts", "Code", context => IdeErrors.Observe(OrderScriptParts()))
+        registry.Add(new IdeAction(AppActions.OrderScriptParts, ActionTitles.OrderScriptParts, ActionGroups.Code, context => IdeErrors.Observe(OrderScriptParts()))
         {
-            WhyNot = context => context.File is not { } file ? Refusals.NoFile : !Godot.GodotScriptTypes.IsScript(file.Path) ? "The file is not a GDScript"
+            WhyNot = context => context.File is not { } file ? Refusals.NoFile : !Godot.GodotScriptTypes.IsScript(file.Path) ? AssistWords.NotGDScript
                 : context.ReadOnlyWhy,
             Menus = [new("Code", 1, 3)],
         });
-        Code(AppActions.RefactorThis, "Refactor This…", context => IdeErrors.Observe(actions.ShowFixes(AppActions.RefactorThis, a => a.Kind?.StartsWith("refactor", StringComparison.Ordinal) == true, "Refactor This",
+        Code(AppActions.RefactorThis, ActionTitles.RefactorThis, context => IdeErrors.Observe(actions.ShowFixes(AppActions.RefactorThis, a => a.Kind?.StartsWith("refactor", StringComparison.Ordinal) == true, ActionTitles.RefactorThis.TrimmedEnd('…'),
             OwnRefactorings(registry, context))),
             new("Refactor", 0, 0), xaml: true, writes: true);
-        // A GDScript's are Passenger's own, over its reading of the project's scripts (CodeActions.GDScriptRefactor).
-        Code(AppActions.ChangeSignature, "Change Signature…", context => IdeErrors.Observe(CodeActions.IsGDScript(context.File) ? actions.AskingAsync(AppActions.ChangeSignature, () => actions.GDScriptRefactor(GDScriptRefactoring.ChangeSignature))
-            : actions.AskingAsync(AppActions.ChangeSignature, actions.ChangeSignature)), new("Refactor", 1, 1), gdscript: true, writes: true, csharp: true);
-        Code(AppActions.ExtractMethod, "Extract Method…", context => IdeErrors.Observe(CodeActions.IsGDScript(context.File) ? actions.AskingAsync(AppActions.ExtractMethod, () => actions.GDScriptRefactor(GDScriptRefactoring.ExtractFunction))
-            : actions.Refactor(CodeActions.ExtractsMethod, "Extract Method", renameMethod: true, AppActions.ExtractMethod)), new("Refactor", 1, 2), gdscript: true, writes: true);
-        Code(AppActions.IntroduceVariable, "Introduce Variable…", context => IdeErrors.Observe(CodeActions.IsGDScript(context.File) ? actions.AskingAsync(AppActions.IntroduceVariable, () => actions.GDScriptRefactor(GDScriptRefactoring.ExtractVariable))
-            : actions.Refactor(CodeActions.IntroducesLocal, "Introduce Variable", renameMethod: false, AppActions.IntroduceVariable)),
-            new("Refactor", 1, 3), gdscript: true, writes: true);
-        Code(AppActions.IntroduceField, "Introduce Field…", context => IdeErrors.Observe(actions.Refactor(CodeActions.IntroduceField, AppActions.IntroduceField)), new("Refactor", 1, 4), writes: true);
-        Code(AppActions.IntroduceParameter, "Introduce Parameter…", context => IdeErrors.Observe(CodeActions.IsGDScript(context.File) ? actions.AskingAsync(AppActions.IntroduceParameter, () => actions.GDScriptRefactor(GDScriptRefactoring.IntroduceParameter))
-            : actions.Refactor(CodeActions.IntroduceParameter, AppActions.IntroduceParameter)), new("Refactor", 1, 5), gdscript: true, writes: true);
-        Code(AppActions.ExtractInterface, "Extract Interface…", context => IdeErrors.Observe(actions.AskingAsync(AppActions.ExtractInterface, actions.ExtractInterface)), new("Refactor", 1, 6), writes: true, csharp: true);
-        Code(AppActions.Inline, "Inline…", context => IdeErrors.Observe(CodeActions.IsGDScript(context.File) ? actions.AskingAsync(AppActions.Inline, () => actions.GDScriptRefactor(GDScriptRefactoring.Inline))
-            : actions.Refactor(CodeActions.Inlines, "Inline", renameMethod: false, AppActions.Inline)),
-            new("Refactor", 1, 7), gdscript: true, writes: true);
-        Code(AppActions.Move, "Move…", context => IdeErrors.Observe(CodeActions.IsGDScript(context.File) ? actions.AskingAsync(AppActions.Move, () => actions.GDScriptRefactor(GDScriptRefactoring.Move)) : actions.AskingAsync(AppActions.Move, actions.Move)),
-            new("Refactor", 2, 0), gdscript: true, writes: true, csharp: true);
-        Code(AppActions.SafeDelete, "Safe Delete…", context => IdeErrors.Observe(CodeActions.IsGDScript(context.File) ? actions.AskingAsync(AppActions.SafeDelete, () => actions.GDScriptRefactor(GDScriptRefactoring.SafeDelete))
-            : actions.SafeDelete()), new("Refactor", 2, 1), gdscript: true, writes: true, csharp: true);
-        Code(AppActions.PullMembersUp, "Pull Members Up…", context => IdeErrors.Observe(actions.AskingAsync(AppActions.PullMembersUp, () => actions.MoveMembers(up: true))), new("Refactor", 3, 0), writes: true, csharp: true);
-        Code(AppActions.PushMembersDown, "Push Members Down…", context => IdeErrors.Observe(actions.AskingAsync(AppActions.PushMembersDown, () => actions.MoveMembers(up: false))), new("Refactor", 3, 1), writes: true, csharp: true);
-        Code(AppActions.EncapsulateField, "Encapsulate Field…", context => IdeErrors.Observe(actions.Refactor(CodeActions.EncapsulateField, AppActions.EncapsulateField)), new("Refactor", 3, 2), writes: true);
-        registry.Add(new IdeAction(AppActions.ExtractResource, "Extract Resource…", "Code", context => IdeErrors.Observe(actions.AskingAsync(AppActions.ExtractResource, actions.ExtractResource)))
+        Refactoring(AppActions.ChangeSignature, ActionTitles.ChangeSignature, GDScriptRefactoring.ChangeSignature, () => actions.AskingAsync(AppActions.ChangeSignature, actions.ChangeSignature), new("Refactor", 1, 1), csharp: true);
+        Refactoring(AppActions.ExtractMethod, ActionTitles.ExtractMethod, GDScriptRefactoring.ExtractFunction, Picked(CodeActions.ExtractsMethod, AppActions.ExtractMethod, ActionTitles.ExtractMethod, renameMethod: true), new("Refactor", 1, 2));
+        Refactoring(AppActions.IntroduceVariable, ActionTitles.IntroduceVariable, GDScriptRefactoring.ExtractVariable, Picked(CodeActions.IntroducesLocal, AppActions.IntroduceVariable, ActionTitles.IntroduceVariable),
+            new("Refactor", 1, 3));
+        Code(AppActions.IntroduceField, ActionTitles.IntroduceField, context => IdeErrors.Observe(actions.Refactor(CodeActions.IntroduceField, AppActions.IntroduceField)), new("Refactor", 1, 4), writes: true,
+            refactors: true);
+        Refactoring(AppActions.IntroduceParameter, ActionTitles.IntroduceParameter, GDScriptRefactoring.IntroduceParameter, () => actions.Refactor(CodeActions.IntroduceParameter, AppActions.IntroduceParameter), new("Refactor", 1, 5));
+        Code(AppActions.ExtractInterface, ActionTitles.ExtractInterface, context => IdeErrors.Observe(actions.AskingAsync(AppActions.ExtractInterface, actions.ExtractInterface)), new("Refactor", 1, 6), writes: true, csharp: true);
+        Refactoring(AppActions.Inline, ActionTitles.Inline, GDScriptRefactoring.Inline, Picked(CodeActions.Inlines, AppActions.Inline, ActionTitles.Inline),
+            new("Refactor", 1, 7));
+        Refactoring(AppActions.Move, ActionTitles.Move, GDScriptRefactoring.Move, () => actions.AskingAsync(AppActions.Move, actions.Move),
+            new("Refactor", 2, 0), csharp: true);
+        Refactoring(AppActions.SafeDelete, ActionTitles.SafeDelete, GDScriptRefactoring.SafeDelete, () => actions.SafeDelete(), new("Refactor", 2, 1), csharp: true);
+        Code(AppActions.PullMembersUp, ActionTitles.PullMembersUp, context => IdeErrors.Observe(actions.AskingAsync(AppActions.PullMembersUp, () => actions.MoveMembers(up: true))), new("Refactor", 3, 0), writes: true, csharp: true);
+        Code(AppActions.PushMembersDown, ActionTitles.PushMembersDown, context => IdeErrors.Observe(actions.AskingAsync(AppActions.PushMembersDown, () => actions.MoveMembers(up: false))), new("Refactor", 3, 1), writes: true, csharp: true);
+        Code(AppActions.EncapsulateField, ActionTitles.EncapsulateField, context => IdeErrors.Observe(actions.Refactor(CodeActions.EncapsulateField, AppActions.EncapsulateField)), new("Refactor", 3, 2), writes: true,
+            refactors: true);
+        registry.Add(new IdeAction(AppActions.ExtractResource, ActionTitles.ExtractResource, ActionGroups.Code, context => IdeErrors.Observe(actions.AskingAsync(AppActions.ExtractResource, actions.ExtractResource)))
         {
             WhyNot = context => WhyNotXaml(context),
             Menus = [new("Refactor", 4, 0)],
         });
-        registry.Add(new IdeAction(AppActions.ExtractStyle, "Extract Style…", "Code", context => IdeErrors.Observe(actions.AskingAsync(AppActions.ExtractStyle, actions.ExtractStyle)))
+        registry.Add(new IdeAction(AppActions.ExtractStyle, ActionTitles.ExtractStyle, ActionGroups.Code, context => IdeErrors.Observe(actions.AskingAsync(AppActions.ExtractStyle, actions.ExtractStyle)))
         {
             WhyNot = context => WhyNotXaml(context),
             Menus = [new("Refactor", 4, 1)],
         });
-        Code(AppActions.GoToDeclaration, "Go to Declaration", context => IdeErrors.Observe(navigation.GoToDefinition(Caret)), new("Navigate", 2, 0), xaml: true, msbuild: true, http: true,
+        Code(AppActions.GoToDeclaration, ActionTitles.GoToDeclaration, context => IdeErrors.Observe(navigation.GoToDefinition(Caret)), new("Navigate", 2, 0), xaml: true, msbuild: true, http: true,
             godot: true, shader: true, gherkin: true, link: true, config: true);
-        Code(AppActions.DerivedSymbols, "Derived Symbols", context => IdeErrors.Observe(navigation.GoToDerivedSymbols(Caret)), new("Navigate", 2, 1));
-        Code(AppActions.GoToImplementation, "Go to Implementation", context => IdeErrors.Observe(navigation.GoToImplementation(Caret)), new("Navigate", 2, 2));
-        Code(AppActions.GoToTypeDeclaration, "Go to Type Declaration", context => IdeErrors.Observe(navigation.GoToTypeDeclaration(Caret)), new("Navigate", 2, 3));
-        Code(AppActions.BaseSymbols, "Base Symbols", context => IdeErrors.Observe(navigation.GoToBaseSymbols(Caret)), new("Navigate", 2, 4));
-        Code(AppActions.FindUsages, "Find Usages", context => IdeErrors.Observe(navigation.FindUsages(Caret)), new("Navigate", 2, 5), xaml: true, shader: true, gherkin: true);
-        Code(AppActions.ShowUsages, "Show Usages", context => IdeErrors.Observe(navigation.FindUsages(Caret, inPopup: true)), new("Navigate", 2, 8), xaml: true, shader: true, gherkin: true);
-        Code(AppActions.ParameterInfo, "Parameter Info", context => IdeErrors.Observe(parameterInfo.Show()), new("View", 1, 2));
-        Code(AppActions.NextError, "Next Highlighted Error", _ => navigation.StepToMarker(forward: true), new("Navigate", 3, 0), server: false);
-        Code(AppActions.PreviousError, "Previous Highlighted Error", _ => navigation.StepToMarker(forward: false), new("Navigate", 3, 1), server: false);
+        Code(AppActions.DerivedSymbols, ActionTitles.DerivedSymbols, context => IdeErrors.Observe(navigation.GoToDerivedSymbols(Caret)), new("Navigate", 2, 1));
+        Code(AppActions.GoToImplementation, ActionTitles.GoToImplementation, context => IdeErrors.Observe(navigation.GoToImplementation(Caret)), new("Navigate", 2, 2));
+        Code(AppActions.GoToTypeDeclaration, ActionTitles.GoToTypeDeclaration, context => IdeErrors.Observe(navigation.GoToTypeDeclaration(Caret)), new("Navigate", 2, 3));
+        Code(AppActions.BaseSymbols, ActionTitles.BaseSymbols, context => IdeErrors.Observe(navigation.GoToBaseSymbols(Caret)), new("Navigate", 2, 4));
+        Code(AppActions.FindUsages, ActionTitles.FindUsages, context => IdeErrors.Observe(navigation.FindUsages(Caret)), new("Navigate", 2, 5), xaml: true, shader: true, gherkin: true);
+        Code(AppActions.ShowUsages, ActionTitles.ShowUsages, context => IdeErrors.Observe(navigation.FindUsages(Caret, inPopup: true)), new("Navigate", 2, 8), xaml: true, shader: true, gherkin: true);
+        Code(AppActions.ParameterInfo, ActionTitles.ParameterInfo, context => IdeErrors.Observe(parameterInfo.Show()), new("View", 1, 2), xaml: true);
+        Code(AppActions.NextError, ActionTitles.NextError, _ => navigation.StepToMarker(forward: true), new("Navigate", 3, 0), server: false);
+        Code(AppActions.PreviousError, ActionTitles.PreviousError, _ => navigation.StepToMarker(forward: false), new("Navigate", 3, 1), server: false);
         // With the completion list open, the chosen item's documentation, which its card beside the list shows, is read out.
-        Code(AppActions.QuickDocumentation, "Quick Documentation", context =>
+        Code(AppActions.QuickDocumentation, ActionTitles.QuickDocumentation, context =>
         {
             if (completion.IsOpen)
             {
@@ -758,10 +994,18 @@ public sealed class CodeAssist
         }, new("View", 1, 1), server: false);
 
         // One that edits the file shown (writes) greys on a read-only one, a file the language server serves too.
-        void Code(string id, string title, Action<ActionContext> run, MenuPlace menu, bool server = true, bool syntax = false, bool xaml = false, bool markup = false, bool msbuild = false,
+        void Code(string id, Words title, Action<ActionContext> run, MenuPlace menu, bool server = true, bool syntax = false, bool xaml = false, bool markup = false, bool msbuild = false,
             bool http = false, bool godot = false, bool shader = false, bool gdscript = false, bool gherkin = false, bool writes = false, bool link = false, bool config = false,
-            bool csharp = false) =>
-            registry.Add(CodeAction(id, title, run, menu, server, syntax, xaml, markup, msbuild, http, godot, shader, gdscript, gherkin, writes, link, config, csharp));
+            bool csharp = false, bool refactors = false) =>
+            registry.Add(CodeAction(id, title, run, menu, server, syntax, xaml, markup, msbuild, http, godot, shader, gdscript, gherkin, writes, link, config, csharp, refactors));
+
+        // A refactoring of both GDScript's reading and C#'s server (csharp: of C#'s alone among the server's languages), else a web server's.
+        void Refactoring(string id, Words title, GDScriptRefactoring script, Func<Task> inCSharp, MenuPlace menu, bool csharp = false) =>
+            Code(id, title, context => IdeErrors.Observe(ScriptOrCSharp(context, id, script, inCSharp)), menu, gdscript: true, writes: true, csharp: csharp, refactors: !csharp);
+
+        // The server's refactoring its code action of a kind offers, named as its action is.
+        Func<Task> Picked(Func<CodeAction, bool> pick, string id, Words title, bool renameMethod = false) =>
+            () => actions.Refactor(pick, title.TrimmedEnd('…'), renameMethod, id);
 
         // Reformat Code, Code Cleanup and Optimize Imports run over what the Explorer has chosen where they are asked of it.
         IdeAction OverChosen(Tidying kind, IdeAction action) => action with
@@ -780,33 +1024,38 @@ public sealed class CodeAssist
             WhyNot = context => this.context.Chosen(context) is { } chosen ? chosen.WhyNot(kind) : action.WhyNot(context),
         };
 
-        // One of C#'s own refactorings (csharp) works in a C# file alone, or a GDScript where it has a GDScript path.
-        IdeAction CodeAction(string id, string title, Action<ActionContext> run, MenuPlace menu, bool server = true, bool syntax = false, bool xaml = false, bool markup = false,
+        // One of C#'s own refactorings (csharp) works in a C# file alone, or a GDScript where it has a GDScript path; a server's (refactors) where it has some.
+        IdeAction CodeAction(string id, Words title, Action<ActionContext> run, MenuPlace menu, bool server = true, bool syntax = false, bool xaml = false, bool markup = false,
             bool msbuild = false, bool http = false, bool godot = false, bool shader = false, bool gdscript = false, bool gherkin = false, bool writes = false, bool link = false,
-            bool config = false, bool csharp = false) =>
-            new(id, title, "Code", run)
+            bool config = false, bool csharp = false, bool refactors = false) =>
+            new(id, title, ActionGroups.Code, run)
             {
                 // .http requests, Godot scenes' paths, shaders' names, features' steps and an .editorconfig's keys are read with no language server.
                 WhyNot = action => (http && this.context.Languages.Http.IsHttpFile(action.File) || godot && IsGodotScene(action.File)
-                    || config && action.File is { } own && (own.Language == Passenger.Languages.Language.EditorConfig || own.Language == Passenger.Languages.Language.GitAttributes
-                        || GitIgnoreAssist.IsGitIgnore(own.Path))
+                    || config && action.File is { } own && IsConfigFile(own)
                     || shader && action.File is { } file && GodotFileKinds.IsShader(file.Path)
                     || gherkin && action.File is { } feature && Passenger.App.Bdd.FeatureChecks.IsFeature(feature.Path) ? null
                     : gdscript && CodeActions.IsGDScript(action.File) ? action.ReadOnlyWhy
                     : WhyNot(action, server, syntax, xaml, markup, msbuild) is { } why && !(link && action.File is not null && action.Editor.LinkOn(action.Editor.Selections.Primary.Caret) is not null) ? why
                     : csharp && action.File?.Language != Passenger.Languages.Language.CSharp ? Refusals.NotCSharp
+                    : refactors && action.File is { } served && this.context.WebOf(served) is { RefactorsNone: true } web ? Refusals.NoRefactorings(ServerShown(served, web))
                     : null)
                     ?? (writes ? action.ReadOnlyWhy : null),
                 Menus = [menu],
             };
     }
 
-    /// <summary>Passenger's own refactorings that Refactor This lists: the Refactor menu's, in its order, each that can run
-    /// where Refactor This was asked, as its item there would, run there when chosen.</summary>
+    /// <summary>A web file's server as the status bar names it (TypeScript 7.0.2), else by its language (HTML).</summary>
+    private string ServerShown(OpenDocument file, WebDocument web) => context.Web?.Invoke()?.DetailOf(file) ?? WebLanguages.Name(web.Kind);
+
+    /// <summary>Passenger's own refactorings that Refactor This may list: the Refactor menu's, in its order, each that can run
+    /// where Refactor This was asked, as its item there would, run there when chosen. Refactor This lists of them only those
+    /// with something to make at the caret (<c>CodeActions.FittingAsync</c>), where the menu greys only those that cannot run
+    /// in the file at all.</summary>
     private static IReadOnlyList<OwnRefactoring> OwnRefactorings(ActionRegistry registry, ActionContext context) =>
         [.. MainMenu.ActionsIn(MainMenu.Of(registry.All, MainMenu.Refactor))
             .Where(id => id != AppActions.RefactorThis && registry.WhyNot(id, context) is null)
-            .Select(id => new OwnRefactoring(registry[id]!.TitleWhere(context), registry.ShortcutsShown(id) ?? string.Empty, () => registry.Run(id, context),
+            .Select(id => new OwnRefactoring(id, registry[id]!.TitleWhere(context), registry.ShortcutsShown(id) ?? Words.Verbatim(string.Empty), () => registry.Run(id, context),
                 CodeActions.ServersOf(id)))];
 
     private int Caret => Editor.Selections.Primary.Caret;
@@ -850,9 +1099,13 @@ public sealed class CodeAssist
         actions.GDScriptRenameAsync(document, offset, name, anyway, patience);
 
     /// <summary>Why Rename cannot run at the editor's caret, a file shown read-only included; null when it can.</summary>
-    public string? WhyNotRename(ActionContext context) =>
+    public Words? WhyNotRename(ActionContext context) =>
         (IsGodotScene(context.File) || context.File is { } file && Passenger.App.Bdd.FeatureChecks.IsFeature(file.Path) ? null : WhyNot(context, server: true, xaml: true))
             ?? context.ReadOnlyWhy;
+
+    /// <summary>Whether a file is an .editorconfig, a .gitattributes or a .gitignore, which Passenger reads itself.</summary>
+    internal static bool IsConfigFile(OpenDocument file) =>
+        file.Language == Passenger.Languages.Language.EditorConfig || file.Language == Passenger.Languages.Language.GitAttributes || GitIgnoreAssist.IsGitIgnore(file.Path);
 
     /// <summary>Whether a file is a text scene or resource of a Godot project, which Passenger reads itself.</summary>
     private bool IsGodotScene(OpenDocument? file) =>
@@ -860,16 +1113,16 @@ public sealed class CodeAssist
 
     /// <summary>Why an action of a XAML file's alone cannot run: no file, a file not XAML of a project Passenger reads, or
     /// one that cannot be edited.</summary>
-    private string? WhyNotXaml(ActionContext action) =>
+    private Words? WhyNotXaml(ActionContext action) =>
         action.File is null ? Refusals.NoFile
-        : context.XamlOf(action.File) is not { } markup || (markup.Loaded.IsCompleted && !markup.IsLoaded) ? "The file is not XAML of an Avalonia or WPF project"
+        : context.XamlOf(action.File) is not { } markup || (markup.Loaded.IsCompleted && !markup.IsLoaded) ? AssistWords.NotProjectXaml
         : action.ReadOnlyWhy;
 
     /// <summary>Why an action cannot run: no file; for one that asks the server, none for the file (a source generator's
     /// code copied, which it has not); for one that edits by the file's syntax, a file not C# or one that cannot be edited.
     /// One that also edits XAML (<paramref name="markup"/>) takes any XAML file that can be edited; XAML and MSBuild files
     /// answer those they say they do.</summary>
-    private string? WhyNot(ActionContext action, bool server, bool syntax = false, bool xaml = false, bool markup = false, bool msbuild = false) =>
+    private Words? WhyNot(ActionContext action, bool server, bool syntax = false, bool xaml = false, bool markup = false, bool msbuild = false) =>
         action.File is null ? Refusals.NoFile
         : markup && XamlService.IsXaml(action.File.Path) ? action.ReadOnlyWhy
         : xaml && context.XamlOf(action.File) is { } markupFile && (markupFile.IsLoaded || !markupFile.Loaded.IsCompleted) ? null
@@ -886,17 +1139,20 @@ public sealed class CodeAssist
     internal Task<IReadOnlyList<EditorFix>> OwnFixesAsync(OpenDocument? file, int offset) => actions.OwnFixesAsync(file, offset);
 
     /// <summary>The titles of Passenger's own fixes Show Context Actions lists first at an offset of a file, in its order.</summary>
-    public async Task<IReadOnlyList<string>> OwnFixTitlesAsync(OpenDocument file, int offset) => [.. (await actions.OwnFixesAsync(file, offset)).Select(f => f.Title)];
+    public async Task<IReadOnlyList<string>> OwnFixTitlesAsync(OpenDocument file, int offset) => [.. (await actions.OwnFixesAsync(file, offset)).Select(f => f.Title.English)];
 
     /// <summary>A fix's changes to files made as one command, once the files not open it wrote have landed
     /// (<see cref="CodeActions.ApplyFileChangesAsync"/>): null once made, else why not.</summary>
-    internal Task<string?> ApplyFileChangesAsync(string name, IReadOnlyList<XamlFileChange> changes) => actions.ApplyFileChangesAsync(name, changes);
+    internal Task<Words?> ApplyFileChangesAsync(Words name, IReadOnlyList<XamlFileChange> changes) => actions.ApplyFileChangesAsync(name, changes);
 
     /// <summary>A XAML project was read anew: a list made from it as it was is asked again (<see cref="XamlAssist.ProjectRead"/>).</summary>
     internal void XamlProjectRead(XamlProject project) => context.Languages.Xaml.ProjectRead(project);
 
     /// <summary>Settings' Reformat on save, for every file a language's own on-save formatting leaves.</summary>
     public bool ReformatsOnSave { get; set; }
+
+    /// <summary>Settings' Optimize imports on save, for C# files.</summary>
+    public bool OptimizesImportsOnSave { get; set; }
 
     /// <summary>Settings' C# formatter (<see cref="AssistContext.CSharpFormatter"/>).</summary>
     public Settings.CSharpFormatter CSharpFormatter
@@ -906,20 +1162,21 @@ public sealed class CodeAssist
     }
 
     /// <summary>dotnet format as the window runs it (<see cref="AssistContext.DotnetFormat"/>).</summary>
-    public Func<IReadOnlyList<string>, bool, CancellationToken, Task<string?>>? DotnetFormat
+    public Func<IReadOnlyList<string>, bool, CancellationToken, Task<Words?>>? DotnetFormat
     {
         get => context.DotnetFormat;
         set => context.DotnetFormat = value;
     }
 
     /// <summary>What a save does first to a changed file, as Settings ask: <c>eslint --fix</c>, then Prettier, or a
-    /// GDScript's Reformat on save, else Reformat on save's Reformat Code, so one formatter at most lays it out. Each its
-    /// own undoable edit. Why Reformat on save left the file as it was, or null.</summary>
-    public async Task<string?> BeforeSave(OpenDocument document)
+    /// GDScript's Reformat on save, else a C# file's Optimize imports on save, then Reformat on save's Reformat Code, so
+    /// one formatter at most lays it out. Each its own undoable edit. Why one left the file as it was, or null.</summary>
+    public async Task<Words?> BeforeSave(OpenDocument document)
     {
         bool prettier = await context.Languages.Web.BeforeSave(document);
         bool script = await context.Languages.GDScript.BeforeSave(document);
-        return ReformatsOnSave && !prettier && !script ? await actions.ReformatOnSaveAsync(document) : null;
+        Words? imports = OptimizesImportsOnSave && document.Language == Passenger.Languages.Language.CSharp ? await actions.OptimizeImportsOnSaveAsync(document) : null;
+        return ReformatsOnSave && !prettier && !script ? await actions.ReformatOnSaveAsync(document) ?? imports : imports;
     }
 
     /// <summary>A service's or an AppHost's Aspire fixes on an offset's line (<see cref="CSharpAssist.AspireFixes"/>).</summary>
@@ -933,6 +1190,14 @@ public sealed class CodeAssist
 
     /// <summary>A file's fixes that give a key a language lacks (<see cref="CSharpAssist.LocalizationFixes"/>).</summary>
     public IReadOnlyList<EditorFix> LocalizationFixes(OpenDocument file, int offset) => context.Languages.CSharp.LocalizationFixes(file, offset);
+
+    /// <summary>The fixes of a C# file's uses breaking the folder's layer rules on an offset's line (<see cref="CSharpAssist.LayerFixes"/>).</summary>
+    public IReadOnlyList<EditorFix> LayerFixes(OpenDocument file, int offset) => context.Languages.CSharp.LayerFixes(file, offset);
+
+    /// <summary>The fixes letting each layer use another where those break the folder's layer rules at the ranges given, each
+    /// pair once (<see cref="CSharpAssist.LetUseFixes"/>).</summary>
+    public IReadOnlyList<EditorFix> LetUseFixes(Roslyn.Extension.LayerRules rules, IReadOnlyList<(TextRange Range, string From, string To)> broken) =>
+        context.Languages.CSharp.LetUseFixes(rules, broken);
 
     /// <summary>A Godot project's C# file's or open scene's fixes of its checks' marks (<see cref="CSharpAssist.GodotFixes"/>).</summary>
     internal IReadOnlyList<EditorFix> GodotFixes(OpenDocument file, int offset, Godot.GodotSceneMarks marks) => context.Languages.CSharp.GodotFixes(file, offset, marks);
@@ -956,13 +1221,15 @@ public sealed class CodeAssist
 
 /// <summary>Find Usages' answer: what was searched for, where it is used, what the answer went without, and, for Show
 /// Usages, the offset its popup opens at.</summary>
-public sealed record UsagesFound(string Title, IReadOnlyList<LspLocation> Usages, string? Note, int? PopupAt);
+public sealed record UsagesFound(Words Title, IReadOnlyList<LspLocation> Usages, Words? Note, int? PopupAt);
 
-/// <summary>What the debugger's hover card says of what the pointer rests on: its value as code, and what went wrong reading
-/// it (a binding that failed), said first in the error colour; a value with members as its row instead (<see cref="Values"/>).</summary>
-public sealed record DebuggerHover(string Code, string? Problem = null)
+/// <summary>What a running program's hover card says of what the pointer rests on: a debugger's value as its row of a stop's
+/// values (<see cref="Values"/>), a live app's binding values as code, and what went wrong reading it (a binding that
+/// failed), said first in the error colour.</summary>
+public sealed record DebuggerHover(string Code, Words? Problem = null)
 {
-    /// <summary>A value with members as its row of a stop's values, which opens in the card as the Variables view's rows do.</summary>
+    /// <summary>A debugger's value as its row of a stop's values, written, marked changed and opening in the card as the
+    /// Variables view's rows are.</summary>
     public Debugging.VariablesList? Values { get; init; }
 
     /// <summary>Cancelled once the stop the value was read at is gone: the card goes with it.</summary>

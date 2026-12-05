@@ -1,8 +1,10 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.Aspire;
 
@@ -42,6 +44,32 @@ public sealed class AspireGraph : Canvas
     /// <summary>Its nodes' buttons, by their resources' names.</summary>
     public IReadOnlyDictionary<string, Button> Nodes => nodes;
 
+    /// <summary>The resources it shows, by their names and the names they show, in the AppHost's order.</summary>
+    private IReadOnlyList<(string Name, string Shown)> drawn = [];
+
+    /// <summary>The graph as it is drawn, as a Mermaid flowchart to put in a document (<see cref="Passenger.App.Mermaid"/>):
+    /// each resource a node by the name it shows, those it waits for or references to its left, a solid arrow for each wait
+    /// and a dashed line for each reference; none where it shows no resource.</summary>
+    public string? Mermaid()
+    {
+        if (drawn.Count == 0)
+        {
+            return null;
+        }
+        Dictionary<string, string> ids = new(StringComparer.Ordinal);
+        System.Text.StringBuilder flowchart = new("flowchart RL\n");
+        foreach ((string name, string shown) in drawn)
+        {
+            ids[name] = Passenger.App.Mermaid.Id('r', ids.Count);
+            flowchart.Append(CultureInfo.InvariantCulture, $"    {ids[name]}[{Passenger.App.Mermaid.Label(shown)}]\n");
+        }
+        foreach (AspireEdge edge in Edges)
+        {
+            flowchart.Append(CultureInfo.InvariantCulture, $"    {ids[edge.From]} {(edge.Type == "WaitFor" ? "-->" : "-.-")} {ids[edge.To]}\n");
+        }
+        return flowchart.ToString();
+    }
+
     /// <summary>Lays the resources out, unless their names and relationships are those shown already.</summary>
     public void Show(IReadOnlyList<AspireResource> resources)
     {
@@ -66,6 +94,7 @@ public sealed class AspireGraph : Canvas
         }
         shown = key;
         Edges = edges;
+        drawn = [.. listed.Select(r => (r.Name, r.DisplayName))];
         Lay(listed, edges);
     }
 
@@ -89,7 +118,7 @@ public sealed class AspireGraph : Canvas
             rows[column] = row + 1;
             Button node = new() { Content = resource.DisplayName, Width = NodeWidth, Height = NodeHeight, Name = "aspireGraphNode" };
             AutomationProperties.SetName(node, resource.DisplayName);
-            ToolTip.SetTip(node, $"{resource.DisplayName}: {resource.State ?? "unknown state"}. Choose its row");
+            ShownWords.Set(node, ToolTip.TipProperty, resource.State is { } state ? AspireWords.GraphNodeTip(resource.DisplayName, state) : AspireWords.GraphNodeTipUnknown(resource.DisplayName));
             string name = resource.Name;
             node.Click += (_, _) => choose(name);
             SetLeft(node, Inset + (column * (NodeWidth + ColumnGap)));
@@ -145,22 +174,12 @@ public sealed class AspireGraph : Canvas
                 double below = graph.Bounds.Height - (Inset / 2);
                 Point first = skips ? new Point(start.X - half / 3, below) : new Point(start.X - half, start.Y);
                 Point second = skips ? new Point(end.X + half / 3, below) : new Point(end.X + half, end.Y);
-                StreamGeometry curve = new();
-                using (StreamGeometryContext draw = curve.Open())
-                {
-                    draw.BeginFigure(start, false);
-                    draw.CubicBezierTo(first, second, end);
-                    draw.EndFigure(false);
-                }
-                context.DrawGeometry(null, pen, curve);
+                GraphEdges.Curve(context, pen, start, first, second, end);
                 if (wait)
                 {
-                    Vector back = second - end;
-                    double length = Math.Max(1, Math.Sqrt((back.X * back.X) + (back.Y * back.Y)));
-                    Vector along = back / length * 7;
-                    Vector across = new Vector(-along.Y, along.X) * 0.6;
-                    context.DrawLine(pen, end, end + along + across);
-                    context.DrawLine(pen, end, end + along - across);
+                    (Point left, Point right) = GraphEdges.Head(second, end);
+                    context.DrawLine(pen, end, left);
+                    context.DrawLine(pen, end, right);
                 }
             }
         }

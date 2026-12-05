@@ -38,6 +38,10 @@
     <Compile Include="../../src/Passenger.Inspector/FrameWire.cs" Link="FrameWire.cs" />
     <!-- What Passenger's Hot Reload hook says, and the name its thread goes by in a debugged program. -->
     <Compile Include="../../src/Passenger.UpdateHandlers/Wire.cs" Link="UpdateHandlersWire.cs" />
+    <!-- Find Code Clones' finding, which CodeClonesRulesTests reads Passenger's own code with. -->
+    <Compile Include="../../src/Passenger.Roslyn.Extension/CloneFinding.cs" Link="CloneFinding.cs" />
+    <!-- The notices' rule of which packages a program carries, which AboutTests counts the app's by. -->
+    <Compile Include="../../tools/Passenger.Notices/CarriedPackages.cs" Link="CarriedPackages.cs" />
     <!-- The ways one test holds many checks, a table of rows and a flow of steps (tests/Shared), linked into both test
          projects. -->
     <Compile Include="../Shared/*.cs" LinkBase="Shared" />
@@ -67,14 +71,17 @@
     <AssemblyMetadata Include="Aspire13Version" Value="$(Aspire13Version)" />
   </ItemGroup>
 
-  <!-- The aspire CLI of the run's own for this machine (about 360 MB in the package cache), whose bundle holds the
-       dashboard and orchestrator every AppHost the tests run takes, unpacked into the run's Aspire home (AspireCli): only
-       a test that runs an AppHost or the CLI needs it, so it is downloaded where PassengerAspireRuntime is true (a
-       property, or an environment variable of that name, which the person or CI sets), and a test that would run one
-       skips without it, saying how to have it (AspireApp.Unavailable). The run puts it on its PATH behind a wrapper that
-       gives it a home of the run's own (TestRun): the tests never run the person's. On Windows an AppHost and the CLI
-       keep their record of running AppHosts in the person's profile whatever the environment says, so there the tests
-       that would run one skip. -->
+  <!-- Velopack's version, at which a restore of its vpk tool (dotnet tool restore, as just package-win runs it) puts its
+       Update.exe in the package cache, where PassengerCommandTests applies an update with it. -->
+  <ItemGroup>
+    <AssemblyMetadata Include="VelopackVersion" Value="@(PackageVersion->WithMetadataValue('Identity', 'Velopack')->'%(Version)')" />
+  </ItemGroup>
+
+  <!-- The run's own aspire CLI for this machine (about 360 MB), whose bundle holds the dashboard and orchestrator every AppHost
+       the tests run takes (AspireCli), downloaded only where PassengerAspireRuntime is true (a property or environment
+       variable): a test that would run an AppHost or the CLI skips without it, saying how to have it (AspireApp.Unavailable).
+       The run puts it on its PATH behind a wrapper giving it a home of the run's own (TestRun). Off Windows only, where an
+       AppHost keeps its record of running AppHosts in the person's profile whatever the environment says. -->
   <PropertyGroup>
     <PassengerAspireRuntime Condition="'$(PassengerAspireRuntime)' != 'true'">false</PassengerAspireRuntime>
   </PropertyGroup>
@@ -99,6 +106,7 @@
     <ProjectReference Include="../AspireGraphs/ApiService/AspireGraphs.ApiService.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../AspireGraphs/FunctionsHost/AspireGraphs.FunctionsHost.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../AspireGraphs/Functions/AspireGraphs.Functions.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../AspireGraphs/TypeScriptAppHost/AspireGraphs.TypeScriptAppHost.csproj" ReferenceOutputAssembly="false" />
     <AssemblyMetadata Include="AzureFunctionsSdkVersion" Value="$(AzureFunctionsSdkVersion)" />
     <AssemblyMetadata Include="AzureFunctionsWorkerVersion" Value="$(AzureFunctionsWorkerVersion)" />
     <AssemblyMetadata Include="AzureFunctionsHttpVersion" Value="$(AzureFunctionsHttpVersion)" />
@@ -121,10 +129,17 @@
 
   <!-- .NET's runtime pack for this machine at the SDK's own version, which a Godot game's C# export publishes with (its
        export is self-contained), and which this project's RuntimeIdentifiers have the SDK download already: GodotExportTests
-       copies it into a feed of the run's own, so the export reaches no nuget.org. -->
+       copies it into a feed of the run's own, so the export reaches no nuget.org. On macOS the other processor's .NET and
+       ASP.NET Core runtime packs too, which a restore for a runtime takes as this machine's are taken below: a Mac's export
+       is universal, publishing for both. -->
   <ItemGroup>
     <AssemblyMetadata Include="RuntimePack" Value="Microsoft.NETCore.App.Runtime.$(NETCoreSdkRuntimeIdentifier)" />
     <AssemblyMetadata Include="RuntimePackVersion" Value="$(BundledNETCoreAppPackageVersion)" />
+    <PackageDownload Include="Microsoft.NETCore.App.Runtime.osx-arm64;Microsoft.NETCore.App.Runtime.osx-x64" Exclude="Microsoft.NETCore.App.Runtime.$(NETCoreSdkRuntimeIdentifier)"
+                     Condition="$([MSBuild]::IsOSPlatform('OSX'))" Version="[$(BundledNETCoreAppPackageVersion)]" />
+    <PackageDownload Include="Microsoft.AspNetCore.App.Runtime.osx-arm64;Microsoft.AspNetCore.App.Runtime.osx-x64" Exclude="Microsoft.AspNetCore.App.Runtime.$(NETCoreSdkRuntimeIdentifier)"
+                     Condition="$([MSBuild]::IsOSPlatform('OSX'))"
+                     Version="[@(KnownFrameworkReference->WithMetadataValue('Identity', 'Microsoft.AspNetCore.App')->WithMetadataValue('TargetFramework', '$(BundledNETCoreAppTargetFramework)')->'%(LatestRuntimeFrameworkVersion)')]" />
   </ItemGroup>
 
   <!-- The package graphs of the GdUnit4 and GoDotTest tests the Godot tests write (tests/GodotGraphs), in the package
@@ -279,6 +294,7 @@
     <ProjectReference Include="../Debuggees/AsyncEntryConsoleApp/AsyncEntryConsoleApp.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Debuggees/AsyncTopLevelStatementsConsoleApp/AsyncTopLevelStatementsConsoleApp.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Debuggees/DebuggableConsoleApp/DebuggableConsoleApp.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../Debuggees/EdgeThread/EdgeThread.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Debuggees/LoopingConsoleApp/LoopingConsoleApp.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Debuggees/LoopingConsoleAppOptimized/LoopingConsoleAppOptimized.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Debuggees/MinimalApiApp/MinimalApiApp.csproj" ReferenceOutputAssembly="false" />

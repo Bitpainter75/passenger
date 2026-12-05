@@ -1,9 +1,12 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.CodeAnalysis.CSharp;
 using Passenger.App.State;
 using Passenger.Core;
+using Passenger.Dap;
 using Wire = Passenger.UpdateHandlers.Wire;
 
 namespace Passenger.App.Debugging;
@@ -57,7 +60,7 @@ public sealed class UpdateHandlerHook : IDisposable
     }
 
     /// <summary>Says a line where the program's output is (a handler's failure); set by the session's tab.</summary>
-    public Action<string, bool>? Says { get; set; }
+    public Action<Words, bool>? Says { get; set; }
 
     /// <summary>Whether the hook connected: the program started with it and runs its handlers when told.</summary>
     public bool Connected => stream is not null;
@@ -77,6 +80,32 @@ public sealed class UpdateHandlerHook : IDisposable
         }
         return (hook, plan with { Environment = environment });
     }
+
+    /// <summary>A recorded program's environment with the hook first among its startup hooks, given no socket, where nothing
+    /// else gives it the hook: there it only makes the entry each thread starts through where a debugger can trace it, as
+    /// recording moves where that entry falls. As given where the hook does not load in a program on <paramref name="framework"/>
+    /// or the environment names it already.</summary>
+    public static IReadOnlyDictionary<string, string> Placing(string? framework, IReadOnlyDictionary<string, string> environment)
+    {
+        if (framework is null || !Loads(framework)
+            || environment.TryGetValue(RuntimeVariables.StartupHooks, out string? hooks) && hooks.Split(Path.PathSeparator).Contains(HookPath, StringComparer.Ordinal))
+        {
+            return environment;
+        }
+        return new Dictionary<string, string>(environment) { [RuntimeVariables.StartupHooks] = StartupHooks.First(environment, HookPath) };
+    }
+
+    /// <summary>What a debugger evaluates in a program that runs no startup hook, at the first call of <paramref name="type"/>'s
+    /// <paramref name="method"/> in <paramref name="assembly"/>, before any code of the program's own: the hook loaded and its
+    /// way of making the entry each thread starts through run there, as <see cref="Placing"/>'s hook runs it before Main, on
+    /// the .NET it makes that entry on alone.</summary>
+    public static DapFirstCall PlacingAt(string assembly, string type, string method) => new(assembly, type, method,
+        $"System.Reflection.Assembly.LoadFrom({SymbolDisplay.FormatLiteral(HookPath, quote: true)}).GetType(\"{Wire.Placer}\").GetMethod(\"{Wire.Place}\").Invoke(null, null)",
+        Wire.PlacedOn.ToArray());
+
+    /// <summary><see cref="Placing"/> for the test host a test assembly runs in, on the .NET its runtimeconfig.json names.</summary>
+    public static IReadOnlyDictionary<string, string> PlacingInTestHost(string assembly, IReadOnlyDictionary<string, string> environment) =>
+        Placing(RuntimeConfig.Read(assembly)?.TargetFramework, environment);
 
     /// <summary>The hook for the test host a test assembly runs in, debugged with Hot Reload, and the variables its host is
     /// started with for both (its runtime's modifiable assemblies, the hook and its socket), over <paramref name="environment"/>;
@@ -148,7 +177,7 @@ public sealed class UpdateHandlerHook : IDisposable
         {
             return null;
         }
-        string socket = at ?? $"{Environment.ProcessId}-{Interlocked.Increment(ref made)}.handlers";
+        string socket = at ?? string.Create(CultureInfo.InvariantCulture, $"{Environment.ProcessId}-{Interlocked.Increment(ref made)}.handlers");
         Socket listener = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try
         {
@@ -246,7 +275,7 @@ public sealed class UpdateHandlerHook : IDisposable
             {
                 if (line.StartsWith(Wire.Failed, StringComparison.Ordinal))
                 {
-                    string said = $"Hot Reload: the program's update handler {line[Wire.Failed.Length..]}";
+                    Words said = DebuggingWords.UpdateHandlerFailed(line[Wire.Failed.Length..]);
                     UiThread.Post(() => Says?.Invoke(said, true));
                 }
             }

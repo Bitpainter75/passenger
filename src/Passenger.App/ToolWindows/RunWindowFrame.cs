@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Passenger.Core;
 
 namespace Passenger.App.ToolWindows;
 
@@ -23,11 +24,13 @@ public static class RunWindowFrame
         HashSet<string> has = [.. tabs];
         foreach (string name in RunWindows.Tabs.Where(has.Contains))
         {
-            ToggleButton tab = strip.Add(name, name, name: $"{named}{name.Replace(" ", string.Empty, StringComparison.Ordinal)}Tab");
+            ToggleButton tab = strip.Add(name, RunWindows.TitleOf(name), name: $"{named}{name.Replace(" ", string.Empty, StringComparison.Ordinal)}Tab");
             ActionButtons.Mark(tab, actionOf(name));
         }
         strip.Chosen += (_, name) => request(actionOf(name));
         Border tabBar = ToolBars.Top(new ScrollViewer { Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        // A row's lone tab (an image's Details) shows no strip, and no empty bar in its place.
+        tabBar.Bind(Visual.IsVisibleProperty, strip.GetObservable(Visual.IsVisibleProperty));
         DockPanel right = new() { Children = { tabBar, page } };
         window.Children.Add(new PaneSplit(rows, right, "2*,1,3*"));
         return strip;

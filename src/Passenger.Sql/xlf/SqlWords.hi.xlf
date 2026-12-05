@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.2" xsi:schemaLocation="urn:oasis:names:tc:xliff:document:1.2 xliff-core-1.2-transitional.xsd">
+  <file datatype="xml" source-language="en" target-language="hi" original="../SqlWords.resx">
+    <body>
+      <trans-unit id="NeedsSchemaAndName">
+        <source>The table needs a schema and a name</source>
+        <target state="new">The table needs a schema and a name</target>
+        <note>A table designed in the SQL Server window that is given no schema or no name.</note>
+      </trans-unit>
+      <trans-unit id="NeedsColumn">
+        <source>A table needs at least one column</source>
+        <target state="new">A table needs at least one column</target>
+        <note>A table designed in the SQL Server window with no column.</note>
+      </trans-unit>
+      <trans-unit id="ColumnNeedsName">
+        <source>Every column needs a name</source>
+        <target state="new">Every column needs a name</target>
+        <note>A column of a table designed in the SQL Server window left without a name.</note>
+      </trans-unit>
+      <trans-unit id="ColumnNeedsType">
+        <source>{column} needs a type</source>
+        <target state="new">{column} needs a type</target>
+        <note>A column of a table designed in the SQL Server window (named) left without a type.</note>
+      </trans-unit>
+      <trans-unit id="KeyTakesNoNull">
+        <source>{column} is of the primary key, whose columns take no NULL</source>
+        <target state="new">{column} is of the primary key, whose columns take no NULL</target>
+        <note>A column of a table's primary key (named) allowed NULL, which SQL Server refuses.</note>
+      </trans-unit>
+      <trans-unit id="ColumnNamedTwice">
+        <source>Two columns are named {column}</source>
+        <target state="new">Two columns are named {column}</target>
+        <note>Two columns of a table designed in the SQL Server window share a name.</note>
+      </trans-unit>
+      <trans-unit id="OneIdentity">
+        <source>Only one column of a table can be its identity</source>
+        <target state="new">Only one column of a table can be its identity</target>
+        <note>A table design with more than one identity column; IDENTITY is SQL Server's word.</note>
+      </trans-unit>
+      <trans-unit id="IdentityUnchangeable">
+        <source>{column}: SQL Server cannot make an existing column an identity, or stop it being one</source>
+        <target state="new">{column}: SQL Server cannot make an existing column an identity, or stop it being one</target>
+        <note>A table's existing column (named) changed to or from an identity, which SQL Server cannot do in place.</note>
+      </trans-unit>
+      <trans-unit id="KeyNameUnread">
+        <source>The table's primary key was read without its constraint's name, so it cannot be changed</source>
+        <target state="new">The table's primary key was read without its constraint's name, so it cannot be changed</target>
+        <note>A table whose primary key's constraint name was not read, so no script can drop it.</note>
+      </trans-unit>
+      <trans-unit id="DefaultNameUnread">
+        <source>{column}'s default was read without its constraint's name, so it cannot be changed</source>
+        <target state="new">{column}'s default was read without its constraint's name, so it cannot be changed</target>
+        <note>A column (named) whose default's constraint name was not read, so no script can drop it.</note>
+      </trans-unit>
+      <trans-unit id="Stopped">
+        <source>Stopped</source>
+        <target state="new">Stopped</target>
+        <note>A script in the SQL Server window stopped by the person before it ended.</note>
+      </trans-unit>
+      <trans-unit id="RowGone">
+        <source>The row is no longer there as it was read: read the table again</source>
+        <target state="new">The row is no longer there as it was read: read the table again</target>
+        <note>A row changed in the SQL Server window that another changed or deleted since it was read.</note>
+      </trans-unit>
+      <trans-unit id="RowsWouldChange">
+        <source>{rows, plural, one {# row would have changed} other {# rows would have changed}}, so nothing was</source>
+        <target state="new">{rows, plural, one {# row would have changed} other {# rows would have changed}}, so nothing was</target>
+        <note>A change of a row by its key that would have changed other rows too, taken back.</note>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

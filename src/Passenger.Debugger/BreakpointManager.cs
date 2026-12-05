@@ -29,7 +29,9 @@ public class BreakpointManager
         public List<BreakpointBinding> Bindings { get; } = [];
         public string? FunctionName { get; set; }
         public bool IsFunctionBreakpoint => FunctionName is not null;
-        public string? Message { get; set; }
+
+        /// <summary>The debugger's word on it: why it is not bound, or what became of its hits.</summary>
+        public Core.Words? Message { get; set; }
 
         /// <summary>Conditional expression to evaluate when breakpoint is hit</summary>
         public string? Condition { get; set; }
@@ -52,6 +54,19 @@ public class BreakpointManager
 
         /// <summary>Held for Run to Cursor: its next hit stops whatever its condition, hit count and Suspend say.</summary>
         public bool RunTo => Request?.RunTo == true;
+
+        /// <summary>As asked for, kept through an update that lets go of a line breakpoint's request.</summary>
+        public int? Key { get; set; }
+
+        public int? WaitFor { get; set; }
+
+        public bool Temporary { get; set; }
+
+        public bool Snapshot { get; set; }
+
+        public string? Captures { get; set; }
+
+        public int? CaptureLimit { get; set; }
 
         /// <summary>A function breakpoint's request as the client made it: one made again just so keeps this breakpoint.</summary>
         public FunctionBreakpointRequest? FunctionRequest { get; set; }

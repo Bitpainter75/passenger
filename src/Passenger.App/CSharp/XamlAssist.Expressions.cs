@@ -86,7 +86,7 @@ internal sealed partial class XamlAssist
 
     /// <summary>Where Go to Declaration goes from a place in an expression: the symbol's declaration in the folder's code,
     /// else a library's type decompiled; with why not, where there is none. Null outside an expression.</summary>
-    private async Task<((string Path, TextPosition Position)? Place, string? Said)?> ExpressionPlaceAsync(XamlDocument xaml, int offset)
+    private async Task<((string Path, TextPosition Position)? Place, Words? Said)?> ExpressionPlaceAsync(XamlDocument xaml, int offset)
     {
         if (await ExpressionSymbolAsync(xaml, offset) is not ({ } file, var symbol))
         {
@@ -100,6 +100,13 @@ internal sealed partial class XamlAssist
         {
             return ((file.Path, PositionIn(file.Path, named.ValueRange.Start)), null);
         }
+        return await DeclaredAsync(file, symbol);
+    }
+
+    /// <summary>Where a symbol the server named for a XAML file is declared: in the folder's code, else a library's type
+    /// decompiled; why not, where neither.</summary>
+    private async Task<((string Path, TextPosition Position)? Place, Words? Said)> DeclaredAsync(XamlFile file, Roslyn.Extension.NamedSymbol symbol)
+    {
         if (symbol is { Path: { } path, At: { } at })
         {
             string canonical = PathNames.Canonical(path);
@@ -109,7 +116,7 @@ internal sealed partial class XamlAssist
         {
             return await XamlPlaceAsync(target, file);
         }
-        return (null, $"{symbol.Shown} is declared outside the folder's code");
+        return (null, AssistWords.DeclaredOutsideCode(Words.Verbatim(symbol.Shown)));
     }
 
     /// <summary>The name of the element the file names as a field the server named, one of the page's that MAUI's generator
@@ -168,28 +175,11 @@ internal sealed partial class XamlAssist
             ? (symbol.Name, new SourcePlace(PathNames.Canonical(path), at.Line, at.Character)) : null;
     }
 
-    /// <summary>Find Usages from a place in an expression: where the folder's C# and XAML use the symbol it names, as Find
-    /// Usages finds them from its declaration. False outside an expression.</summary>
-    private async Task<bool> ExpressionUsagesAsync(XamlDocument xaml, int offset, bool inPopup)
-    {
-        if (await ExpressionUsesAsync(xaml, offset) is not { } found)
-        {
-            return false;
-        }
-        if (found.Uses.Count == 0)
-        {
-            context.Say(found.None ?? "No usages found");
-            return true;
-        }
-        context.ShowUsages($"Usages of {found.Name}", found.Uses, inPopup ? offset : null);
-        return true;
-    }
-
     /// <summary>What Find Usages finds from a place in an expression: the name of the symbol it names and where the folder's
     /// C# and XAML use it, as from its declaration, a field MAUI's generator made for an element as that element's name
     /// (<see cref="ElementUsesAsync"/>); with why there are none where the symbol has none to find, or none where no symbol
     /// is named. Null outside an expression.</summary>
-    internal async Task<(string Name, IReadOnlyList<LspLocation> Uses, string? None)?> ExpressionUsesAsync(XamlDocument xaml, int offset)
+    internal async Task<(string Name, IReadOnlyList<LspLocation> Uses, Words? None)?> ExpressionUsesAsync(XamlDocument xaml, int offset)
     {
         if (await ExpressionSymbolAsync(xaml, offset) is not ({ } file, var symbol))
         {
@@ -201,13 +191,13 @@ internal sealed partial class XamlAssist
         }
         if (NamedElementOf(file, symbol) is not null)
         {
-            return (symbol.Name, await ElementUsesAsync(file, symbol.Name), "No usages found");
+            return (symbol.Name, await ElementUsesAsync(file, symbol.Name), AssistWords.NoUsagesFound);
         }
         if (symbol is not { Path: { } path, At: { } at })
         {
-            return (symbol.Name, [], $"{symbol.Shown} is declared outside the folder's code");
+            return (symbol.Name, [], AssistWords.DeclaredOutsideCode(Words.Verbatim(symbol.Shown)));
         }
-        return (symbol.Name, await DeclaredUsesAsync(new SourcePlace(PathNames.Canonical(path), at.Line, at.Character)), "No usages found");
+        return (symbol.Name, await DeclaredUsesAsync(new SourcePlace(PathNames.Canonical(path), at.Line, at.Character)), AssistWords.NoUsagesFound);
     }
 
     /// <summary>Where a MAUI page's C# expressions read an element of its own by name, as MAUI's source generator binds each

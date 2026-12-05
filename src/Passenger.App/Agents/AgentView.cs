@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Passenger.Agents;
+using Passenger.Core;
 using Passenger.App.Editors;
 using Passenger.App.ToolWindows;
 using Passenger.Editor;
@@ -20,7 +21,7 @@ namespace Passenger.App.Agents;
 /// in its place. It follows the transcript down while its end shows, and stays where the person scrolled it otherwise.</summary>
 public sealed class AgentView : DockPanel
 {
-    private readonly Func<AgentChat, string?> whyNot;
+    private readonly Func<AgentChat, Words?> whyNot;
     private readonly Action<string> request;
     private readonly Action<Uri> browse;
     private readonly Action<string> open;
@@ -40,7 +41,7 @@ public sealed class AgentView : DockPanel
     private AgentTranscript? following;
     private bool atEnd = true;
 
-    public AgentView(IReadOnlyList<AgentChat> chats, AgentChat chosen, Func<AgentChat, string?> whyNot, Func<AgentChat, string> actionOf,
+    public AgentView(IReadOnlyList<AgentChat> chats, AgentChat chosen, Func<AgentChat, Words?> whyNot, Func<AgentChat, string> actionOf,
         Action<string> request, Action<Uri> browse, Action<string> open, Func<string?> folder)
     {
         this.folder = folder;
@@ -61,7 +62,7 @@ public sealed class AgentView : DockPanel
                 }
             };
         }
-        Button renew = ToolButtons.Of(AppActions.AgentNew, IconKeys.Add, "New Conversation", request);
+        Button renew = ToolButtons.Of(AppActions.AgentNew, IconKeys.Add, AgentWindowWords.NewAgentConversation, request);
         tabs.Choice = chosen;
         // The action chooses the tab; the strip has already marked the one pressed.
         tabs.Chosen += (_, chat) =>
@@ -79,10 +80,10 @@ public sealed class AgentView : DockPanel
             MaxHeight = 140,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        AutomationProperties.SetName(prompt, "Prompt");
+        ShownWords.SetName(prompt, AgentWindowWords.Prompt);
         prompt.AddHandler(KeyDownEvent, OnPromptKey, RoutingStrategies.Tunnel);
-        send = ToolButtons.Of(AppActions.AgentSend, IconKeys.Send, "Send", request);
-        stop = ToolButtons.Of(AppActions.AgentStop, IconKeys.Stop, "Stop", request);
+        send = ToolButtons.Of(AppActions.AgentSend, IconKeys.Send, AgentWindowWords.SendToAgent, request);
+        stop = ToolButtons.Of(AppActions.AgentStop, IconKeys.Stop, AgentWindowWords.StopAgent, request);
         Panel buttons = new() { Margin = new Thickness(Gaps.Small, 0, 0, 0), VerticalAlignment = VerticalAlignment.Bottom, [DockProperty] = Dock.Right, Children = { send, stop } };
         Border box = new()
         {
@@ -148,9 +149,8 @@ public sealed class AgentView : DockPanel
         AgentTranscript transcript = Chat.Transcript;
         stop.IsVisible = transcript.Working;
         send.IsVisible = !transcript.Working;
-        prompt.PlaceholderText = transcript.Model is { Length: > 0 } model ? $"Ask {Chat.Program.Name} ({model})" : $"Ask {Chat.Program.Name}";
-        string? refused = whyNot(Chat);
-        empty.Text = refused ?? $"Ask {Chat.Program.Name} about this folder, or to change it. It works here as it does in a terminal, signed in as you signed it in.";
+        ShownWords.SetPlaceholderText(prompt, transcript.Model is { Length: > 0 } model ? AgentWindowWords.AskAgentModel(Chat.Program.Name, model) : AgentWindowWords.AskAgent(Chat.Program.Name));
+        empty.Say(whyNot(Chat) ?? AgentWindowWords.AskAbout(Chat.Program.Name));
         empty.IsVisible = transcript.Entries.Count == 0;
         scroll.IsVisible = !empty.IsVisible;
     }
@@ -239,7 +239,7 @@ public sealed class AgentView : DockPanel
         string first = tool.Detail.Split('\n')[0];
         TextBlock detail = MutedText.Of(first);
         detail.Classes.Add(StyleClasses.Code);
-        ToolTip.SetTip(detail, tool.Detail.Length > first.Length ? tool.Detail : null);
+        ShownWords.Set(detail, ToolTip.TipProperty, tool.Detail.Length > first.Length ? Words.Code(tool.Detail) : null);
         DockPanel head = new() { Children = { state, title } };
         StackPanel row = new() { Spacing = Gaps.Tight, Tag = $"{tool.Title} ({tool.State}): {tool.Detail}" };
         row.Children.Add(head);
@@ -261,7 +261,7 @@ public sealed class AgentView : DockPanel
             wrote.Child = null;
             wrote.Child = new ScrollViewer { Content = text, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             wrote.IsVisible = tool.State == ToolState.Failed || opened.Contains(tool);
-            Button toggle = new() { Classes = { StyleClasses.Link, StyleClasses.Caption }, Content = "Output", Margin = new Thickness(Gaps.Normal, 0, 0, 0), [DockProperty] = Dock.Right };
+            Button toggle = new() { Classes = { StyleClasses.Link, StyleClasses.Caption }, [ShownWords.ContentProperty] = AgentWindowWords.Output, Margin = new Thickness(Gaps.Normal, 0, 0, 0), [DockProperty] = Dock.Right };
             toggle.Click += (_, _) =>
             {
                 wrote.IsVisible = !wrote.IsVisible;
@@ -323,29 +323,29 @@ public sealed class AgentView : DockPanel
     private Border Ask(AskEntry ask)
     {
         StackPanel page = new() { Spacing = Gaps.Small };
-        page.Children.Add(new TextBlock { Classes = { StyleClasses.Strong }, Text = $"{Chat.Program.Name} asks: {ask.Title}", TextWrapping = TextWrapping.Wrap });
+        page.Children.Add(new WrappingWords { Classes = { StyleClasses.Strong }, [ShownWords.TextProperty] = AgentWindowWords.AgentAsks(Chat.Program.Name, ask.Title) });
         if (ask.Detail.Length > 0)
         {
             Border detail = ColouredCode.Plain(ask.Detail);
             detail.MaxHeight = 200;
             page.Children.Add(detail);
         }
-        string answered = ask.Answer switch
+        Words answered = ask.Answer switch
         {
-            AgentAnswer.Allow => "Allowed",
-            AgentAnswer.AllowAlways => "Allowed, and not asked again",
-            AgentAnswer.Deny => "Not allowed",
-            _ => "Not answered",
+            AgentAnswer.Allow => AgentWindowWords.Allowed,
+            AgentAnswer.AllowAlways => AgentWindowWords.AllowedAlways,
+            AgentAnswer.Deny => AgentWindowWords.NotAllowed,
+            _ => AgentWindowWords.NotAnswered,
         };
         if (ask.Open)
         {
             WrapPanel answers = new() { ItemSpacing = Gaps.Small, LineSpacing = Gaps.Small };
-            answers.Children.Add(Answer(ask, "Allow", AgentAnswer.Allow));
+            answers.Children.Add(Answer(ask, AgentWindowWords.Allow, AgentAnswer.Allow));
             if (ask.OffersAlways)
             {
-                answers.Children.Add(Answer(ask, "Allow, Don't Ask Again", AgentAnswer.AllowAlways));
+                answers.Children.Add(Answer(ask, AgentWindowWords.AllowAlways, AgentAnswer.AllowAlways));
             }
-            answers.Children.Add(Answer(ask, "Don't Allow", AgentAnswer.Deny));
+            answers.Children.Add(Answer(ask, AgentWindowWords.DontAllow, AgentAnswer.Deny));
             page.Children.Add(answers);
         }
         else
@@ -356,15 +356,15 @@ public sealed class AgentView : DockPanel
         {
             Classes = { StyleClasses.Framed },
             Padding = new Thickness(Gaps.Normal, Gaps.Normal),
-            Tag = ask.Open ? $"Asks {ask.Title}: {ask.Detail}" : $"Asked {ask.Title} ({answered}): {ask.Detail}",
+            Tag = ask.Open ? $"Asks {ask.Title}: {ask.Detail}" : $"Asked {ask.Title} ({answered.English}): {ask.Detail}",
             Child = page,
         };
     }
 
-    private Button Answer(AskEntry ask, string words, AgentAnswer answer)
+    private Button Answer(AskEntry ask, Words words, AgentAnswer answer)
     {
         // No default among them: a stray Enter never answers an agent.
-        Button button = new() { Content = words, Focusable = false };
+        Button button = new() { [ShownWords.ContentProperty] = words, Focusable = false };
         button.Click += (_, _) => Chat.Answer(ask, answer);
         return button;
     }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Passenger.App.Containers;
 using Passenger.App.Run;
@@ -25,87 +26,99 @@ public partial class MainWindow
     {
         // The actions first: the window's toolbar and menu take their titles, and they act on its row chosen.
         ContainerRow? Chosen() => containersView?.Chosen;
-        string? OneContainer(ActionContext _) => Chosen()?.Container is null ? "No container is chosen in the Containers window" : null;
-        foreach ((string id, string title, string action) in (ReadOnlySpan<(string, string, string)>)[
-            (AppActions.ContainerStart, "Start", "start"),
-            (AppActions.ContainerStop, "Stop", "stop"),
-            (AppActions.ContainerRestart, "Restart", "restart"),
-            (AppActions.ContainerPause, "Pause or Unpause", "pause"),
-            (AppActions.ContainerRemove, "Remove", "remove"),
-            (AppActions.ContainerPull, "Pull", "pull")])
+        Words? OneContainer(ActionContext _) => Chosen()?.Container is null ? ContainerWords.NoContainerChosen : null;
+        foreach ((string id, Words title, string action) in (ReadOnlySpan<(string, Words, string)>)[
+            (AppActions.ContainerStart, ActionTitles.ContainerStart, "start"),
+            (AppActions.ContainerStop, ActionTitles.ContainerStop, "stop"),
+            (AppActions.ContainerRestart, ActionTitles.ContainerRestart, "restart"),
+            (AppActions.ContainerPause, ActionTitles.ContainerPause, "pause"),
+            (AppActions.ContainerRemove, ActionTitles.ContainerRemove, "remove"),
+            (AppActions.ContainerPull, ActionTitles.ContainerPull, "pull")])
         {
-            actions!.Add(new IdeAction(id, title, "Containers", context => IdeErrors.Observe(id == AppActions.ContainerRemove ? RemoveAsync(Chosen()!) : ContainerActAsync(id, action, Chosen()!)))
+            actions!.Add(new IdeAction(id, title, ActionGroups.Containers, context => IdeErrors.Observe(id == AppActions.ContainerRemove ? RemoveAsync(Chosen()!) : ContainerActAsync(id, action, Chosen()!)))
             {
-                WhyNot = _ => ContainerCommands.For(action, Chosen()) is { Words: null } refused ? refused.WhyNot ?? $"{Chosen()?.Name} cannot {action}" : null,
+                WhyNot = _ => ContainerCommands.For(action, Chosen(), (containersView?.EngineOf(Chosen()) ?? Engine).Known) is { Words: null } refused
+                    ? refused.WhyNot ?? ContainerWords.Cannot(Chosen()?.Name ?? string.Empty, action) : null,
                 Works = id,
             });
         }
-        actions!.Add(new IdeAction(AppActions.ContainersRefresh, "Refresh", "Containers", context => IdeErrors.Observe(ContainersWindow.RefreshAsync())));
-        actions.Add(new IdeAction(AppActions.ContainerScale, "Scale Service…", "Containers", context => IdeErrors.Observe(ScaleAsync(Chosen()!)))
+        actions!.Add(new IdeAction(AppActions.ContainersRefresh, ActionTitles.ContainersRefresh, ActionGroups.Containers, context => IdeErrors.Observe(ContainersWindow.RefreshAsync())));
+        actions.Add(new IdeAction(AppActions.ContainerScale, ActionTitles.ContainerScale, ActionGroups.Containers, context => IdeErrors.Observe(ScaleAsync(Chosen()!)))
         {
             WhyNot = _ => Chosen() is { Kind: ContainerRowKind.Service, Project: not null } chosen
-                ? chosen.LeftUnstarted ? ContainerCommands.NotStarted(chosen) : null : "No Compose service is chosen in the Containers window",
+                ? chosen.LeftUnstarted ? ContainerCommands.NotStarted(chosen) : null : ContainerWords.NoServiceChosen,
             Works = AppActions.ContainerScale,
         });
-        actions.Add(new IdeAction(AppActions.ContainerPrune, "Prune…", "Containers", context => IdeErrors.Observe(PruneAsync(Chosen())))
+        actions.Add(new IdeAction(AppActions.ContainerPrune, ActionTitles.ContainerPrune, ActionGroups.Containers, context => IdeErrors.Observe(PruneAsync(Chosen())))
         {
             // An engine not asked yet is asked as Prune runs: only one known not to serve refuses, saying why.
             WhyNot = _ => Engine.Known is { IsReady: false } known ? known.Problem ?? Refusals.EngineNotRunning : null,
             Works = AppActions.ContainerPrune,
         });
         // A Dockerfile's base images are asked of Docker Scout only as the person asks, which then follows its saves.
-        actions.Add(new IdeAction(AppActions.ScoutBaseImages, "Check Base Images with Docker Scout", "Containers", context =>
+        actions.Add(new IdeAction(AppActions.ScoutBaseImages, ActionTitles.ScoutBaseImages, ActionGroups.Containers, context =>
         {
             if (Editors.Active is { } file && session.Web?.Checks.Scout(file) == true)
             {
-                status.Text = $"Docker Scout is checking the base images of {Path.GetFileName(file.Path)}, sending their package lists to Docker's Scout service";
+                status.Text = ContainerWords.ScoutChecking(Path.GetFileName(file.Path));
             }
         })
         {
             WhyNot = _ => Editors.Active is not { } file ? Refusals.NoFile
-                : Languages.Language.ForPath(file.Path) != Languages.Language.Dockerfile ? "The file shown is not a Dockerfile" : null,
+                : Languages.Language.ForPath(file.Path) != Languages.Language.Dockerfile ? ContainerWords.NotADockerfile
+                : Engine.Known is { IsWslc: true } ? Refusals.WslcNoScout : null,
             Words = ["docker scout", "CVE", "Vulnerabilities", "Base Image"],
         });
-        actions.Add(new IdeAction(AppActions.ContainerInspect, "Inspect", "Containers", context => IdeErrors.Observe(InspectAsync(Chosen()!)))
+        actions.Add(new IdeAction(AppActions.ContainerInspect, ActionTitles.ContainerInspect, ActionGroups.Containers, context => IdeErrors.Observe(InspectAsync(Chosen()!)))
         {
             WhyNot = _ => Chosen() is { Kind: not ContainerRowKind.Group and not ContainerRowKind.Project and not ContainerRowKind.AppHost } ? null
-                : "No container, image, volume or network is chosen in the Containers window",
+                : ContainerWords.NothingChosen,
         });
-        actions.Add(new IdeAction(AppActions.ContainerShell, "Open Shell", "Containers", context => IdeErrors.Observe(OpenShellAsync(Chosen()!.Container!))) { WhyNot = OneContainer, Words = ["docker exec", "Attach"] });
+        actions.Add(new IdeAction(AppActions.ContainerShell, ActionTitles.ContainerShell, ActionGroups.Containers, context => IdeErrors.Observe(OpenShellAsync(Chosen()!.Container!))) { WhyNot = OneContainer, Words = ["docker exec", "Attach"] });
         foreach (string tab in ContainersView.Pages)
         {
             // Log and Stats are every row's; the rest are a chosen row's, which a window not yet built has none of.
-            actions.Add(new IdeAction(ContainersView.PageAction(tab), $"Show Container {tab}", "Containers", _ =>
+            string shows = ContainersView.PageAction(tab);
+            Words title = shows switch
+            {
+                AppActions.ContainersLog => ActionTitles.ContainersLog,
+                AppActions.ContainersStats => ActionTitles.ContainersStats,
+                AppActions.ContainersFiles => ActionTitles.ContainersFiles,
+                AppActions.ContainersDetails => ActionTitles.ContainersDetails,
+                AppActions.ContainersTelemetry => ActionTitles.ContainersTelemetry,
+                _ => throw new UnreachableException($"No title for the Containers window's {tab} tab"),
+            };
+            actions.Add(new IdeAction(shows, title, ActionGroups.Containers, _ =>
             {
                 ShowToolWindow(ToolWindowIds.Containers);
                 ContainersWindow.ShowTab(tab);
             })
             {
                 WhyNot = _ => tab is RunWindows.LogTab or RunWindows.StatsTab ? null
-                    : containersView is { } view ? view.WhyNotTab(tab) : $"Nothing chosen in the Containers window has a {tab} tab",
+                    : containersView is { } view ? view.WhyNotTab(tab) : ContainerWords.NoTab(tab),
             });
         }
-        actions.Add(new IdeAction(AppActions.ContainersLogFind, "Find in Container Logs", "Containers", _ =>
+        actions.Add(new IdeAction(AppActions.ContainersLogFind, ActionTitles.ContainersLogFind, ActionGroups.Containers, _ =>
         {
             ShowToolWindow(ToolWindowIds.Containers);
             ContainersWindow.ShowTab(RunWindows.LogTab);
             ContainersWindow.Log.OpenFind();
         }));
-        actions.Add(new IdeAction(AppActions.ContainersShowTrace, "Show Container Log Trace", "Containers", _ => ContainersWindow.Telemetry.ShowSelectedTrace())
+        actions.Add(new IdeAction(AppActions.ContainersShowTrace, ActionTitles.ContainersShowTrace, ActionGroups.Containers, _ => ContainersWindow.Telemetry.ShowSelectedTrace())
         {
-            WhyNot = _ => containersView?.Telemetry.SelectedLog is { TraceId.Length: > 0 } ? null : "No log with a trace is selected",
+            WhyNot = _ => containersView?.Telemetry.SelectedLog is { TraceId.Length: > 0 } ? null : Telemetry.TelemetryWords.NoLogWithTrace,
         });
-        actions.Add(new IdeAction(AppActions.ContainersShowRelatedLogs, "Show Related Container Logs", "Containers", _ => ContainersWindow.Telemetry.ShowRelatedLogs())
+        actions.Add(new IdeAction(AppActions.ContainersShowRelatedLogs, ActionTitles.ContainersShowRelatedLogs, ActionGroups.Containers, _ => ContainersWindow.Telemetry.ShowRelatedLogs())
         {
-            WhyNot = _ => containersView?.Telemetry is { SelectedTrace: not null, SelectedSpan: not null } ? null : "No trace span is selected",
+            WhyNot = _ => containersView?.Telemetry is { SelectedTrace: not null, SelectedSpan: not null } ? null : Telemetry.TelemetryWords.NoTraceSpan,
         });
 
         AddServiceActions();
-        Dock.Add(new Docking.ToolWindow(ToolWindowIds.Containers, "Containers", IconKeys.Containers, MakeContainers, Docking.ToolAnchor.BottomLeft)
+        Dock.Add(new Docking.ToolWindow(ToolWindowIds.Containers, ToolWindowTitles.Containers, IconKeys.Containers, MakeContainers, Docking.ToolAnchor.BottomLeft)
         {
             Serves = ToolWindowServes.EveryFolder,
             Action = AppActions.ShowContainers,
-            Menus = [new MenuPlace("Tools", 0, 4)],
+            Menus = [new MenuPlace("Tools", 0, 5)],
             Chosen = () => containersView?.Chosen,
             ExpandAll = () => ContainersWindow.ExpandAll(),
             CollapseAll = () => ContainersWindow.CollapseAll(),
@@ -115,7 +128,7 @@ public partial class MainWindow
     /// <summary>The Containers window's view, as it is first shown or asked for.</summary>
     private ContainersView MakeContainers()
     {
-        ContainersView view = new(new ContainersParts(() => Engine, work, Say, BrowsePage, () => StateFolder, id => actions![id]!.Title, RowMenuItem));
+        ContainersView view = new(new ContainersParts(() => Engine, work, Say, BrowsePage, () => StateFolder, id => actions![id]!.Title.Shown, RowMenuItem));
         containersView = view;
         view.Metrics.Paused = MetricsPaused;
         view.RowChosen += (_, _) => lastServiceWindow = ToolWindowIds.Containers;
@@ -126,6 +139,7 @@ public partial class MainWindow
         view.OtherEngines = () => session is { IsEnded: false } current ? current.Aspire.ContainerEngines : [];
         view.ActionRequested += (_, action) => Request(action);
         view.LinkClicked += (_, link) => OpenLink(link);
+        view.Log.Console.Links.Follow(() => session, () => null);
         view.TelemetryOf = project => session.ContainerRun is { } run && run.Plan.ProjectName == project ? run.Telemetry
             : session.Dashboards.FirstOrDefault(dashboard => dashboard.ProjectName == project)?.Telemetry;
         view.UnstartedOf = project => buildRun.Containers is { } run && run.Plan.ProjectName == project ? run.Unstarted : [];
@@ -160,14 +174,14 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is ServiceUnreachedException || run.Refused(error))
         {
-            return DotnetLookup.Missing($"{service}: {error.Message}");
+            return DotnetLookup.Missing(ContainerWords.ServiceSaid(service, RefusedException.Of(error)));
         }
         if (session.ContainerRun != run || run.IsStopped)
         {
             return null;
         }
         return found is { WhyNot: null, Recorded: { } place } ? DotnetLookup.Found(found.Id, place)
-            : DotnetLookup.Missing(found?.WhyNot is { } why ? $"{service}: {why}" : Refusals.NotRunning(service, run.Name));
+            : DotnetLookup.Missing(found?.WhyNot is { } why ? Run.LaunchWords.ServiceNoted(service, why) : Refusals.NotRunning(service, run.Name));
     }
 
     /// <summary>The window's folder opened: when it holds a Compose file or a Dockerfile, the engine is asked once, off the
@@ -203,22 +217,22 @@ public partial class MainWindow
         if (state.Problem is not { } problem)
         {
             bool limited = dockerfile && settings.BuildKitChecks && state.Limit is not null;
-            Bottom.Problems.ShowContainers(limited ? [new Problem(ProblemSeverity.Warning, state.Limit!, null, null, new TextPosition(0, 0), where)] : []);
+            Bottom.Problems.ShowContainers(limited ? [new Problem(ProblemSeverity.Warning, state.Limit!.English, null, null, new TextPosition(0, 0), where) { Worded = state.Limit }] : []);
             if (limited)
             {
                 status.Say(state.Limit!, ProblemSeverity.Warning, StatusPlace.Problems(Dock, Bottom.Problems, ProblemsTab.Containers));
             }
             return;
         }
-        Bottom.Problems.ShowContainers([new Problem(ProblemSeverity.Warning, problem, null, null, new TextPosition(0, 0), where)]);
+        Bottom.Problems.ShowContainers([new Problem(ProblemSeverity.Warning, problem.English, null, null, new TextPosition(0, 0), where) { Worded = problem }]);
         status.Say(problem, ProblemSeverity.Warning, EnginePlace(state));
     }
 
     /// <summary>Where a click on the engine's problem goes: Docker Desktop started, where it is installed and Docker is
     /// not running; otherwise Problems' Containers tab, which says what to do.</summary>
     private StatusPlace EnginePlace(EngineState state) =>
-        state is { Status: EngineStatus.NotRunning, IsPodman: false } && EngineState.DesktopApp is { } desktop
-            ? new StatusPlace("start Docker Desktop", () => StartDesktop(desktop))
+        state is { Status: EngineStatus.NotRunning, IsPodman: false, IsWslc: false } && EngineState.DesktopApp is { } desktop
+            ? new StatusPlace(ContainerWords.StartDockerDesktop, () => StartDesktop(desktop))
             : StatusPlace.Problems(Dock, Bottom.Problems, ProblemsTab.Containers);
 
     /// <summary>Starts Docker Desktop, which outlives the IDE: through LaunchServices on macOS, as a child that ends
@@ -235,11 +249,11 @@ public partial class MainWindow
             {
                 ChildProcesses.StartApart(ChildProcesses.Command(desktop, []));
             }
-            status.Text = "Starting Docker Desktop…";
+            status.Text = ContainerWords.StartingDockerDesktop;
         }
         catch (Exception failed) when (ChildFailures.Of(failed))
         {
-            status.Text = $"Docker Desktop did not start: {failed.Message}";
+            status.Text = ContainerWords.DockerDesktopDidNotStart(RefusedException.Of(failed));
         }
     }
 
@@ -250,20 +264,8 @@ public partial class MainWindow
         Bottom.Problems.ShowContainerFiles([]);
         if (next.Web is { } web)
         {
-            web.Checks.Changed += (_, _) =>
-            {
-                if (session == next)
-                {
-                    Bottom.Problems.ShowContainerFiles(web.Checks.Problems);
-                }
-            };
-            web.Checks.Limited += (_, state) =>
-            {
-                if (session == next)
-                {
-                    ShowEngine(state, dockerfile: true);
-                }
-            };
+            web.Checks.Changed += (_, _) => WhileBound(next, () => Bottom.Problems.ShowContainerFiles(web.Checks.Problems));
+            web.Checks.Limited += (_, state) => WhileBound(next, () => ShowEngine(state, dockerfile: true));
         }
         next.Tests.ContainerEngine = async cancel =>
         {
@@ -275,16 +277,11 @@ public partial class MainWindow
                     ShowEngine(state);
                 }
             });
-            return state.Status is EngineStatus.Ready or EngineStatus.NoCompose ? (null, state.Endpoint) : (state.Problem, null);
+            return state.IsWslc ? (Refusals.WslcNoDockerApi, null)
+                : state.Status is EngineStatus.Ready or EngineStatus.NoCompose ? (null, state.Endpoint) : (state.Problem, null);
         };
         CheckEngineFor(next.Folder);
-        buildRun.RunningChanged += (_, _) =>
-        {
-            if (session == next)
-            {
-                containersView?.ProgramsChanged();
-            }
-        };
+        buildRun.RunningChanged += (_, _) => WhileBound(next, () => containersView?.ProgramsChanged());
     }
 
     /// <summary>Prune, asked first: what the chosen heading (or the chosen object's kind) gathers that nothing uses. The
@@ -292,9 +289,9 @@ public partial class MainWindow
     private async Task PruneAsync(ContainerRow? chosen)
     {
         ContainerEngine engine = Engine;
-        (string what, IReadOnlyList<string> words) pruning;
+        (Words what, IReadOnlyList<string> words) pruning;
         Task<bool> answer;
-        using (Working? reading = BeginWork(AppActions.ContainerPrune, "Asking the container engine…"))
+        using (Working? reading = BeginWork(AppActions.ContainerPrune, LaunchWords.AskingEngine))
         {
             if (reading is null)
             {
@@ -308,7 +305,7 @@ public partial class MainWindow
             }
             string kind = chosen?.Object?.Kind ?? (chosen?.Kind == ContainerRowKind.Group ? chosen.Label : "container");
             pruning = ContainerCommands.Prune(kind);
-            ConfirmDialog asked = new("Prune", $"Remove {pruning.what}? This cannot be undone.", "Prune");
+            ConfirmDialog asked = new(ContainerWords.PruneTitle, ContainerWords.PruneAsks(pruning.what), ContainerWords.Prune);
             Asked = asked;
             // The work ends as the dialog asks: the prune after it is begun again under the same id.
             answer = asked.ShowDialog<bool>(this);
@@ -324,15 +321,15 @@ public partial class MainWindow
 
     /// <summary>Remove: a container, image or network at once, a Compose project taken down with its volumes kept, and a
     /// volume only once asked, since its data goes with it.</summary>
-    private async Task<string?> RemoveAsync(ContainerRow row)
+    private async Task<Words?> RemoveAsync(ContainerRow row)
     {
         if (row.Object is { Kind: "volume" } volume)
         {
-            ConfirmDialog asked = new("Remove Volume", $"Remove the volume {volume.Name} and the data it holds? This cannot be undone.", "Remove");
+            ConfirmDialog asked = new(ContainerWords.RemoveVolumeTitle, ContainerWords.RemoveVolumeAsks(volume.Name), ContainerWords.Remove);
             Asked = asked;
             if (!await asked.ShowDialog<bool>(this))
             {
-                return "Not removed";
+                return ContainerWords.NotRemoved;
             }
         }
         return await ContainerActAsync(AppActions.ContainerRemove, "remove", row);
@@ -344,9 +341,9 @@ public partial class MainWindow
     /// <summary>Scale: how many containers a Compose service runs, asked for, then <c>docker compose up --scale</c>.</summary>
     private async Task ScaleAsync(ContainerRow service)
     {
-        string? count = await AskNameAsync($"Containers of {service.Name}", service.Containers.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        string? count = await AskNameAsync(ContainerWords.ContainersOf(service.Name), service.Containers.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
             text => int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n) && n is >= 0 and <= 100
-                ? null : "A number from 0 to 100");
+                ? null : ContainerWords.ScaleRange);
         if (count is null || service.Project is not { } project)
         {
             return;
@@ -370,7 +367,7 @@ public partial class MainWindow
         }
         ContainerEngine engine = row.Container?.Engine ?? Engine;
         await ForgetUnmaskedCopiesAsync();
-        string copy = Path.Combine(ContainerSecrets.InspectCopies(StateFolder), $"{string.Concat(row.Name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '_'))}.json");
+        string copy = Path.Combine(ContainerSecrets.InspectCopies(StateFolder), $"{FileNames.Safe(row.Name)}.json");
         string? problem = await BackgroundWork.Run(async () =>
         {
             try
@@ -388,7 +385,7 @@ public partial class MainWindow
         });
         if (problem is not null)
         {
-            status.Text = $"{row.Name} could not be inspected: {problem}";
+            status.Text = ContainerWords.NotInspected(row.Name, problem);
             return;
         }
         OpenCopy(copy);
@@ -409,9 +406,7 @@ public partial class MainWindow
         {
             Editors.CloseDeleted(shown);
         }
-        status.Text = removed.Count == 1
-            ? $"Removed {Path.GetFileName(removed[0])}, Inspect's copy written before Passenger masked the secrets in it"
-            : $"Removed {Numbers.Said(removed.Count)} of Inspect's copies written before Passenger masked the secrets in them";
+        status.Text = (removed.Count == 1 ? ContainerWords.RemovedUnmaskedCopy(Path.GetFileName(removed[0])) : ContainerWords.RemovedUnmaskedCopies(removed.Count));
     }
 
     /// <summary>Inspect's JSON as it reads: indented, its characters (a masked secret's dots, an image's names) as they are.</summary>
@@ -434,7 +429,7 @@ public partial class MainWindow
     public async Task<TerminalRun?> OpenShellAsync(ContainerInfo container)
     {
         ContainerEngine engine = container.Engine ?? Engine;
-        string? problem = await BackgroundWork.Run(async () =>
+        Words? problem = await BackgroundWork.Run<Words?>(async () =>
         {
             try
             {
@@ -442,12 +437,12 @@ public partial class MainWindow
                 string said = ContainerEngine.Said(tried);
                 return tried.Succeeded ? null
                     : said.Contains("executable file not found", StringComparison.Ordinal) || said.Contains("no such file", StringComparison.OrdinalIgnoreCase)
-                    ? $"{container.Image} has no shell (sh) to open in {container.Name}"
-                    : ContainerEngine.SaysNotRunning(said) ? $"Start {container.Name} to open a shell in it" : said;
+                    ? ContainerWords.NoShell(container.Image, container.Name)
+                    : ContainerEngine.SaysNotRunning(said) ? ContainerWords.StartForShell(container.Name) : Words.Verbatim(said);
             }
             catch (Exception failed) when (ChildFailures.Of(failed))
             {
-                return failed.Message;
+                return RefusedException.Of(failed);
             }
         });
         if (problem is not null)
@@ -463,7 +458,7 @@ public partial class MainWindow
         }
         catch (LaunchException failed)
         {
-            status.Text = failed.Message;
+            status.Text = failed.Why;
             return null;
         }
     }

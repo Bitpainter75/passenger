@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Passenger.Core;
 using Passenger.Text;
@@ -25,8 +26,8 @@ public sealed record GodotPlace(string Res, int Start, int End, bool Defines, st
     public string? Written(string name) => Quote is { } quote ? GodotScriptStrings.Written(name, quote, Raw) : name;
 }
 
-/// <summary>A name a Godot project defines, what it is as shown beside it, and every place its files write it.</summary>
-public sealed record GodotDefined(string Name, string Detail, IReadOnlyList<GodotPlace> Places);
+/// <summary>A name a Godot project defines, what it is in words shown beside it, and every place its files write it.</summary>
+public sealed record GodotDefined(string Name, Words Detail, IReadOnlyList<GodotPlace> Places);
 
 /// <summary>A theme item a project's file writes: its theme type (a node's class, for a scene's override of one), its kind
 /// (<see cref="GodotThemeTable.Kinds"/>), its name and the place of the name in its key (<c>Label/colors/font_color</c>,
@@ -51,7 +52,7 @@ public sealed class GodotDefinitions
     public const string TreeParameters = "parameters/";
 
     /// <summary>The start of a node path through the tree's root, whose next name is an autoload's or the running scene's.</summary>
-    public const string RootPath = "/root/";
+    public const string RootPath = GodotNodePaths.Root;
 
     /// <summary>How deep a shader's includes are followed.</summary>
     private const int Deepest = 8;
@@ -96,8 +97,8 @@ public sealed class GodotDefinitions
         project = new(() => scenes.Texts.TryGetValue(GodotResPaths.Project, out string? text) ? GodotFile.Parse(text) : null);
         scripts = new(() => [.. scenes.Texts.Where(t => GodotFileKinds.IsScript(t.Key)).OrderBy(t => t.Key, StringComparer.Ordinal)
             .Select(t => (t.Key, GodotScriptStrings.Read(t.Value)))]);
-        actions = new(() => Scripted(Keys("input", "input action"), ActionCalls, ActionUse));
-        autoloads = new(() => Autoloaded(Keys("autoload", "autoload")));
+        actions = new(() => Scripted(Keys("input", GodotDefinedWords.InputAction), ActionCalls, ActionUse));
+        autoloads = new(() => Autoloaded(Keys("autoload", GodotDefinedWords.Autoload)));
         groups = new(() => Scripted(ReadGroups(), GroupCalls));
         globals = new(() => Scripted(ReadGlobals(), GlobalCalls));
         translations = new(ReadTranslations);
@@ -178,7 +179,7 @@ public sealed class GodotDefinitions
         {
             return null;
         }
-        return (new GodotPlace(GodotResPaths.Project, property.KeyStart, property.KeyStart + property.Key.Length, true, $"{GodotProject.FileName}:{file.LineOf(property.KeyStart) + 1}"),
+        return (new GodotPlace(GodotResPaths.Project, property.KeyStart, property.KeyStart + property.Key.Length, true, Placed(GodotProject.FileName, file.LineOf(property.KeyStart))),
             property.Value.Text);
     }
 
@@ -235,15 +236,15 @@ public sealed class GodotDefinitions
         List<GodotDefined> numbered = [];
         for (int number = 1; number <= LayerCount(layers); number++)
         {
-            string key = $"{layers}/layer_{number}";
+            string key = string.Create(CultureInfo.InvariantCulture, $"{layers}/layer_{number}");
             string shown = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (named?.Property(key) is { Value.Text: { Length: > 0 } name } property && project.Value is { } file)
             {
-                numbered.Add(new GodotDefined(shown, name, [new GodotPlace(GodotResPaths.Project, property.KeyStart, property.KeyStart + key.Length, true, $"{GodotProject.FileName}:{file.LineOf(property.KeyStart) + 1}")]));
+                numbered.Add(new GodotDefined(shown, Words.Verbatim(name), [new GodotPlace(GodotResPaths.Project, property.KeyStart, property.KeyStart + key.Length, true, Placed(GodotProject.FileName, file.LineOf(property.KeyStart)))]));
             }
             else
             {
-                numbered.Add(new GodotDefined(shown, string.Empty, []));
+                numbered.Add(new GodotDefined(shown, Words.Verbatim(string.Empty), []));
             }
         }
         return numbered;
@@ -323,7 +324,7 @@ public sealed class GodotDefinitions
                         continue;
                     }
                     int start = property.KeyStart + property.Key.Length - parts[^1].Length;
-                    GodotPlace place = new(res, start, start + parts[^1].Length, theme, $"{Path.GetFileName(res)}:{file.LineOf(start) + 1}")
+                    GodotPlace place = new(res, start, start + parts[^1].Length, theme, Placed(Path.GetFileName(res), file.LineOf(start)))
                     {
                         Plain = file.Text.AsSpan(property.KeyStart).StartsWith(property.Key, StringComparison.Ordinal),
                     };
@@ -377,25 +378,16 @@ public sealed class GodotDefinitions
             foreach (Entry entry in DictionaryOf(file.Text, data.Value))
             {
                 string name = library.Length == 0 ? entry.Key : $"{library}/{entry.Key}";
-                Add(found, name, new GodotPlace(at, entry.KeyStart, entry.KeyEnd, true, $"{Path.GetFileName(at)}:{file.LineOf(entry.KeyStart) + 1}, {player.Name}") { Plain = entry.KeyPlain });
+                Add(found, name, new GodotPlace(at, entry.KeyStart, entry.KeyEnd, true, Placed(Path.GetFileName(at), file.LineOf(entry.KeyStart), player.Name)) { Plain = entry.KeyPlain });
                 // An older file names the animation again in its own resource_name.
                 if (Resource(at, entry.Value) is ({ } own, { } animation) && animation.Property("resource_name")?.Value is { Text: { } named, Plain: true } written && named == entry.Key)
                 {
-                    Add(found, name, new GodotPlace(own, written.TextStart, written.TextEnd, false, $"{Path.GetFileName(own)}:{scenes.Files[own].LineOf(written.TextStart) + 1}"));
+                    Add(found, name, new GodotPlace(own, written.TextStart, written.TextEnd, false, Placed(Path.GetFileName(own), scenes.Files[own].LineOf(written.TextStart))));
                 }
             }
         }
-        foreach ((string res, GodotNode section) in player.Written)
-        {
-            foreach (GodotEntry property in section.Section.Properties.Where(p => p.Key is "autoplay" or "current_animation" or "assigned_animation"))
-            {
-                if (property.Value is { Text: { Length: > 0 } named, Plain: true } value && found.ContainsKey(named))
-                {
-                    Add(found, named, new GodotPlace(res, value.TextStart, value.TextEnd, false, $"{Path.GetFileName(res)}:{scenes.Files[res].LineOf(value.TextStart) + 1}, {player.Name}"));
-                }
-            }
-        }
-        return ([.. found.Select(f => new GodotDefined(f.Key, $"animation of {player.Name}", f.Value))], whole);
+        AddPlaying(found, player, "autoplay", "current_animation", "assigned_animation");
+        return ([.. found.Select(f => new GodotDefined(f.Key, GodotDefinedWords.AnimationOf(Words.Verbatim(player.Name)), f.Value))], whole);
     }
 
     /// <summary>The animations of a player's libraries that a text file writes: each by that file and its section.</summary>
@@ -486,20 +478,11 @@ public sealed class GodotDefinitions
         {
             if (DictionaryOf(file.Text, item).FirstOrDefault(e => e.Key == "name")?.Value is { Text: { } name } value)
             {
-                Add(found, name, new GodotPlace(at, value.TextStart, value.TextEnd, true, $"{Path.GetFileName(at)}:{file.LineOf(value.TextStart) + 1}, {sprite.Name}") { Plain = value.Plain });
+                Add(found, name, new GodotPlace(at, value.TextStart, value.TextEnd, true, Placed(Path.GetFileName(at), file.LineOf(value.TextStart), sprite.Name)) { Plain = value.Plain });
             }
         }
-        foreach ((string written, GodotNode node) in sprite.Written)
-        {
-            foreach (GodotEntry property in node.Section.Properties.Where(p => p.Key is "animation" or "autoplay"))
-            {
-                if (property.Value is { Text: { Length: > 0 } named, Plain: true } value && found.ContainsKey(named))
-                {
-                    Add(found, named, new GodotPlace(written, value.TextStart, value.TextEnd, false, $"{Path.GetFileName(written)}:{scenes.Files[written].LineOf(value.TextStart) + 1}, {sprite.Name}"));
-                }
-            }
-        }
-        return ([.. found.Select(f => new GodotDefined(f.Key, $"animation of {sprite.Name}", f.Value))], true);
+        AddPlaying(found, sprite, "animation", "autoplay");
+        return ([.. found.Select(f => new GodotDefined(f.Key, GodotDefinedWords.AnimationOf(Words.Verbatim(sprite.Name)), f.Value))], true);
     }
 
     /// <summary>The parameters an AnimationTree's tree makes (<c>parameters/playback</c>, <c>parameters/conditions/run</c>,
@@ -520,10 +503,10 @@ public sealed class GodotDefinitions
             return ([], false);
         }
         Dictionary<string, List<GodotPlace>> found = new(StringComparer.Ordinal);
-        Dictionary<string, string> kinds = new(StringComparer.Ordinal);
-        GodotPlace place = new(at, key.KeyStart, key.KeyStart + key.Key.Length, true, $"{Path.GetFileName(at)}:{scenes.Files[at].LineOf(key.KeyStart) + 1}, {tree.Name}");
+        Dictionary<string, string?> kinds = new(StringComparer.Ordinal);
+        GodotPlace place = new(at, key.KeyStart, key.KeyStart + key.Key.Length, true, Placed(Path.GetFileName(at), scenes.Files[at].LineOf(key.KeyStart), tree.Name));
         bool whole = TreeNode(file, section, TreeParameters, place, found, kinds, 0);
-        return ([.. found.Select(f => new GodotDefined(f.Key, $"{kinds[f.Key]} parameter of {tree.Name}", f.Value))], whole);
+        return ([.. found.Select(f => new GodotDefined(f.Key, kinds[f.Key] is { } kind ? GodotDefinedWords.TreeParameterOf(Words.Code(kind), Words.Verbatim(tree.Name)) : GodotDefinedWords.TreeConditionOf(Words.Verbatim(tree.Name)), f.Value))], whole);
     }
 
     /// <summary>The parameters each kind of a tree's node makes of its own, beside those every node does.</summary>
@@ -542,8 +525,9 @@ public sealed class GodotDefinitions
     private static readonly string[] EveryTreeNode = ["current_length", "current_position", "current_delta"];
 
     /// <summary>A tree's node's parameters under a path into <paramref name="found"/>, its children's under theirs (a state
-    /// machine's states and its transitions' conditions, a blend tree's nodes); whether every node is of a known kind.</summary>
-    private bool TreeNode(string res, GodotSection node, string path, GodotPlace place, Dictionary<string, List<GodotPlace>> found, Dictionary<string, string> kinds, int depth)
+    /// machine's states and its transitions' conditions, a blend tree's nodes), each with the kind of node making it into
+    /// <paramref name="kinds"/> (null for a condition); whether every node is of a known kind.</summary>
+    private bool TreeNode(string res, GodotSection node, string path, GodotPlace place, Dictionary<string, List<GodotPlace>> found, Dictionary<string, string?> kinds, int depth)
     {
         string? type = node.Tag == "sub_resource" ? node.Text("type") : scenes.Files[res].Header?.Text("type");
         if (type is null || !TreeNodeParameters.TryGetValue(type, out string[]? own) || depth > Deepest)
@@ -567,7 +551,7 @@ public sealed class GodotDefinitions
                 continue;
             }
             int start = property.KeyStart + children.Length;
-            GodotPlace named = new(res, start, start + name.Length, true, $"{Path.GetFileName(res)}:{file.LineOf(start) + 1}") { Plain = file.Text.AsSpan(property.KeyStart).StartsWith(property.Key, StringComparison.Ordinal) };
+            GodotPlace named = new(res, start, start + name.Length, true, Placed(Path.GetFileName(res), file.LineOf(start))) { Plain = file.Text.AsSpan(property.KeyStart).StartsWith(property.Key, StringComparison.Ordinal) };
             whole &= Resource(res, property.Value) is ({ } at, { } child) && TreeNode(at, child, $"{path}{name}/", named, found, kinds, depth + 1);
         }
         if (type == "AnimationNodeStateMachine" && node.Property("transitions")?.Value is { } transitions)
@@ -577,8 +561,8 @@ public sealed class GodotDefinitions
                 if (file.Sections.FirstOrDefault(s => s.Tag == "sub_resource" && s.Text("id") == id)?.Property("advance_condition")?.Value is { Text: { Length: > 0 } condition } value)
                 {
                     string parameter = $"{path}conditions/{condition}";
-                    Add(found, parameter, new GodotPlace(res, value.TextStart, value.TextEnd, true, $"{Path.GetFileName(res)}:{file.LineOf(value.TextStart) + 1}") { Plain = value.Plain });
-                    kinds.TryAdd(parameter, "condition");
+                    Add(found, parameter, new GodotPlace(res, value.TextStart, value.TextEnd, true, Placed(Path.GetFileName(res), file.LineOf(value.TextStart))) { Plain = value.Plain });
+                    kinds.TryAdd(parameter, null);
                 }
             }
         }
@@ -635,7 +619,7 @@ public sealed class GodotDefinitions
         {
             foreach (GodotScriptToken token in tokens)
             {
-                string? name = token.Word ? token.AfterDot ? null : token.Text : RootName(token.Text);
+                string? name = token.Word ? token.AfterDot ? null : token.Text : GodotNodePaths.AutoloadOf(token.Text);
                 if (name is not null && named.Contains(name) && !(token.Word && (!IsSingleton(name) || Shadows(res, name, token.Start))))
                 {
                     int start = token.Word ? token.Start : token.Start + RootPath.Length;
@@ -649,26 +633,15 @@ public sealed class GodotDefinitions
             {
                 foreach ((string path, int start, int end) in file.CallsIn(entry.Value, "NodePath"))
                 {
-                    if (RootName(path) is { } name && named.Contains(name) && end - start == path.Length)
+                    if (GodotNodePaths.AutoloadOf(path) is { } name && named.Contains(name) && end - start == path.Length)
                     {
                         int at = start + RootPath.Length;
-                        Add(more, name, new GodotPlace(res, at, at + name.Length, false, $"{Path.GetFileName(res)}:{file.LineOf(at) + 1}"));
+                        Add(more, name, new GodotPlace(res, at, at + name.Length, false, Placed(Path.GetFileName(res), file.LineOf(at))));
                     }
                 }
             }
         }
         return [.. names.Select(n => more.TryGetValue(n.Name, out List<GodotPlace>? places) ? n with { Places = [.. n.Places, .. places] } : n)];
-
-        static string? RootName(string path)
-        {
-            if (!path.StartsWith(RootPath, StringComparison.Ordinal))
-            {
-                return null;
-            }
-            int end = path.IndexOfAny(['/', ':'], RootPath.Length);
-            string name = end < 0 ? path[RootPath.Length..] : path[RootPath.Length..end];
-            return name.Length > 0 ? name : null;
-        }
     }
 
     /// <summary>Whether a word of a GDScript names what the script's own class has rather than what the project defines: a
@@ -678,12 +651,12 @@ public sealed class GodotDefinitions
 
     /// <summary>A place in a word or string of a GDScript, a use of a name, as its words name it ("player.gd:12").</summary>
     private GodotPlace ScriptPlace(string res, GodotScriptToken token, int start, int end) =>
-        new(res, start, end, false, $"{Path.GetFileName(res)}:{LineOf(res, start) + 1}") { Plain = token.Plain, Quote = token.Word ? null : token.Quote, Raw = token.Raw };
+        new(res, start, end, false, Placed(Path.GetFileName(res), LineOf(res, start))) { Plain = token.Plain, Quote = token.Word ? null : token.Quote, Raw = token.Raw };
 
     /// <summary>project.godot's global shader uniforms, each with every shader's <c>global uniform</c> declaring it and its uses there.</summary>
     private IReadOnlyList<GodotDefined> ReadGlobals()
     {
-        IReadOnlyList<GodotDefined> keys = Keys("shader_globals", "global shader uniform");
+        IReadOnlyList<GodotDefined> keys = Keys("shader_globals", GodotDefinedWords.ShaderGlobal);
         if (keys.Count == 0)
         {
             return keys;
@@ -700,7 +673,7 @@ public sealed class GodotDefinitions
             HashSet<string> own = [.. code.Declarations.Where(d => d is { Kind: GodotShaderDeclared.Uniform, Scope: "global" } && named.Contains(d.Name)).Select(d => d.Name)];
             foreach ((string name, int start, int end) in own.SelectMany(n => code.Uses(n).Select(u => (n, u.Start, u.End))).OrderBy(p => p.Start))
             {
-                Add(more, name, new GodotPlace(res, offset + start, offset + end, false, $"{Shown(shader)}:{LineOf(res, offset + start) + 1}") { Plain = plain });
+                Add(more, name, new GodotPlace(res, offset + start, offset + end, false, Placed(Shown(shader), LineOf(res, offset + start))) { Plain = plain });
             }
         }
         return [.. keys.Select(k => more.TryGetValue(k.Name, out List<GodotPlace>? places) ? k with { Places = [.. k.Places, .. places] } : k)];
@@ -750,12 +723,12 @@ public sealed class GodotDefinitions
                     if (found.ContainsKey(name) && file.Text.AsSpan(property.KeyStart).StartsWith(property.Key, StringComparison.Ordinal))
                     {
                         int start = property.KeyStart + ShaderParameter.Length;
-                        Add(found, name, new GodotPlace(res, start, start + name.Length, false, $"{Path.GetFileName(res)}:{file.LineOf(start) + 1}"));
+                        Add(found, name, new GodotPlace(res, start, start + name.Length, false, Placed(Path.GetFileName(res), file.LineOf(start))));
                     }
                 }
             }
         }
-        (IReadOnlyList<GodotDefined>, bool) read = ([.. found.Select(f => new GodotDefined(f.Key, $"uniform of {Shown(shader)}", f.Value))], whole);
+        (IReadOnlyList<GodotDefined>, bool) read = ([.. found.Select(f => new GodotDefined(f.Key, GodotDefinedWords.UniformOf(Words.Verbatim(Shown(shader))), f.Value))], whole);
         lock (reading)
         {
             uniforms[shader] = read;
@@ -772,6 +745,10 @@ public sealed class GodotDefinitions
     /// <summary>A shader as its words name it: its file's name, or for one a scene writes, the scene's.</summary>
     public static string Shown(string shader) => shader.Split("::")[0].Split('/')[^1];
 
+    /// <summary>A place as a definition's list shows it: its file's name and line, and the node it is on where it is on
+    /// one.</summary>
+    private static string Placed(string file, int line, string? node = null) => node is null ? string.Create(CultureInfo.InvariantCulture, $"{file}:{line + 1}") : string.Create(CultureInfo.InvariantCulture, $"{file}:{line + 1}, {node}");
+
     /// <summary>A place's line (from zero) in its file.</summary>
     public int LineOf(string res, int offset) =>
         scenes.Files.TryGetValue(res, out GodotFile? file) ? file.LineOf(offset) : scenes.Texts.TryGetValue(res, out string? text) ? LineIn(res, text, offset) : 0;
@@ -779,7 +756,7 @@ public sealed class GodotDefinitions
     /// <summary>A file's text as these were read from it; null for none.</summary>
     public string? TextOf(string res) => scenes.Files.TryGetValue(res, out GodotFile? file) ? file.Text : scenes.Texts.GetValueOrDefault(res);
 
-    private IReadOnlyList<GodotDefined> Keys(string tag, string detail)
+    private IReadOnlyList<GodotDefined> Keys(string tag, Words detail)
     {
         if (project.Value is not { } file || file.Sections.FirstOrDefault(s => s.Tag == tag) is not { } section)
         {
@@ -791,7 +768,7 @@ public sealed class GodotDefinitions
             bool quoted = file.Text[property.KeyStart] == '"';
             int start = property.KeyStart + (quoted ? 1 : 0);
             bool plain = file.Text.AsSpan(start).StartsWith(property.Key, StringComparison.Ordinal);
-            keys.Add(new GodotDefined(property.Key, detail, [new GodotPlace(GodotResPaths.Project, start, start + property.Key.Length, true, $"{GodotProject.FileName}:{file.LineOf(start) + 1}") { Plain = plain }]));
+            keys.Add(new GodotDefined(property.Key, detail, [new GodotPlace(GodotResPaths.Project, start, start + property.Key.Length, true, Placed(GodotProject.FileName, file.LineOf(start))) { Plain = plain }]));
         }
         return keys;
     }
@@ -807,18 +784,18 @@ public sealed class GodotDefinitions
                 {
                     foreach ((string group, int start, int end, bool plain) in StringsIn(file.Text, value))
                     {
-                        Add(found, group, new GodotPlace(res, start, end, true, $"{Path.GetFileName(res)}:{file.LineOf(start) + 1}, {node.Name}") { Plain = plain });
+                        Add(found, group, new GodotPlace(res, start, end, true, Placed(Path.GetFileName(res), file.LineOf(start), node.Name)) { Plain = plain });
                     }
                 }
             }
         }
-        return [.. found.Select(f => new GodotDefined(f.Key, $"group of {Plural.Of(f.Value.Count, "node")}", f.Value))];
+        return [.. found.Select(f => new GodotDefined(f.Key, GodotDefinedWords.GroupOf(f.Value.Count), f.Value))];
     }
 
     private (IReadOnlyList<GodotDefined>, bool) ReadAnimations()
     {
         Dictionary<string, List<GodotPlace>> found = new(StringComparer.Ordinal);
-        Dictionary<string, string> details = new(StringComparer.Ordinal);
+        Dictionary<string, Words> details = new(StringComparer.Ordinal);
         List<GodotTreeNode> players = [];
         bool whole = true;
         foreach (string scene in scenes.Files.Keys.Order(StringComparer.Ordinal).Where(s => scenes.Files[s].Header?.Tag == "gd_scene"))
@@ -873,10 +850,10 @@ public sealed class GodotDefinitions
             IEnumerable<(string Key, int Start, int End, bool Plain)> keys = res.EndsWith(".po", StringComparison.OrdinalIgnoreCase) ? PoKeys(text) : CsvKeys(text);
             foreach ((string key, int start, int end, bool plain) in keys)
             {
-                Add(found, key, new GodotPlace(res, start, end, true, $"{Path.GetFileName(res)}:{LineIn(res, text, start) + 1}") { Plain = plain });
+                Add(found, key, new GodotPlace(res, start, end, true, Placed(Path.GetFileName(res), LineIn(res, text, start))) { Plain = plain });
             }
         }
-        IReadOnlyList<GodotDefined> keyed = Scripted([.. found.Select(f => new GodotDefined(f.Key, "translation", f.Value))], TranslationCalls);
+        IReadOnlyList<GodotDefined> keyed = Scripted([.. found.Select(f => new GodotDefined(f.Key, GodotDefinedWords.Translation, f.Value))], TranslationCalls);
         return (keyed, files, whole);
     }
 
@@ -1008,14 +985,14 @@ public sealed class GodotDefinitions
         List<GodotShaderDeclaration> declared = [.. code.Declarations.Where(d => d is { Kind: GodotShaderDeclared.Uniform, Scope: null })];
         foreach (GodotShaderDeclaration uniform in declared)
         {
-            Add(found, uniform.Name, new GodotPlace(res, offset + uniform.Start, offset + uniform.End, true, $"{Shown(shader)}:{LineOf(res, offset + uniform.Start) + 1}") { Plain = plain });
+            Add(found, uniform.Name, new GodotPlace(res, offset + uniform.Start, offset + uniform.End, true, Placed(Shown(shader), LineOf(res, offset + uniform.Start))) { Plain = plain });
         }
         HashSet<int> declaring = [.. declared.Select(d => d.Start)];
         foreach (string name in found.Keys.ToList())
         {
             foreach ((int start, int end) in code.Uses(name).Where(u => !declaring.Contains(u.Start)))
             {
-                Add(found, name, new GodotPlace(res, offset + start, offset + end, false, $"{Shown(shader)}:{LineOf(res, offset + start) + 1}") { Plain = plain });
+                Add(found, name, new GodotPlace(res, offset + start, offset + end, false, Placed(Shown(shader), LineOf(res, offset + start))) { Plain = plain });
             }
         }
         return whole;
@@ -1205,6 +1182,21 @@ public sealed class GodotDefinitions
             stop--;
         }
         return GodotFile.ValueAt(text, start, stop);
+    }
+
+    /// <summary>Where the scenes that write a node name one of its animations found, by the node's properties that play one.</summary>
+    private void AddPlaying(Dictionary<string, List<GodotPlace>> found, GodotTreeNode node, params string[] playing)
+    {
+        foreach ((string scene, GodotNode written) in node.Written)
+        {
+            foreach (GodotEntry property in written.Section.Properties.Where(p => playing.Contains(p.Key)))
+            {
+                if (property.Value is { Text: { Length: > 0 } named, Plain: true } value && found.ContainsKey(named))
+                {
+                    Add(found, named, new GodotPlace(scene, value.TextStart, value.TextEnd, false, Placed(Path.GetFileName(scene), scenes.Files[scene].LineOf(value.TextStart), node.Name)));
+                }
+            }
+        }
     }
 
     private static void Add(Dictionary<string, List<GodotPlace>> found, string name, GodotPlace place)

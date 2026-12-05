@@ -1,5 +1,6 @@
 using Passenger.App.Containers;
 using Passenger.App.Debugging;
+using Passenger.Core;
 
 namespace Passenger.App.Run;
 
@@ -33,11 +34,11 @@ public interface IRunService
 /// refusal adds (<see cref="Caveat"/>) and whether it was started open to Hot Reload.</summary>
 public sealed record ServiceProgram(int Id, AdapterPlace? Place, Profiler.ProfilePlace? Recorded)
 {
-    public string? WhyNot { get; init; }
+    public Words? WhyNot { get; init; }
 
-    public IReadOnlyList<string> Notes { get; init; } = [];
+    public IReadOnlyList<Words> Notes { get; init; } = [];
 
-    public string? Caveat { get; init; }
+    public Words? Caveat { get; init; }
 
     public bool HotReload { get; init; }
 
@@ -50,11 +51,21 @@ public sealed record ServiceProgram(int Id, AdapterPlace? Place, Profiler.Profil
 
     /// <summary>The SDK's browser refresh it started with, which keeps a web service's pages up, its session's from the attach.</summary>
     public Debugging.BrowserRefresh? Browser { get; init; }
+
+    /// <summary>The region its recorder was started with, held for the debugger while recording was on, its session's from
+    /// the attach.</summary>
+    public RecorderRegion? Recorder { get; init; }
+
+    /// <summary>Whether it is a Functions app's worker, which records nothing (<see cref="Debugging.DebugSession.FunctionsWorker"/>).</summary>
+    public bool FunctionsWorker { get; init; }
 }
 
 /// <summary>Why a service's program could not be reached where its run's kind runs it (its container, its tools, its
 /// process), said as the service's action's failure.</summary>
-public sealed class ServiceUnreachedException(string message, Exception? inner = null) : Exception(message, inner);
+public sealed class ServiceUnreachedException(Words why, Exception? inner = null) : Exception(why.English, inner), IWordedFailure
+{
+    public Words Why { get; } = why;
+}
 
 /// <summary>A .NET service of a run named where it is written (a compose file's service, an AppHost's <c>AddProject</c>,
 /// <c>AddCSharpApp</c> or <c>AddDotnetProject</c>, whose gutter icon names it), which the service actions act on: its run and
@@ -99,7 +110,11 @@ public abstract class ServiceRun : Telemetry.ITelemetryRun
     public HashSet<string> AttachedRunning { get; } = new(StringComparer.Ordinal);
 
     /// <summary>A service as the profiler window and the status bar name what is recorded: by the run too.</summary>
-    public virtual string NameOf(IRunService service) => $"{service.Name} of {Name}";
+    public virtual string NameOf(IRunService service) => NameOf(service.Name);
+
+    /// <summary>A service of the run by its name, as <see cref="NameOf(IRunService)"/> names one: a name the run, its Debug
+    /// tabs, the profiler and an agent all key by, said as it is.</summary>
+    protected string NameOf(string service) => $"{service} of {Name}";
 
     /// <summary>The service the profiler records, which Stop ends (<see cref="EndProfiling"/>, its snapshot read) before it
     /// takes the programs; null when none is.</summary>
@@ -110,11 +125,11 @@ public abstract class ServiceRun : Telemetry.ITelemetryRun
 
     /// <summary>What the run said of itself as it came up (its notes: what serves HTTP, a service that runs without the
     /// debugger), which an agent's answer carries too.</summary>
-    public List<string> Notes { get; } = [];
+    public List<Words> Notes { get; } = [];
 
     /// <summary>The services that what came to attach to them could not reach as they last started, each with why (its
     /// program's <see cref="ServiceProgram.WhyNot"/>): they run on without it.</summary>
-    public Dictionary<string, string> Unreached { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, Words> Unreached { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Where its services' logs and traces are read (an AppHost's dashboard, a container run's own), null while it
     /// has none.</summary>
@@ -199,22 +214,22 @@ public abstract class ServiceRun : Telemetry.ITelemetryRun
     public virtual bool LeftUnstarted(string name) => ServiceNamed(name) is { } service && LeftUnstarted(service);
 
     /// <summary>What starts a service the run left unstarted, as its kind starts one.</summary>
-    public abstract string StartsIt { get; }
+    public abstract Words StartsIt { get; }
 
     /// <summary>How a service the run left unstarted is said where an action has nothing to reach in it, every kind's words.</summary>
-    public string WhyNotStarted(string name) => Refusals.NotStarted(ServiceNamed(name) is { } service ? NameOf(service) : $"{name} of {Name}", StartsIt);
+    public Words WhyNotStarted(string name) => Refusals.NotStarted(ServiceNamed(name) is { } service ? NameOf(service) : NameOf(name), StartsIt);
 
     /// <summary>Why one of a service's actions (<see cref="AppActions.ServiceDebug"/> and the rest) cannot act on a service of
     /// the run, or null: Attach has nothing to reach in one the run left unstarted.</summary>
-    public virtual string? WhyNot(string action, IRunService service) => action == AppActions.ServiceAttach && LeftUnstarted(service) ? WhyNotStarted(service.Name) : null;
+    public virtual Words? WhyNot(string action, IRunService service) => action == AppActions.ServiceAttach && LeftUnstarted(service) ? WhyNotStarted(service.Name) : null;
 
     /// <summary>Why a service the run left unstarted cannot be started later where its kind runs it, or null when it can.</summary>
-    public virtual string? WhyNotStartedLater(IRunService service) => null;
+    public virtual Words? WhyNotStartedLater(IRunService service) => null;
 
     /// <summary>Makes a service the run left unstarted one it starts from now, its next restart starting it (held once for the
     /// profiler, when <paramref name="profiled"/>, besides the hold chosen), and Stop, Rerun and its restarts taking it as any
     /// other of the run's: null once so, else why not (its build not there to run).</summary>
-    public virtual string? StartLater(IRunService service, bool profiled) => $"{Name} does not start {service.Name}";
+    public virtual Words? StartLater(IRunService service, bool profiled) => LaunchWords.DoesNotStart(Name, service.Name);
 
     /// <summary>Ends what reaches services of the run from here (every one, given none): their debugging sessions (in a tab
     /// or for Hot Reload) and the profiler's recording, its snapshot read; done once they have. Stop's order for every stop of
@@ -299,7 +314,7 @@ public abstract class ServiceRun : Telemetry.ITelemetryRun
     }
 
     /// <summary>Says a line of the IDE's about a service (what a Hot Reload apply to it came to) where its output is shown.</summary>
-    public abstract void Say(IRunService service, string line, bool error);
+    public abstract void Say(IRunService service, Words line, bool error);
 
     /// <summary>Makes the holds chosen take effect at each service's next start (a container run's override written again).</summary>
     protected abstract Task HoldsChangedAsync(CancellationToken cancel);
@@ -308,7 +323,7 @@ public abstract class ServiceRun : Telemetry.ITelemetryRun
     /// their projects built again first where <paramref name="build"/> asks it and the kind builds between their stop and
     /// their start (an Aspire service, whose files a build cannot write while it runs on Windows): null once done, else why
     /// not. The run's Stop ends it.</summary>
-    public abstract Task<string?> RestartAsync(IReadOnlyList<IRunService> services, CancellationToken cancel, string? why = null, bool build = false);
+    public abstract Task<Words?> RestartAsync(IReadOnlyList<IRunService> services, CancellationToken cancel, Words? why = null, bool build = false);
 
     /// <summary>A service's program once its run has started it (null when the run ended without it), for the debugger or
     /// the profiler to reach; <paramref name="up"/> is the run's start under way, done once it has ended. Throws a

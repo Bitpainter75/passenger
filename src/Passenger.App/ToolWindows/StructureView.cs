@@ -11,7 +11,7 @@ using Passenger.Text;
 namespace Passenger.App.ToolWindows;
 
 /// <summary>The Structure window: the active file's outline (a C# file's types and members, a JSON file's keys, a Godot
-/// scene's nodes), indented, from where the file's outline comes (<see cref="FileOutline"/>), asked as it is shown and,
+/// scene's nodes, a form's components while its design is shown), indented, from where the file's outline comes (<see cref="FileOutline"/>), asked as it is shown and,
 /// while it is, following the editor (a moment after typing stops) and choosing the member the caret is in. A click or
 /// Enter goes to a member, and moving onto one with the keys goes there too unless it leads out of the file (a scene's
 /// script, its connection's handler). The rows are made off the window's thread, the list kept as it is where the outline
@@ -31,6 +31,9 @@ public sealed class StructureView : DockPanel
     private string? outlined;
 
     private Outline<SymbolRow> outline = Outline<SymbolRow>.Empty;
+
+    /// <summary>Where the rows shown came from, which may hold one chosen whatever the caret's line.</summary>
+    private FileOutline? read;
 
     /// <summary>In the visual tree, as a tool window's content is only while it is open in its place or its own window.</summary>
     private bool shown;
@@ -52,41 +55,19 @@ public sealed class StructureView : DockPanel
         };
         list.Tapped += (_, _) => GoToChosen();
         ListKeys.Act(list, new ListActs { Open = GoToChosen, Source = GoToChosen });
-        placeholder = new EmptyState();
-        placeholder.SayWithKeys(AppActions.GoToFile, keys => $"The open file's outline shows here: open one with {ActionTips.Named("Go to File", keys)}");
+        placeholder = new EmptyState(ToolWindowWords.OutlineShownHere);
+        placeholder.Offer(AppActions.GoToFile, ActionTitles.GoToFile);
+        placeholder.ActionRequested += (_, action) => ActionRequested?.Invoke(this, action);
         unoutlined = new EmptyState { IsVisible = false };
         settle = new Debounce(Editors.TypingPauses.Structure, Refresh);
         ListMenus.Attach(list, () => list.SelectedItem is not SymbolRow chosen ? [] :
         [
             ListMenus.Source(() => GoToRequested?.Invoke(this, chosen)),
-            ListMenus.Item("Find Usages", () => UsagesRequested?.Invoke(this, chosen)),
-            ListMenus.Item("Copy Name", () => IdeErrors.Observe(ListMenus.CopyAsync(this, chosen.Name))),
+            ListMenus.Item(ActionTitles.FindUsages, () => UsagesRequested?.Invoke(this, chosen)),
+            ListMenus.Item(SharedWords.CopyName, () => IdeErrors.Observe(ClipboardText.CopyAsync(this, chosen.Name))),
         ]);
-        HairlineDivider split = new(GridResizeDirection.Rows) { [Grid.RowProperty] = 1, IsVisible = false };
-        details = new ContentControl { IsVisible = false, [Grid.RowProperty] = 2 };
-        Panel rows = new() { Children = { list, placeholder, unoutlined } };
-        layout = new Grid { RowDefinitions = new RowDefinitions("3*,0,0"), Children = { rows, split, details } };
-        Children.Add(layout);
+        Children.Add(new Panel { Children = { list, placeholder, unoutlined } });
         this.Bind(BackgroundProperty, this.GetResourceObservable(TokenKeys.Panel));
-    }
-
-    private readonly Grid layout;
-    private readonly ContentControl details;
-
-    /// <summary>What shows under the outline about the row chosen (a scene's node's properties), its share of the height
-    /// the person's to drag; null for nothing.</summary>
-    public Control? Details
-    {
-        get => details.Content as Control;
-        set
-        {
-            details.Content = value;
-            bool showing = value is not null;
-            details.IsVisible = showing;
-            layout.Children[1].IsVisible = showing;
-            layout.RowDefinitions[1].Height = new GridLength(showing ? 1 : 0);
-            layout.RowDefinitions[2].Height = showing ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
-        }
     }
 
     /// <summary>The row chosen changed (a click, the keys, the caret's member), or none is.</summary>
@@ -97,6 +78,9 @@ public sealed class StructureView : DockPanel
 
     /// <summary>A member to go to.</summary>
     public event EventHandler<SymbolRow>? GoToRequested;
+
+    /// <summary>An action its empty state's link asks the window for.</summary>
+    public event EventHandler<string>? ActionRequested;
 
     private void GoToChosen()
     {
@@ -169,7 +153,7 @@ public sealed class StructureView : DockPanel
     {
         if (source?.Invoke() is { } now && now.Path == outlined)
         {
-            Choose(now.CaretLine);
+            Choose(read, now.CaretLine);
         }
     }
 
@@ -212,8 +196,9 @@ public sealed class StructureView : DockPanel
             {
                 return;
             }
-            Show(made, now.Path, made.Rows.Count == 0 ? $"{now.Name} has nothing to outline" : null);
-            Choose(source?.Invoke() is { } shown && shown.Path == now.Path ? shown.CaretLine : now.CaretLine);
+            Show(made, now.Path, made.Rows.Count == 0 ? ToolWindowWords.NothingToOutline(now.Name) : null);
+            read = file;
+            Choose(file, source?.Invoke() is { } shown && shown.Path == now.Path ? shown.CaretLine : now.CaretLine);
         }
         catch (OperationCanceledException)
         {
@@ -234,7 +219,7 @@ public sealed class StructureView : DockPanel
 
     /// <summary>A file's outline listed (none for <paramref name="path"/> null), the list handed its rows only when they are
     /// not those it has, and why it lists none when it says.</summary>
-    private void Show(Outline<SymbolRow> rows, string? path, string? why)
+    private void Show(Outline<SymbolRow> rows, string? path, Words? why)
     {
         outlined = path;
         if (!ReferenceEquals(rows, outline))
@@ -242,13 +227,33 @@ public sealed class StructureView : DockPanel
             outline = rows;
             list.ItemsSource = rows.Rows;
         }
-        unoutlined.Text = why;
+        unoutlined.Say(why);
         unoutlined.IsVisible = why is not null;
         placeholder.IsVisible = path is null && why is null;
     }
 
-    private void Choose(int line)
+    /// <summary>Chooses the first row that is the one asked for, scrolled into view, going nowhere; none where none is.</summary>
+    public void ChooseRow(Func<SymbolRow, bool> which)
     {
+        choosing = true;
+        int chosen = Rows.ToList().FindIndex(r => which(r));
+        list.SelectedIndex = chosen;
+        if (chosen >= 0)
+        {
+            list.ScrollIntoView(chosen);
+        }
+        choosing = false;
+    }
+
+    /// <summary>Chooses the row the outline has chosen (<see cref="FileOutline.Chosen"/>), else the member the caret's line
+    /// is in, going nowhere.</summary>
+    private void Choose(FileOutline? file, int line)
+    {
+        if (file?.Chosen is { } held)
+        {
+            ChooseRow(held);
+            return;
+        }
         choosing = true;
         int chosen = outline.InnermostAt(line);
         list.SelectedIndex = chosen;
@@ -259,9 +264,9 @@ public sealed class StructureView : DockPanel
         choosing = false;
     }
 
-    /// <summary>The outline as rows, a member's type after its name as Roslyn names it ("Main() : void"), at the editor's
-    /// lines of the text the server's lines are of; a row the outline <paramref name="before"/> has in its place unchanged
-    /// is that one. Made off the window's thread.</summary>
+    /// <summary>The outline as rows, a member's type after its name as Roslyn names it ("Main() : void"), a constructor a
+    /// constructor, at the editor's lines of the text the server's lines are of; a row the outline <paramref name="before"/>
+    /// has in its place unchanged is that one. Made off the window's thread.</summary>
     public static Outline<SymbolRow> OutlineOf(IReadOnlyList<DocumentSymbol> symbols, string path, ServerLines lines, Outline<SymbolRow>? before = null,
         CancellationToken cancel = default) =>
         Outline<SymbolRow>.Of(symbols, symbol => symbol.Children, (symbol, depth) =>
@@ -280,7 +285,9 @@ public sealed class StructureView : DockPanel
             type = name[(typed + 3)..];
             name = name[..typed];
         }
-        return new SymbolRow(name, type is null ? null : $": {type}", null, symbol.Kind, path,
+        // Roslyn's server gives a constructor a method's kind, its name with no type after it as every method of its has.
+        SymbolKind kind = symbol.Kind == SymbolKind.Method && type is null && name.EndsWith(')') && !name.StartsWith('~') ? SymbolKind.Constructor : symbol.Kind;
+        return new SymbolRow(name, type is null ? null : Words.Verbatim($": {type}"), null, kind, path,
             lines.Text.GetPosition(lines.OffsetOf(symbol.SelectionRange.Start)), depth, lines.Text.GetLineFromOffset(lines.OffsetOf(symbol.Range.End)));
     }
 }

@@ -1,0 +1,1151 @@
+using System.Data.Common;
+using System.Text.Json;
+using Passenger.App.Containers;
+using Passenger.App.State;
+using Passenger.Core;
+
+namespace Passenger.App.Database;
+
+/// <summary>A window's database connections, those found in the open folder and those made by hand (kept for the folder,
+/// their secrets in the system's credential store), and the reads the explorer asks of them, one at a time, each holding
+/// a <see cref="Working"/>. Nothing connects until the person asks: finding connections reads only the folder's files.</summary>
+public sealed class DatabaseController(ActionWork work, Action<Words> say, Action<Words> refuse)
+{
+    /// <summary>The service the system's credential store keeps each connection's secret parts under, by its id.</summary>
+    public const string CredentialService = "Passenger database connection";
+
+    private ProjectSession? session;
+    private Working? running;
+    private StateDocument<DatabaseState>? kept;
+
+    /// <summary>The history and parameters of a window keeping no state, for its session alone.</summary>
+    private DatabaseState unkept = new();
+
+    private DatabaseState State => kept?.Value ?? unkept;
+
+    private void SetState(DatabaseState state)
+    {
+        if (kept is null)
+        {
+            unkept = state;
+        }
+        else
+        {
+            kept.Set(state);
+        }
+    }
+    private CancellationTokenSource lifetime = new();
+    private readonly List<DatabaseSource> made = [];
+    private IReadOnlyList<DatabaseSource> found = [];
+
+    /// <summary>Connections the IDE's other windows asked for that the folder's files do not name (a context's database written
+    /// in its code), listed with those found until the folder's end.</summary>
+    private readonly List<DatabaseSource> asked = [];
+    private Task? under;
+    private readonly HashSet<Guid> connected = [];
+
+    /// <summary>The connections the person asked to open since the folder opened, each as it goes (<see cref="DatabaseSource.GoesAs"/>).</summary>
+    private readonly List<DatabaseSource> persons = [];
+    private readonly Dictionary<string, SqlConsole> consoles = new(PathNames.Comparer);
+    private readonly Dictionary<Guid, Task<SqlCatalog?>> catalogs = [];
+
+    public event EventHandler? Changed;
+
+    /// <summary>Every connection: those made by hand, then those found.</summary>
+    public IReadOnlyList<DatabaseSource> Sources => [.. made, .. found];
+
+    public Words Said { get; private set; } = DatabaseWords.RefreshToFind;
+    public bool Busy => running is not null;
+    public bool Discovered { get; private set; }
+
+    /// <summary>Each connection's name told apart from the others': its own where none of them shares it, else with where it
+    /// was found (or made by hand), else numbered in turn, so a choice of one by its name finds it alone.</summary>
+    public static IReadOnlyList<Words> NamesApart(IReadOnlyList<DatabaseSource> sources)
+    {
+        Words[] names = [.. sources.Select(s => sources.Count(o => o.Name == s.Name) > 1 ? DatabaseWords.NameFoundWhere(s.Named, s.FoundWhere ?? DatabaseWords.MadeByHand) : s.Named)];
+        return [.. names.Select((name, at) => names.Count(n => n == name) > 1 ? DatabaseWords.NameNumbered(name, names.Take(at + 1).Count(n => n == name)) : name)];
+    }
+
+    /// <summary>Whether a connection has been opened this session, its explorer read.</summary>
+    public bool IsConnected(DatabaseSource source) => connected.Contains(source.Id);
+
+    /// <summary>Whether the work in this flow is an agent's (its tool, its action, its input into the window), whose opening of
+    /// a connection is no person's (<see cref="PersonConnected"/>); none by default.</summary>
+    public Func<bool> ByAgent { get; init; } = () => false;
+
+    /// <summary>Whether the person asked to open a connection going where <paramref name="source"/> goes, signed in as it is,
+    /// since the folder opened: their explorer's read, console or comparison, whether or not it answered.</summary>
+    public bool PersonConnected(DatabaseSource source) => persons.Any(source.GoesAs);
+
+    /// <summary>Takes a connection the work in this flow opens as the person's own, where it is no agent's.</summary>
+    private void Opening(DatabaseSource source)
+    {
+        if (!ByAgent() && !PersonConnected(source))
+        {
+            persons.Add(source);
+        }
+    }
+
+    public DatabaseSource? Find(Guid id) => Sources.FirstOrDefault(s => s.Id == id);
+
+    /// <summary>The files the found connections were read from, canonical.</summary>
+    public IReadOnlyCollection<string> FoundFiles => [.. found.SelectMany(s => s.FoundAs?.Files ?? []).Distinct(PathNames.Comparer)];
+
+    /// <summary>Whether a found connection was read from a file (a canonical path).</summary>
+    public bool ReadFrom(string path) => found.Any(s => s.FoundAs?.Files.Any(f => PathNames.Same(f, path)) == true);
+
+    public void Stop()
+    {
+        UiThread.Check();
+        lifetime.Cancel();
+        SshTunnels.Close([.. Sources.Select(s => s.Id)]);
+        foreach (SqlConsole console in consoles.Values)
+        {
+            LetGo(console);
+        }
+    }
+
+    /// <summary>Closes a console's held connection, an open transaction rolled back as it closes.</summary>
+    private static void LetGo(SqlConsole console)
+    {
+        if (console.Session is { } session)
+        {
+            console.Session = null;
+            UnawaitedWork.Dismiss(BackgroundWork.Run(async () => await session.DisposeAsync()));
+        }
+    }
+
+    public void Bind(ProjectSession next)
+    {
+        UiThread.Check();
+        lifetime.Cancel();
+        SshTunnels.Close([.. Sources.Select(s => s.Id)]);
+        lifetime = new CancellationTokenSource();
+        session = next;
+        kept = null;
+        unkept = new DatabaseState();
+        made.Clear();
+        found = [];
+        asked.Clear();
+        connected.Clear();
+        persons.Clear();
+        finding = false;
+        followAgain = false;
+        foundSaid = null;
+        foreach (SqlConsole console in consoles.Values)
+        {
+            console.Stop();
+            LetGo(console);
+        }
+        consoles.Clear();
+        Discovered = false;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Takes in the connections kept for the folder; their secrets stay in the system's store until one is opened.</summary>
+    public void Keep(StateDocument<DatabaseState> state)
+    {
+        UiThread.Check();
+        kept = state;
+        if (session?.Folder is not { } folder)
+        {
+            return;
+        }
+        made.Clear();
+        made.AddRange(state.Value.Connections.Select(connection => new DatabaseSource(connection.Name, connection.Kind, folder)
+        {
+            Id = connection.Id,
+            ConnectionString = connection.ConnectionString,
+            SecretKept = true,
+            Mark = connection.Mark,
+            Tunnel = connection.Tunnel,
+            SignIn = connection.SignIn,
+        }));
+        foreach ((string path, Guid id) in state.Value.Consoles)
+        {
+            consoles.TryAdd(path, new SqlConsole(path) { Connection = id });
+        }
+        foreach (string path in state.Value.ManualCommit)
+        {
+            if (!consoles.TryGetValue(path, out SqlConsole? console))
+            {
+                console = consoles[path] = new SqlConsole(path);
+            }
+            console.Manual = true;
+        }
+        found = [.. found.Select(Marked)];
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>What a connection's database holds, for a console's completion: read once the connection was opened this
+    /// session (completion never opens one), kept until a run or a refresh may have changed it; null where it is not.</summary>
+    public Task<SqlCatalog?> CatalogOf(DatabaseSource source)
+    {
+        UiThread.Check();
+        if (!connected.Contains(source.Id))
+        {
+            return Task.FromResult<SqlCatalog?>(null);
+        }
+        if (!catalogs.TryGetValue(source.Id, out Task<SqlCatalog?>? catalog))
+        {
+            CancellationToken cancel = lifetime.Token;
+            catalog = catalogs[source.Id] = BackgroundWork.Run(async () =>
+            {
+                try
+                {
+                    return await DatabaseClient.CatalogAsync(source, cancel);
+                }
+                catch (Exception failed) when (failed is DbException or IOException or InvalidOperationException or OperationCanceledException or TimeoutException
+                    or System.Net.Sockets.SocketException)
+                {
+                    IdeErrors.Write($"Database: {source.Name}'s tables were not read for completion: {ContainerSecrets.InSaid(RefusedException.Of(failed).English, known: [source.ConnectionString])}");
+                    return null;
+                }
+            });
+        }
+        return catalog;
+    }
+
+    /// <summary>The console a .sql file is, where a connection was chosen for it.</summary>
+    public SqlConsole? ConsoleOf(string path) => consoles.GetValueOrDefault(path);
+
+    /// <summary>The console file of a connection in <paramref name="folder"/>: the one bound to it there, else one named for it
+    /// that no other connection holds, its name made its own (by what it is kept by) where another of its name holds that.</summary>
+    public string ConsolePathOf(DatabaseSource source, string folder, string extension)
+    {
+        UiThread.Check();
+        if (consoles.Values.FirstOrDefault(c => c.Connection == source.Id && PathNames.Same(Path.GetDirectoryName(c.Path) ?? string.Empty, folder)) is { } bound)
+        {
+            return bound.Path;
+        }
+        string named = Path.Combine(folder, FileNames.Safe(source.Name) + extension);
+        return consoles.GetValueOrDefault(named) is { Connection: { } other } && other != source.Id && Find(other) is not null
+            ? Path.Combine(folder, $"{FileNames.Safe(source.Name)}-{FileNames.Hash(source.HistoryKey, 8)}{extension}")
+            : named;
+    }
+
+    /// <summary>Makes a .sql file a console of <paramref name="source"/>, kept for the folder; null where it holds a transaction
+    /// open on another connection, which its Commit would end there (refused, said).</summary>
+    public SqlConsole? Bind(string path, DatabaseSource source)
+    {
+        UiThread.Check();
+        if (!consoles.TryGetValue(path, out SqlConsole? console))
+        {
+            console = consoles[path] = new SqlConsole(path);
+        }
+        if (console.InTransaction && console.Connection != source.Id)
+        {
+            Refuse(Refusals.TransactionOpen);
+            console.Raise();
+            return null;
+        }
+        console.Connection = source.Id;
+        console.Raise();
+        Keep();
+        Changed?.Invoke(this, EventArgs.Empty);
+        return console;
+    }
+
+    /// <summary>What ran on a connection, newest first, as kept for the folder.</summary>
+    public IReadOnlyList<SqlRan> HistoryOf(DatabaseSource source) => State.History.GetValueOrDefault(source.HistoryKey) ?? [];
+
+    /// <summary>The values a console's parameters were last given, by name.</summary>
+    public IReadOnlyDictionary<string, string> ParametersOf(SqlConsole console) => State.Parameters.GetValueOrDefault(console.Path) ?? [];
+
+    /// <summary>Keeps the values a console's parameters were given, for the next time it asks.</summary>
+    public void KeepParameters(SqlConsole console, IReadOnlyDictionary<string, string> values)
+    {
+        UiThread.Check();
+        Dictionary<string, Dictionary<string, string>> all = new(State.Parameters);
+        all[console.Path] = new Dictionary<string, string>(all.GetValueOrDefault(console.Path) ?? []).Concat(values)
+            .GroupBy(v => v.Key).ToDictionary(g => g.Key, g => g.Last().Value);
+        SetState((State with { Parameters = all }).Clamped());
+    }
+
+    /// <summary>Keeps what a run came to in its connection's history, each statement newest first, one run again taking
+    /// its earlier place's.</summary>
+    private void Remember(DatabaseSource source, IReadOnlyList<SqlResult> results)
+    {
+        if (results.Count == 0)
+        {
+            return;
+        }
+        List<SqlRan> history = [.. State.History.GetValueOrDefault(source.HistoryKey) ?? []];
+        foreach (SqlResult result in results)
+        {
+            string statement = result.Statement.Length > DatabaseState.LongestRun ? result.Statement[..DatabaseState.LongestRun] : result.Statement;
+            history.RemoveAll(r => r.Statement == statement);
+            Words outcome = SqlConsole.Outcome(result);
+            history.Insert(0, new SqlRan(statement, DateTime.UtcNow, outcome.English, result.Error is not null, outcome.Keep()));
+        }
+        Dictionary<string, List<SqlRan>> all = new(State.History) { [source.HistoryKey] = history };
+        SetState((State with { History = all }).Clamped());
+    }
+
+    /// <summary>Runs each of <paramref name="runs"/> in a console against its connection, one after another on one
+    /// connection, under a <see cref="Working"/> of its own beside the explorer's reads, its parameters given the
+    /// <paramref name="values"/> asked; false where one runs there already.</summary>
+    public async Task<bool> RunAsync(SqlConsole console, DatabaseSource source, IReadOnlyList<string> runs, IReadOnlyDictionary<string, string>? values = null)
+    {
+        UiThread.Check();
+        if (console.Manual && runs is [string alone] && SqlText.TransactionOf(alone, source.Kind) is { } transaction)
+        {
+            // Manual commit's transaction is the console's own: its COMMIT and ROLLBACK end it, and its BEGIN has nothing to open.
+            if (transaction == SqlTransaction.Begin || !console.InTransaction)
+            {
+                Words why = console.InTransaction ? DatabaseWords.TransactionOpenAlready : Refusals.NoTransaction;
+                console.Ran(console.Results, why);
+                refuse(why);
+                return true;
+            }
+            await EndTransactionAsync(console, transaction == SqlTransaction.Commit);
+            return true;
+        }
+        List<SqlResult> results = [];
+        return await InConsoleAsync(console, source, AppActions.DatabaseRun, DatabaseWords.RunningOn(source.Named), "Database console failed",
+            static error => error is DbException or IOException or UnauthorizedAccessException or ArgumentException
+                or InvalidOperationException or FormatException or TimeoutException or System.Net.Sockets.SocketException,
+            async stop =>
+            {
+                catalogs.Remove(source.Id);
+                long began = System.Diagnostics.Stopwatch.GetTimestamp();
+                Action<SqlResult> told = result =>
+                {
+                    lock (results)
+                    {
+                        results.Add(result);
+                    }
+                };
+                if (console.Manual)
+                {
+                    // A session held reached its connection as it was: once its transaction ends, one edited since is opened anew.
+                    if (console.Session is { } held && (held.Source.Id != source.Id || !held.InTransaction && !held.Source.OpensAs(source)))
+                    {
+                        LetGo(console);
+                    }
+                    SqlSession session = console.Session ??= await BackgroundWork.Run(() => SqlSession.OpenAsync(source, stop), stop);
+                    await BackgroundWork.Run(() => session.RunAsync(runs, SqlConsole.RowLimit, told, stop, values), stop);
+                }
+                else
+                {
+                    await BackgroundWork.Run(() => DatabaseClient.RunAsync(source, runs, SqlConsole.RowLimit, told, stop, values), stop);
+                }
+                Words said = SqlConsole.Summary(results, System.Diagnostics.Stopwatch.GetElapsedTime(began));
+                if (console.Session is { InTransaction: true } open)
+                {
+                    said = DatabaseWords.TransactionOpenSaid(said, open.Statements, open.Changed);
+                }
+                return (results is not [.., { Error: not null }], said);
+            },
+            said =>
+            {
+                List<SqlResult> ran;
+                lock (results)
+                {
+                    ran = [.. results];
+                }
+                Remember(source, ran);
+                console.Ran(ran, said);
+            });
+    }
+
+    /// <summary>Explains a console's statement against its connection, under a <see cref="Working"/> of its own, never
+    /// running it; false where one runs there already.</summary>
+    public async Task<bool> ExplainAsync(SqlConsole console, DatabaseSource source, string statement, IReadOnlyDictionary<string, string>? values)
+    {
+        UiThread.Check();
+        PlanStep? plan = null;
+        return await InConsoleAsync(console, source, AppActions.DatabaseExplain, DatabaseWords.ExplainingOn(source.Named), "Database explain failed",
+            static error => error is DbException or IOException or InvalidOperationException or FormatException or TimeoutException or JsonException
+                or System.Xml.XmlException or System.Net.Sockets.SocketException or KeyNotFoundException,
+            async stop =>
+            {
+                plan = await BackgroundWork.Run(() => DatabaseClient.ExplainAsync(source, statement, values, stop), stop);
+                PlanStep? costliest = SqlPlans.Costliest(plan);
+                int steps = SqlPlans.Each(plan).Count() - 1;
+                return (true, costliest is null ? DatabaseWords.PlanNoCosts(steps) : DatabaseWords.PlanCostliest(steps, costliest.Operation));
+            },
+            said => console.Explained(statement, plan, said));
+    }
+
+    /// <summary>A console's work against its connection (<paramref name="run"/>: what it came to), under a <see cref="Working"/>
+    /// of its own (<paramref name="id"/>) beside the explorer's reads, which Stop and the window's end stop; a failure
+    /// <paramref name="fails"/> takes said in its place, written to the IDE's errors after <paramref name="failed"/>. What it
+    /// came to is told to the console (<paramref name="ended"/>) and the status bar; false where one runs there already.</summary>
+    private async Task<bool> InConsoleAsync(SqlConsole console, DatabaseSource source, string id, Words stage, string failed, Func<Exception, bool> fails,
+        Func<CancellationToken, Task<(bool Succeeded, Words Said)>> run, Action<Words> ended)
+    {
+        if (console.Running || work.Begin(id, stage) is not { } started)
+        {
+            return false;
+        }
+        using Working working = started;
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(working.Stopping, lifetime.Token);
+        console.Run(working);
+        Opening(source);
+        Words said;
+        try
+        {
+            (bool succeeded, said) = await run(stop.Token);
+            connected.Add(source.Id);
+            working.Tell(succeeded, said);
+        }
+        catch (Exception stopped) when (stopped is OperationCanceledException || stopped is DbException && stop.IsCancellationRequested)
+        {
+            said = DatabaseWords.Stopped;
+            working.Tell(false, said);
+        }
+        catch (Exception error) when (fails(error))
+        {
+            said = Failure(error, source);
+            IdeErrors.Write($"{failed}: {said.English}");
+            working.Tell(false, said);
+        }
+        ended(said);
+        say(said);
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    /// <summary>The next export held by a test (<see cref="HoldExport"/>): after how many rows, what it waits for, and told
+    /// of the export once it waits.</summary>
+    private (long At, Task Until, TaskCompletionSource<RowExport> Holding)? exportHeld;
+
+    /// <summary>Holds the next export once it has written <paramref name="rows"/> rows until <paramref name="until"/> ends,
+    /// for a test of what it holds meanwhile; done with the export once it is held.</summary>
+    public Task<RowExport> HoldExport(long rows, Task until)
+    {
+        TaskCompletionSource<RowExport> holding = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        exportHeld = (rows, until, holding);
+        return holding.Task;
+    }
+
+    /// <summary>Writes rows to a file as <paramref name="choice"/> says, read from the server as they come, through the
+    /// window's export of a file (<paramref name="write"/>, given how its bytes are written: null once written, else why not),
+    /// under a <see cref="Working"/> that says how many it has written and that Stop ends, the file left as it was then; what
+    /// it came to is said. Null once written, else why not.</summary>
+    public async Task<Words?> ExportAsync(ExportSource source, ExportChoice choice, Func<Func<Stream, Task>, Task<Words?>> write)
+    {
+        UiThread.Check();
+        if (work.Begin(AppActions.DatabaseExport, DatabaseWords.Exporting(source.Title)) is not { } started)
+        {
+            return work.Busy(AppActions.DatabaseExport);
+        }
+        using Working working = started;
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(working.Stopping, lifetime.Token);
+        string file = Path.GetFileName(choice.Path);
+        bool ended = false;
+        (long At, Func<RowExport, Task> Hold)? hold = null;
+        if (exportHeld is { } held)
+        {
+            exportHeld = null;
+            hold = (held.At, export =>
+            {
+                held.Holding.TrySetResult(export);
+                return held.Until;
+            });
+        }
+        Words said;
+        bool done = false;
+        try
+        {
+            long? rows = null;
+            Words? refused = await write(async stream => rows = await RowExport.RunAsync(source, choice, stream, written => UiThread.Post(() =>
+            {
+                if (!ended)
+                {
+                    working.Say(DatabaseWords.ExportingWritten(source.Title, written));
+                }
+            }), stop.Token, hold));
+            if (rows is not null && source.Held is null)
+            {
+                connected.Add(source.Connection.Id);
+            }
+            if (refused is not null)
+            {
+                said = DatabaseWords.ExportFailed(file, refused);
+            }
+            else
+            {
+                long size = await BackgroundWork.Run(() => new FileInfo(choice.Path).Length);
+                said = DatabaseWords.Exported(rows ?? 0, source.Title, file, Sizes.Words(size));
+                done = true;
+            }
+        }
+        catch (Exception stopped) when (stopped is OperationCanceledException || stopped is DbException && stop.IsCancellationRequested)
+        {
+            said = DatabaseWords.ExportStopped(file);
+        }
+        catch (Exception error) when (error is DbException or IOException or UnauthorizedAccessException or InvalidOperationException or FormatException
+            or InvalidCastException or NotSupportedException or TimeoutException or System.Net.Sockets.SocketException)
+        {
+            said = DatabaseWords.ExportFailed(file, Failure(error, source.Connection));
+            IdeErrors.Write($"Database export failed: {said.English}");
+        }
+        ended = true;
+        working.Tell(done, said);
+        say(said);
+        return done ? null : said;
+    }
+
+    /// <summary>Why a file's rows may not be imported into a connection's database: one not read in SQL, one whose statements
+    /// each stand alone (ClickHouse's, where a row refused could not leave those before it unwritten), one read-only.</summary>
+    public static Words? WhyNotImport(DatabaseSource source) => !DatabaseKinds.SpeaksSql(source.Kind) ? Refusals.NotSql(DatabaseKinds.Title(source.Kind))
+        : !DatabaseKinds.HasTransactions(source.Kind) ? Refusals.NoImport(DatabaseKinds.Title(source.Kind))
+        : source.Mark == DatabaseMark.ReadOnly ? Refusals.ReadOnlyConnection(source.Named) : null;
+
+    /// <summary>Writes a file's rows into a table as <paramref name="choice"/> maps them, in one transaction, under a
+    /// <see cref="Working"/> that says how many it has written and that Stop ends, nothing written then; what it came to is
+    /// said, a row refused by its number. Null once written, else why not.</summary>
+    public async Task<Words?> ImportAsync(DatabaseSource source, ImportChoice choice)
+    {
+        UiThread.Check();
+        string file = Path.GetFileName(choice.File.Path);
+        if (work.Begin(AppActions.DatabaseImport, DatabaseWords.Importing(file, choice.Table.ToString())) is not { } started)
+        {
+            return work.Busy(AppActions.DatabaseImport);
+        }
+        using Working working = started;
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(working.Stopping, lifetime.Token);
+        bool ended = false;
+        Words said;
+        bool done = false;
+        try
+        {
+            long rows = await BackgroundWork.Run(() => RowImport.RunAsync(source, choice, written => UiThread.Post(() =>
+            {
+                if (!ended)
+                {
+                    working.Say(DatabaseWords.ImportingWritten(file, choice.Table.ToString(), written));
+                }
+            }), stop.Token), stop.Token);
+            said = (choice.Made ? (Func<double, Words, Words, Words>)DatabaseWords.ImportedNew : DatabaseWords.Imported)(rows, file, choice.Table.ToString());
+            done = true;
+        }
+        catch (ImportRefused refused)
+        {
+            said = Refusals.RowRefused(refused.Row, file, Failure(refused, source));
+        }
+        catch (Exception stopped) when (stopped is OperationCanceledException || stopped is DbException && stop.IsCancellationRequested)
+        {
+            said = DatabaseWords.ImportStopped(file);
+        }
+        catch (Exception error) when (error is DbException or IOException or UnauthorizedAccessException or InvalidOperationException or FormatException
+            or JsonException or TimeoutException or System.Net.Sockets.SocketException)
+        {
+            said = DatabaseWords.ImportFailed(file, Failure(error, source));
+            IdeErrors.Write($"Database import failed: {said.English}");
+        }
+        ended = true;
+        connected.Add(source.Id);
+        catalogs.Remove(source.Id);
+        working.Tell(done, said);
+        say(said);
+        Changed?.Invoke(this, EventArgs.Empty);
+        return done ? null : said;
+    }
+
+    /// <summary>The connections kept for the folder, written as they change; a window keeping no state keeps them for its
+    /// session alone, so a found connection's settings stand through a refresh there too.</summary>
+    private void Keep()
+    {
+        SetState((State with
+        {
+            Connections = [.. made.Select(source => new KeptConnection(source.Id, source.Name, source.Kind, source.ConnectionString, source.Mark, source.Tunnel, source.SignIn))],
+            Consoles = consoles.Values.Where(c => c.Connection is { } id && made.Any(m => m.Id == id)).ToDictionary(c => c.Path, c => c.Connection!.Value),
+            ManualCommit = [.. consoles.Values.Where(c => c.Manual).Select(c => c.Path)],
+            FoundMarks = new Dictionary<string, DatabaseMark>(State.FoundMarks.Where(m => !found.Any(f => f.FoundKey == m.Key))
+                .Concat(found.Where(f => f.Mark != DatabaseMark.None).Select(f => KeyValuePair.Create(f.FoundKey, f.Mark)))),
+            FoundSettings = new Dictionary<string, FoundSetting>(State.FoundSettings.Where(m => !found.Any(f => f.FoundKey == m.Key))
+                .Concat(found.Where(f => f.Over.Length > 0 || f.Tunnel is not null || f.SignIn is not null)
+                    .Select(f => KeyValuePair.Create(f.FoundKey, new FoundSetting(f.Over, f.Tunnel, f.SignIn))))),
+        }).Clamped());
+    }
+
+    /// <summary>A found connection with the mark, SSL and tunnel kept for it.</summary>
+    private DatabaseSource Marked(DatabaseSource source) =>
+        source with
+        {
+            Mark = State.FoundMarks.GetValueOrDefault(source.FoundKey),
+            Over = State.FoundSettings.GetValueOrDefault(source.FoundKey)?.Over ?? string.Empty,
+            Tunnel = State.FoundSettings.GetValueOrDefault(source.FoundKey)?.Tunnel,
+            SignIn = State.FoundSettings.GetValueOrDefault(source.FoundKey)?.SignIn,
+        };
+
+    /// <summary>Marks a connection read-only, production or neither, kept for the folder, found or made by hand.</summary>
+    public void SetMark(DatabaseSource source, DatabaseMark mark)
+    {
+        UiThread.Check();
+        int at = made.FindIndex(s => s.Id == source.Id);
+        if (at >= 0)
+        {
+            made[at] = made[at] with { Mark = mark };
+        }
+        else
+        {
+            found = [.. found.Select(s => s.Id == source.Id ? s with { Mark = mark } : s)];
+        }
+        Keep();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The consoles holding a transaction open.</summary>
+    public IReadOnlyList<SqlConsole> OpenTransactions => [.. consoles.Values.Where(c => c.InTransaction)];
+
+    /// <summary>Whether a connection's consoles hold a transaction open.</summary>
+    public bool InTransaction(DatabaseSource source) => consoles.Values.Any(c => c.Connection == source.Id && c.InTransaction);
+
+    /// <summary>Has a console run in manual commit, its statements in a transaction until Commit or Rollback, or commit
+    /// each as it runs; refused while its transaction is open.</summary>
+    public Words? SetManual(SqlConsole console, bool manual)
+    {
+        UiThread.Check();
+        if (console.Manual == manual)
+        {
+            return null;
+        }
+        if (console.InTransaction || console.Running)
+        {
+            console.Raise();
+            return console.Running ? Refusals.SqlRunning : Refusals.TransactionOpen;
+        }
+        if (manual && console.Connection is { } id && Find(id) is { } source && !DatabaseKinds.HasTransactions(source.Kind))
+        {
+            console.Raise();
+            return Refusals.NoTransactions(DatabaseKinds.Title(source.Kind));
+        }
+        console.Manual = manual;
+        if (!manual)
+        {
+            LetGo(console);
+        }
+        Keep();
+        console.Raise();
+        return null;
+    }
+
+    /// <summary>Commits a console's open transaction, or rolls it back, under a <see cref="Working"/> of its own: true once it
+    /// ended as asked (or none was open), false where it failed (its connection let go, the failure said) or could not begin.</summary>
+    public async Task<bool> EndTransactionAsync(SqlConsole console, bool commit)
+    {
+        UiThread.Check();
+        string action = commit ? AppActions.DatabaseCommit : AppActions.DatabaseRollback;
+        if (console.Session is not { InTransaction: true } session)
+        {
+            return true;
+        }
+        if (console.Running || work.Begin(action, commit ? DatabaseWords.Committing : DatabaseWords.RollingBack) is not { } started)
+        {
+            return false;
+        }
+        using Working working = started;
+        console.Run(working);
+        Words said;
+        bool ended = false;
+        try
+        {
+            int statements = session.Statements;
+            int changed = session.Changed;
+            await BackgroundWork.Run(() => session.EndAsync(commit, lifetime.Token), lifetime.Token);
+            said = (commit ? (Func<double, double, Words>)DatabaseWords.Committed : DatabaseWords.RolledBack)(statements, changed);
+            working.Tell(true, said);
+            ended = true;
+        }
+        catch (Exception error) when (error is DbException or InvalidOperationException or IOException or OperationCanceledException or TimeoutException
+            or System.Net.Sockets.SocketException)
+        {
+            said = Failure(error, session.Source);
+            IdeErrors.Write($"Database {(commit ? "commit" : "rollback")} failed: {said.English}");
+            working.Tell(false, said);
+            LetGo(console);
+        }
+        catalogs.Remove(session.Source.Id);
+        console.Ran(console.Results, said);
+        say(said);
+        Changed?.Invoke(this, EventArgs.Empty);
+        return ended;
+    }
+
+    /// <summary>Lets go of a console as its tab closes: its connection closed, a transaction left open rolled back.</summary>
+    public void Close(SqlConsole console)
+    {
+        UiThread.Check();
+        console.Stop();
+        LetGo(console);
+        console.Raise();
+    }
+
+    /// <summary>Adds a connection made by hand, kept for the folder, its secrets in the system's store (said where they are
+    /// kept for this session alone).</summary>
+    public void Add(DatabaseSource source)
+    {
+        UiThread.Check();
+        (DatabaseSource kept, bool lasting) = Kept(source with { FoundWhere = null }, keepsOld: false);
+        made.Add(kept);
+        Keep();
+        TellWhereSecretsLast(kept, lasting);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Says that a connection's secrets are kept for this session alone, where the system's store refused them or
+    /// there is none: after Passenger restarts the connection has none.</summary>
+    private void TellWhereSecretsLast(DatabaseSource source, bool lasting)
+    {
+        if (!lasting)
+        {
+            Tell((SystemCredentials.Kept ? (Func<Words, Words>)DatabaseWords.SecretsRefused : DatabaseWords.SecretsNoStore)(source.Named));
+        }
+    }
+
+    /// <summary>Puts <paramref name="replacement"/> in a connection's place; a found one keeps what its files say and takes
+    /// only its mark, SSL and tunnel, kept for the folder.</summary>
+    public void Replace(DatabaseSource original, DatabaseSource replacement)
+    {
+        UiThread.Check();
+        if (original.Found is not null)
+        {
+            (DatabaseSource given, bool overLasting) = KeptOver(original with
+            {
+                Mark = replacement.Mark, Over = replacement.Over, Tunnel = replacement.Tunnel, TunnelSecret = replacement.TunnelSecret, SignIn = replacement.SignIn,
+            });
+            found = [.. found.Select(s => s.Id == original.Id ? given : s)];
+            connected.Remove(original.Id);
+            SshTunnels.Close([original.Id]);
+            Keep();
+            TellWhereSecretsLast(given, overLasting);
+            Changed?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+        (DatabaseSource changed, bool lasting) = Kept(replacement with { Id = original.Id, FoundWhere = null }, keepsOld: original.SecretKept);
+        int at = made.FindIndex(s => s.Id == original.Id);
+        if (at >= 0)
+        {
+            made[at] = changed;
+        }
+        else
+        {
+            found = [.. found.Where(s => s.Id != original.Id)];
+            made.Add(changed);
+        }
+        if (original.ConnectionString != changed.ConnectionString || original.Kind != changed.Kind || original.Tunnel != changed.Tunnel || original.SignIn != changed.SignIn)
+        {
+            connected.Remove(original.Id);
+            SshTunnels.Close([original.Id]);
+        }
+        Keep();
+        TellWhereSecretsLast(changed, lasting);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Forgets a connection made by hand and its secrets; a found one comes back at the next refresh.</summary>
+    public void Remove(DatabaseSource source)
+    {
+        UiThread.Check();
+        made.RemoveAll(s => s.Id == source.Id);
+        found = [.. found.Where(s => s.Id != source.Id)];
+        asked.RemoveAll(s => s.Id == source.Id);
+        connected.Remove(source.Id);
+        if (source.Found is null)
+        {
+            SystemCredentials.Forget(CredentialService, source.Account);
+            SystemCredentials.Forget(CredentialService, source.TunnelAccount);
+        }
+        SshTunnels.Close([source.Id]);
+        Keep();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>A connection as kept: its secret parts, and its tunnel's password or passphrase, put in the system's store
+    /// and taken out of it, and whether those given will last past this session. Where <paramref name="keepsOld"/> (an edit),
+    /// a part not given again keeps the one stored.</summary>
+    private static (DatabaseSource Kept, bool Lasting) Kept(DatabaseSource source, bool keepsOld)
+    {
+        (string rest, string secret) = KeptConnection.Split(source.Kind, source.ConnectionString);
+        bool lasting = KeepSecret(source.Account, secret, keepsOld) & KeepTunnelSecret(source, keepsOld);
+        return (source with { ConnectionString = rest, SecretKept = true, TunnelSecret = null }, lasting);
+    }
+
+    /// <summary>A found connection's own settings as kept: the secret parts of its SSL and its tunnel's password or
+    /// passphrase put in the system's store, each not given again keeping the one stored, and whether those given last.</summary>
+    private static (DatabaseSource Kept, bool Lasting) KeptOver(DatabaseSource source)
+    {
+        (string rest, string secret) = source.Over.Length > 0 ? KeptConnection.Split(source.Kind, source.Over) : (string.Empty, string.Empty);
+        bool lasting = KeepSecret(source.OverAccount, rest.Length > 0 ? secret : null, keepsOld: rest.Length > 0) & KeepTunnelSecret(source, keepsOld: true);
+        return (source with { Over = rest, TunnelSecret = null }, lasting);
+    }
+
+    /// <summary>Stores secret parts under an account, laid over those stored where <paramref name="keepsOld"/>; none given
+    /// and none kept forgets them. False where those given are kept for this session alone.</summary>
+    private static bool KeepSecret(string account, string? secret, bool keepsOld)
+    {
+        string? old = keepsOld ? SystemCredentials.Read(CredentialService, account) : null;
+        if (secret is { Length: > 0 })
+        {
+            DbConnectionStringBuilder merged = new() { ConnectionString = old ?? string.Empty };
+            DbConnectionStringBuilder given = new() { ConnectionString = secret };
+            foreach (string key in given.Keys)
+            {
+                merged[key] = given[key];
+            }
+            return SystemCredentials.Store(CredentialService, account, merged.ConnectionString) && SystemCredentials.Kept;
+        }
+        if (!keepsOld)
+        {
+            SystemCredentials.Forget(CredentialService, account);
+        }
+        return true;
+    }
+
+    /// <summary>Stores a tunnel's password or passphrase given, or forgets it; false where it is kept for this session alone.</summary>
+    private static bool KeepTunnelSecret(DatabaseSource source, bool keepsOld)
+    {
+        if (source is { Tunnel: not null, TunnelSecret.Length: > 0 })
+        {
+            return SystemCredentials.Store(CredentialService, source.TunnelAccount, source.TunnelSecret) && SystemCredentials.Kept;
+        }
+        if (source.Tunnel is null || !keepsOld)
+        {
+            SystemCredentials.Forget(CredentialService, source.TunnelAccount);
+        }
+        return true;
+    }
+
+    /// <summary>Forgets that a connection was opened, so its explorer reads it again when next opened.</summary>
+    public void Disconnect(DatabaseSource source)
+    {
+        UiThread.Check();
+        connected.Remove(source.Id);
+        SshTunnels.Close([source.Id]);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>What a failure says to the person: its words where it carries them (a refusal) or where an in-process
+    /// database's lock refused it (<see cref="DatabaseReach.Refused"/>), else the database's or the system's own message, the
+    /// connection's secrets masked.</summary>
+    internal static Words Failure(Exception error, DatabaseSource? source) => RefusedException.Of(error) is { IsVerbatim: false } worded ? worded
+        : DatabaseReach.Refused(error, source) ?? Words.Verbatim(ContainerSecrets.InSaid(error.Message, known: source is null ? [] : [source.ConnectionString]));
+
+    /// <summary>Says what an action the person asked came to.</summary>
+    public void Tell(Words said)
+    {
+        UiThread.Check();
+        Said = said;
+        say(said);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Says why what the person asked was refused.</summary>
+    public void Refuse(Words why)
+    {
+        UiThread.Check();
+        Said = why;
+        refuse(why);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void CancelOperation()
+    {
+        UiThread.Check();
+        running?.Cancel();
+    }
+
+    /// <summary>Finds the folder's connections again, in its settings, run environments and running services, opening none.</summary>
+    public Task RefreshAsync() => RunAsync(AppActions.DatabaseRefresh, DatabaseWords.FindingConnections, async cancel =>
+    {
+        if (session is not null)
+        {
+            await FindAsync(session, quiet: false, cancel);
+        }
+        return true;
+    }) ?? Task.CompletedTask;
+
+    /// <summary>The quiet finding under way (<see cref="Follow"/>); whether a finding reads the folder's files now, and whether
+    /// they changed again while it read.</summary>
+    private Task following = Task.CompletedTask;
+    private bool finding;
+    private bool followAgain;
+
+    /// <summary>What the explorer last said of the connections found, which a quiet finding says anew only while it shows.</summary>
+    private Words? foundSaid;
+
+    /// <summary>Finds the folder's connections again quietly as files they are read from changed: under no <see cref="Working"/>,
+    /// so nothing the person asks meanwhile is refused; a change while a finding reads finds them once more after it. False
+    /// where they were never found and no finding reads, which the first finding reads anyway.</summary>
+    public bool Follow()
+    {
+        UiThread.Check();
+        if (finding)
+        {
+            followAgain = true;
+            return true;
+        }
+        if (session is not { } reading || !Discovered)
+        {
+            return false;
+        }
+        following = FollowAsync(reading, lifetime.Token);
+        IdeErrors.Observe(following);
+        return true;
+    }
+
+    private async Task FollowAsync(ProjectSession reading, CancellationToken cancel)
+    {
+        try
+        {
+            await FindAsync(reading, quiet: true, cancel);
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            // The folder closed or another took its place, which finds its own.
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException
+            or FormatException or DbException or TimeoutException)
+        {
+            IdeErrors.Write($"Database: the folder's connections were not found again as its files changed: {ContainerSecrets.InSaid(error.Message)}");
+        }
+    }
+
+    /// <summary>Reads the folder's connections and takes them in: one listed before keeps its id, by its name, kind and string,
+    /// else by where it was found (<see cref="DatabaseSource.FoundKey"/>), so its consoles and tabs follow it written anew, as
+    /// opened anew (a console's session once its transaction ends). A <paramref name="quiet"/> finding leaves what was read
+    /// of each connection it kept as it was (<see cref="CatalogOf"/>) and says only what a finding said before.</summary>
+    private async Task FindAsync(ProjectSession reading, bool quiet, CancellationToken cancel)
+    {
+        finding = true;
+        followAgain = false;
+        IReadOnlyList<DatabaseSource> read;
+        try
+        {
+            read = await DatabaseDiscovery.ReadAsync(reading, cancel);
+        }
+        finally
+        {
+            finding = false;
+        }
+        cancel.ThrowIfCancellationRequested();
+        if (session != reading)
+        {
+            return;
+        }
+        List<DatabaseSource> before = [.. found];
+        DatabaseSource[] fresh = [.. read.Where(s => !made.Any(m => m.Kind == s.Kind && m.ConnectionString == s.ConnectionString))];
+        Guid?[] kept = new Guid?[fresh.Length];
+        for (int at = 0; at < fresh.Length; at++)
+        {
+            if (before.FirstOrDefault(old => old.Name == fresh[at].Name && old.Kind == fresh[at].Kind && old.ConnectionString == fresh[at].ConnectionString) is { } same)
+            {
+                kept[at] = same.Id;
+                before.Remove(same);
+            }
+        }
+        HashSet<Guid> moved = [];
+        for (int at = 0; at < fresh.Length; at++)
+        {
+            if (kept[at] is null && fresh[at].Found is not null && before.FirstOrDefault(old => old.FoundKey == fresh[at].FoundKey) is { } written)
+            {
+                kept[at] = written.Id;
+                moved.Add(written.Id);
+                before.Remove(written);
+            }
+        }
+        IReadOnlyList<DatabaseSource> taken = [.. fresh.Select((s, at) => kept[at] is { } id ? s with { Id = id } : s)];
+        found = [.. taken.Concat(asked.Where(a => !made.Concat(taken).Any(s => s.Kind == a.Kind && s.ConnectionString == a.ConnectionString))).Select(Marked)];
+        connected.RemoveWhere(id => moved.Contains(id) || Find(id) is null);
+        SshTunnels.Close([.. moved]);
+        if (quiet)
+        {
+            foreach (Guid gone in catalogs.Keys.Where(id => moved.Contains(id) || Find(id) is null).ToList())
+            {
+                catalogs.Remove(gone);
+            }
+        }
+        else
+        {
+            catalogs.Clear();
+        }
+        Discovered = true;
+        Words now = Sources.Count == 0 ? DatabaseWords.NoConnectionsFound : DatabaseWords.ConnectionsFound(Sources.Count);
+        if (!quiet || running is null && Said == foundSaid)
+        {
+            Said = now;
+        }
+        foundSaid = now;
+        if (quiet)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+        if (followAgain)
+        {
+            Follow();
+        }
+    }
+
+    /// <summary>The connection reaching a database: one listed with its kind and connection string, else <paramref name="wanted"/>
+    /// listed with those found, kept until the folder's end where <paramref name="lasting"/> (a running service's goes with
+    /// its run at the next refresh).</summary>
+    public DatabaseSource Use(DatabaseSource wanted, bool lasting)
+    {
+        UiThread.Check();
+        if (Sources.FirstOrDefault(s => s.Kind == wanted.Kind && s.ConnectionString == wanted.ConnectionString) is { } listed)
+        {
+            return listed;
+        }
+        if (lasting)
+        {
+            asked.Add(wanted);
+        }
+        DatabaseSource added = Marked(wanted);
+        found = [.. found, added];
+        Changed?.Invoke(this, EventArgs.Empty);
+        return added;
+    }
+
+    /// <summary>The connection reaching the database a running program's command ran on, as its connection told it: one at
+    /// its host and port (SQLite's at its file), else the one found for the program's project <paramref name="folder"/> that
+    /// opens a database of that name (a container's program names its server as only the containers reach it); null with none.</summary>
+    public DatabaseSource? Reaching(DatabaseKind kind, string source, string database, string? folder)
+    {
+        UiThread.Check();
+        DatabaseSource[] kin = [.. Sources.Where(s => s.Kind == kind)];
+        if (DatabaseKinds.IsFile(kind))
+        {
+            return kin.FirstOrDefault(s => PathNames.Same(DatabaseKinds.FileOf(kind, s.ConnectionString), source));
+        }
+        (string host, int? port) = DatabaseKinds.EndpointOfSource(kind, source);
+        return kin.FirstOrDefault(s => DatabaseKinds.Endpoint(kind, s.ConnectionString) is var at && DatabaseKinds.SameHost(at.Host, host) && (port is null || at.Port == port)
+                && (s.Database.Length == 0 || s.Database.Equals(database, StringComparison.OrdinalIgnoreCase)))
+            ?? kin.FirstOrDefault(s => DatabaseKinds.Endpoint(kind, s.ConnectionString) is var at && DatabaseKinds.SameHost(at.Host, host) && (port is null || at.Port == port))
+            ?? (folder is null ? null : kin.Where(s => s.Found is not null && PathNames.Same(s.Folder, folder) && s.Database.Equals(database, StringComparison.OrdinalIgnoreCase))
+                .ToArray() is [var only] ? only : null);
+    }
+
+    /// <summary>Ends once the operation under way has, and a quiet finding of the connections (<see cref="Follow"/>), at once with none.</summary>
+    public Task Idle => (under is { IsCompleted: false } pending ? pending : null, following.IsCompleted ? null : following) switch
+    {
+        (null, null) => Task.CompletedTask,
+        ({ } operation, null) => operation,
+        (null, { } quietly) => quietly,
+        ({ } operation, { } quietly) => Task.WhenAll(operation, quietly),
+    };
+
+    /// <summary>Reads what the explorer shows under a connection, a database or a table, opening the connection as the person
+    /// asked; null where it failed or was stopped, said in <see cref="Said"/>.</summary>
+    public async Task<T?> ReadAsync<T>(DatabaseSource source, Words stage, Func<CancellationToken, Task<T>> read)
+        where T : class
+    {
+        T? result = null;
+        await (RunAsync(AppActions.DatabaseConnect, stage, async cancel =>
+        {
+            Opening(source);
+            result = await BackgroundWork.Run(() => read(cancel), cancel);
+            cancel.ThrowIfCancellationRequested();
+            connected.Add(source.Id);
+            Said = DatabaseWords.ConnectionRead(source.Named);
+            return true;
+        }, source) ?? Task.CompletedTask);
+        return result;
+    }
+
+    /// <summary>What a diagram's places are kept by: its connection's history key, its database and its schema.</summary>
+    public static string DiagramKey(DatabaseSource source, string database, string schema) => $"{source.HistoryKey}|{database}|{schema}";
+
+    /// <summary>Where the person left a diagram's boxes, by table.</summary>
+    public IReadOnlyDictionary<string, (double X, double Y)> DiagramPlaces(string key) =>
+        State.Diagrams.GetValueOrDefault(key) is { } spots ? spots.ToDictionary(s => s.Key, s => (s.Value.X, s.Value.Y)) : new Dictionary<string, (double X, double Y)>();
+
+    /// <summary>Keeps where the person left a diagram's boxes, none forgetting the diagram's.</summary>
+    public void KeepDiagramPlaces(string key, IReadOnlyDictionary<string, (double X, double Y)> places)
+    {
+        UiThread.Check();
+        Dictionary<string, Dictionary<string, DiagramSpot>> diagrams = new(State.Diagrams);
+        if (places.Count == 0)
+        {
+            diagrams.Remove(key);
+        }
+        else
+        {
+            diagrams[key] = places.ToDictionary(p => p.Key, p => new DiagramSpot(p.Value.X, p.Value.Y));
+        }
+        SetState((State with { Diagrams = diagrams }).Clamped());
+    }
+
+    /// <summary>Reads two schemas, the source's and the target's, and what makes the target as the source is: none where
+    /// they hold the same; null where a read failed or was stopped, said in <see cref="Said"/>.</summary>
+    public async Task<IReadOnlyList<SchemaDifference>?> CompareAsync(DatabaseSource source, string sourceSchema, DatabaseSource target, string targetSchema)
+    {
+        IReadOnlyList<SchemaDifference>? found = null;
+        await (RunAsync(AppActions.DatabaseCompare, DatabaseWords.Comparing(source.Named, target.Named), async cancel =>
+        {
+            Opening(source);
+            Opening(target);
+            SchemaShape from = await BackgroundWork.Run(() => SchemaReads.ReadAsync(source, sourceSchema, cancel), cancel);
+            SchemaShape to = await BackgroundWork.Run(() => SchemaReads.ReadAsync(target, targetSchema, cancel), cancel);
+            cancel.ThrowIfCancellationRequested();
+            connected.Add(source.Id);
+            connected.Add(target.Id);
+            found = SchemaCompare.Differences(from, to);
+            Said = found.Count == 0 ? DatabaseWords.SchemasSame(Named(target, targetSchema), Named(source, sourceSchema))
+                : DatabaseWords.SchemaDifferences(found.Count, Named(source, sourceSchema), target.Name, Named(target, targetSchema));
+            return true;
+        }, source) ?? Task.CompletedTask);
+        return found;
+
+        static Words Named(DatabaseSource connection, string schema) => schema.Length > 0 && schema != connection.Database
+            ? DatabaseWords.SchemaNamedOf(ContainerSecrets.InSaid(connection.Database), schema, connection.Named) : DatabaseWords.SchemaOf(ContainerSecrets.InSaid(connection.Database), connection.Named);
+    }
+
+    /// <summary>Runs one read at a time under a <see cref="Working"/>, saying what it came to; null where another runs.</summary>
+    private Task? RunAsync(string action, Words stage, Func<CancellationToken, Task<bool>> run, DatabaseSource? source = null)
+    {
+        UiThread.Check();
+        if (Busy || work.Begin(action, stage) is not { } started)
+        {
+            return null;
+        }
+        return under = RunAsync(started, run, source);
+    }
+
+    private async Task RunAsync(Working started, Func<CancellationToken, Task<bool>> run, DatabaseSource? source)
+    {
+        running = started;
+        using Working working = started;
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(working.Stopping, lifetime.Token);
+        // A DuckDB connection's first open may download its engine, whose stages the work says.
+        using IDisposable telling = DuckDbNative.Tell(stage => UiThread.Post(() =>
+        {
+            if (running == working)
+            {
+                working.Say(stage);
+            }
+        }));
+        Changed?.Invoke(this, EventArgs.Empty);
+        try
+        {
+            await run(stop.Token);
+            working.Tell(true, Said);
+        }
+        catch (OperationCanceledException)
+        {
+            Said = DatabaseWords.OperationStopped;
+            working.Tell(false, Said);
+        }
+        catch (DbException) when (stop.IsCancellationRequested)
+        {
+            Said = DatabaseWords.OperationStopped;
+            working.Tell(false, Said);
+        }
+        catch (Exception error) when (error is DbException or IOException or UnauthorizedAccessException or JsonException or ArgumentException
+            or InvalidOperationException or FormatException or OverflowException or TimeoutException or System.Net.Sockets.SocketException)
+        {
+            Said = Failure(error, source);
+            IdeErrors.Write($"Database operation failed: {Said.English}");
+            working.Tell(false, Said);
+        }
+        finally
+        {
+            running = null;
+            say(Said);
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+}

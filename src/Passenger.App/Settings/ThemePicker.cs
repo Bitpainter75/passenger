@@ -3,8 +3,9 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
+using Passenger.App.Theme;
 using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.Settings;
 
@@ -38,10 +39,10 @@ public sealed class ThemePicker : StackPanel
     private readonly ThemeSetting setting;
     private readonly Func<AppSettings> working;
     private readonly Action<Func<AppSettings, AppSettings>> change;
-    private readonly TextBlock reading = new() { Classes = { StyleClasses.Muted }, TextWrapping = TextWrapping.Wrap, MaxWidth = OptionRow.EditorWidth, HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly TextBlock problems = new() { Classes = { StyleClasses.Error }, TextWrapping = TextWrapping.Wrap, MaxWidth = OptionRow.EditorWidth, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly TextBlock reading = new WrappingWords { Classes = { StyleClasses.Muted }, MaxWidth = OptionRow.EditorWidth, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly TextBlock problems = new WrappingWords { Classes = { StyleClasses.Error }, MaxWidth = OptionRow.EditorWidth, HorizontalAlignment = HorizontalAlignment.Left };
     private bool filling;
-    private string? said;
+    private Words? said;
 
     /// <summary>The listing's version (<see cref="ThemeListing.Version"/>) the list was last made at.</summary>
     private int filledAt = -1;
@@ -55,15 +56,15 @@ public sealed class ThemePicker : StackPanel
         this.working = working;
         this.change = change;
         Spacing = Gaps.Tight;
-        AutomationProperties.SetName(Box, setting.Row?.Label);
+        Box[ShownWords.NameProperty] = setting.Row?.Label;
         ReusedRows.Use(Box, () =>
         {
             TextBlock name = new() { VerticalAlignment = VerticalAlignment.Center };
             TextBlock source = new() { Classes = { StyleClasses.Muted }, VerticalAlignment = VerticalAlignment.Center };
-            return new StackPanel { Orientation = Orientation.Horizontal, Spacing = Gaps.Normal, Children = { name, source } }.Showing<Choice>(choice =>
+            return new ShrinkingRow { Spacing = Gaps.Normal, Children = { name, source } }.Showing<Choice>(choice =>
             {
-                name.Text = choice.Name;
-                source.Text = choice.Source;
+                ShownWords.Set(name, TextBlock.TextProperty, choice.Name);
+                ShownWords.Set(source, TextBlock.TextProperty, choice.Source);
             });
         });
         Box.DropDownOpened += (_, _) =>
@@ -102,10 +103,10 @@ public sealed class ThemePicker : StackPanel
     public ComboBox Box { get; } = new() { MaxDropDownHeight = 360 };
 
     /// <summary>Add from File…: a theme or code colour scheme file of the person's, kept as added and chosen.</summary>
-    public Button AddFile { get; } = new() { Content = "Add from File…" };
+    public Button AddFile { get; } = new() { [ShownWords.ContentProperty] = SettingsWords.AddFromFile };
 
     /// <summary>The names listed, each with its source after it where it has one, in order.</summary>
-    public IReadOnlyList<string> Listed => [.. (Box.ItemsSource as IEnumerable<Choice> ?? []).Select(c => c.Source.Length == 0 ? c.Name : $"{c.Name} ({c.Source})")];
+    public IReadOnlyList<string> Listed => [.. (Box.ItemsSource as IEnumerable<Choice> ?? []).Select(c => c.Source is null ? c.Name.Shown : $"{c.Name.Shown} ({c.Source.Shown})")];
 
     /// <summary>What it says of a source being read.</summary>
     public string? Reading => reading.IsVisible ? reading.Text : null;
@@ -115,24 +116,24 @@ public sealed class ThemePicker : StackPanel
 
     /// <summary>Chooses the listed theme of a name (and source, where two share it), as a click on it does.</summary>
     public void Choose(string name, string? source = null) =>
-        Box.SelectedItem = (Box.ItemsSource as IEnumerable<Choice> ?? []).First(c => c.Name == name && (source is null || c.Source == source));
+        Box.SelectedItem = (Box.ItemsSource as IEnumerable<Choice> ?? []).First(c => c.Name.Shown == name && (source is null || c.Source?.Shown == source));
 
     /// <summary>A file of the person's added as a theme or scheme and chosen, or why not, said under the drop-down: a
     /// Passenger theme file, a VS Code colour theme's JSON (the files it includes beside it), or a <c>.vsix</c>, each colour
     /// theme it contributes added and the first chosen; as a code colour scheme, a VS Code theme gives its token and
     /// semantic colours alone.</summary>
-    public async Task<string?> AddFileAsync(string path)
+    public async Task<Words?> AddFileAsync(string path)
     {
         IReadOnlyDictionary<string, ThemeTokenKind> kinds = ThemeResources.Kinds;
         bool code = setting.Code;
-        (List<string>? names, IReadOnlyList<string> problems, string? why) = await BackgroundWork.Run(async () =>
+        (List<string>? names, IReadOnlyList<Words> problems, Words? why) = await BackgroundWork.Run(async () =>
         {
             List<Added> added = [];
-            List<string> said = [];
-            string? refused = path.EndsWith(".vsix", StringComparison.OrdinalIgnoreCase) ? FromVsix(path, code, added, said)
+            List<Words> said = [];
+            Words? refused = path.EndsWith(".vsix", StringComparison.OrdinalIgnoreCase) ? FromVsix(path, code, added, said)
                 : await FromJsonAsync(path, code, kinds, added, said);
             refused ??= added.Select(a => a.Keep()).FirstOrDefault(w => w is not null);
-            return (refused is null ? added.Select(a => a.Name).ToList() : null, (IReadOnlyList<string>)said, refused);
+            return (refused is null ? added.Select(a => a.Name).ToList() : null, (IReadOnlyList<Words>)said, refused);
         });
         if (names is not [string first, ..])
         {
@@ -141,42 +142,42 @@ public sealed class ThemePicker : StackPanel
         }
         Themes.Reload();
         await ThemeListing.LookKeptAsync([ThemeSource.Added]);
-        Say(problems.Count == 0 ? null : string.Join("\n", problems));
+        Say(problems.Count == 0 ? null : problems.Aggregate(SettingsWords.LineThenLine));
         change(s => setting.Set(s, new SourcedTheme(ThemeSource.Added.Name, first)));
         Fill();
         return null;
     }
 
     /// <summary>A theme added from a file: its name, and its keeping, with what it was read with, once every file read.</summary>
-    private sealed record Added(string Name, Func<string?> Keep);
+    private sealed record Added(string Name, Func<Words?> Keep);
 
     /// <summary>Every colour theme a .vsix contributes, each a theme over it kept with its files; why not where none reads.</summary>
-    private static string? FromVsix(string path, bool code, List<Added> added, List<string> said)
+    private static Words? FromVsix(string path, bool code, List<Added> added, List<Words> said)
     {
-        (byte[]? bytes, string? unread) = ThemeSourceReads.FromFile(path, VsCodeThemes.MostVsixBytes);
+        (byte[]? bytes, Words? unread) = ThemeSourceReads.FromFile(path, VsCodeThemes.MostVsixBytes);
         if (bytes is null)
         {
             return unread;
         }
-        if (VsCodeThemes.Vsix(bytes, out string? unzipped) is not { } files)
+        if (VsCodeThemes.Vsix(bytes, out Words? unzipped) is not { } files)
         {
-            return $"{path} is refused: {unzipped}";
+            return ThemeWords.AddedFileRefused(path, unzipped ?? Words.Verbatim(string.Empty));
         }
-        ThemeRead<VsCodeExtension> manifest = VsCodeThemes.ReadManifest(VsCodeThemes.Manifest, files(VsCodeThemes.Manifest).Bytes);
+        ThemeRead<VsCodeExtension> manifest = VsCodeThemes.ReadManifest(Words.Verbatim(VsCodeThemes.Manifest), files(VsCodeThemes.Manifest).Bytes);
         if (manifest.Read is not { } extension)
         {
-            return $"{path} is refused: {manifest.Refused}";
+            return ThemeWords.AddedFileRefused(path, manifest.Refused ?? Words.Verbatim(string.Empty));
         }
         if (extension.Themes.Count == 0)
         {
-            return $"{path} contributes no colour theme";
+            return ThemeWords.VsixNoColourTheme(path);
         }
         foreach (VsCodeContribution theme in extension.Themes)
         {
-            (VsCodeTaken? taken, string? why) = VsCodeThemes.FromVsix(bytes, theme.Label);
+            (VsCodeTaken? taken, Words? why) = VsCodeThemes.FromVsix(bytes, theme.Label);
             if (taken is null)
             {
-                said.Add($"{theme.Label} in {path} is refused: {why}");
+                said.Add(ThemeWords.VsixThemeRefused(theme.Label, path, why ?? Words.Verbatim(string.Empty)));
                 continue;
             }
             said.AddRange(taken.Problems);
@@ -185,14 +186,14 @@ public sealed class ThemePicker : StackPanel
             VsCodeBase based = new(extension.Id, theme.Label, extension.Version);
             added.Add(new Added(name, () => KeptThemes.KeepOver(ThemeSource.Added, code, name, based, taken.Files)));
         }
-        return added.Count > 0 ? null : string.Join("\n", said);
+        return added.Count > 0 ? null : said.Count == 0 ? Words.Verbatim(string.Empty) : said.Aggregate(SettingsWords.LineThenLine);
     }
 
     /// <summary>A Passenger theme file with the pictures and VS Code theme it names beside it, or a VS Code theme's JSON with
     /// the files it includes, kept as a theme over it; why not where it cannot be read.</summary>
-    private static async Task<string?> FromJsonAsync(string path, bool code, IReadOnlyDictionary<string, ThemeTokenKind> kinds, List<Added> added, List<string> said)
+    private static async Task<Words?> FromJsonAsync(string path, bool code, IReadOnlyDictionary<string, ThemeTokenKind> kinds, List<Added> added, List<Words> said)
     {
-        (byte[]? found, string? unread) = ThemeSourceReads.FromFile(path);
+        (byte[]? found, Words? unread) = ThemeSourceReads.FromFile(path);
         if (found is null)
         {
             return unread;
@@ -202,7 +203,7 @@ public sealed class ThemePicker : StackPanel
             Dictionary<string, byte[]> read = new(StringComparer.Ordinal);
             ThemeRead<VsCodeTheme> vs = VsCodeThemes.ReadTheme(Path.GetFileName(path), null, null, file =>
             {
-                (byte[]? bytes, string? why) = ThemeSourceReads.BesideFile(path, file);
+                (byte[]? bytes, Words? why) = ThemeSourceReads.BesideFile(path, file);
                 if (bytes is not null)
                 {
                     read[file] = bytes;
@@ -211,7 +212,7 @@ public sealed class ThemePicker : StackPanel
             });
             if (vs.Read is not { } theme)
             {
-                return $"{path} is refused: {vs.Refused}";
+                return ThemeWords.AddedFileRefused(path, vs.Refused ?? Words.Verbatim(string.Empty));
             }
             said.AddRange(vs.Problems);
             string name = ThemeFiles.NameOf(theme.Name);
@@ -224,39 +225,46 @@ public sealed class ThemePicker : StackPanel
         {
             return own.Refused;
         }
-        (Dictionary<string, byte[]> beside, string? unseen) = await ThemeImages.ReadAsync(whole, image => Task.FromResult(ThemeSourceReads.BesideFile(path, image)));
-        (Dictionary<string, byte[]> based, string? unbased) = await VsCodeBases.BesideAsync(whole, file => Task.FromResult(ThemeSourceReads.BesideFile(path, file)));
-        foreach ((string file, byte[] bytes) in based)
+        (Dictionary<string, byte[]> beside, Words? unseen) = await ThemeImages.ReadAsync(whole, image => Task.FromResult(ThemeSourceReads.BesideFile(path, image)));
+        (Dictionary<string, byte[]> based, Words? unbased) = await VsCodeBases.BesideAsync(whole, file => Task.FromResult(ThemeSourceReads.BesideFile(path, file)));
+        (Dictionary<string, byte[]> icons, Words? undrawn) = await VsCodeIconSets.BesideAsync(whole, file => Task.FromResult(ThemeSourceReads.BesideFile(path, file)));
+        foreach ((string file, byte[] bytes) in based.Concat(icons))
         {
             beside[file] = bytes;
         }
         IReadOnlyDictionary<string, byte[]> fetched = new Dictionary<string, byte[]>();
         if (whole.Base is { Id: not null } wanted)
         {
-            (VsCodeTaken? taken, string? why) = await VsCodeBases.FetchAsync(wanted, CancellationToken.None);
+            (VsCodeTaken? taken, Words? why) = await VsCodeBases.FetchAsync(wanted, CancellationToken.None);
             if (taken is null)
             {
                 return why;
             }
             fetched = taken.Files;
         }
+        // Each file icon theme by an extension's id is fetched now, so the theme draws its icons once added.
+        List<(VsCodeBase Wanted, IReadOnlyDictionary<string, byte[]> Files)> drawn = [];
+        foreach (VsCodeBase iconTheme in whole.IconThemes.Where(i => i.Id is not null))
+        {
+            (VsCodeIconTaken? taken, Words? why) = await VsCodeIconSets.FetchAsync(iconTheme, CancellationToken.None);
+            if (taken is null)
+            {
+                return why;
+            }
+            said.AddRange(taken.Problems);
+            drawn.Add((iconTheme, taken.Files));
+        }
         said.AddRange(own.Problems);
-        added.Add(new Added(whole.Name, () => KeptThemes.KeepBase(ThemeSource.Added, code, whole.Name, fetched) ?? KeptThemes.Keep(ThemeSource.Added, code, whole.Name, found, beside)));
-        return unseen ?? unbased;
+        added.Add(new Added(whole.Name, () => KeptThemes.KeepBase(ThemeSource.Added, code, whole.Name, fetched)
+            ?? drawn.Select(d => KeptThemes.KeepUnder(ThemeSource.Added, code, whole.Name, VsCodeIconSets.KeptUnder(d.Wanted), d.Files)).FirstOrDefault(w => w is not null)
+            ?? KeptThemes.Keep(ThemeSource.Added, code, whole.Name, found, beside)));
+        return unseen ?? unbased ?? undrawn;
     }
 
     private async Task PickFileAsync()
     {
-        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage)
-        {
-            return;
-        }
-        IReadOnlyList<IStorageFile> picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = setting.Code ? "Add Code Colour Scheme" : "Add Theme",
-            FileTypeFilter = [new FilePickerFileType("Passenger and VS Code themes") { Patterns = ["*.json", "*.vsix"] }],
-        });
-        if (picked.Count == 1 && picked[0].TryGetLocalPath() is { } path)
+        if (await Pickers.FileAsync(this, setting.Code ? SettingsWords.AddCodeColourScheme : SettingsWords.AddTheme,
+            types: [Pickers.Type(SettingsWords.ThemeFileTypes, ["*.json", "*.vsix"])]) is { } path)
         {
             await AddFileAsync(path);
         }
@@ -277,7 +285,7 @@ public sealed class ThemePicker : StackPanel
     {
         if (choice is { Value: { } theme, Listed: { Bytes: not null } listed } && theme.From is { } source && !KeptThemes.Holds(source, setting.Code, theme.Name))
         {
-            string? why = await ThemeListing.KeepAsync(listed, theme.Name);
+            Words? why = await ThemeListing.KeepAsync(listed, theme.Name);
             if (why is not null)
             {
                 Say(why);
@@ -314,7 +322,7 @@ public sealed class ThemePicker : StackPanel
         });
     }
 
-    private void Say(string? why)
+    private void Say(Words? why)
     {
         said = why;
         Fill();
@@ -326,9 +334,9 @@ public sealed class ThemePicker : StackPanel
         filledAt = ThemeListing.Version;
         bool code = setting.Code;
         SourcedTheme? chosen = setting.Get(working());
-        List<Choice> choices = [new(null, code ? "Same as theme" : "Passenger", string.Empty, null)];
-        List<string> refused = [];
-        List<string> underWay = [];
+        List<Choice> choices = [new(null, code ? SettingsWords.SameAsTheme : Words.Verbatim(ThemeSource.Own), null, null)];
+        List<Words> refused = [];
+        List<Words> underWay = [];
         SourceRead builtIn = BuiltInThemes.Listed(ThemeResources.Kinds);
         Add(ThemeSource.BuiltIn, builtIn.Listed);
         foreach (ThemeSource source in KeptSources())
@@ -341,7 +349,7 @@ public sealed class ThemePicker : StackPanel
             {
                 if (read.Refused is { } why)
                 {
-                    refused.Add($"{source.Shown} could not be read: {why}");
+                    refused.Add(SettingsWords.SourceUnread(source.Shown, why));
                 }
                 refused.AddRange(read.Listed.Where(l => l.Code == code && l.Read.Refused is not null).Select(l => l.Read.Refused!));
                 Add(source, read.Listed);
@@ -355,16 +363,16 @@ public sealed class ThemePicker : StackPanel
         {
             // Not said to be unkept before what is kept from its source was read.
             bool unkept = chosen.From is not { } from || from == ThemeSource.BuiltIn || ThemeListing.KnowsKept(from);
-            choices.Add(new(chosen, chosen.Name, unkept ? $"{chosen.From?.Shown ?? chosen.Source}, not kept yet" : chosen.From!.Shown, null));
+            choices.Add(new(chosen, Words.Verbatim(chosen.Name), unkept ? SettingsWords.NotKeptYet(chosen.From?.Shown ?? Words.Verbatim(chosen.Source)) : chosen.From!.Shown, null));
         }
         filling = true;
         Box.ItemsSource = choices;
         Box.SelectedIndex = Math.Max(0, choices.FindIndex(c => c.Value == chosen));
         filling = false;
-        reading.Text = underWay.Count == 0 ? null : $"Reading {string.Join(", ", underWay)}…";
+        ShownWords.Set(reading, TextBlock.TextProperty, underWay.Count == 0 ? null : SettingsWords.ReadingSources(underWay.Aggregate(Clauses.Beside)));
         reading.IsVisible = underWay.Count > 0;
-        string[] lines = [.. (said is null ? [] : new[] { said }), .. refused];
-        problems.Text = lines.Length == 0 ? null : string.Join("\n", lines);
+        Words[] lines = [.. (said is null ? [] : new[] { said }), .. refused];
+        ShownWords.Set(problems, TextBlock.TextProperty, lines.Length == 0 ? null : lines.Aggregate(SettingsWords.LineThenLine));
         problems.IsVisible = lines.Length > 0;
 
         void Add(ThemeSource source, IEnumerable<ListedTheme> listed, string? kept = null)
@@ -374,16 +382,16 @@ public sealed class ThemePicker : StackPanel
                 SourcedTheme value = new(source.Name, name);
                 if (!choices.Any(c => c.Value == value))
                 {
-                    choices.Add(new(value, name, source == ThemeSource.BuiltIn ? string.Empty : source.Shown, listed.FirstOrDefault(l => l.Code == code && l.Read.Read?.Name == name)));
+                    choices.Add(new(value, Words.Verbatim(name), source == ThemeSource.BuiltIn ? null : source.Shown, listed.FirstOrDefault(l => l.Code == code && l.Read.Read?.Name == name)));
                 }
             }
         }
     }
 
-    /// <summary>A row of the list: what it sets (null for Passenger's own), its name, its source as shown, and its file as
-    /// read from the source, kept as it is chosen.</summary>
-    private sealed record Choice(SourcedTheme? Value, string Name, string Source, ListedTheme? Listed)
+    /// <summary>A row of the list: what it sets (null for Passenger's own), its name, its source as shown (none for
+    /// Passenger's own themes), and its file as read from the source, kept as it is chosen.</summary>
+    private sealed record Choice(SourcedTheme? Value, Words Name, Words? Source, ListedTheme? Listed)
     {
-        public override string ToString() => Name;
+        public override string ToString() => Name.Shown;
     }
 }

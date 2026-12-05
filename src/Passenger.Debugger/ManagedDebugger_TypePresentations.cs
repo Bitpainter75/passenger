@@ -47,7 +47,7 @@ public partial class ManagedDebugger
             }
             if (PresentationOf(corClass, name) is { } given)
             {
-                int own = assemblies.TakeWhile(a => !string.Equals(a, given.Assembly, StringComparison.OrdinalIgnoreCase)).Count();
+                int own = given.PublicDeriving == true ? assemblies.Count : assemblies.TakeWhile(a => !string.Equals(a, given.Assembly, StringComparison.OrdinalIgnoreCase)).Count();
                 return given.Rows is null ? null : (given, own);
             }
             assemblies.Add(AssemblyNameOf(GetModuleInfoForModule(corClass.Module)));
@@ -57,19 +57,24 @@ public partial class ManagedDebugger
 
     /// <summary>A presented value's rows: the members of its <paramref name="own"/> types (<see cref="OpenedBy"/>), those
     /// carrying the marking attribute first, then each of its rows evaluated on the value (one that fails saying why), then
-    /// Raw View.</summary>
+    /// Raw View; or its rows first, then its deriving types' public members (<see cref="DapTypePresentation.PublicDeriving"/>).</summary>
     private async Task AddPresentedRows(VariablesReference opened, ICorDebugObjectValue objectValue, DapTypePresentation presentation, int own, List<VariableInfo> result)
     {
         // Read before any getter runs, which leaves the object read from the reference unusable.
         ICorDebugType type = objectValue.ExactType;
+        bool rowsFirst = presentation.PublicDeriving == true;
         HashSet<string> marked = presentation.First is { } attribute ? MarkedMembers(type, own, attribute) : [];
         List<VariableInfo> members = [];
         if (own > 0)
         {
-            await AddMembers(opened.ObjectValue!, type, opened.ThreadId, opened.FrameStackDepth, members, declared: opened.Declared, owner: opened.Expression, levels: own);
+            await AddMembers(opened.ObjectValue!, type, opened.ThreadId, opened.FrameStackDepth, members, includeNonPublicMembers: !rowsFirst, declared: opened.Declared,
+                owner: opened.Expression, levels: own);
         }
-        result.AddRange(members.Where(m => marked.Contains(m.Member ?? m.Name)));
-        result.AddRange(members.Where(m => !marked.Contains(m.Member ?? m.Name)));
+        if (!rowsFirst)
+        {
+            result.AddRange(members.Where(m => marked.Contains(m.Member ?? m.Name)));
+            result.AddRange(members.Where(m => !marked.Contains(m.Member ?? m.Name)));
+        }
         foreach (DapPresentedRow row in presentation.Rows ?? [])
         {
             await WithFailureHandling(result, row.Name, async () =>
@@ -78,7 +83,7 @@ public partial class ManagedDebugger
                 using EvaluationResult evaluated = await _expressionEvaluator!.Evaluate(row.Expression, context);
                 if (evaluated.Error is not null || evaluated.Value is null)
                 {
-                    result.Add(FailedRow(row.Name, evaluated.Error ?? "no value"));
+                    result.Add(FailedRow(row.Name, evaluated.Error ?? DebuggerWords.NoValue));
                     return;
                 }
                 VariableInfo shown = await ValueRow(row.Name, RowExpressions.Called(opened.Expression, row.Expression), evaluated.Value, opened.ThreadId, opened.FrameStackDepth, evaluated.Declared);
@@ -89,7 +94,11 @@ public partial class ManagedDebugger
                 result.Add(shown);
             });
         }
-        result.Add(GroupRow(DapRows.RawView, opened with { ReferenceKind = StoredReferenceKind.RawView }));
+        if (rowsFirst)
+        {
+            result.AddRange(members.Where(m => !result.Any(row => row.Name == m.Name)));
+        }
+        result.Add(GroupRow(DebuggerWords.RawViewRow, opened with { ReferenceKind = StoredReferenceKind.RawView }));
     }
 
     /// <summary>The names of the fields and properties a type and the types above it, as far as <paramref name="levels"/>

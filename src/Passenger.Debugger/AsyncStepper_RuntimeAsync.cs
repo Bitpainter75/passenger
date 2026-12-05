@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.Debugger.Interop;
 
 namespace Passenger.Debugger;
@@ -111,15 +112,16 @@ internal sealed partial class AsyncStepper
         }
         ICorDebugHandleValue? chain = ChainOf(thread, frame);
         bool past = _debugger.StepRangeOf(awaiting, awaited.Call) is var (start, end) && (resume < start || resume >= end);
-        _runtimeStep = new RuntimeAsyncStep(thread, type, range, frame.Function, frameAwaits, Arm(function.ILCode, function.Module.BaseAddress, function.Token, (uint)resume),
+        _runtimeStep = new RuntimeAsyncStep(thread, type, range, frame.Function, frameAwaits, Arm(_debugger.CodeOf(awaiting), function.Module.BaseAddress, function.Token, (uint)resume),
             past, chain);
         if (leaving is not null && _debugger.RuntimeAsyncMethodGivingValue(leaving) is { } method && _debugger.FindModule(leaving.Function.Module) is { } module)
         {
             ICorDebugFunction left = leaving.Function;
-            _runtimeStep.Watch(method, [.. module.MetadataReader.ReturnsOfLocals(left.Token, ModuleMetadataReader.VersionOf(leaving))
-                .Select(each => (Arm(left.ILCode, left.Module.BaseAddress, left.Token, (uint)each.Offset), each.Local))]);
+            ICorDebugCode code = _debugger.CodeOf(leaving);
+            _runtimeStep.Watch(method, [.. module.MetadataReader.ReturnsOfLocals(left.Token, module.MetadataReader.VersionOf(leaving))
+                .Select(each => (Arm(code, left.Module.BaseAddress, left.Token, (uint)each.Offset), each.Local))]);
         }
-        _debugger.Log($"{type} through the runtime-async await at IL_{awaited.Call:X4} of method 0x{(int)function.Token:X} on thread {thread.Id}: "
+        _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"{type} through the runtime-async await at IL_{awaited.Call:X4} of method 0x{(int)function.Token:X} on thread {thread.Id}: ")
             + $"its run goes on at IL_{resume:X4}{(past ? ", past the await's statement" : "")}{(frameAwaits ? "" : ", its caller waiting in a continuation")}"
             + (chain is null ? "" : ", its chain's task told"));
         return true;
@@ -133,7 +135,7 @@ internal sealed partial class AsyncStepper
             return null;
         }
         int ip = frame.IP.pnOffset;
-        foreach (ModuleMetadataReader.RuntimeAwait awaited in module.MetadataReader.RuntimeAwaits(frame.Function.Token, ModuleMetadataReader.VersionOf(frame)))
+        foreach (ModuleMetadataReader.RuntimeAwait awaited in module.MetadataReader.RuntimeAwaits(frame.Function.Token, module.MetadataReader.VersionOf(frame)))
         {
             if (awaited.After > ip && awaited.Call < end)
             {
@@ -147,13 +149,13 @@ internal sealed partial class AsyncStepper
     /// does not await at once, made through the callee's task-returning thunk, which starts a chain of its own.</summary>
     private ModuleMetadataReader.RuntimeAwait? AwaitOfCall(ICorDebugILFrame frame) =>
         _debugger.FindModule(frame.Function.Module) is { } module
-            ? module.MetadataReader.AwaitOfCallAt(frame.Function.Token, ModuleMetadataReader.VersionOf(frame), frame.IP.pnOffset)
+            ? module.MetadataReader.AwaitOfCallAt(frame.Function.Token, module.MetadataReader.VersionOf(frame), frame.IP.pnOffset)
             : null;
 
     /// <summary>Whether a step from a frame's statement leaves its method: no line of it comes after the statement.</summary>
     private bool LeavesMethod(ICorDebugILFrame frame) =>
         _debugger.FindModule(frame.Function.Module) is { } module && _debugger.StepRangeOf(frame) is var (_, end)
-        && !module.MetadataReader.VisibleSequencePoints(frame.Function.Token, ModuleMetadataReader.VersionOf(frame)).Any(point => point.Offset >= end);
+        && !module.MetadataReader.VisibleSequencePoints(frame.Function.Token, module.MetadataReader.VersionOf(frame)).Any(point => point.Offset >= end);
 
     /// <summary>Whether a frame's method is compiled with runtime async.</summary>
     private bool IsRuntimeAsync(ICorDebugILFrame frame) =>
@@ -173,7 +175,7 @@ internal sealed partial class AsyncStepper
         }
         catch (Exception error) when (Failures.OfRuntime(error))
         {
-            _debugger.Log($"The continuation waiting for the run on thread {thread.Id} could not be read: {error.Message}");
+            _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"The continuation waiting for the run on thread {thread.Id} could not be read: {error.Message}"));
             return null;
         }
     }
@@ -206,7 +208,7 @@ internal sealed partial class AsyncStepper
         }
         catch (Exception error) when (Failures.OfRuntime(error))
         {
-            _debugger.Log($"The methods awaiting the run on thread {thread.Id} could not be read: {error.Message}");
+            _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"The methods awaiting the run on thread {thread.Id} could not be read: {error.Message}"));
         }
         return awaiting;
     }
@@ -237,7 +239,7 @@ internal sealed partial class AsyncStepper
         }
         catch (Exception error) when (Failures.OfRuntime(error))
         {
-            _debugger.Log($"Which chain the run on thread {thread.Id} is in could not be read: {error.Message}");
+            _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"Which chain the run on thread {thread.Id} is in could not be read: {error.Message}"));
             return null;
         }
     }
@@ -279,7 +281,7 @@ internal sealed partial class AsyncStepper
     /// what it awaited was done, else once the runtime calls it again there.</summary>
     private int? ResumeOf(ICorDebugILFrame frame, ModuleMetadataReader.RuntimeAwait awaited) =>
         _debugger.FindModule(frame.Function.Module) is { } module && MappedOffsets(frame) is { } mapped
-            ? module.MetadataReader.ResumeAfter(frame.Function.Token, ModuleMetadataReader.VersionOf(frame), awaited, mapped)
+            ? module.MetadataReader.ResumeAfter(frame.Function.Token, module.MetadataReader.VersionOf(frame), awaited, mapped)
             : null;
 
     /// <summary>The IL offsets a frame's compiled code maps, where a breakpoint binds; the prolog's, the epilog's and code of
@@ -321,7 +323,7 @@ internal sealed partial class AsyncStepper
         {
             step.Left = !held;
             _debugger.Log(held ? "The step out is back in the awaiting caller: the step waits where it goes on after the await"
-                : $"Thread {thread.Id} leaves the method at the await: the step waits where its run goes on");
+                : string.Create(CultureInfo.InvariantCulture, $"Thread {thread.Id} leaves the method at the await: the step waits where its run goes on"));
             return true;
         }
         // Stopped in the awaiting frame, or in a call it made: the await is not the step's to wait for.
@@ -357,12 +359,12 @@ internal sealed partial class AsyncStepper
             bool steppingFrame = thread.Id == step.Thread.Id && _debugger.EnumerateFramesForThread(thread).Take(2).Any(step.IsFrame);
             if (!steppingFrame && ((!step.Left && Holds(step)) || !InChain(step, thread)))
             {
-                _debugger.Log($"Another run of the method stepped out of returns on thread {thread.Id}: it runs on");
+                _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"Another run of the method stepped out of returns on thread {thread.Id}: it runs on"));
                 return;
             }
-            if (step.Leaving is not (string method, _) || thread.ActiveFrame is not ICorDebugILFrame frame || frame.TryGetLocalVariable((uint)local, out ICorDebugValue value) is not Cor.S_OK)
+            if (step.Leaving is not (string method, _) || thread.ActiveFrame is not ICorDebugILFrame frame || _debugger.TryLocalOf(frame, local) is not { } value)
             {
-                _debugger.Log($"What the method stepped out of returns on thread {thread.Id} could not be read from its local {local}");
+                _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"What the method stepped out of returns on thread {thread.Id} could not be read from its local {local}"));
                 return;
             }
             step.EndWatch();
@@ -370,7 +372,7 @@ internal sealed partial class AsyncStepper
         }
         catch (Exception error) when (Failures.OfRuntime(error))
         {
-            _debugger.Log($"What the method stepped out of returns on thread {thread.Id} could not be read: {error.Message}");
+            _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"What the method stepped out of returns on thread {thread.Id} could not be read: {error.Message}"));
         }
     }
 
@@ -397,7 +399,7 @@ internal sealed partial class AsyncStepper
         }
         catch (Exception error) when (Failures.OfRuntime(error))
         {
-            _debugger.Log($"Which chain the run on thread {thread.Id} is in could not be read: {error.Message}");
+            _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"Which chain the run on thread {thread.Id} is in could not be read: {error.Message}"));
             return true;
         }
     }
@@ -411,7 +413,7 @@ internal sealed partial class AsyncStepper
         bool sameFrame = step is { FrameAwaits: true, Left: false } && thread.Id == step.Thread.Id && step.IsFrame(thread.ActiveFrame);
         if (!sameFrame && ((!step.Left && Holds(step)) || !InChain(step, thread)))
         {
-            _debugger.Log($"Another run of the method goes on after the await on thread {thread.Id}: it runs on");
+            _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"Another run of the method goes on after the await on thread {thread.Id}: it runs on"));
             return false;
         }
         _runtimeStep = null;
@@ -425,10 +427,10 @@ internal sealed partial class AsyncStepper
         await _debugger.BoxUnboxed(thread);
         if (step.ResumesPast && _debugger.StopStepAt(thread))
         {
-            _debugger.Log($"The awaiting method goes on past the await's statement on thread {thread.Id}: the step ends there");
+            _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"The awaiting method goes on past the await's statement on thread {thread.Id}: the step ends there"));
             return true;
         }
-        _debugger.Log($"The awaiting method goes on after the await on thread {thread.Id}: the step goes on there");
+        _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"The awaiting method goes on after the await on thread {thread.Id}: the step goes on there"));
         _debugger.StepOnFromResume(thread, step.Type is StepType.StepOut ? StepType.StepOver : step.Type);
         return false;
     }

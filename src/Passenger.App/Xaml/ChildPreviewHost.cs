@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Threading.Channels;
 using Avalonia;
 using Avalonia.Media.Imaging;
+using Passenger.App.Run;
 using Passenger.App.State;
 using Passenger.Core;
 using Passenger.Text;
@@ -54,12 +56,26 @@ internal abstract class ChildPreviewHost : IPreviewHost
     /// <summary>Where the builds previewed are copied, a folder per preview named for the IDE's process.</summary>
     private static string Copies => Path.Combine(StateStore.DefaultRoot, "previews");
 
-    /// <summary>A build's folder copied for a previewer to load from, and the build as it stood; null, having said why, when
-    /// it could not be copied.</summary>
-    protected static async Task<(PreviewedBuild Build, string Shadow)?> CopyAsync(XamlPreview preview, string built)
+    /// <summary>The x86 .NET a previewer (Windows Forms' designer too) runs on where the assembly it loads is built for 32-bit
+    /// x86, which no 64-bit process loads, else none; or why not, where that .NET lacks a framework the runtime configuration
+    /// of <paramref name="configured"/> names.</summary>
+    internal static async Task<(string? Root, Words? Refused)> X86Async(string assembly, string configured)
     {
-        preview.Say($"Copying {Path.GetFileName(built)}'s build for the previewer…");
-        string shadow = Path.Combine(Copies, $"{Environment.ProcessId}-{Guid.NewGuid():N}");
+        if (!OperatingSystem.IsWindows() || !await BackgroundWork.Run(() => X86Programs.Requires(assembly)))
+        {
+            return (null, null);
+        }
+        string root = X86Programs.Root(new Dictionary<string, string>());
+        return await BackgroundWork.Run(() => X86Programs.Lacking(root, configured, new Dictionary<string, string>())) is { Count: > 0 } lacking
+            ? (root, Refusals.X86RuntimeMissing(root, lacking)) : (root, null);
+    }
+
+    /// <summary>A build's folder copied for a previewer (Windows Forms' designer too) to load from, and the build as it stood;
+    /// null, having said why through <paramref name="say"/>, when it could not be copied.</summary>
+    internal static async Task<(PreviewedBuild Build, string Shadow)?> CopyAsync(Action<Words> say, string built)
+    {
+        say(XamlWords.Copying(Words.Verbatim(Path.GetFileName(built))));
+        string shadow = Path.Combine(Copies, string.Create(CultureInfo.InvariantCulture, $"{Environment.ProcessId}-{Guid.NewGuid():N}"));
         try
         {
             PreviewedBuild copied = await BackgroundWork.Run(() =>
@@ -73,14 +89,30 @@ internal abstract class ChildPreviewHost : IPreviewHost
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             Forget(shadow);
-            preview.Say($"The previewer could not copy the build: {error.Message}");
+            say(XamlWords.CopyFailed(RefusedException.Of(error)));
             return null;
         }
     }
 
+    /// <summary>A build's folder copied for <paramref name="previewer"/> to load from (<see cref="CopyAsync"/>) where Passenger
+    /// carries that previewer; null, said in the pane, where it does not (named by its framework and folder) or the copy failed.</summary>
+    protected static async Task<(PreviewedBuild Build, string Shadow)?> ShadowedAsync(XamlPreview preview, string built, string previewer, string framework, string folder)
+    {
+        if (!File.Exists(previewer))
+        {
+            preview.Say(XamlWords.PreviewerMissing(Words.Verbatim(framework), Words.Verbatim(folder)));
+            return null;
+        }
+        return await CopyAsync(said => preview.Say(said), built);
+    }
+
+    /// <summary>The caches a project's packages were restored into, which a previewer's dependencies name as caches.</summary>
+    protected static IEnumerable<string> PackageCaches(ProjectInputs inputs) =>
+        inputs.PackageFolders.Values.Select(f => Path.GetDirectoryName(Path.GetDirectoryName(f))).OfType<string>().Distinct(StringComparer.Ordinal);
+
     /// <summary>The previewer started, its fork off the window's thread, held as background work until the frame it draws;
     /// the pane says <paramref name="said"/> meanwhile.</summary>
-    protected async Task StartAsync(ProcessStartInfo start, string said)
+    protected async Task StartAsync(ProcessStartInfo start, Words said)
     {
         start.RedirectStandardInput = true;
         start.RedirectStandardOutput = true;
@@ -197,7 +229,7 @@ internal abstract class ChildPreviewHost : IPreviewHost
                 if (starting is { } clock)
                 {
                     starting = null;
-                    IdeErrors.Write($"Preview of {Path.GetFileName(Preview.Document.Document.Path)}: first frame {frame.PixelSize.Width}x{frame.PixelSize.Height} after {clock.ElapsedMilliseconds} ms");
+                    IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"Preview of {Path.GetFileName(Preview.Document.Document.Path)}: first frame {frame.PixelSize.Width}x{frame.PixelSize.Height} after {clock.ElapsedMilliseconds} ms"));
                 }
                 Preview.Frame = frame;
                 Preview.FrameSize = new Size(frame.PixelSize.Width / answer.Scale, frame.PixelSize.Height / answer.Scale);
@@ -205,18 +237,18 @@ internal abstract class ChildPreviewHost : IPreviewHost
                 Preview.Elements = sent == Preview.Document.Document.Text.Snapshot ? elements : [];
                 Preview.Error = null;
                 Preview.Status = answer.Notes is { Count: > 0 } notes
-                    ? $"Live. {string.Join("; ", notes.Select(n => n.Message + XamlPreview.Where(sent ?? Preview.Document.Document.Text.Snapshot, n.Line, null)))}"
-                    : "Live";
+                    ? XamlWords.LiveNoted(notes.Select(n => XamlPreview.Where(Words.Verbatim(n.Message), sent ?? Preview.Document.Document.Text.Snapshot, n.Line, null)).Aggregate(Clauses.Then))
+                    : XamlWords.Live;
                 break;
             case PreviewKinds.Error:
-                Preview.Error = $"{answer.Message}{XamlPreview.Where(sent ?? Preview.Document.Document.Text.Snapshot, answer.Line, answer.Column)}";
-                Preview.Status = "The XAML did not load";
+                Preview.Error = XamlPreview.Where(Words.Verbatim(answer.Message ?? string.Empty), sent ?? Preview.Document.Document.Text.Snapshot, answer.Line, answer.Column);
+                Preview.Status = XamlWords.NotLoaded;
                 break;
             default:
                 Preview.Frame = null;
                 Preview.Elements = [];
                 Preview.Error = null;
-                Preview.Status = answer.Message ?? "Nothing to draw";
+                Preview.Status = answer.Message is { } said ? Words.Verbatim(said) : XamlWords.NothingToDraw;
                 break;
         }
         if (answer.Sequence >= sequence)
@@ -277,7 +309,7 @@ internal abstract class ChildPreviewHost : IPreviewHost
     }
 
     /// <summary>A copy let go once its previewer has let go of its files, off the UI thread; nothing drawn waits for it.</summary>
-    private static void Forget(string folder, Process? ending = null) => IdeErrors.Observe(BackgroundWork.Unheld(async () =>
+    internal static void Forget(string folder, Process? ending = null) => IdeErrors.Observe(BackgroundWork.Unheld(async () =>
     {
         try
         {

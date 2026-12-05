@@ -1,3 +1,5 @@
+using Passenger.Core;
+
 namespace Passenger.Profiler;
 
 /// <summary>A type on the heap: how many objects of it live, the bytes they take themselves (shallow), and the bytes
@@ -15,9 +17,9 @@ public sealed class MemorySnapshot
 {
     private readonly Dictionary<int, Identity> earlier;
     private HeapGraph? graph;
-    private string? gone;
+    private Words? gone;
 
-    internal MemorySnapshot(KeptSnapshots run, int number, DateTime taken, HeapGraph graph, TimeSpan took, string phases, Dictionary<int, Identity> earlier)
+    internal MemorySnapshot(KeptSnapshots run, int number, DateTime taken, HeapGraph graph, TimeSpan took, SnapshotPhases phases, Dictionary<int, Identity> earlier)
     {
         Run = run;
         Number = number;
@@ -54,8 +56,11 @@ public sealed class MemorySnapshot
     /// <summary>Which of the run's snapshots this is, from 1.</summary>
     public int Number { get; }
 
-    /// <summary>"Snapshot #2".</summary>
-    public string Name => $"Snapshot #{Number}";
+    /// <summary>"Snapshot #2", in English, as an agent reads it.</summary>
+    public string Name => NameWords.English;
+
+    /// <summary>Its name in words, said in the person's language.</summary>
+    public Words NameWords => ProfilerWords.SnapshotNumbered(Words.Verbatim(Number.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
     public DateTime Taken { get; }
 
@@ -71,11 +76,11 @@ public sealed class MemorySnapshot
     public TimeSpan Took { get; }
 
     /// <summary>What the time went on: the dump, its reading, the retention analysis.</summary>
-    public string Phases { get; }
+    public SnapshotPhases Phases { get; }
 
     /// <summary>What it lacks beside a snapshot read from a dump, and why it was read otherwise (<see cref="GcHeapDump"/>);
     /// null for one read from a dump.</summary>
-    public string? Lacks { get; init; }
+    public Words? Lacks { get; init; }
 
     /// <summary>Its heap's objects, or null once let go of.</summary>
     internal HeapGraph? Graph
@@ -90,7 +95,7 @@ public sealed class MemorySnapshot
     }
 
     /// <summary>Why its objects were let go of (<see cref="KeptSnapshots"/>), or null while it keeps them.</summary>
-    public string? Gone
+    public Words? Gone
     {
         get
         {
@@ -120,7 +125,7 @@ public sealed class MemorySnapshot
     public void Remove() => Run.Remove(this);
 
     /// <summary>Lets go of its objects and of how the earlier snapshots' are found in it, saying why.</summary>
-    internal void LetGo(string why)
+    internal void LetGo(Words why)
     {
         lock (earlier)
         {
@@ -152,7 +157,7 @@ public sealed class MemorySnapshot
                 found.Add(i);
             }
         }
-        return new ObjectSet(this, graph, type.Name, [.. found]);
+        return new ObjectSet(this, graph, Words.Verbatim(type.Name), [.. found]);
     }
 
     /// <summary>The object at an address, alone, as an object set; null when the snapshot has none there. Throws an
@@ -160,32 +165,33 @@ public sealed class MemorySnapshot
     public ObjectSet? ObjectAt(ulong address)
     {
         HeapGraph graph = Held();
-        return graph.IndexOf(address) is var at and >= 0 ? new ObjectSet(this, graph, $"{graph.Types[graph.Type[at]].Name} at 0x{address:x}", [at]) : null;
+        return graph.IndexOf(address) is var at and >= 0 ? new ObjectSet(this, graph, ProfilerWords.ObjectAt(Words.Verbatim(graph.Types[graph.Type[at]].Name),
+            Words.Verbatim(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"0x{address:x}"))), [at]) : null;
     }
 
     private HeapGraph Held()
     {
         lock (earlier)
         {
-            return graph ?? throw new InvalidOperationException(gone);
+            return graph ?? throw new ProfilerFailure(gone ?? ProfilerWords.SnapshotLetGo(NameWords));
         }
     }
 
     /// <summary>Why this snapshot and another cannot be compared object by object, or null when they can.</summary>
-    public string? WhyNotComparable(MemorySnapshot other) => Comparable(other, out _, out _, out _);
+    public Words? WhyNotComparable(MemorySnapshot other) => Comparable(other, out _, out _, out _);
 
     /// <summary>Why not comparable, or null with the older's and the newer's objects and how the older's are found in the
     /// newer, taken together.</summary>
-    private string? Comparable(MemorySnapshot other, out HeapGraph? before, out HeapGraph? after, out Identity? identity)
+    private Words? Comparable(MemorySnapshot other, out HeapGraph? before, out HeapGraph? after, out Identity? identity)
     {
         (before, after, identity) = (null, null, null);
         if (other == this)
         {
-            return $"{Name} is the snapshot itself";
+            return ProfilerWords.ComparedWithItself(NameWords);
         }
         if (other.Run != Run)
         {
-            return $"{Name} and {other.Name} are of different runs: objects are told apart only within one";
+            return ProfilerWords.ComparedAcrossRuns(NameWords, other.NameWords);
         }
         (MemorySnapshot older, MemorySnapshot newer) = other.Number < Number ? (other, this) : (this, other);
         lock (older.earlier)
@@ -205,7 +211,7 @@ public sealed class MemorySnapshot
             }
             // A container's tools say how the older's objects are found: by one entry for each of them.
             return newer.earlier.TryGetValue(older.Number, out identity) && identity.Later.Length == before.Count ? null
-                : $"The objects of {older.Name} could not be followed to {newer.Name}: the program's collections were not all seen";
+                : ProfilerWords.ObjectsNotFollowed(older.NameWords, newer.NameWords);
         }
     }
 
@@ -215,7 +221,7 @@ public sealed class MemorySnapshot
     {
         if (Comparable(other, out HeapGraph? before, out HeapGraph? after, out Identity? identity) is { } why)
         {
-            throw new InvalidOperationException(why);
+            throw new ProfilerFailure(why);
         }
         (MemorySnapshot older, MemorySnapshot newer) = other.Number < Number ? (other, this) : (this, other);
         return new SnapshotComparison(older, newer, before!, after!, identity!);
@@ -224,4 +230,43 @@ public sealed class MemorySnapshot
 
 /// <summary>How the objects of an earlier snapshot are found in a later one: each one's index there, or -1 when it died,
 /// and why the matching may be off, if it may.</summary>
-internal sealed record Identity(int[] Later, string? Inexact);
+internal sealed record Identity(int[] Later, FollowLost? Inexact);
+
+/// <summary>Why a run stopped following its objects from snapshot to snapshot, so a comparison across it is inexact,
+/// said in words (<see cref="FollowLosses.Words"/>).</summary>
+public enum FollowLost
+{
+    EventsLost,
+    CollectionUnderWay,
+    CollectionBefore,
+    GenerationsUnsaid,
+}
+
+/// <summary>Why a run stopped following its objects, in words.</summary>
+public static class FollowLosses
+{
+    public static Words Words(FollowLost lost) => lost switch
+    {
+        FollowLost.EventsLost => ProfilerWords.LostEvents,
+        FollowLost.CollectionUnderWay => ProfilerWords.LostCollectionUnderWay,
+        FollowLost.CollectionBefore => ProfilerWords.LostCollectionBefore,
+        _ => ProfilerWords.LostGenerations,
+    };
+}
+
+/// <summary>What a memory snapshot's time went on: the dump, or the runtime's own heap dump (<see cref="Reading"/> null),
+/// its reading, the retention analysis, and the while it took to come out of a container (<see cref="Sent"/>), said in
+/// words in the person's language (<see cref="Words"/>).</summary>
+public sealed record SnapshotPhases(TimeSpan Dump, TimeSpan? Reading, TimeSpan Retention, TimeSpan? Sent = null)
+{
+    public Words Words
+    {
+        get
+        {
+            Words phases = Reading is { } reading
+                ? ProfilerWords.PhasesOfDump(Durations.Words(Dump), Durations.Words(reading), Durations.Words(Retention))
+                : ProfilerWords.PhasesOfHeapDump(Durations.Words(Dump), Durations.Words(Retention));
+            return Sent is { } sent ? ProfilerWords.PhasesSentOut(phases, Durations.Words(sent)) : phases;
+        }
+    }
+}

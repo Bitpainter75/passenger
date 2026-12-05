@@ -12,6 +12,12 @@ namespace Passenger.Roslyn.Extension;
 /// receiver and the argument it gives a parameter.</summary>
 internal static class SyntaxReads
 {
+    /// <summary>A document's syntax root and semantic model, read together; null where it has either none (no C# document).</summary>
+    public static async Task<(SyntaxNode Root, SemanticModel Model)?> BoundAsync(Document document, CancellationToken cancel) =>
+        await document.GetSyntaxRootAsync(cancel).ConfigureAwait(false) is { } root && await document.GetSemanticModelAsync(cancel).ConfigureAwait(false) is { } model
+            ? (root, model)
+            : null;
+
     /// <summary>An offset in a document as the protocol's line and character.</summary>
     public static Place PlaceAt(SourceText text, int offset) => PlaceOf(text.Lines.GetLinePosition(offset));
 
@@ -30,6 +36,11 @@ internal static class SyntaxReads
         FileLinePositionSpan mapped = tree.GetMappedLineSpan(span, cancel);
         return mapped.HasMappedPath && SamePath(mapped.Path, path) ? (PlaceOf(mapped.StartLinePosition), PlaceOf(mapped.EndLinePosition)) : null;
     }
+
+    /// <summary>The file a line directive in a tree maps code to, as a full path: one written relative to the file the
+    /// directive is in (WPF's markup compiler's <c>#line 5 "../../../MainWindow.xaml"</c>) from that file's folder.</summary>
+    public static string MappedPath(SyntaxTree tree, string mapped) =>
+        Path.IsPathRooted(mapped) || !Path.IsPathRooted(tree.FilePath) ? mapped : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(tree.FilePath)!, mapped));
 
     /// <summary>Whether two paths name one file, compared as <see cref="PathNames"/> compares them, each made canonical when
     /// their names differ.</summary>

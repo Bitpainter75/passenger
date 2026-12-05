@@ -206,7 +206,7 @@ public sealed class ContainerServicesTests(ContainerRunDebuggingTests.Tools tool
             Assert.Equal([("internal-api", "Api.csproj"), ("web", "Web.csproj")],
                 window.Builds.Containers!.Plan.Dotnet.Select(d => (d.Service, Path.GetFileName(d.Project))).OrderBy(d => d.Service, StringComparer.Ordinal));
             Assert.StartsWith("worker is not a .NET service of docker-compose-api: no project of the solution is known to run it; choose its project in a copy of docker-compose-api",
-                window.Builds.WhyNotOnService(AppActions.ServiceDebug, "worker"), StringComparison.Ordinal);
+                window.Builds.WhyNotOnService(AppActions.ServiceDebug, "worker")?.English, StringComparison.Ordinal);
             ContainersView view = Shown(window);
 
             Act(window, view, project, "internal-api", AppActions.ServiceDebug);
@@ -252,12 +252,12 @@ public sealed class ContainerServicesTests(ContainerRunDebuggingTests.Tools tool
         {
             window.ShowToolWindow(ToolWindowIds.Requests);
             Ui.Launched(window, window.RunAsync(), "the services to come up", TimeSpan.FromMinutes(5));
-            Ui.WaitFor(() => window.RequestLog.Following.Contains("web of", StringComparison.Ordinal) && window.RequestLog.Following.Contains("api of", StringComparison.Ordinal),
+            Ui.WaitFor(() => window.RequestLog.Following.English.Contains("web of", StringComparison.Ordinal) && window.RequestLog.Following.English.Contains("api of", StringComparison.Ordinal),
                 "the Requests window to follow both services in their containers", TimeSpan.FromMinutes(2));
             // Each service named by its container's name, as the Containers window names it, never by its id.
             string webContainer = ContainerRunsTests.Container(project, "web");
             string webName = Docker.Run("inspect", "-f", "{{.Name}}", webContainer).TrimStart('/');
-            Assert.True(window.RequestLog.Following.Contains($"in {webName} (process", StringComparison.Ordinal) && !window.RequestLog.Following.Contains(webContainer, StringComparison.Ordinal),
+            Assert.True(window.RequestLog.Following.English.Contains($"in {webName} (process", StringComparison.Ordinal) && !window.RequestLog.Following.English.Contains(webContainer, StringComparison.Ordinal),
                 $"The Requests window names web's container other than by its name {webName}: {window.RequestLog.Following}");
             Assert.Equal("web 1", Ui.AwaitPumped(ContainerRunDebuggingTests.Get(ContainerRunsTests.Published(project, "web")), "web's answer", TimeSpan.FromMinutes(3.5)));
             Assert.Equal("api 1", Ui.AwaitPumped(ContainerRunDebuggingTests.Get(ContainerRunsTests.Published(project, "api")), "api's answer", TimeSpan.FromMinutes(3.5)));
@@ -270,7 +270,7 @@ public sealed class ContainerServicesTests(ContainerRunDebuggingTests.Tools tool
                 $"{r.From}'s request reached {r.Route?.Project ?? "no route"}"));
 
             Passenger.Roslyn.Extension.WebRoute webRoute = window.Session.Routes.All.Single(r => r.Project.Contains("Web", StringComparison.Ordinal) && r.Template == "/");
-            Task<string?> sent = window.SendRouteAsync(webRoute);
+            Task<Words?> sent = window.SendRouteAsync(webRoute);
             Ui.WaitFor(() => sent.IsCompleted && window.Endpoints.Response.Response is not null, "web's answer to the route's request", TimeSpan.FromMinutes(1));
             Assert.Null(Ui.Await(sent, "the route's request to be sent"));
             Assert.True(window.Endpoints.Response.Passed, $"web's route did not answer from its container: {window.Endpoints.Response.Summary}");
@@ -382,13 +382,13 @@ public sealed class ContainerServicesTests(ContainerRunDebuggingTests.Tools tool
             ContainersView view = Shown(window);
             foreach (string service in (string[])["web", "api"])
             {
-                Ui.WaitFor(() => view.Rows.Any(r => r.Project?.Name == project && r.Service == service && r.LeftUnstarted && r.Detail == "Not started"), $"{service}'s row, not started");
+                Ui.WaitFor(() => view.Rows.Any(r => r.Project?.Name == project && r.Service == service && r.LeftUnstarted && r.Detail == ContainerWords.NotStarted), $"{service}'s row, not started");
             }
             Assert.True(view.Choose(r => r.Project?.Name == project && r.Service == "web" && r.LeftUnstarted), "web's row could not be chosen");
             Ui.Settle();
-            Assert.Equal(Refusals.NotStarted("web of Later", ContainerRun.StartsService), window.Actions.WhyNot(AppActions.ServiceAttach, window.Actions.Context()));
-            Assert.Equal(Refusals.NotStarted($"{project}/web", ContainerRun.StartsService), window.Actions.WhyNot(AppActions.ContainerStop, window.Actions.Context()));
-            Assert.Null(window.Actions.WhyNot(AppActions.ServiceRun, window.Actions.Context()));
+            Assert.Equal(Refusals.NotStarted("web of Later", ContainerRun.StartsService).Shown, window.Actions.WhyNot(AppActions.ServiceAttach, window.Actions.Context())?.Shown);
+            Assert.Equal(Refusals.NotStarted($"{project}/web", ContainerRun.StartsService).Shown, window.Actions.WhyNot(AppActions.ContainerStop, window.Actions.Context())?.Shown);
+            Assert.Null(window.Actions.WhyNot(AppActions.ServiceRun, window.Actions.Context())?.Shown);
 
             Later(window, view, project, "web", AppActions.ServiceRun);
             Assert.Contains("web of Later started, without the debugger", window.Status, StringComparison.Ordinal);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.App.Debugging;
 using Passenger.App.LiveTree;
 using Passenger.App.Run;
@@ -36,10 +37,9 @@ public sealed partial class AspireController(ProjectSession workspace, string st
                 {
                     if (FindApp(made.AppHost) is { } app)
                     {
-                        string said = $"{app.Configuration.Name}'s orchestrator made {Plural.Of(made.Containers, "container")} on an engine Passenger reaches "
-                            + "neither through docker nor through the runtime it was told or would find (docker, podman), so Passenger cannot list, "
-                            + $"follow or remove them: set {AspireVariables.ContainerRuntime} to the engine docker or podman reaches, or docker's context to DCP's";
-                        app.Console.Append(said + "\n", error: true);
+                        Words said = AspireWords.ContainersElsewhere(app.Configuration.Name, made.Containers, string.Join(", ", AspireContainerOwnership.Runtimes),
+                            AspireVariables.ContainerRuntime);
+                        app.Console.Say(said, error: true);
                         ContainersElsewhere?.Invoke(this, said);
                     }
                 };
@@ -50,7 +50,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
     }
 
     /// <summary>What a run's orchestrator made on an engine Passenger reaches no way, in words for the status bar.</summary>
-    public event EventHandler<string>? ContainersElsewhere;
+    public event EventHandler<Words>? ContainersElsewhere;
 
     /// <summary>The engines besides the window's that hold the folder's AppHosts' containers: the runtime an orchestrator
     /// chose where it is not the engine Passenger's docker reaches (Podman's beside Docker's).</summary>
@@ -98,12 +98,16 @@ public sealed partial class AspireController(ProjectSession workspace, string st
 
     /// <summary>Attaches to a service held at its start as the start comes, once: the run of services' one attach
     /// (BuildRunController's), null once attached, else why not.</summary>
-    public Func<AspireAppRun, AspireResourceRun, RunStart, CancellationToken, Task<string?>>? AttachStart { get; set; }
+    public Func<AspireAppRun, AspireResourceRun, RunStart, CancellationToken, Task<Words?>>? AttachStart { get; set; }
 
     /// <summary>What a person chose for a service of a configuration's run as it ran (debugged, or not), which its first start
     /// in a run that brings the configuration up again keeps; null when nothing was chosen.</summary>
     public Func<string, string, bool?>? Chosen { get; set; }
     public Func<AspireAppRun, CancellationToken, Task<AspireInteractions?>>? ConnectInteractions { get; set; }
+
+    /// <summary>The aspire CLI an AppHost of another language runs through (<see cref="AspireAppHosts.RunsThroughCli"/>): the
+    /// window's (a test's stand-in), else the PATH's.</summary>
+    public string? Cli { get; set; }
 
     /// <summary>How long Profile of a configuration waits for the service it records to reach the profiler, counted from DCP's
     /// request to start that service (however long its AppHost takes to ask, which Stop ends): past it the start is given up,
@@ -143,7 +147,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
 
     /// <summary>The run of the AppHost at <paramref name="appHost"/>, which throws, saying so (<see cref="Refusals.AppHostNotOwned"/>),
     /// where the folder's session runs none.</summary>
-    public AspireAppRun OwnedApp(string appHost) => FindApp(appHost) ?? throw new InvalidOperationException(Refusals.AppHostNotOwned);
+    public AspireAppRun OwnedApp(string appHost) => FindApp(appHost) ?? throw new RefusedException(Refusals.AppHostNotOwned);
 
     /// <summary>The process its AppHost says a resource's program runs as (executable.pid), the last it gives; null for none.</summary>
     public static int? ProgramOf(AspireResource resource)
@@ -213,7 +217,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         AspireAppRun app = OwnedApp(selection.AppHostPath);
         if (disposed || workspace.IsEnded || lifetime.IsCancellationRequested || app.Stopping || app.Lifetime.IsCancellationRequested)
         {
-            throw new InvalidOperationException(Refusals.AppHostChanged);
+            throw new RefusedException(Refusals.AppHostChanged);
         }
         if (FindService(selection) is { } service)
         {
@@ -232,7 +236,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
             || identity.Name != selection.Resource.Name || selection.Resource.Source is not { } source
             || !Path.IsPathFullyQualified(source) || !PathNames.Same(identity.Project, source))
         {
-            throw new InvalidOperationException("The selected resource does not identify one previously owned .NET service");
+            throw new RefusedException(AspireWords.NotOwnedService(selection.Resource.DisplayName));
         }
         // The start it was, its replica's own key (which its restart keeps), so a choice of one replica is its alone.
         app.Choose(selection.Resource.DisplayName, debugging, identity.IdentityKey);
@@ -269,7 +273,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
     /// own, <see cref="ProjectSession.WorkspaceOfAsync"/>), and once each is connected to answers null, else why not. <paramref name="https"/> is
     /// how its HTTPS is served, as the start worked out before: over HTTP, the AppHosts' own addresses and the services they
     /// start serve HTTP for this run.</summary>
-    public async Task<string?> StartAsync(RunConfiguration configuration, RunStart mode,
+    public async Task<Words?> StartAsync(RunConfiguration configuration, RunStart mode,
         Func<BuildStep, Action?, WorkspaceModel?, Task<BuildOutcome>> build, CancellationToken cancellation = default, HttpsChoice? https = null)
     {
         UiThread.Check();
@@ -282,13 +286,13 @@ public sealed partial class AspireController(ProjectSession workspace, string st
             string[] paths = [configuration.Project, .. configuration.LinkedAppHosts];
             if (paths.Distinct(PathNames.Comparer).Count() != paths.Length)
             {
-                return "An Aspire configuration cannot link an AppHost more than once";
+                return LaunchWords.AppHostLinkedTwice;
             }
             foreach (string path in paths)
             {
                 if (startingPaths.Contains(path) || apps.Any(app => PathNames.Same(app.Configuration.Project, path)))
                 {
-                    return $"{Path.GetFileNameWithoutExtension(path)} is already running in this workspace";
+                    return LaunchWords.AppHostAlreadyRunning(Path.GetFileNameWithoutExtension(path));
                 }
             }
             foreach (string path in paths)
@@ -299,7 +303,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
             string group = Guid.NewGuid().ToString("N");
             RunConfiguration[] configurations = paths.Select(path => PathNames.Same(path, configuration.Project) ? configuration
                 : workspace.Configurations.All.FirstOrDefault(candidate => candidate.Aspire && PathNames.Same(candidate.Project, path))
-                    ?? throw new LaunchException($"The linked AppHost {Path.GetFileName(path)} is not available")).ToArray();
+                    ?? throw new LaunchException(LaunchWords.LinkedAppHostUnavailable(Path.GetFileName(path)))).ToArray();
             (string AppHost, string Name)[] candidates = configurations.SelectMany(chosen => chosen.ServiceActions
                 .Where(pair => pair.Value == ServiceStart.Debug && chosen.ServiceProjects.ContainsKey(pair.Key))
                 .OrderBy(pair => pair.Key == chosen.LaunchService ? 0 : 1)
@@ -313,7 +317,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
             https ??= HttpsChoice.None;
             foreach (RunConfiguration chosen in configurations)
             {
-                IReadOnlyList<string> said = started.Count == 0 ? https.Said : [];
+                IReadOnlyList<Words> said = started.Count == 0 ? https.Said : [];
                 for (int tries = 1; ; tries++)
                 {
                     try
@@ -343,14 +347,14 @@ public sealed partial class AspireController(ProjectSession workspace, string st
                 }
                 if (started.FirstOrDefault(app => ReferenceEquals(asked, app.ProfileAsked.Task)) is not { } profiled)
                 {
-                    throw new LaunchException("The AppHost ended before a service could be profiled");
+                    throw new LaunchException(LaunchWords.AppHostEndedBeforeProfiling);
                 }
                 string service = await profiled.ProfileAsked.Task;
                 // The start's landing or its limit falling due, whichever came first where it came (ClaimsProfile), however late this looks.
                 Task winner = await Task.WhenAny(profiled.ProfileStarted.Task, profiled.Runner.Ended).WaitAsync(starting.Token);
                 if (!ReferenceEquals(winner, profiled.ProfileStarted.Task))
                 {
-                    throw new LaunchException($"The AppHost ended before {service} could be profiled");
+                    throw new LaunchException(LaunchWords.AppHostEndedBeforeProfiled(service));
                 }
                 if (await profiled.ProfileStarted.Task is { } failed)
                 {
@@ -366,7 +370,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
             {
                 await StopAppAsync(app);
             }
-            return error is OperationCanceledException ? BuildRunController.StoppedStarting(configuration.Name) : error.Message;
+            return error is OperationCanceledException ? BuildRunController.StoppedStarting(configuration.Name) : RefusedException.Of(error);
         }
         finally
         {
@@ -379,14 +383,14 @@ public sealed partial class AspireController(ProjectSession workspace, string st
 
     private async Task<AspireAppRun> StartAppAsync(RunConfiguration configuration, RunStart mode, string group,
         Func<BuildStep, Action?, WorkspaceModel?, Task<BuildOutcome>> build, CancellationToken cancellation, (string AppHost, string Name)? profileTarget, HttpsChoice https,
-        IReadOnlyList<string> said)
+        IReadOnlyList<Words> said)
     {
         // Followed from the save of the AppHost's build, which builds the services it starts: each start's session copies them.
         BuiltEdits? followed = null;
         AspireAppRun app;
         LaunchPlan plan;
         // What the AppHost and the services it starts build and run as, its configuration's own build configuration where it names one.
-        (WorkspaceModel? configured, string? unconfigured) = await workspace.WorkspaceOfAsync(configuration);
+        (WorkspaceModel? configured, Words? unconfigured) = await workspace.WorkspaceOfAsync(configuration);
         if (unconfigured is not null)
         {
             throw new LaunchException(unconfigured);
@@ -409,13 +413,13 @@ public sealed partial class AspireController(ProjectSession workspace, string st
             {
                 throw new LaunchException(why);
             }
-            app = new(configuration, mode, group)
+            app = new(configuration, mode, group, workspace)
             {
                 Configured = configured,
                 ProfileTarget = profileTarget,
                 BuildBegan = began,
                 OverHttp = https.OverHttp is not null,
-                Restarting = (run, starts, build, cancel) => (RestartCommand ?? throw new InvalidOperationException("Aspire resource restart is unavailable"))(run, starts, build, cancel),
+                Restarting = (run, starts, build, cancel) => (RestartCommand ?? throw new RefusedException(AspireWords.RestartUnavailable(run.Name)))(run, starts, build, cancel),
                 Built = followed,
             };
             followed = null;
@@ -428,9 +432,9 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         {
             app.Notes.Add(note);
         }
-        foreach (string line in said)
+        foreach (Words line in said)
         {
-            app.Console.Append($"{line}\n", error: true);
+            app.Console.Say(line, error: true);
         }
         LastAppConsole = app.Console;
         apps.Add(app);
@@ -488,7 +492,6 @@ public sealed partial class AspireController(ProjectSession workspace, string st
             }
             app.ProcessId = app.Runner.ProcessId;
             app.Console.SetRunning(true);
-            app.Console.StopClicked += (_, _) => BackgroundWork.Track(StopGroupAsync(app.Group));
             Changed?.Invoke(this, EventArgs.Empty);
             if (ConnectInteractions is { } connect)
             {
@@ -498,7 +501,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
                 {
                     if (await Task.WhenAny(pending, app.Runner.Ended).WaitAsync(connecting.Token) != pending)
                     {
-                        throw new LaunchException("The AppHost exited before it became ready. Read its AppHost console in the Aspire window.");
+                        throw new LaunchException(AspireWords.ExitedBeforeReady);
                     }
                     app.Interactions = await pending;
                     connecting.Token.ThrowIfCancellationRequested();
@@ -563,6 +566,18 @@ public sealed partial class AspireController(ProjectSession workspace, string st
             // Each health check's run is an update: the Containers window is regrouped only when the containers named change.
             bool moved = !ids.ToHashSet(StringComparer.Ordinal).SetEquals(app.KnownContainerIds);
             app.KnownContainerIds = ids;
+            (string, string, string)[] connections = [.. snapshot.Where(r => r.State == AspireStates.Running && connection.ConnectionStrings.ContainsKey(r.Name))
+                .Select(r => (r.Name, r.DisplayName, AspireJson.Properties(r.Data, "properties").FirstOrDefault(p => p.Name == "container.image").Value is
+                    { ValueKind: JsonValueKind.String } image ? image.GetString() ?? string.Empty : string.Empty))
+                .OrderBy(r => r.Name, StringComparer.Ordinal)];
+            string[] values = [.. connections.Select(c => connection.ConnectionStrings.GetValueOrDefault(c.Item1) ?? string.Empty)];
+            if (!connections.SequenceEqual(app.Connections) || !values.SequenceEqual(app.ConnectionValues, StringComparer.Ordinal))
+            {
+                app.Connections = connections;
+                app.ConnectionValues = values;
+                app.ConnectionsTold++;
+                ConnectionsChanged?.Invoke(this, app);
+            }
             app.Replicas(snapshot);
             BackgroundWork.Track(Reported(Containers.Observe(app.Configuration.Project, snapshot, app.ContainerRuntime)));
             if (moved)
@@ -578,6 +593,9 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         };
         app.Following = connection.Follow();
     }
+
+    /// <summary>The resources of a run that tell a connection string and run, or their strings, changed (<see cref="AspireAppRun.Connections"/>).</summary>
+    public event EventHandler<AspireAppRun>? ConnectionsChanged;
 
     /// <summary>The containers a run's resources name changed (<see cref="AspireAppRun.KnownContainerIds"/>).</summary>
     public event EventHandler<AspireAppRun>? ContainersChanged;
@@ -613,13 +631,13 @@ public sealed partial class AspireController(ProjectSession workspace, string st
             int number = WebAddress.FreeLoopbackPort();
             bool allowHttp = environment.TryGetValue(AspireVariables.AllowUnsecuredTransport, out string? allowed)
                 && bool.TryParse(allowed, out bool unsecured) && unsecured;
-            endpoint = new Uri($"{(allowHttp ? "http" : "https")}://localhost:{number}");
+            endpoint = new Uri(string.Create(CultureInfo.InvariantCulture, $"{(allowHttp ? "http" : "https")}://localhost:{number}"));
             environment[AspireVariables.ResourceServiceEndpoint] = endpoint.AbsoluteUri;
             chosen = number;
         }
         if (!WebAddress.OnThisMachine(endpoint) || endpoint.Scheme is not ("http" or "https"))
         {
-            throw new LaunchException("Aspire's resource service must use a loopback HTTP or HTTPS endpoint");
+            throw new LaunchException(AspireWords.LoopbackOnly);
         }
         app.ResourceServiceEndpoint = endpoint;
         app.ResourceServiceKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -631,13 +649,12 @@ public sealed partial class AspireController(ProjectSession workspace, string st
     /// it, as it said (<see cref="TakenPorts"/>): another program's socket in the moment between the choice and the bind,
     /// which on Windows any socket on the port is. It is started again on another, a few times at most.</summary>
     private sealed class ResourceServicePortTaken(int port, string said)
-        : LaunchException($"The AppHost's resource service could not listen on port {port}, which another program took as the AppHost started: {said}")
+        : LaunchException(AspireWords.PortTaken(port.ToString(System.Globalization.CultureInfo.InvariantCulture), said))
     {
         public const int Tries = 3;
 
         /// <summary>What the console of its next start says first.</summary>
-        public string Again { get; } = $"Port {port}, chosen for the AppHost's resource service, was taken by another program as the AppHost started "
-            + $"({said}): it is started again on another port.";
+        public Words Again { get; } = AspireWords.PortTakenAgain(port.ToString(System.Globalization.CultureInfo.InvariantCulture), said);
     }
 
     /// <summary>Where the AppHost's dashboard is called, and its key: the first HTTP address its environment gives, else one
@@ -657,7 +674,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         }
         else if (app.DashboardEndpoint is null)
         {
-            app.DashboardEndpoint = new Uri($"http://127.0.0.1:{WebAddress.FreeLoopbackPort()}");
+            app.DashboardEndpoint = new Uri(string.Create(CultureInfo.InvariantCulture, $"http://127.0.0.1:{WebAddress.FreeLoopbackPort()}"));
             added = app.DashboardEndpoint.AbsoluteUri;
         }
         app.DashboardApiKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -775,17 +792,21 @@ public sealed partial class AspireController(ProjectSession workspace, string st
     private async Task<LaunchPlan> ResolveAppHostAsync(RunConfiguration configuration, WorkspaceModel? configured, Func<BuildStep, Task<BuildOutcome>> build,
         CancellationToken cancellation)
     {
+        if (AspireAppHosts.RunsThroughCli(configuration.Project))
+        {
+            return await ThroughCliAsync(configuration, cancellation);
+        }
         if (!Path.GetExtension(configuration.Project).Equals(".cs", StringComparison.OrdinalIgnoreCase))
         {
             if (configuration.Program.Length > 0)
             {
-                throw new LaunchException("Owned Aspire AppHosts must launch the project's built target; clear Exe path");
+                throw new LaunchException(AspireWords.LaunchBuiltTarget);
             }
             return await LaunchPlan.ResolveAsync(configuration, workspace.Projects, configured, stateFolder, cancellation);
         }
         if (configuration.Program.Length > 0 || configuration.Framework.Length > 0)
         {
-            throw new LaunchException("Single-file AppHosts use the framework declared in the file; clear Exe path and Target framework");
+            throw new LaunchException(AspireWords.FileFramework);
         }
         string folder = Path.GetDirectoryName(configuration.Project)!;
         // What it reads of the disk (the file, its folder, its launch profile) is read off the UI thread.
@@ -793,7 +814,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         {
             if (!AspireAppHosts.IsSingleFile(configuration.Project))
             {
-                throw new LaunchException($"The selected C# file names neither {Passenger.Host.AspireHosts.Sdk} nor {Passenger.Host.AspireHosts.Package} in its directives, so it is no Aspire AppHost");
+                throw new LaunchException(AspireWords.NoAppHostDirective(Passenger.Host.AspireHosts.Sdk, Passenger.Host.AspireHosts.Package));
             }
             if (AspireAppHosts.SingleFileWhyNot(configuration.Project, Directory.EnumerateFiles(folder, "*", SearchOption.TopDirectoryOnly)) is { } unsupported)
             {
@@ -801,8 +822,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
             }
             return ReadFileProfile(configuration);
         }, cancellation);
-        string output = Path.Combine(stateFolder, "aspire", Convert.ToHexString(SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes(PathNames.Canonical(configuration.Project)))), "output");
+        string output = Path.Combine(stateFolder, "aspire", FileNames.Hash(PathNames.Canonical(configuration.Project), 64).ToUpperInvariant(), "output");
         // A build of the Build window's: Stop ends it, Problems lists what it found.
         if (configuration.BuildBeforeLaunch && await build(new BuildStep(configuration.Project, null, output)) is { Succeeded: false } failed)
         {
@@ -810,20 +830,26 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         }
         cancellation.ThrowIfCancellationRequested();
         MSBuildQuestion built = new([]) { Properties = [Passenger.Host.CarriedProperties.TargetPath] };
-        MSBuildAnswer evaluated = new(await ChildProcesses.RunAsync(ChildProcesses.DotnetCommand(
-            ["build", configuration.Project, "--output", output, "--no-restore", "--nologo", .. configured?.BuildArgumentsFor(configuration.Project) ?? [], .. built.Asking],
-            folder), cancel: cancellation), built.Alone);
+        MSBuildAnswer evaluated;
+        try
+        {
+            evaluated = await MSBuildQuestions.AskOfProgramAsync(configuration.Project, output, configured?.BuildArgumentsFor(configuration.Project) ?? [], built, cancellation);
+        }
+        catch (UntrustedFolderException untrusted)
+        {
+            throw new LaunchException(untrusted.Why);
+        }
         string target = evaluated.Property(Passenger.Host.CarriedProperties.TargetPath) ?? string.Empty;
         if (!evaluated.Succeeded || !Path.IsPathFullyQualified(target) || !await BackgroundWork.Run(() => File.Exists(target), cancellation))
         {
-            throw new LaunchException($"MSBuild could not resolve the built single-file AppHost {Passenger.Host.CarriedProperties.TargetPath}");
+            throw new LaunchException(AspireWords.TargetUnresolved(Passenger.Host.CarriedProperties.TargetPath));
         }
         string Expand(string value)
         {
             string expanded = Environment.ExpandEnvironmentVariables(value.Replace($"$({MSBuildNames.ProjectDir})", folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
             if (expanded.Contains("$(", StringComparison.Ordinal))
             {
-                throw new LaunchException($"Single-file AppHosts support the {MSBuildNames.ProjectDir} macro, not MSBuild output properties");
+                throw new LaunchException(AspireWords.FileMacro(MSBuildNames.ProjectDir));
             }
             return expanded;
         }
@@ -840,6 +866,39 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         };
     }
 
+    /// <summary>An AppHost of another language, started as aspire run starts it, which builds it and the .NET projects it adds:
+    /// the CLI in its folder, told the AppHost, never to ask, and the configuration's arguments for the AppHost, with what the
+    /// CLI gives it to run with (<see cref="AspireAppHosts.CliProfile"/>) and the configuration's own over it, so the
+    /// addresses Passenger reaches its resource service and dashboard at are those it serves on.</summary>
+    private async Task<LaunchPlan> ThroughCliAsync(RunConfiguration configuration, CancellationToken cancellation)
+    {
+        if (configuration.Program.Length > 0 || configuration.Framework.Length > 0 || configuration.LaunchProfile.Length > 0)
+        {
+            throw new LaunchException(AspireWords.RunsThroughCli(Path.GetFileName(configuration.Project)));
+        }
+        string? given = Cli;
+        (string? cli, Dictionary<string, string> environment) = await BackgroundWork.Run(() => (given ?? Programs.Command("aspire"), AspireAppHosts.CliProfile(configuration.Project)),
+            cancellation);
+        if (cli is null)
+        {
+            throw new LaunchException(Refusals.NoAspireCli(Path.GetFileName(configuration.Project)));
+        }
+        foreach ((string name, string value) in configuration.Environment)
+        {
+            environment[name] = value;
+        }
+        IReadOnlyList<string> arguments = CommandLine.Split(configuration.Arguments);
+        return new LaunchPlan
+        {
+            Name = configuration.Name,
+            Program = cli,
+            Arguments = ["run", "--apphost", configuration.Project, "--non-interactive", "--nologo", .. arguments.Count > 0 ? ["--", .. arguments] : (string[])[]],
+            WorkingDirectory = Path.GetDirectoryName(configuration.Project)!,
+            Environment = environment,
+            Project = configuration.Project,
+        };
+    }
+
     /// <summary>A single-file AppHost's configuration with its launch profile's values (the one it names, else the first) and
     /// the profile's name in <see cref="LaunchProfile.NameVariable"/>, as dotnet run gives them, what the configuration sets
     /// itself kept; as it is with no profile to read and none named.</summary>
@@ -849,13 +908,13 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         if (profiles.FirstOrDefault(profile => configuration.LaunchProfile.Length == 0 || profile.Name == configuration.LaunchProfile) is not { } chosen)
         {
             return configuration.LaunchProfile.Length == 0 ? configuration
-                : throw new LaunchException($"Launch profile {configuration.LaunchProfile} was not found");
+                : throw new LaunchException(AspireWords.ProfileNotFound(configuration.LaunchProfile));
         }
         // A profile naming no command runs the AppHost itself.
         LaunchProfile profile = chosen.Command is null ? chosen with { Command = LaunchProfile.ProjectCommand } : chosen;
         if (!profile.RunsProject)
         {
-            throw new LaunchException("Single-file AppHosts require a Project launch profile");
+            throw new LaunchException(AspireWords.FileProfileKind);
         }
         Dictionary<string, string> environment = profile.Environment();
         environment.TryAdd(LaunchProfile.NameVariable, chosen.Name);
@@ -882,7 +941,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         }
         catch (Exception error) when (profiling)
         {
-            app.ProfileStarted.TrySetResult(app.PastProfileLimit() ?? (error is OperationCanceledException ? BuildRunController.StoppedStarting(app.Name) : error.Message));
+            app.ProfileStarted.TrySetResult(app.PastProfileLimit() ?? (error is OperationCanceledException ? BuildRunController.StoppedStarting(app.Name) : RefusedException.Of(error)));
             throw;
         }
     }
@@ -904,7 +963,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         app.ProfileClaimed = true;
         string service = name ?? Path.GetFileNameWithoutExtension(path);
         TimeSpan limit = Waits.Of(ProfileLimit);
-        string past = $"{service} did not start under the profiler within {Durations.Said(limit)} of its AppHost asking for it";
+        Words past = AspireWords.NotProfiledWithin(service, Durations.Words(limit));
         app.ProfileDue = (Stopwatch.GetTimestamp(), limit, past);
         app.ProfileAsked.TrySetResult(service);
         Task due = Task.Delay(limit, app.Lifetime.Token);
@@ -929,23 +988,23 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         cancellation.ThrowIfCancellationRequested();
         if (app.Stopping || workspace.IsEnded || disposed || app.Resources.Count >= 200)
         {
-            throw new LaunchException("The Aspire app is stopping or its service limit was reached");
+            throw new LaunchException(AspireWords.StoppingOrLimit);
         }
         string path = PathNames.Canonical(request.ProjectPath);
         if (Path.GetExtension(path).Equals(".cs", StringComparison.OrdinalIgnoreCase))
         {
-            throw new LaunchException(AspireExecutionServer.FileServiceUnsupported);
+            throw new LaunchException(AspireWords.FileServiceUnsupported);
         }
         ProjectModel? known = workspace.Projects.FirstOrDefault(project => PathNames.Same(project.Path, path));
         bool referenced = workspace.Projects.Any(project => project.ProjectReferences.Any(reference => PathNames.Same(reference, path)));
         if (!WorkspaceModel.IsProject(path))
         {
-            throw new LaunchException("DCP requested a project outside this workspace and its project references");
+            throw new LaunchException(AspireWords.OutsideWorkspace);
         }
         // One the folder holds, or reaches as its solution's and its AppHosts' projects beside it (lent its trust), or one referenced.
         if (known is null && !referenced && !workspace.Reaches(path))
         {
-            string refused = workspace.WhyNotReached(path);
+            Words refused = workspace.WhyNotReached(path);
             Say(app, refused);
             throw new LaunchException(refused);
         }
@@ -954,13 +1013,13 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         // What the request loads into the service is the person's own: in the run's folders, the home folder or the system's.
         string[] own = [.. new[] { workspace.Folder, Path.GetDirectoryName(path), Path.GetDirectoryName(app.Configuration.Project) }.OfType<string>(), .. LoadingVariables.PersonsFolders()];
         // The project, its launch profiles and the files the request loads are read off the UI thread.
-        (bool exists, LaunchProfile? profile, string? loads) = await BackgroundWork.Run(() => (File.Exists(path),
+        (bool exists, LaunchProfile? profile, Words? loads) = await BackgroundWork.Run(() => (File.Exists(path),
             request.Functions ? FunctionsProfile(LaunchProfile.Read(project), profileName)
             : profileName is null ? null : LaunchProfile.Read(project).FirstOrDefault(candidate => candidate.Name == profileName),
             LoadingVariables.WhyNot(request.Environment.Select(variable => (variable.Name, variable.Value)), own)), cancellation);
         if (!exists)
         {
-            throw new LaunchException("DCP requested a project outside this workspace and its project references");
+            throw new LaunchException(AspireWords.OutsideWorkspace);
         }
         if (loads is not null)
         {
@@ -968,7 +1027,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         }
         if (app.Stopping || workspace.IsEnded || disposed)
         {
-            throw new LaunchException("The Aspire app is stopping or its service limit was reached");
+            throw new LaunchException(AspireWords.StoppingOrLimit);
         }
         RunConfiguration configuration = profile is null
             ? new RunConfiguration { Name = project.Name, Project = path, WorkingDirectory = RunConfiguration.DotnetRunFolder }
@@ -1004,7 +1063,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         cancellation.ThrowIfCancellationRequested();
         if (app.Stopping || workspace.IsEnded || app.Resources.Count >= 200)
         {
-            throw new LaunchException("The Aspire application ended or reached its service limit during launch");
+            throw new LaunchException(AspireWords.EndedDuringLaunch);
         }
         if (UnseenApps.WhyNot(plan, "run") is { } seen)
         {
@@ -1028,7 +1087,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
             RunStart? held = profiling ? RunStart.Profile : chosen;
             if (request.Functions)
             {
-                // A Functions app's worker, which func starts, is debugged alone: never recorded, nor attached to quietly.
+                // A Functions app's worker, which func starts, is debugged alone: never profiled, nor attached to quietly.
                 held = held == RunStart.Profile ? throw new LaunchException(Refusals.FunctionsUnprofiled(serviceName)) : held == RunStart.Debug ? held : null;
             }
             resource.Inspection = request.Functions ? null : LiveApp.For(plan, workspace.Overlays);
@@ -1041,6 +1100,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
             LaunchPlan unheld = inspected;
             if (request.Functions && held is not null)
             {
+                // Never recorded: func gives it startup hooks of its own in place of the one a recorded program needs.
                 inspected = FunctionsHost.Debugged(inspected);
             }
             // Held until what attaches lets it go, never where nothing can; the profiler's gets no changeable code to measure.
@@ -1051,21 +1111,26 @@ public sealed partial class AspireController(ProjectSession workspace, string st
                 {
                     holding[name] = value;
                 }
-                inspected = inspected with { Environment = holding };
+                inspected = Recorded(resource, inspected with { Environment = holding }, held);
                 // Debugged with Hot Reload, it runs its update handlers as each update lands, through Passenger's hook.
                 bool reloaded = held == RunStart.HotReload || held == RunStart.Debug && workspace.Debug.HotReloadOn();
                 if (reloaded && UpdateHandlerHook.For(inspected) is ({ } hook, { } hooked))
                 {
                     (resource.Handlers, inspected) = (hook, hooked);
                 }
+                // Recorded without it, the hook only places the entry each thread starts through, which recording moves.
+                else if (resource.Recorder is not null)
+                {
+                    inspected = inspected with { Environment = UpdateHandlerHook.Placing(inspected.RunsOn, inspected.Environment) };
+                }
                 // A web service's pages kept up with its static files and its updates, through the SDK's own browser refresh.
                 if (reloaded)
                 {
-                    (BrowserRefresh? browser, LaunchPlan refreshed, string? unkept) = await BrowserRefresh.ForAsync(inspected);
+                    (BrowserRefresh? browser, LaunchPlan refreshed, Words? unkept) = await BrowserRefresh.ForAsync(inspected);
                     (resource.Browser, inspected) = (browser, refreshed);
                     if (unkept is not null)
                     {
-                        resource.Console.Append($"{unkept}\n");
+                        resource.Console.Say(unkept);
                     }
                 }
             }
@@ -1079,7 +1144,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
             // The run of services' one attach to this start, whose session (or recording) lets it go: a Functions app's to its worker.
             if (held is { } purpose && (request.Functions && (resource.Worker = await FunctionsHost.StartedWorkerAsync(resource.ProcessId ?? throw new LaunchException(BuildRunController.StoppedStarting(serviceName)), cancellation)) is null
                 ? FunctionsHost.NoWorker
-                : await (AttachStart ?? throw new LaunchException("The debugger is unavailable"))(app, resource, purpose, cancellation)) is { } unattached)
+                : await (AttachStart ?? throw new LaunchException(AspireWords.DebuggerUnavailable))(app, resource, purpose, cancellation)) is { } unattached)
             {
                 if (purpose == RunStart.Profile)
                 {
@@ -1096,8 +1161,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
                 {
                     await LetGoAsync(resource.ProcessId);
                 }
-                Say(app, $"{serviceName} of {app.Name} runs without the debugger, which could not attach: {unattached}"
-                    + (request.Functions ? "; func was started again, its worker not held for one" : string.Empty));
+                Say(app, request.Functions ? AspireWords.RunsUndebuggedFunc(serviceName, app.Name, unattached) : AspireWords.RunsUndebugged(serviceName, app.Name, unattached));
             }
             cancellation.ThrowIfCancellationRequested();
             if (profiling)
@@ -1156,12 +1220,12 @@ public sealed partial class AspireController(ProjectSession workspace, string st
 
     /// <summary>What a service's start says of itself the person is to hear, said in the window: a service held at its start
     /// for a debugger that could not reach it, which then runs on unheld; a start refused before it began.</summary>
-    public event EventHandler<string>? Said;
+    public event EventHandler<Words>? Said;
 
     /// <summary>Says what a service's start says of itself (<see cref="Said"/>), written in its AppHost's console too.</summary>
-    private void Say(AspireAppRun app, string said)
+    private void Say(AspireAppRun app, Words said)
     {
-        app.Console.Append(said + "\n", error: true);
+        app.Console.Say(said, error: true);
         Said?.Invoke(this, said);
     }
 
@@ -1205,13 +1269,30 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         }
     }
 
+    /// <summary>A resource's plan held for the debugger, with the variables that load its recorder added where recording is
+    /// on, the region they name kept by the resource for its session to take.</summary>
+    private LaunchPlan Recorded(AspireResourceRun resource, LaunchPlan plan, RunStart? held)
+    {
+        if (held != RunStart.Debug || workspace.Debug.RecorderFor(plan.Environment) is not { } recording)
+        {
+            return plan;
+        }
+        resource.Recorder = recording.Region;
+        Dictionary<string, string> environment = new(plan.Environment, StringComparer.Ordinal);
+        foreach ((string name, string value) in recording.Variables)
+        {
+            environment[name] = value;
+        }
+        return plan with { Environment = environment };
+    }
+
     /// <summary>Lets a program held at its runtime's start go (<see cref="HeldStart"/>), its hold cleared for what it starts;
     /// one already going, or gone, is left as it is.</summary>
     private static Task LetGoAsync(int? process) => process is not int id ? Task.CompletedTask : BackgroundWork.Run(async () =>
     {
         if (await HeldStart.LetGoAsync(id) is { } why)
         {
-            IdeLog.Write(IdeLog.Ide, $"Aspire: process {id} was not let go: {why}");
+            IdeLog.Write(IdeLog.Ide, string.Create(CultureInfo.InvariantCulture, $"Aspire: process {id} was not let go: {why.English}"));
         }
     });
 
@@ -1251,6 +1332,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
         resource.Inspection?.Dispose();
         resource.Handlers?.Dispose();
         resource.Browser?.Dispose();
+        resource.Recorder?.Dispose();
         resource.Runner?.Dispose();
         app.Resources.Remove(resource.Id);
         if (SelectedService == resource)
@@ -1286,6 +1368,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
             resource.Inspection?.Dispose();
             resource.Handlers?.Dispose();
             resource.Browser?.Dispose();
+            resource.Recorder?.Dispose();
             app.Resources.Remove(id);
             if (SelectedService == resource)
             {
@@ -1385,6 +1468,7 @@ public sealed partial class AspireController(ProjectSession workspace, string st
                 // A hook no debugger took waits for its program, held or ended, until it is let go; one a debugger took goes with it too.
                 resource.Handlers?.Dispose();
                 resource.Browser?.Dispose();
+                resource.Recorder?.Dispose();
             }
             captured.Add((app, resources, debuggers));
             app.Resources.Clear();
@@ -1484,13 +1568,13 @@ public sealed class AspireAppRun : ServiceRun
     /// <summary>How a resource the run left unstarted is said, where DCP says the start it refused failed, and why.</summary>
     public const string NotStarted = "Not started";
 
-    public static readonly string NotStartedWhy = $"{Refusals.Sentence(Refusals.DontStart)}; {StartsService}";
+    public static Words NotStartedWhy => Clauses.Then(Refusals.DontStart.Capitalized(), StartsService);
 
     /// <summary>A service an AppHost's run left unstarted is started by its resource's Start, Debug Service or Run Service
     /// without Debugger, each of which has its AppHost start it.</summary>
-    public const string StartsService = "its Start, Debug Service or Run Service without Debugger starts it";
+    public static Words StartsService => AspireWords.ResourceStarts;
 
-    public override string StartsIt => StartsService;
+    public override Words StartsIt => StartsService;
 
     public override bool LeftUnstarted(string name) => unstarted.Contains(name);
 
@@ -1505,12 +1589,15 @@ public sealed class AspireAppRun : ServiceRun
 
     public override WorkspaceModel? Workspace => Configured;
 
-    internal AspireAppRun(RunConfiguration configuration, RunStart mode, string group)
+    /// <param name="session">The folder's session, from which its console finds and names the paths its AppHost names, as
+    /// every program's console does, the AppHost's folder first (<see cref="ConsoleLinks.Follow"/>).</param>
+    internal AspireAppRun(RunConfiguration configuration, RunStart mode, string group, ProjectSession session)
     {
         Configuration = configuration;
         How = mode;
         Group = group;
         Runner = new ProcessRunner(Console, takesInput: true);
+        Console.Links.Follow(() => session, () => Path.GetDirectoryName(configuration.Project));
     }
 
     public RunConfiguration Configuration { get; }
@@ -1522,7 +1609,7 @@ public sealed class AspireAppRun : ServiceRun
     /// <summary>Whether it and the services it starts serve HTTP for this run where they would serve HTTPS, there being no
     /// trusted development certificate to serve it with (<see cref="HttpsChoice"/>).</summary>
     public bool OverHttp { get; internal init; }
-    public OutputView Console { get; } = new();
+    public OutputView Console { get; } = new(runs: ConsoleRuns.AspireAppHost);
     public ProcessRunner Runner { get; }
     public int? ProcessId { get; internal set; }
     internal Uri? ResourceServiceEndpoint { get; set; }
@@ -1538,11 +1625,11 @@ public sealed class AspireAppRun : ServiceRun
 
     /// <summary>When DCP asked for the service Profile records (a Stopwatch timestamp), its time limit, and the words of a
     /// start past it; null until asked.</summary>
-    internal (long Asked, TimeSpan Limit, string Past)? ProfileDue { get; set; }
+    internal (long Asked, TimeSpan Limit, Words Past)? ProfileDue { get; set; }
 
     /// <summary>The words of the profile's time limit where a start ending now (landed or failed) is past it by the clock,
     /// else null.</summary>
-    internal string? PastProfileLimit() =>
+    internal Words? PastProfileLimit() =>
         ProfileDue is { } due && Stopwatch.GetElapsedTime(due.Asked) >= due.Limit ? due.Past : null;
 
     internal (string AppHost, string Name)? ProfileTarget { get; init; }
@@ -1598,12 +1685,23 @@ public sealed class AspireAppRun : ServiceRun
         }
         rebuiltEdits.Clear();
     }
-    internal TaskCompletionSource<string?> ProfileStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal TaskCompletionSource<Words?> ProfileStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>DCP's request to start the service Profile records, by its name; the profile's time limit counts from it.</summary>
     internal TaskCompletionSource<string> ProfileAsked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public IReadOnlyList<string> KnownContainerIds { get; internal set; } = [];
     internal AspireInteractions? Interactions { get; set; }
+
+    /// <summary>The resources running now that told a connection string (<see cref="AspireInteractions.ConnectionStrings"/>),
+    /// by name and the name shown, in order of name.</summary>
+    public IReadOnlyList<(string Name, string Shown, string Image)> Connections { get; internal set; } = [];
+
+    /// <summary>The connection strings of <see cref="Connections"/>, in their order, which a change of endpoint or login moves
+    /// though no name does.</summary>
+    internal IReadOnlyList<string> ConnectionValues { get; set; } = [];
+
+    /// <summary>How many times <see cref="Connections"/> or their strings changed.</summary>
+    internal int ConnectionsTold { get; set; }
 
     /// <summary>The container runtime its orchestrator was told (ASPIRE_CONTAINER_RUNTIME in its environment), else null.</summary>
     internal string? ContainerRuntime { get; set; }
@@ -1641,8 +1739,8 @@ public sealed class AspireAppRun : ServiceRun
     public override bool BuildsBeforeRestart => false;
 
     /// <summary>In the service's own console, which its resource shows in the Aspire window.</summary>
-    public override void Say(IRunService service, string line, bool error) =>
-        ((service as AspireResourceRun ?? ServiceNamed(service.Name) as AspireResourceRun)?.Console ?? Console).Append($"{line}\n", error);
+    public override void Say(IRunService service, Words line, bool error) =>
+        ((service as AspireResourceRun ?? ServiceNamed(service.Name) as AspireResourceRun)?.Console ?? Console).Say(line, error);
 
     /// <summary>By its AppHost too, as two AppHosts may each run a resource of one name, and a replica of several by its own
     /// resource (<see cref="ReplicaOf"/>), so each is debugged in a tab of its own; a start keeps the name it was first given,
@@ -1730,13 +1828,15 @@ public sealed class AspireAppRun : ServiceRun
                 App = running.Inspection,
                 Handlers = running.Handlers,
                 Browser = running.Browser,
+                Recorder = running.Recorder,
+                FunctionsWorker = running.Worker is not null,
                 WhyNot = DiagnosticsOff(running.Plan.Environment),
             })
-            : throw new ServiceUnreachedException($"{service.Name} of {Name} has no program running");
+            : throw new ServiceUnreachedException(LaunchWords.NoProgramRunning(NameOf(service)));
 
     /// <summary>Why no debugger or profiler can reach a program its environment starts with its runtime's diagnostics off
     /// (never held at its start, then, since nothing could let it go); null when they are on.</summary>
-    internal static string? DiagnosticsOff(IReadOnlyDictionary<string, string> environment) => HeldStart.DebuggerOff(environment.GetValueOrDefault);
+    internal static Words? DiagnosticsOff(IReadOnlyDictionary<string, string> environment) => HeldStart.DebuggerOff(environment.GetValueOrDefault);
 
     /// <summary>Where a service answers: its project resource's URL as the AppHost's resource service gives it, HTTP first;
     /// null before the AppHost's resource service is reached, and for a resource with none.</summary>
@@ -1755,7 +1855,7 @@ public sealed class AspireAppRun : ServiceRun
     /// <summary>Restarts services through the AppHost, one after another, each waited for until its next start has started
     /// and been attached to (a held one) as it started; built between its stop and its start when asked, the replicas of a
     /// project given together stopped before its one build, so none runs over the files it writes.</summary>
-    public override async Task<string?> RestartAsync(IReadOnlyList<IRunService> services, CancellationToken cancel, string? why = null, bool build = false)
+    public override async Task<Words?> RestartAsync(IReadOnlyList<IRunService> services, CancellationToken cancel, Words? why = null, bool build = false)
     {
         List<AspireResourceRun> starts = [];
         foreach (IRunService service in services)
@@ -1774,9 +1874,9 @@ public sealed class AspireAppRun : ServiceRun
             (string Name, Task<string?> Next)[] nexts = [.. round.Select(start => (((IRunService)start).Name, NextStart(start)))];
             foreach ((string name, _) in nexts)
             {
-                Console.Append($"Restarting {name}{(why is null ? string.Empty : $": {why}")}\n");
+                Console.Say(why is null ? AspireWords.ServiceRestarting(name) : AspireWords.ServiceRestartingWhy(name, why));
             }
-            await (Restarting ?? throw new InvalidOperationException("Aspire resource restart is unavailable"))(this, round, build, cancel);
+            await (Restarting ?? throw new RefusedException(AspireWords.RestartUnavailable(Name)))(this, round, build, cancel);
             TimeSpan limit = Waits.Of(StartLimit);
             foreach ((string name, Task<string?> next) in nexts)
             {
@@ -1784,12 +1884,12 @@ public sealed class AspireAppRun : ServiceRun
                 {
                     if (await next.WaitAsync(limit, cancel) is { } failed)
                     {
-                        return $"{name} did not start again: {failed}";
+                        return LaunchWords.DidNotStartAgain(name, failed);
                     }
                 }
                 catch (TimeoutException)
                 {
-                    return $"{name} did not start again within {Durations.Said(limit)} of its restart";
+                    return LaunchWords.DidNotStartAgainWithin(name, Durations.Words(limit));
                 }
             }
         }
@@ -1969,6 +2069,10 @@ public sealed class AspireResourceRun(string id, string instanceId, string proje
 
     /// <summary>The SDK's browser refresh it started with, a web service's held for Hot Reload, which its session takes; ended with it.</summary>
     internal BrowserRefresh? Browser { get; set; }
+
+    /// <summary>The region its recorder was started with, held for the debugger while recording was on, which its session
+    /// takes; ended with it.</summary>
+    internal RecorderRegion? Recorder { get; set; }
 
     /// <summary>Its start's number in its AppHost's run, the newest of a name its service's program.</summary>
     internal long Sequence { get; set; }

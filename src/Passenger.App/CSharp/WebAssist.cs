@@ -154,7 +154,7 @@ internal sealed partial class WebAssist(AssistContext context, PopupPlacement po
         {
             return null;
         }
-        ((string Path, TextPosition Position)? place, string said) = await JsonDeclarationAsync(lsp, document, offset);
+        ((string Path, TextPosition Position)? place, Words said) = await JsonDeclarationAsync(lsp, document, offset);
         return new Declared(place is { } found ? Declared.Served([found], ServerPlaces.Texts(context.Editors)) : [], said);
     }
 
@@ -164,7 +164,7 @@ internal sealed partial class WebAssist(AssistContext context, PopupPlacement po
         {
             return Passed;
         }
-        context.Say($"Find Usages finds nothing in {context.Editors.Active?.Name}: its language server has no usages to find");
+        context.Say(AssistWords.ServerHasNoUsages(Words.Verbatim(context.Editors.Active?.Name ?? string.Empty)));
         return Answered;
     }
 
@@ -188,7 +188,7 @@ internal sealed partial class WebAssist(AssistContext context, PopupPlacement po
         {
             return null;
         }
-        if (await FormatWithToolsAsync(web, document, "Reformat Code", within) is { } laid)
+        if (await FormatWithToolsAsync(web, document, ActionTitles.Reformat, within) is { } laid)
         {
             return laid;
         }
@@ -196,7 +196,7 @@ internal sealed partial class WebAssist(AssistContext context, PopupPlacement po
         {
             return null;
         }
-        (Prettified outcome, string said) = await PrettifyAsync(web, document, "Reformat Code", within);
+        (Prettified outcome, Words said) = await PrettifyAsync(web, document, ActionTitles.Reformat, within);
         return outcome is Prettified.Ignored or Prettified.Unsupported ? null : new CodeActions.Reformatted(outcome != Prettified.Failed, outcome == Prettified.Formatted, said);
     }
 
@@ -274,7 +274,7 @@ internal sealed partial class WebAssist(AssistContext context, PopupPlacement po
         }
         try
         {
-            ((string Path, TextPosition Position)? place, string said) = await JsonDeclarationAsync(lsp, document, offset);
+            ((string Path, TextPosition Position)? place, Words said) = await JsonDeclarationAsync(lsp, document, offset);
             if (context.Editors.Active != document || place is not { } found)
             {
                 context.Say(context.Editors.Active == document ? said : Refusals.NoDeclaration);
@@ -284,13 +284,13 @@ internal sealed partial class WebAssist(AssistContext context, PopupPlacement po
         }
         catch (LanguageServerFailed failed)
         {
-            context.Failed("Go to Declaration", failed);
+            context.Failed(ActionTitles.GoToDeclaration, failed);
         }
     }
 
     /// <summary>Where Go to Declaration goes in JSON, whose server has none: a package.json dependency's installed package,
     /// a script's <c>npm run</c> to the script; else why not.</summary>
-    internal static async Task<((string Path, TextPosition Position)? Place, string Said)> JsonDeclarationAsync(LspDocument lsp, OpenDocument document, int offset)
+    internal static async Task<((string Path, TextPosition Position)? Place, Words Said)> JsonDeclarationAsync(LspDocument lsp, OpenDocument document, int offset)
     {
         TextSnapshot text = document.Text.Snapshot;
         IReadOnlyList<DocumentSymbol> outline = await lsp.OutlineAsync();
@@ -303,14 +303,14 @@ internal sealed partial class WebAssist(AssistContext context, PopupPlacement po
         if (path is [{ Name: "dependencies" or "devDependencies" or "peerDependencies" or "optionalDependencies" }, { } dependency] && dependency.SelectionRange.Holds(at))
         {
             return Installed(document.Path, dependency.Name) is { } installed
-                ? ((installed, new TextPosition(0, 0)), $"{dependency.Name}'s package.json")
-                : (null, $"{dependency.Name} is not installed: there is no node_modules/{dependency.Name}/package.json over {document.Name} (npm install puts it there)");
+                ? ((installed, new TextPosition(0, 0)), AssistWords.PackagesJson(Words.Verbatim(dependency.Name)))
+                : (null, AssistWords.PackageNotInstalled(Words.Verbatim(dependency.Name), Words.Verbatim($"node_modules/{dependency.Name}/package.json"), Words.Verbatim(document.Name)));
         }
         if (path is [{ Name: "scripts" } scripts, _] && RunAt(text, offset) is { } script
             && scripts.Children?.FirstOrDefault(s => s.Name == script) is { } declared)
         {
             TextPosition name = ServerPlaces.PositionOf(text, declared.SelectionRange.Start);
-            return ((document.Path, new TextPosition(name.Line, name.Column + 1)), $"The script {script}");
+            return ((document.Path, new TextPosition(name.Line, name.Column + 1)), AssistWords.TheScript(Words.Verbatim(script)));
         }
         return (null, Refusals.NoDeclaration);
     }
@@ -324,7 +324,7 @@ internal sealed partial class WebAssist(AssistContext context, PopupPlacement po
             return;
         }
         int caret = Editor.Selections.Primary.Caret;
-        IdeErrors.Observe(popups.Carried("Rename", async () =>
+        IdeErrors.Observe(popups.Carried(ActionTitles.Rename.TrimmedEnd('…'), async () =>
         {
             // The text the outline is asked of, whose places are carried through what is typed since.
             using ChangeTracker asked = new(document.Text);
@@ -335,7 +335,7 @@ internal sealed partial class WebAssist(AssistContext context, PopupPlacement po
             }
             if (JsonPropertyAt(outline, ServerLines.Of(asked.Snapshot), caret) is not { } at)
             {
-                context.Say("Nothing to rename here: put the caret on a property's name");
+                context.Say(AssistWords.NothingToRenameProperty);
                 return;
             }
             string old = at.Path[^1].Name;
@@ -360,7 +360,7 @@ internal sealed partial class WebAssist(AssistContext context, PopupPlacement po
         TextSnapshot was = document.Text.Snapshot;
         WorkspaceEdits.ApplyTo(context.Editors, document, placed);
         int runs = placed.Count - 1;
-        return new RefactorOutcome(runs == 0 ? "Renamed" : $"Renamed, and in {Plural.Of(runs, "script")} that {Plural.Agreeing(runs, "runs", "run")} it", null,
+        return new RefactorOutcome(runs == 0 ? AssistWords.Renamed : AssistWords.RenamedAndInScripts(runs), null,
             [new RefactoredFile(document.Path, RefactoredChange.Changed, [.. placed.Select(e => was.GetLineFromOffset(e.Start) + 1).Distinct()])], []);
     }
 

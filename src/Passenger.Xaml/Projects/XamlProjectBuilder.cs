@@ -30,6 +30,14 @@ public sealed class XamlProjectBuilder
     /// <summary>What the language server's source generators add to the C#'s types, by each type's full name, as last told
     /// (<see cref="Generated"/>).</summary>
     private Dictionary<string, GeneratedPart> generated = new(StringComparer.Ordinal);
+
+    /// <summary>Whether the language server has told what its generators make of every type (<see cref="Generated"/>), which
+    /// then stands for what they make in place of <see cref="beyond"/>.</summary>
+    private bool told;
+
+    /// <summary>What the newest builds of the project and those it references hold beyond their own C#
+    /// (<see cref="AssemblyTypes.MadeOutside"/>), as the load read them: whole types, and members of the C#'s types.</summary>
+    private IReadOnlyList<MadeOutsideCode> beyond = [];
     private ProjectInputs inputs;
     private List<(ProjectInputs Inputs, List<string> Files)> referenced = [];
     private IReadOnlyList<AssemblyTypes> assemblies = [];
@@ -54,6 +62,9 @@ public sealed class XamlProjectBuilder
 
     public XamlDialect Dialect { get; }
 
+    /// <summary>The Windows App SDK's package of WinUI, which an app references through the SDK's own.</summary>
+    public const string WinUIPackage = "Microsoft.WindowsAppSDK.WinUI";
+
     public string ProjectPath => inputs.ProjectPath;
 
     public string Folder => inputs.Folder;
@@ -70,10 +81,36 @@ public sealed class XamlProjectBuilder
         return DialectOf(inputs) is { } dialect ? new XamlProjectBuilder(inputs, dialect, dotnet, unevaluated, failed, evaluations) : null;
     }
 
+    /// <summary>A builder for a library's own XAML (<paramref name="assembly"/>'s, its files kept in <paramref name="folder"/>:
+    /// a theme's, from its Source Link), read in the dialect of the project <paramref name="readFor"/> and against its
+    /// assemblies (<see cref="ProjectInputs.Library"/>); null where that project references no such assembly, or its XAML
+    /// is none Passenger reads.</summary>
+    public static XamlProjectBuilder? ForLibrary(string readFor, string assembly, string folder, WorkloadFolders? dotnet, CSharpParseOptions unevaluated,
+        Action<Exception>? failed = null, Func<string, ProjectEvaluation?>? evaluations = null)
+    {
+        ProjectInputs project = ProjectInputs.Read(readFor, dotnet, evaluations?.Invoke(readFor));
+        return DialectOf(project) is { } dialect && project.Library(assembly, folder) is { } inputs
+            ? new XamlProjectBuilder(inputs, dialect, dotnet, unevaluated, failed, evaluations) : null;
+    }
+
+    /// <summary>The library's own assembly a library's XAML is read against (<see cref="ProjectInputs.LibraryAssembly"/>);
+    /// null for a project's own XAML.</summary>
+    public string? LibraryAssembly
+    {
+        get
+        {
+            lock (gate)
+            {
+                return inputs.LibraryAssembly;
+            }
+        }
+    }
+
     /// <summary>The dialect a project's XAML is in, by the framework it references: MAUI's for a project that says
-    /// <c>UseMaui</c> or references MAUI's controls (whose Avalonia handlers bring Avalonia's package too), Avalonia's for
-    /// one that references its package, WPF's for one whose restore references WPF's shared framework (<c>UseWPF</c>, which
-    /// the project file says before a restore); null for any other (WinUI), whose XAML Passenger does not read.</summary>
+    /// <c>UseMaui</c> or references MAUI's controls (whose Avalonia handlers bring Avalonia's package too, and whose Windows
+    /// head the Windows App SDK's), Avalonia's for one that references its package, WinUI's for one that references the
+    /// Windows App SDK's WinUI (<c>UseWinUI</c>, which the project file says before a restore), WPF's for one whose restore
+    /// references WPF's shared framework (<c>UseWPF</c>, likewise); null for any other.</summary>
     public static XamlDialect? DialectOf(ProjectInputs inputs)
     {
         if (inputs.Uses("Microsoft.Maui.Controls") || string.Equals(inputs.PropertyValue(MSBuildNames.UseMaui), "true", StringComparison.OrdinalIgnoreCase))
@@ -83,6 +120,10 @@ public sealed class XamlProjectBuilder
         if (inputs.Uses("Avalonia"))
         {
             return AvaloniaDialect.Instance;
+        }
+        if (inputs.Uses(WinUIPackage) || string.Equals(inputs.PropertyValue(MSBuildNames.UseWinUI), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return WinUIDialect.Instance;
         }
         bool wpf = FrameworkNames.UsesWpf(inputs.FrameworkReferences)
             || string.Equals(inputs.PropertyValue("UseWPF"), "true", StringComparison.OrdinalIgnoreCase);
@@ -100,11 +141,16 @@ public sealed class XamlProjectBuilder
     {
         lock (gate)
         {
-            inputs = ProjectInputs.Read(inputs.ProjectPath, dotnet, evaluations?.Invoke(inputs.ProjectPath));
-            assemblies = [.. inputs.References.AsParallel().AsOrdered().Select(AssemblyTypes.Get).OfType<AssemblyTypes>()];
-            themeKeys = ThemeKeys(assemblies);
+            inputs = inputs.ReadFor is { } readFor
+                ? ProjectInputs.Read(readFor, dotnet, evaluations?.Invoke(readFor)).Library(inputs.AssemblyName, inputs.Folder) ?? inputs
+                : ProjectInputs.Read(inputs.ProjectPath, dotnet, evaluations?.Invoke(inputs.ProjectPath));
+            // A library's XAML reads its own assembly's internal types, as its compiler did.
+            string? library = inputs.LibraryAssembly;
+            assemblies = [.. inputs.References.AsParallel().AsOrdered().Select(r => r == library ? AssemblyTypes.Own(r) : AssemblyTypes.Get(r)).OfType<AssemblyTypes>()];
+            themeKeys = ThemeKeys(assemblies, Dialect.ThemeFiles(inputs.References));
             referenced = [];
             CollectReferences(inputs, new HashSet<string>(PathNames.Comparer) { inputs.ProjectPath });
+            beyond = [.. new[] { Reading(() => Beyond(inputs, own: true)) }.Concat(referenced.Select(r => Reading(() => Beyond(r.Inputs, own: false)))).OfType<MadeOutsideCode>()];
             sources.Clear();
             List<(string Path, ProjectInputs Project)> cs = [.. inputs.SourceFiles.Select(f => (f, inputs))];
             cs.AddRange(referenced.SelectMany(r => r.Inputs.SourceFiles.Select(f => (f, r.Inputs))));
@@ -190,9 +236,10 @@ public sealed class XamlProjectBuilder
         }
     }
 
-    /// <summary>What the language server's source generators add to the C#'s types, as its compilation has it now: in place
-    /// of all that was known where <paramref name="files"/> is null (the projects' every type asked), else of what was known
-    /// of the types those C# files declare. Null where it says nothing new.</summary>
+    /// <summary>What the language server's source generators add to the C#'s types, and the types they alone declare, as its
+    /// compilation has it now: in place of all that was known, the builds' types beyond the C# too, where
+    /// <paramref name="files"/> is null (the projects' every type asked), else of what was known of the types those C# files
+    /// declare. Null where it says nothing new.</summary>
     public XamlProject? Generated(IReadOnlyList<GeneratedPart> found, IReadOnlyCollection<string>? files)
     {
         lock (gate)
@@ -203,11 +250,13 @@ public sealed class XamlProjectBuilder
             {
                 now[part.FullName] = part;
             }
-            if (now.Count == generated.Count && now.All(g => generated.TryGetValue(g.Key, out GeneratedPart? known) && known.Signature == g.Value.Signature))
+            if ((files is not null || told) && now.Count == generated.Count
+                && now.All(g => generated.TryGetValue(g.Key, out GeneratedPart? known) && known.Signature == g.Value.Signature))
             {
                 return null;
             }
             generated = now;
+            told |= files is null;
             return built = Make();
         }
     }
@@ -261,13 +310,18 @@ public sealed class XamlProjectBuilder
 
     private XamlProject Make()
     {
-        IReadOnlyList<XmlnsDefinition> implied = Dialect.ImpliedDefinitions(inputs.AssemblyName);
-        IReadOnlyList<GeneratedPart> made = [.. generated.Values];
+        IReadOnlyList<XmlnsDefinition> implied = [.. Dialect.ImpliedDefinitions(inputs.AssemblyName), .. Dialect.FrameworkDefinitions(assemblies.SelectMany(a => a.Types))];
+        // Until the server tells, what the builds made stands for what the generators make, a type's members the first's.
+        IReadOnlyList<GeneratedPart> made = told ? [.. generated.Values]
+            : [.. generated.Values.Concat(beyond.SelectMany(b => b.Parts).Where(p => !generated.ContainsKey(p.FullName))).DistinctBy(p => p.FullName, StringComparer.Ordinal)];
+        // A class a XAML file's x:Class names is that file's, its compiler's code for it in the build though it is.
+        HashSet<string> named = [.. files.Values.Select(f => f.Class).OfType<string>()];
+        IReadOnlyList<ClrType> outside = told ? [] : [.. beyond.SelectMany(b => b.Types).Where(t => !named.Contains(t.FullName))];
         string? classRoot = inputs.IsVisualBasic ? inputs.RootNamespace : null;
-        TypeSystem types = new(assemblies, [.. sources.Values], inputs.AssemblyName, inputs.ImplicitUsings, implied, made, classRoot);
+        TypeSystem types = new(assemblies, [.. sources.Values], inputs.AssemblyName, inputs.ImplicitUsings, implied, made, outside, classRoot);
         if (XamlClasses(types) is { Count: > 0 } declared)
         {
-            types = new TypeSystem(assemblies, [.. sources.Values, .. declared], inputs.AssemblyName, inputs.ImplicitUsings, implied, made, classRoot);
+            types = new TypeSystem(assemblies, [.. sources.Values, .. declared], inputs.AssemblyName, inputs.ImplicitUsings, implied, made, outside, classRoot);
         }
         classes = ClassesSaid();
         return With(types);
@@ -314,6 +368,20 @@ public sealed class XamlProjectBuilder
         return declared;
     }
 
+    /// <summary>What a project's newest build holds that no file of its own folders declares (what its source generators and
+    /// build steps made), types and members of its C#'s types: its internal ones too where they are the XAML's
+    /// <paramref name="own"/> project's, each folder asked once whether it is the project's own; none without a build.</summary>
+    private static MadeOutsideCode Beyond(ProjectInputs project, bool own)
+    {
+        if (project.Builds() is not [{ } newest, ..] || (own ? AssemblyTypes.Own(newest) : AssemblyTypes.Get(newest)) is not { } assembly)
+        {
+            return MadeOutsideCode.None;
+        }
+        Dictionary<string, bool> folders = new(PathNames.Comparer);
+        return assembly.MadeOutside(document => Path.GetDirectoryName(document) is { } folder
+            && (folders.TryGetValue(folder, out bool known) ? known : folders[folder] = ProjectFolders.Holds(project.Folder, document)));
+    }
+
     private void CollectReferences(ProjectInputs from, HashSet<string> seen)
     {
         foreach (string project in from.ProjectReferences)
@@ -328,10 +396,15 @@ public sealed class XamlProjectBuilder
         }
     }
 
-    /// <summary>The keys a theme's compiled XAML holds: its string constants that read as resource keys.</summary>
-    private static IReadOnlySet<string> ThemeKeys(IReadOnlyList<AssemblyTypes> assemblies)
+    /// <summary>The keys a theme's compiled XAML holds: its string constants that read as resource keys; and those of the
+    /// framework's theme files (<see cref="XamlDialect.ThemeFiles"/>).</summary>
+    private static IReadOnlySet<string> ThemeKeys(IReadOnlyList<AssemblyTypes> assemblies, IEnumerable<string> files)
     {
         HashSet<string> keys = new(StringComparer.Ordinal);
+        foreach (string file in files)
+        {
+            keys.UnionWith(ThemeFileKeys.Of(file));
+        }
         foreach (AssemblyTypes assembly in assemblies)
         {
             if (!assembly.Name.Contains(".Themes.", StringComparison.Ordinal))

@@ -50,6 +50,13 @@ jobs:
       - name: The Android workload
         run: dotnet workload install android
 
+      # The relay is Rust (src/Passenger.DebugRelay): rustup's standard parts for each device's target, and the relay's own
+      # tests on the runner.
+      - name: Rust for the relays
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-ios-macabi x86_64-apple-ios-macabi
+          cargo test --locked --offline --manifest-path src/Passenger.DebugRelay/Cargo.toml --target-dir artifacts/obj/Passenger.DebugRelay
+
       - name: Build the relays
         run: tools/debug-relay.sh android apple
 
@@ -122,6 +129,11 @@ jobs:
           name: debug-relay
           path: artifacts/debug-relay
 
+      # The recorder a recorded program loads (src/Passenger.Recorder, Rust), which the publish builds with cargo for the
+      # package's processor: the runner's rustup takes that target's standard library.
+      - name: Rust for the recorder
+        run: tools/recorder-rust.sh ${{ matrix.rid }}
+
       - name: Make and check the disk image
         run: tools/package-mac.sh ${{ matrix.rid }}
 
@@ -163,6 +175,11 @@ jobs:
           name: debug-relay
           path: artifacts/debug-relay
 
+      # The recorder a recorded program loads (src/Passenger.Recorder, Rust), which the publish builds with cargo for the
+      # package's processor: the runner's rustup takes that target's standard library.
+      - name: Rust for the recorder
+        run: tools/recorder-rust.sh win-x64
+
       - name: Build the installer
         run: tools/package-win.sh win-x64
 
@@ -182,6 +199,12 @@ jobs:
           foreach ($path in $exe, (Join-Path $root 'Update.exe'), (Join-Path $root 'current\roslyn'), (Join-Path $root 'current\roslyn-extension'), (Join-Path $root 'current\debugger'), $shortcut) {
             if (-not (Test-Path $path)) { throw "The install has no $path" }
           }
+          # The debugger's 32-bit host is a release file of its own, downloaded the first time a 32-bit program is debugged.
+          if (Test-Path (Join-Path $root 'current\debugger\x86')) { throw "The install carries the debugger's 32-bit host, which it should download" }
+          if (-not (Test-Path artifacts/package/Passenger-debugger-win-x86.zip)) { throw 'tools/package-win.sh made no Passenger-debugger-win-x86.zip' }
+          # DuckDB's engine too, downloaded the first time a DuckDB connection opens.
+          if (Test-Path (Join-Path $root 'current\duckdb.dll')) { throw "The install carries DuckDB's engine, which it should download" }
+          if (-not (Test-Path artifacts/package/Passenger-duckdb-win-x64.zip)) { throw 'tools/package-win.sh made no Passenger-duckdb-win-x64.zip' }
           $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PassengerIDE'
           if ($entry.DisplayName -ne 'Passenger') { throw "Settings > Apps lists the install as '$($entry.DisplayName)'" }
           # The runner's Visual Studio keeps these types' default, so Passenger is among the programs that open them.
@@ -192,6 +215,15 @@ jobs:
               throw "$extension does not list Passenger among the programs that open it"
             }
           }
+          # The passenger-ide command alone in bin\ beside current\, which an update renames, and found there by a new
+          # terminal, the Path naming no folder inside current\.
+          $bin = Join-Path $root 'bin'
+          $held = @(Get-ChildItem -Force $bin | ForEach-Object Name) -join ', '
+          if ($held -ne 'passenger-ide.exe') { throw "$bin holds '$held', not the passenger-ide command alone" }
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          $found = (Get-Command passenger-ide -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+          if ($found -ne (Join-Path $bin 'passenger-ide.exe')) { throw "A new terminal finds passenger-ide at '$found', not in $bin" }
+          if (($env:Path -split ';') -like "$root\current*") { throw "The Path names a folder inside $root\current, which an update renames" }
           "PASSENGER_EXECUTABLE=$exe" >> $env:GITHUB_ENV
 
       - name: Build the tests
@@ -199,6 +231,12 @@ jobs:
 
       - name: An agent debugs through the installed Passenger, whose helpers run on its own runtime
         run: dotnet test tests/Passenger.Tests --no-build --filter "FullyQualifiedName~McpDebuggingTests.An_agent_with_a_windowless_Passenger_finds_code_reads_its_warnings_and_debugs_it|FullyQualifiedName~McpDebuggingTests.Passengers_own_helpers_run_on_the_runtime_Passenger_runs_on" $(python -I tools/test-shards.py hang)
+
+      # With Velopack's own Update.exe, which the installer's vpk left in the package cache: an update of an install of the
+      # test's own, while a change notification holds the folder its hook put on the Path, as a program watching the Path's
+      # folders holds it.
+      - name: An update replaces current\ while a program watching the Path's folders holds the command's
+        run: dotnet test tests/Passenger.Tests --no-build --filter "FullyQualifiedName~PassengerCommandTests.On_Windows_Velopacks_Update_exe_replaces_current_while_a_program_watching_the_Paths_folders_holds_the_commands" $(python -I tools/test-shards.py hang)
 
       # Update.exe removes the folder a few seconds after it exits; the person's state and Velopack's own logs
       # (%LocalAppData%\velopack) stay.
@@ -225,6 +263,8 @@ jobs:
             $type = Get-Item "HKCU:\Software\Classes\$extension" -ErrorAction SilentlyContinue
             if ($type -and $type.GetValue('') -eq "Passenger$extension") { $left += "Passenger as what opens $extension" }
           }
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (($userPath -split ';') -like "$root*") { $left += "the user's Path naming a folder of $root ('$userPath')" }
           if ($left) { throw "The uninstall left $($left -join '; ')" }
           if (-not (Test-Path (Join-Path $env:LOCALAPPDATA 'Passenger\kept-by-uninstall.txt'))) { throw "The uninstall took the person's state" }
 
@@ -278,6 +318,11 @@ jobs:
           name: debug-relay
           path: artifacts/debug-relay
 
+      # The recorder a recorded program loads (src/Passenger.Recorder, Rust), which the publish builds with cargo for the
+      # package's processor: the runner's rustup takes that target's standard library.
+      - name: Rust for the recorder
+        run: tools/recorder-rust.sh linux-x64
+
       - name: Make and check the archive
         run: tools/package-linux.sh linux-x64
 
@@ -300,6 +345,9 @@ jobs:
             [ -e "$path" ] || { echo "::error::The install has no $path"; exit 1; }
           done
           [ "$(readlink -f "$HOME/.local/bin/passenger-ide")" = "$opt/passenger" ] || { echo "::error::~/.local/bin/passenger-ide does not lead to the install"; exit 1; }
+          # DuckDB's engine is a release file of its own, downloaded the first time a DuckDB connection opens.
+          [ ! -e "$opt/app/libduckdb.so" ] || { echo "::error::The install carries DuckDB's engine, which it should download"; exit 1; }
+          [ -f artifacts/package/Passenger-duckdb-linux-x64.tar.gz ] || { echo "::error::tools/package-linux.sh made no Passenger-duckdb-linux-x64.tar.gz"; exit 1; }
           entry=$HOME/.local/share/applications/io.github.zaneris.passenger.desktop
           desktop-file-validate "$entry"
           grep -qx "Exec=\"$opt/passenger\" %f" "$entry" || { echo "::error::The menu entry does not start the install's launcher"; cat "$entry"; exit 1; }

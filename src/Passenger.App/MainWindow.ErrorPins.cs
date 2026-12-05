@@ -1,3 +1,6 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
 using Passenger.App.Editors;
 using Passenger.App.Godot;
 using Passenger.App.Workspace;
@@ -9,74 +12,55 @@ namespace Passenger.App;
 
 /// <summary>The errors the last Godot game run raised, pinned to their lines (<see cref="GodotErrorPins"/>): each open file's
 /// gutter badges and line-end words, the pins following the text as it is edited, and a badge's press opening its
-/// occurrences (<see cref="GodotPinPopup"/>).</summary>
+/// occurrences in a card under its line (<see cref="GodotPinCard"/>), gone at Escape, as its pin goes, or as another file
+/// is shown.</summary>
 public partial class MainWindow
 {
-    private bool pinsWired;
+    /// <summary>The pin card open, while one is.</summary>
+    public GodotPinCard? PinCard { get; private set; }
 
-    /// <summary>The pin popup open, while one is.</summary>
-    public GodotPinPopup? PinPopup { get; private set; }
+    /// <summary>The layer the pin card was placed in, its editor's window's.</summary>
+    private Canvas? pinLayer;
 
     /// <summary>A session's pins in the open files, while it is the window's: each game it launches starts them anew.</summary>
     private void BindErrorPins(ProjectSession next)
     {
-        next.GameStarted += (_, game) =>
+        next.GameStarted += (_, game) => WhileBound(next, () => next.ErrorPins.Follow(game, Editors.TextOf, path => Editors.Find(path) is { HoldsText: true } open ? open.Text : null));
+        // The card of a pin that went (its line edited, a game started, cleared) goes with it.
+        next.ErrorPins.Changed += (_, _) => WhileBound(next, () =>
         {
-            if (session == next)
+            if (PinCard is { } card && !next.ErrorPins.All.Contains(card.Pin))
             {
-                next.ErrorPins.Follow(game, Editors.TextOf, path => Editors.Find(path) is { HoldsText: true } open ? open.Text : null);
+                ClosePins();
             }
-        };
-        next.ErrorPins.Changed += (_, path) =>
+        });
+        if (BindLineMarks(next, static of => of.ErrorPins, static (document, of) => document.ErrorPins = PinsOf(of, document.Path)))
         {
-            if (session == next)
-            {
-                foreach (OpenDocument document in Editors.Documents.Where(d => PathNames.Same(d.Path, path)))
-                {
-                    document.ErrorPins = PinsOf(next, path);
-                }
-            }
-        };
-        foreach (OpenDocument document in Editors.Documents)
-        {
-            next.ErrorPins.Attach(document.Path, document.Text);
-            document.ErrorPins = PinsOf(next, document.Path);
-        }
-        if (!pinsWired)
-        {
-            pinsWired = true;
-            WirePins();
+            WirePinPresses();
         }
     }
 
-    /// <summary>The open files' pins follow whichever session is the window's: wired once, in a method of its own, so the
-    /// handlers it leaves on the window's editors hold no session.</summary>
-    private void WirePins()
-    {
-        Editors.Opened += (_, document) =>
-        {
-            session.ErrorPins.Attach(document.Path, document.Text);
-            document.ErrorPins = PinsOf(session, document.Path);
-            document.Text.Changed += (_, change) => session.ErrorPins.Edited(document.Path, change);
-        };
-        Editors.Closed += (_, document) => session.ErrorPins.Detach(document.Path);
+    /// <summary>A badge's press in any of the window's gutters opens its pin: wired once, in a method of its own, so the
+    /// handlers it leaves hold no session.</summary>
+    private void WirePinPresses() =>
         Editors.ForEachGutter(gutter => gutter.Pins.Pressed = click => Editors.Active is { } active && ShowPins(gutter.Editor, active, click));
-    }
 
     private static IReadOnlyList<ErrorPin> PinsOf(ProjectSession of, string path) =>
         [.. of.ErrorPins.In(path).Select(p => new ErrorPin(p.Line, p.Count, p.Last.Said, p.Warnings, p))];
 
-    /// <summary>A line's pin opened under its badge: its occurrences, their stacks, and Clear.</summary>
+    /// <summary>A line's pin opened in a card under its line, placed as every card is: its occurrences, their stacks, and
+    /// Clear; its list of times given the keys.</summary>
     private bool ShowPins(CodeEditor editor, OpenDocument document, GutterClick click)
     {
         if (document.ErrorPins.FirstOrDefault(p => p.Line == click.Line) is not { Data: GodotPin pin })
         {
             return false;
         }
+        ClosePins();
         string? game = GodotOfFile(pin.Path) ?? session.Game?.Folder;
-        GodotPinPopup popup = new(pin, file => (game is null ? null : Passenger.Workspace.GodotResPaths.ScriptFileOf(game, file)) ?? file);
-        popup.Done += (_, _) => ClosePins();
-        popup.Cleared += (_, all) =>
+        GodotPinCard card = new(pin, file => game is null ? null : GodotError.OwnFile(game, file, f => Passenger.Workspace.GodotResPaths.ScriptFileOf(game, f) ?? f));
+        card.Done += (_, _) => ClosePins();
+        card.Cleared += (_, all) =>
         {
             ClosePins();
             if (all)
@@ -88,33 +72,54 @@ public partial class MainWindow
                 session.ErrorPins.Remove(pin);
             }
         };
-        popup.FrameChosen += (_, frame) =>
+        card.FrameChosen += (_, frame) =>
         {
             ClosePins();
-            if (File.Exists(frame.Path))
-            {
-                NavigateTo(PathNames.Canonical(frame.Path), new TextPosition(Math.Max(0, frame.Line - 1), 0));
-            }
+            IdeErrors.Observe(GoToFrameAsync(frame.Path, frame.Line));
         };
-        PinPopup = popup;
-        // Closed by the window's own Escape or a click outside it too.
-        popup.DetachedFromVisualTree += (_, _) =>
+        PinCard = card;
+        pinLayer = Editors.AssistLayer;
+        pinLayer.Children.Add(card);
+        int start = editor.Document.Snapshot.GetLineStart(click.Line);
+        assist.RoomUnder(card, start);
+        assist.PlaceAtLine(card, new Point(click.Position.X, editor.PointOf(start).Y), () => ClosePins());
+        // Once laid out, as a click on its first time would.
+        UiThread.Post(() =>
         {
-            if (PinPopup == popup)
+            if (PinCard == card)
             {
-                PinPopup = null;
+                ListKeys.Hold(card.Times, chooseFirst: true);
             }
-        };
-        popups.Show(popup, popups.PointIn(editor, new Avalonia.Point(click.Position.X, click.Position.Y + editor.LineHeight)));
+        }, DispatcherPriority.Loaded);
         return true;
     }
 
-    private void ClosePins()
+    /// <summary>Goes to the line of a frame the game named, its file asked of the disk off the window's thread and only where
+    /// its path may be (<see cref="FoundPaths"/>); a frame of no file here goes nowhere.</summary>
+    private async Task GoToFrameAsync(string named, int line)
     {
-        if (PinPopup is not null && popups.Open == PinPopup)
+        if (await FoundPaths.FileAsync(named) is { } path)
         {
-            popups.Close();
+            UiThread.Check();
+            NavigateTo(path, new TextPosition(Math.Max(0, line - 1), 0));
         }
-        PinPopup = null;
+    }
+
+    /// <summary>Takes the pin card away, the keys it had going back to the editor; whether there was one.</summary>
+    private bool ClosePins()
+    {
+        if (PinCard is not { } card)
+        {
+            return false;
+        }
+        bool hadKeys = card.IsKeyboardFocusWithin;
+        pinLayer?.Children.Remove(card);
+        PinCard = null;
+        pinLayer = null;
+        if (hadKeys)
+        {
+            Editors.CodeEditor.Focus();
+        }
+        return true;
     }
 }

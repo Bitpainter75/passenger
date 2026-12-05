@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
@@ -62,16 +63,16 @@ public sealed class TelemetryView : IDisposable
     /// <paramref name="request"/> when it gives them, else this view's own.</summary>
     public TelemetryView(string? showTrace = null, string? showLogs = null, Func<string, bool>? request = null)
     {
-        StructuredLogs = List(logItems, log => log.ToString(), "Structured logs");
-        TraceList = List(traceItems, trace => trace.ToString(), "Traces");
-        SpanList = List(spanItems, span => new string(' ', Math.Min(span.Depth, 32) * 2) + span.Span, "Trace span hierarchy");
+        StructuredLogs = List(logItems, log => Words.Verbatim(log.ToString()), TelemetryWords.StructuredLogs);
+        TraceList = List(traceItems, Said, TelemetryWords.Traces);
+        SpanList = List(spanItems, span => Said(span.Span), TelemetryWords.SpanHierarchy, span => span.Depth);
         StructuredLogs.SelectionChanged += (_, _) => ShowLog();
         TraceList.SelectionChanged += (_, _) => ShowTrace();
         SpanList.SelectionChanged += (_, _) => ShowSpan();
-        logTrace = PageTool(IconKeys.Locate, "Show the structured log's trace and span", showTrace, "telemetryShowTrace", ShowSelectedTrace, request);
-        spanLogs = PageTool(IconKeys.DocumentText, "Show a retained log of this trace and span", showLogs, "telemetryShowLogs", ShowRelatedLogs, request);
-        logTrace.IsEnabled = false;
-        spanLogs.IsEnabled = false;
+        logTrace = PageTool(IconKeys.Locate, TelemetryWords.ShowLogTrace, showTrace, "telemetryShowTrace", ShowSelectedTrace, request);
+        spanLogs = PageTool(IconKeys.DocumentText, TelemetryWords.ShowSpanLogs, showLogs, "telemetryShowLogs", ShowRelatedLogs, request);
+        ToolButtons.Grey(logTrace, Refusals.NoRowChosen, TelemetryWords.ShowLogTrace);
+        ToolButtons.Grey(spanLogs, Refusals.NoRowChosen, TelemetryWords.ShowSpanLogs);
         foreach (OutputView output in new[] { logDetails, spanDetails })
         {
             output.LinkClicked += (_, link) => LinkClicked?.Invoke(this, link);
@@ -142,8 +143,8 @@ public sealed class TelemetryView : IDisposable
             if (both is null)
             {
                 ToolTabs.Strip<TelemetryPage> strip = new() { Margin = new Thickness(Gaps.Normal, 0) };
-                strip.Add(TelemetryPage.Logs, "Structured logs", name: "telemetryLogs");
-                strip.Add(TelemetryPage.Traces, "Traces", name: "telemetryTraces");
+                strip.Add(TelemetryPage.Logs, TelemetryWords.StructuredLogs, name: "telemetryLogs");
+                strip.Add(TelemetryPage.Traces, TelemetryWords.Traces, name: "telemetryTraces");
                 strip.Choice = Shown;
                 ContentControl page = new() { Content = Shown == TelemetryPage.Logs ? LogsPage : TracesPage };
                 strip.Chosen += (_, chosen) => Choose(chosen);
@@ -215,16 +216,16 @@ public sealed class TelemetryView : IDisposable
         spanDetails.Clear();
         wantedTrace = null;
         wantedLogs = null;
-        logsStatus.Text = "Structured logs stream here while this page is shown.";
-        tracesStatus.Text = "Traces stream here while this page is shown.";
+        ShownWords.Set(logsStatus, TextBlock.TextProperty, TelemetryWords.LogsStreamHere);
+        ShownWords.Set(tracesStatus, TextBlock.TextProperty, TelemetryWords.TracesStreamHere);
     }
 
     /// <summary>Says why there is nothing to stream (no run collects telemetry), in place of the pages' words.</summary>
     public void Unavailable(string why)
     {
         Clear();
-        logsStatus.Text = why;
-        tracesStatus.Text = why;
+        ShownWords.Set(logsStatus, TextBlock.TextProperty, Words.Verbatim(why));
+        ShownWords.Set(tracesStatus, TextBlock.TextProperty, Words.Verbatim(why));
     }
 
     private void Stop()
@@ -237,7 +238,7 @@ public sealed class TelemetryView : IDisposable
     private async Task WatchAsync(TelemetrySource source, TelemetryPage page, string? resource, CancellationToken cancel)
     {
         TextBlock label = page == TelemetryPage.Traces ? tracesStatus : logsStatus;
-        label.Text = "Connecting to dashboard telemetry…";
+        ShownWords.Set(label, TextBlock.TextProperty, TelemetryWords.Connecting);
         try
         {
             if (page == TelemetryPage.Logs)
@@ -262,7 +263,7 @@ public sealed class TelemetryView : IDisposable
                     {
                         ShowTrace(again: true);
                     }
-                    tracesStatus.Text = $"Live · {Numbers.Said(traces.Count)} retained traces";
+                    ShownWords.Set(tracesStatus, TextBlock.TextProperty, TelemetryWords.LiveTraces(traces.Count));
                     if (wantedTrace is { } wanted && traces.FirstOrDefault(trace => trace.TraceId == wanted.TraceId) is { } listed)
                     {
                         wantedTrace = null;
@@ -274,7 +275,7 @@ public sealed class TelemetryView : IDisposable
             {
                 if (!disposed && !cancel.IsCancellationRequested)
                 {
-                    label.Text = "Telemetry ended. Refresh to reconnect.";
+                    ShownWords.Set(label, TextBlock.TextProperty, TelemetryWords.Ended);
                 }
             });
         }
@@ -282,12 +283,12 @@ public sealed class TelemetryView : IDisposable
         catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or TimeoutException or ArgumentException
             or NotSupportedException or System.Net.Http.HttpRequestException)
         {
-            string reason = source.Unread(error);
+            Words reason = source.Unread(error);
             UiThread.Post(() =>
             {
                 if (!disposed && !cancel.IsCancellationRequested)
                 {
-                    label.Text = $"{reason}. Refresh to reconnect.";
+                    ShownWords.Set(label, TextBlock.TextProperty, TelemetryWords.FailedReconnect(reason));
                 }
             });
         }
@@ -396,7 +397,7 @@ public sealed class TelemetryView : IDisposable
         {
             return;
         }
-        logsStatus.Text = $"Live · {Numbers.Said(logItems.Count)} retained structured logs";
+        ShownWords.Set(logsStatus, TextBlock.TextProperty, TelemetryWords.LiveLogs(logItems.Count));
         if (wantedLogs is { } wanted && Correlated(wanted.TraceId, wanted.SpanId) is { } found)
         {
             wantedLogs = null;
@@ -471,7 +472,7 @@ public sealed class TelemetryView : IDisposable
     private void ShowLog()
     {
         logDetails.Clear();
-        logTrace.IsEnabled = false;
+        ToolButtons.Grey(logTrace, Refusals.NoRowChosen, TelemetryWords.ShowLogTrace);
         if (SelectedLog is not { } log)
         {
             return;
@@ -479,7 +480,7 @@ public sealed class TelemetryView : IDisposable
         logDetails.Append(JsonSerializer.Serialize(log.Data, new JsonSerializerOptions { WriteIndented = true }) + "\n");
         AppendSource(logDetails, log.Data);
         AppendException(logDetails, log.Data);
-        logTrace.IsEnabled = !string.IsNullOrEmpty(log.TraceId);
+        ToolButtons.Grey(logTrace, string.IsNullOrEmpty(log.TraceId) ? TelemetryWords.LogHasNoTrace : null, TelemetryWords.ShowLogTrace);
     }
 
     /// <summary>The chosen trace's spans: anew as it is chosen, the first span chosen; or <paramref name="again"/>, as a
@@ -539,13 +540,13 @@ public sealed class TelemetryView : IDisposable
     private void ShowSpan()
     {
         spanDetails.Clear();
-        spanLogs.IsEnabled = false;
+        ToolButtons.Grey(spanLogs, Refusals.NoRowChosen, TelemetryWords.ShowSpanLogs);
         if (SelectedSpan is { } row)
         {
             spanDetails.Append(JsonSerializer.Serialize(row.Span.Data, new JsonSerializerOptions { WriteIndented = true }) + "\n");
             AppendSource(spanDetails, row.Span.Data);
             AppendException(spanDetails, row.Span.Data);
-            spanLogs.IsEnabled = true;
+            ToolButtons.Grey(spanLogs, null, TelemetryWords.ShowSpanLogs);
         }
     }
 
@@ -572,7 +573,7 @@ public sealed class TelemetryView : IDisposable
         JsonElement line = attributes.FirstOrDefault(item => item.Name is "code.line.number" or "code.lineno").Value;
         if (path is not null && int.TryParse(line.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? null : line.ToString(), out int number) && number > 0)
         {
-            output.Append($"\nSource: at telemetry in {path}:line {number}\n");
+            output.Append(string.Create(CultureInfo.InvariantCulture, $"\nSource: at telemetry in {path}:line {number}\n"));
         }
     }
 
@@ -580,7 +581,7 @@ public sealed class TelemetryView : IDisposable
 
     /// <summary>A page's toolbar button: the host's action of that id when it gives one (shown with its work, its tip naming
     /// the action's keys), else the view's own.</summary>
-    private static Button PageTool(string icon, string tip, string? action, string name, Action own, Func<string, bool>? request)
+    private static Button PageTool(string icon, Words tip, string? action, string name, Action own, Func<string, bool>? request)
     {
         if (action is null)
         {
@@ -608,7 +609,7 @@ public sealed class TelemetryView : IDisposable
         return ToolBars.Top(new DockPanel { Margin = new Thickness(Gaps.Normal, 0), Children = { right, said } });
     }
 
-    private static ListBox List<T>(ObservableCollection<RunItem<T>> items, Func<T, string> text, string name)
+    private static ListBox List<T>(ObservableCollection<RunItem<T>> items, Func<T, Words> text, Words name, Func<T, int>? depth = null)
         where T : class
     {
         ListBox list = new()
@@ -616,19 +617,34 @@ public sealed class TelemetryView : IDisposable
             Classes = { StyleClasses.Tree },
             ItemsSource = items,
         };
-        ReusedRows.Use(list, () => Row(text));
-        AutomationProperties.SetName(list, name);
+        ReusedRows.Use(list, () => Row(text, depth));
+        ShownWords.Set(list, AutomationProperties.NameProperty, name);
         return list;
     }
 
     /// <summary>A row for whichever record the list hands its container, its words shown anew in place as its item changes
-    /// (a trace's late spans).</summary>
-    private static Control Row<T>(Func<T, string> text)
+    /// (a trace's late spans), set in by its depth where the list has one (a span under its parent's).</summary>
+    private static Control Row<T>(Func<T, Words> text, Func<T, int>? depth)
         where T : class
     {
         TextBlock words = new() { VerticalAlignment = VerticalAlignment.Center };
-        return new ShrinkingRow { Height = ListRow.Height, Children = { words } }.Showing<RunItem<T>>(item => words.Text = text(item.Data));
+        return new ShrinkingRow { Height = ListRow.Height, Children = { words } }.Showing<RunItem<T>>(item =>
+        {
+            words.Margin = ListRow.Indent(depth?.Invoke(item.Data) ?? 0);
+            ShownWords.Set(words, TextBlock.TextProperty, text(item.Data));
+        });
     }
+
+    /// <summary>A trace's row: its title, how long it took, and whether a span of it failed.</summary>
+    private static Words Said(AspireTrace trace) =>
+        TelemetryWords.TraceRow(Words.Verbatim(AspireJson.String(trace.Data, "title") ?? trace.TraceId), Took(trace.Data), AspireJson.Boolean(trace.Data, "hasError") ? "true" : "false");
+
+    /// <summary>A span's row: its service, its name, how long it took and its status as the program sent them.</summary>
+    private static Words Said(AspireSpan span) => TelemetryWords.SpanRow(Words.Verbatim(span.Source ?? string.Empty), Words.Verbatim(span.Name ?? string.Empty),
+        Took(span.Data), Words.Verbatim(AspireJson.String(span.Data, "status") ?? string.Empty));
+
+    /// <summary>How long a trace or span took, as its record's durationMs says.</summary>
+    private static Words Took(JsonElement data) => AspireJson.DurationMs(data) is { } milliseconds ? TelemetryWords.TookMilliseconds(milliseconds) : TelemetryWords.TookUnknown;
 
     /// <summary>Each record with its key, a key that recurs numbered after its first, as <see cref="RunRows.Put"/> takes them.</summary>
     private static IReadOnlyList<(string Key, T Data)> Keyed<T>(IEnumerable<T> records, Func<T, string> key)
@@ -640,7 +656,7 @@ public sealed class TelemetryView : IDisposable
             string named = key(record);
             int count = seen.GetValueOrDefault(named);
             seen[named] = count + 1;
-            keyed.Add((count == 0 ? named : $"{named}#{count}", record));
+            keyed.Add((count == 0 ? named : string.Create(CultureInfo.InvariantCulture, $"{named}#{count}"), record));
         }
         return keyed;
     }

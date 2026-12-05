@@ -1,0 +1,512 @@
+#!/usr/bin/env python3
+"""Keeps every translation of Passenger's words in step with its English, and holds a release to them. Each neutral .resx
+under src/ (and the unit tests' own) is the English; each xlf/Name.<culture>.xlf beside it, XLIFF 1.2 as Arcade's
+XliffTasks writes it, one language's translation, written again from its English (stood); each language's unfinished
+units are counted, and the desktop's words (DesktopWords.resx) written into tools/linux and tools/mac. Passenger carries
+each language of a translation file under src/, as its build does (WordsResources' CarriedLanguages).
+
+    just words              # every file brought in step, a .resx under src/ begun in each language carried
+    just words --add de     # and a file begun for a new language beside every .resx under src/
+    just words --check      # nothing written: fails naming each unfinished word, file missing or out of step, and review an agent marked
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import xml.etree.ElementTree as ElementTree
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SOURCE = os.path.join(ROOT, "src")
+FOLDERS = [SOURCE, os.path.join(ROOT, "tests", "Passenger.UnitTests")]
+XLIFF = "urn:oasis:names:tc:xliff:document:1.2"
+X = "{" + XLIFF + "}"
+REVIEW = "needs-review-translation"
+# Why a unit is unfinished, as stood says it, and why one marked a person's review is refused (check).
+UNTRANSLATED = "untranslated"
+OLDER = "older than its English"
+MADE_BY_AGENT = "marked a person's review by a commit an agent made: an agent's translation is a machine's (leveraged-mt)"
+# A translation made by machine, which a person has not read yet; one with no qualifier is a person's, unless a commit an
+# agent made wrote it (AGENT).
+MACHINE = "leveraged-mt"
+# A commit an agent made: its author a bot, or a trailer of its message naming an agent (Claude's, Copilot's, Codex's).
+AGENT = re.compile(r"^(?:co-authored-by:.*(?:claude|anthropic\.com|copilot|codex|openai\.com|\[bot\])|claude-session:)", re.I | re.M)
+# How a unit marked a person's came to be so, as its target's lines' commits tell (marked_by), or that no history tells it (no repository or git).
+BY_AGENT, BY_PERSON, UNTOLD, NO_HISTORY = "agent", "person", None, "no history"
+# The words the desktop shows of Passenger outside its window, and the files each system reads them from: the desktop
+# entry's keys and the shared MIME info's comments by file type (Linux), and each language's InfoPlist.strings, keyed by
+# the bundle's document kinds in English (macOS, package-mac.sh's Info.plist naming each kind so).
+DESKTOP = os.path.join(SOURCE, "Passenger.App", "DesktopWords.resx")
+ENTRY = os.path.join(ROOT, "tools", "linux", "io.github.zaneris.passenger.desktop")
+TYPES = os.path.join(ROOT, "tools", "linux", "io.github.zaneris.passenger.xml")
+BUNDLE = os.path.join(ROOT, "tools", "mac")
+ENTRY_KEYS = {"GenericName": "GenericName", "Comment": "Comment"}
+TYPE_KEYS = {"application/x-ms-sln": "SolutionType", "application/x-ms-slnx": "XmlSolutionType",
+             "application/x-ms-slnf": "SolutionFilterType", "application/x-ms-csproj": "ProjectType"}
+KIND_KEYS = ("SolutionKind", "ProjectKind", "FolderKind")
+# The descriptions of the themes Passenger carries (Theme/BuiltIn, its index naming each file), each by its name with no
+# spaces (High Contrast's HighContrast), and each theme file's descriptions member written from their translations.
+THEME_WORDS = os.path.join(SOURCE, "Passenger.App", "Theme", "ThemeDescriptions.resx")
+THEMES = os.path.join(SOURCE, "Passenger.App", "Theme", "BuiltIn")
+# A language Passenger carries by its script, as Linux's locales name the regions writing it: zh-Hans is Simplified
+# Chinese, which zh_TW never reads, as .NET's fallback never crosses a script.
+LOCALES = {"zh-Hans": ["zh_CN", "zh_SG"], "zh-Hant": ["zh_TW", "zh_HK"]}
+
+
+def walked(folder):
+    for path, folders, names in os.walk(folder):
+        folders[:] = [name for name in folders if name not in ("bin", "obj", "node_modules")]
+        for name in sorted(names):
+            yield os.path.join(path, name)
+
+
+def neutral_files():
+    for folder in FOLDERS:
+        for path in walked(folder):
+            name = os.path.basename(path)
+            if name.endswith(".resx") and name.count(".") == 1:
+                yield path
+
+
+def passengers(resx):
+    """Whether a .resx is Passenger's own words, which its build carries: under src/, where the unit tests' are not."""
+    return resx.startswith(SOURCE + os.sep)
+
+
+def carried():
+    """The languages Passenger carries: each of a translation file under src/, as the build's CarriedLanguages names them."""
+    return {os.path.basename(path).split(".")[-2] for path in walked(SOURCE)
+            if path.endswith(".xlf") and os.path.basename(os.path.dirname(path)) == "xlf" and os.path.basename(path).count(".") >= 2}
+
+
+def translations(folder, stem):
+    """The languages a .resx's xlf folder holds a translation of it in."""
+    names = os.listdir(folder) if os.path.isdir(folder) else []
+    return {name[len(stem) + 1:-len(".xlf")] for name in names if name.startswith(stem + ".") and name.endswith(".xlf")}
+
+
+def read_resx(path):
+    """The English's keys in order, each with its value and comment."""
+    entries = []
+    for data in ElementTree.parse(path).getroot().iter("data"):
+        if data.get("type") is None and data.get("mimetype") is None:
+            entries.append((data.get("name"), data.findtext("value") or "", data.findtext("comment") or ""))
+    return entries
+
+
+def read_xliff(path):
+    """A translation's units by key: its source, target, the target's state and qualifier."""
+    units = {}
+    for unit in ElementTree.parse(path).getroot().iter(X + "trans-unit"):
+        target = unit.find(X + "target")
+        units[unit.get("id")] = (unit.findtext(X + "source") or "", None if target is None else (target.text or ""),
+                                 None if target is None else target.get("state"), None if target is None else target.get("state-qualifier"))
+    return units
+
+
+def stood(english, unit):
+    """A key's translation (its unit, None for a key gained) in step with its English: (target, state, qualifier) as
+    written, and why it is unfinished, None where it is not. With no words of its own it is untranslated, written "new"
+    as its English; made from an English since changed, or not yet reviewed, it is older, written for review (shown
+    until reviewed, while its arguments match)."""
+    source, target, state, qualifier = unit or (english, None, None, None)
+    if target is None or state == "new" or not target.strip():
+        return (english, "new", None), UNTRANSLATED
+    if source != english or state == REVIEW:
+        return (target, REVIEW, qualifier), OLDER
+    return (target, state, qualifier), None
+
+
+def escaped(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def written(culture, original, entries, units):
+    """The XLIFF file's text for the English's entries, each unit as stood writes it, a key lost gone and each note the
+    English's comment; and each entry's key, English, translation, why it is unfinished and whether a machine made it."""
+    lines = [
+        '<?xml version="1.0" encoding="utf-8"?>',
+        f'<xliff xmlns="{XLIFF}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.2" '
+        f'xsi:schemaLocation="{XLIFF} xliff-core-1.2-transitional.xsd">',
+        f'  <file datatype="xml" source-language="en" target-language="{culture}" original="{original}">',
+        "    <body>",
+    ]
+    stands = []
+    for key, english, comment in entries:
+        (target, state, qualifier), why = stood(english, units.get(key))
+        stands.append((key, english, target, why, qualifier == MACHINE))
+        qualified = f' state-qualifier="{qualifier}"' if qualifier else ""
+        lines += [
+            f'      <trans-unit id="{key}">',
+            f"        <source>{escaped(english)}</source>",
+            f'        <target state="{state}"{qualified}>{escaped(target)}</target>',
+            f"        <note>{escaped(comment)}</note>" if comment else "        <note />",
+            "      </trans-unit>",
+        ]
+    lines += ["    </body>", "  </file>", "</xliff>"]
+    return "\n".join(lines) + "\n", stands
+
+
+def target_lines(text):
+    """Each unit's target in an XLIFF file's text, by key: the numbers of its first and last lines (from 1)."""
+    spans, key, first = {}, None, None
+    for number, line in enumerate(text.split("\n"), 1):
+        opened = re.search(r'<trans-unit id="([^"]+)"', line)
+        if opened:
+            key, first = opened.group(1), None
+        if key is not None and first is None and "<target" in line:
+            first = number
+        if key is not None and first is not None and ("</target>" in line or re.search(r"<target[^>]*/>", line)):
+            spans[key], key = (first, number), None
+    return spans
+
+
+def blamed(path):
+    """The commit that last wrote each line of a file (by its number, from 1) as git blame tells it: None for a line not
+    committed yet or at a shallow history's edge (a root commit is one only there); None for the whole file where git
+    cannot tell (no repository, no git)."""
+    folder = os.path.dirname(path)
+    try:
+        shallow = subprocess.run(["git", "-C", folder, "rev-parse", "--is-shallow-repository"], capture_output=True, text=True)
+        run = subprocess.run(["git", "-C", folder, "blame", "--porcelain", *([] if shallow.stdout.strip() == "true" else ["--root"]),
+                              "--", os.path.basename(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    if run.returncode != 0:
+        return None
+    lines, edge, commit = {}, set(), None
+    for line in run.stdout.split("\n"):
+        header = re.match(r"([0-9a-f]{40}) \d+ (\d+)", line)
+        if header:
+            commit = header.group(1)
+            lines[int(header.group(2))] = commit
+        elif line == "boundary":
+            edge.add(commit)
+    return {number: None if set(commit) == {"0"} or commit in edge else commit for number, commit in lines.items()}
+
+
+def agents(commits):
+    """Those of the commits an agent made (AGENT), as git tells each's author and message."""
+    if not commits:
+        return set()
+    run = subprocess.run(["git", "-C", ROOT, "show", "-s", "--format=%H%x00%an%x00%B%x1e", *sorted(commits)],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace")
+    found = set()
+    for record in run.stdout.split("\x1e"):
+        parts = record.strip("\n").split("\x00")
+        if len(parts) == 3 and (parts[1].endswith("[bot]") or AGENT.search(parts[2])):
+            found.add(parts[0])
+    return found
+
+
+def marked_by(path, keys):
+    """How each of the keys' units in an XLIFF file came to be marked a person's review (translated, no qualifier):
+    BY_AGENT where a commit an agent made wrote a line of its target, BY_PERSON where commits no agent made wrote them all,
+    UNTOLD where history cannot tell yet (a line not committed, a shallow history's edge), NO_HISTORY where there is none
+    (no repository, no git)."""
+    lines = blamed(path) if keys else None
+    if lines is None:
+        return {key: NO_HISTORY for key in keys}
+    spans = target_lines(open(path, encoding="utf-8").read())
+    commits = {key: [lines.get(number) for number in range(spans[key][0], spans[key][1] + 1)] if key in spans else [None]
+               for key in keys}
+    made = agents({commit for written in commits.values() for commit in written if commit})
+    return {key: BY_AGENT if any(commit in made for commit in written) else UNTOLD if None in written else BY_PERSON
+            for key, written in commits.items()}
+
+
+def persons_marks(path, units):
+    """The keys of an XLIFF file's units (as read_xliff reads them) marked a person's review: translated, no qualifier."""
+    return [key for key, (_, target, state, qualifier) in units.items()
+            if state == "translated" and not qualifier and target and target.strip()]
+
+
+def counted(count, thing):
+    return f"{count} {thing}" + ("" if count == 1 else "s")
+
+
+def shown(path):
+    return os.path.relpath(path, ROOT).replace(os.sep, "/")
+
+
+
+def desktop_words():
+    """The desktop's words in each language, as translated reads them; None where there is no such .resx."""
+    return translated(DESKTOP)
+
+
+def locales(culture):
+    """The locales a desktop entry and shared MIME info name a language by: a language as itself, a region's with an
+    underscore (pt_BR), a script's as the regions writing it (LOCALES)."""
+    if culture in LOCALES:
+        return LOCALES[culture]
+    parts = culture.split("-")
+    if len(parts) == 1:
+        return [culture]
+    if len(parts) == 2 and re.fullmatch(r"[A-Z]{2}|[0-9]{3}", parts[1]):
+        return [f"{parts[0]}_{parts[1]}"]
+    sys.exit(f"words: no Linux locale is known for {culture}: name the regions that write it in LOCALES (tools/words.py)")
+
+
+def entry_value(text):
+    """A desktop entry's value as its specification escapes one: a backslash, a line break, a tab, a leading space."""
+    text = text.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
+    return "\\s" + text[1:] if text.startswith(" ") else text
+
+
+def entry_text(text, shown):
+    """The desktop entry with each of ENTRY_KEYS in English and in each language that translates it, below it."""
+    lines = []
+    for line in text.split("\n"):
+        key = line.split("=", 1)[0]
+        if re.fullmatch(r"(?:" + "|".join(ENTRY_KEYS) + r")\[[^\]]*\]", key):
+            continue
+        if key not in ENTRY_KEYS or "=" not in line:
+            lines.append(line)
+            continue
+        name = ENTRY_KEYS[key]
+        lines.append(f"{key}={entry_value(shown['en'][name])}")
+        for culture, words in shown.items():
+            if culture != "en" and name in words:
+                lines += [f"{key}[{locale}]={entry_value(words[name])}" for locale in locales(culture)]
+    return "\n".join(lines)
+
+
+def types_text(text, shown):
+    """The shared MIME info with each type of TYPE_KEYS commented on in English and in each language that translates it."""
+    lines = []
+    within = None
+    for line in text.split("\n"):
+        opened = re.match(r'(\s*)<mime-type type="([^"]+)">', line)
+        if opened and opened.group(2) in TYPE_KEYS:
+            within = TYPE_KEYS[opened.group(2)]
+            lines.append(line)
+            indent = opened.group(1) + "    "
+            lines.append(f"{indent}<comment>{escaped(shown['en'][within])}</comment>")
+            for culture, words in shown.items():
+                if culture != "en" and within in words:
+                    lines += [f'{indent}<comment xml:lang="{locale}">{escaped(words[within])}</comment>' for locale in locales(culture)]
+            continue
+        if "</mime-type>" in line:
+            within = None
+        if within is not None and re.match(r"\s*<comment[ >]", line):
+            continue
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def strings_value(text):
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+
+def bundle_files(shown):
+    """Each language's InfoPlist.strings (English's and each carried language's, by its tag), naming the bundle's document
+    kinds, keyed by their English, as Launch Services looks each up: the folders that declare the bundle's languages."""
+    files = {}
+    for culture, words in shown.items():
+        lines = [f"/* The bundle's document kinds in {culture}: written by just words (tools/words.py) from "
+                 "src/Passenger.App/DesktopWords.resx. */"]
+        lines += [f"{strings_value(shown['en'][key])} = {strings_value(words[key])};" for key in KIND_KEYS if key in words]
+        files[os.path.join(BUNDLE, f"{culture}.lproj", "InfoPlist.strings")] = "\n".join(lines) + "\n"
+    return files
+
+
+def translated(resx):
+    """A .resx's words in each language, by key: English ("en") from the .resx, then each language Passenger carries in its
+    order, holding the units its translation shows (every one not new); None where there is no such .resx."""
+    if not os.path.exists(resx):
+        return None
+    shown = {"en": {key: english for key, english, _ in read_resx(resx)}}
+    folder, name = os.path.split(resx)
+    for culture in sorted(carried()):
+        path = os.path.join(folder, "xlf", f"{name[:-len('.resx')]}.{culture}.xlf")
+        units = read_xliff(path) if os.path.exists(path) else {}
+        shown[culture] = {key: target for key, (_, target, state, _) in units.items()
+                          if key in shown["en"] and target and target.strip() and state != "new"}
+    return shown
+
+
+def theme_files():
+    """Each theme file Passenger carries with the text just words writes it with: its descriptions member holding its
+    description in each language translating it, by its tag; and why each is refused, its description not its English
+    in ThemeDescriptions.resx, or no key there describing it."""
+    said = translated(THEME_WORDS)
+    index = os.path.join(THEMES, "passenger-themes.json")
+    if said is None or not os.path.exists(index):
+        return {}, []
+    files, refused = {}, []
+    for listed in json.load(open(index, encoding="utf-8"))["themes"]:
+        path = os.path.join(THEMES, listed)
+        text = open(path, encoding="utf-8").read()
+        theme = json.loads(text)
+        key = re.sub(r"\W", "", theme["name"])
+        if key not in said["en"]:
+            refused.append(f"{shown(path)}: {shown(THEME_WORDS)} has no {key} describing {theme['name']}")
+            continue
+        if theme.get("description") != said["en"][key]:
+            refused.append(f"{shown(path)}: its description is not {shown(THEME_WORDS)}'s {key}, its English")
+        text = re.sub(r'\n  "descriptions": \{\n(?:    .*\n)*?  \},', "", text)
+        given = [f"    {json.dumps(culture)}: {json.dumps(words[key], ensure_ascii=False)}"
+                 for culture, words in said.items() if culture != "en" and key in words]
+        if given:
+            text = re.sub(r'(\n  "description": .*,)', lambda m: m.group(1) + '\n  "descriptions": {\n' + ",\n".join(given) + "\n  },", text, count=1)
+        files[path] = text
+    return files, refused
+
+
+def desktop_files():
+    """Each file of the desktop's words with the text just words writes it with; empty where there is no such .resx."""
+    shown = desktop_words()
+    if shown is None:
+        return {}
+    files = bundle_files(shown)
+    for path, make in ((ENTRY, entry_text), (TYPES, types_text)):
+        if os.path.exists(path):
+            files[path] = make(open(path, encoding="utf-8").read(), shown)
+    files.update(theme_files()[0])
+    return files
+
+
+def desktop_stale():
+    """Each file of the desktop's words that is not as just words writes it, or is no language's: one carried no more."""
+    files = desktop_files()
+    stale = [path for path, text in files.items()
+             if not os.path.exists(path) or open(path, encoding="utf-8").read() != text]
+    if files and os.path.isdir(BUNDLE):
+        stale += [os.path.join(BUNDLE, name) for name in sorted(os.listdir(BUNDLE))
+                  if name.endswith(".lproj") and os.path.join(BUNDLE, name, "InfoPlist.strings") not in files]
+    return stale
+
+
+def write_desktop():
+    """Each file of the desktop's words as desktop_files makes it, and a language's bundle folder taken out once it is
+    carried no more."""
+    files = desktop_files()
+    for path, text in files.items():
+        before = open(path, encoding="utf-8").read() if os.path.exists(path) else None
+        if text != before:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="\n") as out:
+                out.write(text)
+            print(f"wrote {shown(path)}")
+    for folder in desktop_stale():
+        if folder.endswith(".lproj"):
+            for name in os.listdir(folder):
+                os.remove(os.path.join(folder, name))
+            os.rmdir(folder)
+            print(f"removed {shown(folder)}, a language Passenger carries no more")
+
+
+def check():
+    """Fails naming each language's file a .resx of Passenger's words lacks, each unit unfinished in one, and each marked a
+    person's review by a commit an agent made, writing nothing; tells first, never failing for them, the units translated
+    as their English, as a name may be, and those marked a person's that history cannot tell of yet."""
+    languages = sorted(carried())
+    refused, same, untold = [], {}, []
+    missing = marked = unhistoried = 0
+    for resx in filter(passengers, neutral_files()):
+        folder, name = os.path.split(resx)
+        stem = name[:-len(".resx")]
+        entries = read_resx(resx)
+        for culture in languages:
+            path = os.path.join(folder, "xlf", f"{stem}.{culture}.xlf")
+            if not os.path.exists(path):
+                missing += 1
+                refused.append((culture, f"{shown(path)} is missing, so {name} is {UNTRANSLATED}"))
+                continue
+            units = read_xliff(path)
+            _, stands = written(culture, f"../{name}", entries, units)
+            for key, english, target, why, _ in stands:
+                if why:
+                    refused.append((culture, f"{shown(path)}: {key} is {why}"))
+                elif target == english:
+                    same.setdefault((shown(resx), key, english), []).append(culture)
+            for key, by in marked_by(path, persons_marks(path, units)).items():
+                if by == BY_AGENT:
+                    marked += 1
+                    refused.append((culture, f"{shown(path)}: {key} is {MADE_BY_AGENT}"))
+                elif by == UNTOLD:
+                    untold.append(f"{shown(path)}: {key}")
+                elif by == NO_HISTORY:
+                    unhistoried += 1
+    print(f"words: {counted(len(same), 'unit')} read as the English in some language, as a name may (never refused):")
+    for (resx, key, english), cultures in sorted(same.items()):
+        print(f"  {resx}: {key} in {', '.join(cultures)}: {english}".replace("\n", "\\n"))
+    if unhistoried:
+        print(f"words: no git history here tells whose review a unit marked a person's is, so {counted(unhistoried, 'unit')} "
+              "marked so are not judged (a release's check runs over the repository's whole history)")
+    if untold:
+        print(f"words: {counted(len(untold), 'unit')} marked a person's review that no commit tells of yet (not committed, or "
+              "past a shallow history's edge), judged once committed:")
+        for line in untold:
+            print(f"  {line}")
+    stale = desktop_stale()
+    if stale:
+        print(f"words: {counted(len(stale), 'file')} of the desktop's and the carried themes' words not as just words writes "
+              f"them from {shown(DESKTOP)} and {shown(THEME_WORDS)} (run just words):")
+        for path in stale:
+            print(f"  {shown(path)}")
+    themes_refused = theme_files()[1]
+    if themes_refused:
+        print(f"words: {counted(len(themes_refused), 'theme')} Passenger carries not described in {shown(THEME_WORDS)} as its file "
+              "describes it, in English:")
+        for line in themes_refused:
+            print(f"  {line}")
+    if refused:
+        print(f"words: {counted(len(refused) - missing - marked, 'unit')} unfinished, {counted(marked, 'unit')} marked a person's "
+              f"review by an agent and {counted(missing, 'file')} missing in the languages Passenger carries ({', '.join(languages)}), "
+              "which a release refuses until each is translated and each machine's translation marked so (just words begins a "
+              "missing file):")
+        for culture, line in sorted(refused, key=lambda refusal: refusal[0]):
+            print(f"  {culture}: {line}")
+        return 1
+    if stale or themes_refused:
+        return 1
+    print(f"words: every word of Passenger's is translated in each language it carries ({', '.join(languages)})")
+    return 0
+
+
+def main():
+    arguments = sys.argv[1:]
+    if arguments == ["--check"]:
+        sys.exit(check())
+    if arguments and (len(arguments) != 2 or arguments[0] != "--add"):
+        sys.exit("just words [--add LANGUAGE | --check]")
+    added = arguments[1:]
+    if added and not re.fullmatch(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})*", added[0]):
+        sys.exit(f"{added[0]} is no language tag")
+    totals = {}
+    languages = carried().union(added)
+    for resx in neutral_files():
+        folder, name = os.path.split(resx)
+        stem = name[:-len(".resx")]
+        xlf = os.path.join(folder, "xlf")
+        cultures = sorted(translations(xlf, stem) | (languages if passengers(resx) else set()))
+        entries = read_resx(resx)
+        for culture in cultures:
+            path = os.path.join(xlf, f"{stem}.{culture}.xlf")
+            units = read_xliff(path) if os.path.exists(path) else {}
+            text, stands = written(culture, f"../{name}", entries, units)
+            os.makedirs(xlf, exist_ok=True)
+            before = open(path, encoding="utf-8").read() if os.path.exists(path) else None
+            if text != before:
+                with open(path, "w", encoding="utf-8", newline="\n") as out:
+                    out.write(text)
+                print(f"wrote {shown(path)}")
+            if passengers(resx):
+                total = totals.setdefault(culture, {None: 0, UNTRANSLATED: 0, OLDER: 0, MACHINE: 0, BY_AGENT: 0})
+                by_agent = {key for key, by in marked_by(path, persons_marks(path, read_xliff(path))).items() if by == BY_AGENT}
+                for key, _, _, why, machine in stands:
+                    total[why] += 1
+                    total[MACHINE] += why is None and (machine or key in by_agent)
+                total[BY_AGENT] += len(by_agent)
+    write_desktop()
+    for culture, total in sorted(totals.items()):
+        units = total[None] + total[UNTRANSLATED] + total[OLDER]
+        agent = f" ({total[BY_AGENT]} marked a person's by an agent's commit, which just words --check refuses)" if total[BY_AGENT] else ""
+        print(f"{culture}: {total[None]} of {units} translated ({total[None] - total[MACHINE]} reviewed by a person, "
+              f"{total[MACHINE]} by machine alone{agent}), {total[UNTRANSLATED]} untranslated, {total[OLDER]} older than their English")
+
+
+if __name__ == "__main__":
+    main()

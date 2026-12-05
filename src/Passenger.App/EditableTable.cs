@@ -1,22 +1,26 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
+using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App;
 
 /// <summary>A table whose rows are edited in place (a request's headers, a run's services, a configuration's projects),
 /// one look in every dialog: framed on the list's ground, its column titles over its rows, each row ruled under it
 /// (<see cref="Ruled"/>), and where it has no rows a muted line saying why in their place (<see cref="SayInstead"/>).
-/// <see cref="Changed"/> is raised for each edit a person makes, never for rows the code sets (<see cref="Setting"/>).</summary>
+/// <see cref="Changed"/> is raised for each edit a person makes, never for rows the code sets (<see cref="Setting"/>), a
+/// row's text box heard through <see cref="TypedText.Hear"/>, and a row taken out by its × (<see cref="Remover"/>).</summary>
 public abstract class EditableTable : Border
 {
     private readonly ColumnTitles titles;
-    private readonly TextBlock said = new() { Classes = { StyleClasses.Muted }, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(Gaps.Normal, Gaps.Small), IsVisible = false };
+    private readonly TextBlock said = new WrappingWords { Classes = { StyleClasses.Muted }, Margin = new Thickness(Gaps.Normal, Gaps.Small), IsVisible = false };
 
     /// <param name="columns">The rows' column widths, as their grid has them.</param>
     /// <param name="titled">The columns' titles in order, empty for none.</param>
     /// <param name="scrolls">Whether its rows scroll inside it, for a table given a height of its own.</param>
-    protected EditableTable(string columns, IReadOnlyList<string> titled, bool scrolls = false)
+    protected EditableTable(string columns, IReadOnlyList<Words> titled, bool scrolls = false)
     {
         Classes.Add(StyleClasses.Framed);
         ClipToBounds = true;
@@ -41,9 +45,9 @@ public abstract class EditableTable : Border
     protected bool IsSetting { get; private set; }
 
     /// <summary>Says why there are no rows, in their place; null says nothing.</summary>
-    protected void SayInstead(string? why)
+    protected void SayInstead(Words? why)
     {
-        said.Text = why;
+        ShownWords.Set(said, TextBlock.TextProperty, why);
         said.IsVisible = why is not null;
     }
 
@@ -73,4 +77,14 @@ public abstract class EditableTable : Border
 
     /// <summary>A row of the cells given, in the titles' columns, ruled under it.</summary>
     protected Border Ruled(params Control[] cells) => titles.Ruled(cells);
+
+    /// <summary>A row's × that takes it out, as every table edited in place has one: a glyph's button, its tip and name
+    /// saying what it does, which the keys reach as they reach the row's fields.</summary>
+    protected static Button Remover(Words tip)
+    {
+        Button remove = ToolButtons.Glyph(IconKeys.Close, tip);
+        remove.Focusable = true;
+        remove.VerticalAlignment = VerticalAlignment.Center;
+        return remove;
+    }
 }

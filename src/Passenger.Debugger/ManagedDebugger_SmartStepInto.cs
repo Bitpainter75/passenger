@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Text.RegularExpressions;
@@ -66,7 +67,7 @@ public partial class ManagedDebugger
         }
         int token = frame.Function.Token;
         (int ip, CorDebugMappingResult mapping) = frame.IP;
-        int? version = ModuleMetadataReader.VersionOf(frame);
+        int? version = module.MetadataReader.VersionOf(frame);
         IReadOnlyList<ModuleMetadataReader.Point> points = module.MetadataReader.VisibleSequencePoints(token, version);
         int at = -1;
         for (int i = 0; i < points.Count && points[i].Offset <= ip; i++)
@@ -84,15 +85,15 @@ public partial class ManagedDebugger
             last++;
         }
         int start = points[at].Offset;
-        int end = last + 1 < points.Count ? points[last + 1].Offset : frame.Function.ILCode.Size;
+        int end = last + 1 < points.Count ? points[last + 1].Offset : module.MetadataReader.MethodIL(token, version)?.Length ?? frame.Function.ILCode.Size;
         // A call before the stop has run already (the one a step out returned from, mid-statement): left out.
         List<ModuleMetadataReader.CallSite> calls = [.. module.MetadataReader.CallSites(token, start, end, version)
             .Where(call => call.Offset > ip || (call.Offset == ip && mapping.HasFlag(CorDebugMappingResult.MAPPING_EXACT)))];
 
-        _logger?.Invoke($"Step-in calls of IL_{start:X4}..IL_{end:X4}, lines {points[at].StartLine}-{points[last].EndLine}: {calls.Count}");
+        _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Step-in calls of IL_{start:X4}..IL_{end:X4}, lines {points[at].StartLine}-{points[last].EndLine}: {calls.Count}"));
         string? path = ModuleMetadataReader.DocumentOf(points[at]);
-        SyntaxTree? source = path is not null && FoundPaths.Askable(path) && File.Exists(path)
-            ? CodeBrackets.Parse(SourceText.From(File.ReadAllText(path)), CodeBrackets.Defining(preprocessorSymbols ?? [], languageVersion).WithDocumentationMode(DocumentationMode.None))
+        SyntaxTree? source = path is not null && FoundPaths.File(path) is { } file
+            ? CodeBrackets.Parse(SourceText.From(File.ReadAllText(file)), CodeBrackets.Defining(preprocessorSymbols ?? [], languageVersion).WithDocumentationMode(DocumentationMode.None))
             : null;
         List<(StepInPlan Plan, string Label, LinePositionSpan? Place)> found = source is null || CodeBrackets.DeepAt(source) is not null
             ? FromCalls(module, calls, threadId, range, start, end)
@@ -288,20 +289,14 @@ public partial class ManagedDebugger
         {
             return $"new {CSharpTypeNames.WithoutTypeArguments(called.DeclaringType)}({parameters})";
         }
-        string name = called.Name;
-        int local = name.IndexOf(">g__", StringComparison.Ordinal);
-        if (local >= 0 && name.IndexOf('|', local) is int bar and > 0)
-        {
-            name = name[(local + 4)..bar];
-        }
-        return $"{name}({parameters})";
+        return $"{FrameNames.WrittenName(called.Name, called.WrittenIn)}({parameters})";
     }
 
     /// <summary>A lambda's source on one line, cut short when long.</summary>
     private static string Shortened(string source)
     {
         string flat = Regex.Replace(source, @"\s+", " ").Trim();
-        return flat.Length <= 60 ? flat : flat[..59] + "…";
+        return TextCuts.To(flat, 60);
     }
 
     /// <summary>Where a lambda is shown as a target: its parameters and arrow ("n =>"), or "delegate".</summary>
@@ -454,28 +449,21 @@ public partial class ManagedDebugger
     /// chosen method's first line. Refused, saying why, when the program has gone on since, or the thread cannot step.</summary>
     public async Task StepIntoTarget(int threadId, int targetId)
     {
-        _logger?.Invoke($"Smart Step Into target {targetId} on thread {threadId}");
+        _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Smart Step Into target {targetId} on thread {threadId}"));
         ArgumentNullException.ThrowIfNull(_process);
         if (!_stepInTargets.TryGetValue(targetId, out StepInPlan? plan) || plan.ThreadId != threadId)
         {
-            throw new InvalidOperationException("That call is not one the program can step into from where it is now");
+            throw new DebuggerException(DebuggerWords.CallNotSteppable);
         }
-        if (!_threads.TryGetValue(threadId, out ThreadInfo? threadInfo))
-        {
-            throw new InvalidOperationException($"The program has no thread {threadId} to step: it has ended");
-        }
-        if (_process.TryIsRunning(out bool running) is Cor.S_OK && running)
-        {
-            throw new InvalidOperationException("The program is running, so it cannot step");
-        }
+        ThreadInfo threadInfo = SteppingThread(threadId);
         if (_stepper is not null || _stepAfterEvaluation is not null || EvalStatus.Abandoned.ContainsKey(threadId))
         {
-            throw new InvalidOperationException("A step operation is already in progress");
+            throw new DebuggerException(DebuggerWords.StepUnderWay);
         }
         ICorDebugThread thread = threadInfo.Thread;
         if (TopFrame(thread) is not ICorDebugILFrame frame || RangeOf(frame) != plan.Frame)
         {
-            throw new InvalidOperationException("The thread is no longer in the frame the call was listed for");
+            throw new DebuggerException(DebuggerWords.FrameLeftForCall);
         }
         ForgetReturnedValues();
         ICorDebugFunctionBreakpoint breakpoint = plan.Module.Module.GetFunctionFromToken(plan.MethodToken).ILCode.CreateBreakpoint(plan.EntryOffset);
@@ -555,7 +543,7 @@ public partial class ManagedDebugger
             return false;
         }
         int ip = caller.IP.pnOffset;
-        return module.MetadataReader.CallSites(caller.Function.Token, ip, callOffset + 1, ModuleMetadataReader.VersionOf(caller))
+        return module.MetadataReader.CallSites(caller.Function.Token, ip, callOffset + 1, module.MetadataReader.VersionOf(caller))
             .FirstOrDefault(call => call.Kind != ModuleMetadataReader.CallKind.Delegate) is { } first && first.Offset == callOffset;
     }
 

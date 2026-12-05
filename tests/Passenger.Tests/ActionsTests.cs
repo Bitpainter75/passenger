@@ -4,6 +4,7 @@ using Avalonia.VisualTree;
 using Passenger.App;
 using Passenger.App.Navigation;
 using Passenger.App.Settings;
+using Passenger.Core;
 using Passenger.Editor;
 
 namespace Passenger.Tests;
@@ -31,10 +32,81 @@ public sealed class ActionsTests : IDisposable
         Flow.StepApart<ActionsTests>("a shortcut kept under a service actions former id runs the one action it is now", t => t.A_shortcut_kept_under_a_service_actions_former_id_runs_the_one_action_it_is_now());
         Flow.StepApart<ActionsTests>("a windows branch menu and breakpoint popup show the shortcuts its own keys run", t => t.A_windows_branch_menu_and_breakpoint_popup_show_the_shortcuts_its_own_keys_run());
         Flow.StepApart<ActionsTests>("the quit is named as the system names it and found in Find Action by Quit and by Exit", t => t.The_quit_is_named_as_the_system_names_it_and_found_in_Find_Action_by_Quit_and_by_Exit());
+        Flow.StepApart<ActionsTests>("a key in Find Action allocates in German what it does in English", t => t.A_key_in_Find_Action_allocates_in_German_what_it_does_in_English());
+        Flow.StepApart<ActionsTests>("Find Action finds a French title typed without its accents and lists German titles in German order",
+            t => t.Find_Action_finds_a_French_title_typed_without_its_accents_and_lists_German_titles_in_German_order());
     }
 
-    /// <summary>Also: no key is bound to an action Find Action leaves out, and what ran last is offered first next
-    /// time, what could not run taking no place from it.</summary>
+    /// <summary>Find Action matches what is typed ignoring accents, as a person typing French on a keyboard without them
+    /// does, and lists its actions in the order the person's language sorts them, German's "Ä" beside "A", never after "Z".</summary>
+    private void Find_Action_finds_a_French_title_typed_without_its_accents_and_lists_German_titles_in_German_order()
+    {
+        MainWindow window = Ui.OpenFolder(folder);
+        try
+        {
+            UiLanguage.Put(UiLanguage.Of("fr", LanguageSetting.Carried)!);
+            ActionPopup popup = FindAction(window);
+            popup.Query = "deboguer";
+            Ui.Settle();
+            Assert.True(popup.Rows.Any(a => a.Id == AppActions.Debug),
+                $"Find Action in French, given \"deboguer\", lists [{string.Join(", ", popup.Rows.Take(5).Select(a => a.Title.Shown))}] but not Debug, titled \"{window.Actions[AppActions.Debug]!.Title.Shown}\"");
+            Ui.Press(window, "ESCAPE");
+
+            UiLanguage.Put(UiLanguage.Of("de", LanguageSetting.Carried)!);
+            StringComparer german = Collation.Shown;
+            popup = FindAction(window);
+            // The actions run last come first, then the rest by group and title.
+            IdeAction[] listed = [.. popup.Rows.Where(a => !a.KeepsMenuOrder && !window.RecentActions.Contains(a.Id))];
+            Ui.Press(window, "ESCAPE");
+            (string, string)[] misplaced = [.. listed.GroupBy(a => a.Group.Shown).SelectMany(g => g.Zip(g.Skip(1)))
+                .Where(p => german.Compare(p.First.Title.Shown, p.Second.Title.Shown) > 0).Select(p => (p.First.Title.Shown, p.Second.Title.Shown))];
+            Assert.True(misplaced.Length == 0, $"Find Action in German lists titles out of German order: {string.Join("; ", misplaced.Select(m => $"\"{m.Item1}\" before \"{m.Item2}\""))}");
+            Assert.True(listed.GroupBy(a => a.Group.Shown).Any(g => g.SkipWhile(a => !a.Title.Shown.StartsWith('Ä')).Skip(1).Any(a => a.Title.Shown[0] is >= 'B' and <= 'Z')),
+                "No group in German lists a title beginning with Ä before one beginning with a later letter, as German sorts it beside A: Find Action puts it after Z");
+        }
+        finally
+        {
+            UiLanguage.Put(UiLanguage.English);
+        }
+    }
+
+    /// <summary>Find Action matches each key against every action's names as said once for the language in force, so a
+    /// language whose words come from its resources pays no more at a key than English, whose words are written.</summary>
+    private void A_key_in_Find_Action_allocates_in_German_what_it_does_in_English()
+    {
+        MainWindow window = Ui.OpenFolder(folder);
+        long english = FindAllocates(window);
+        UiLanguage.Put(UiLanguage.Of("de", Passenger.App.Settings.LanguageSetting.Carried)!);
+        try
+        {
+            long german = FindAllocates(window);
+            Assert.True(german < english * 2 + 16_384,
+                $"A key in Find Action allocated {german} bytes in German against {english} in English: every key says each action's title and group again, which a person feels as a lag while typing");
+        }
+        finally
+        {
+            UiLanguage.Put(UiLanguage.English);
+        }
+    }
+
+    /// <summary>The least the window's thread allocates for a key's match in Find Action over a few rounds, the language's
+    /// names said once first.</summary>
+    private static long FindAllocates(MainWindow window)
+    {
+        window.Actions.Find("debu");
+        long least = long.MaxValue;
+        for (int round = 0; round < 5; round++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            window.Actions.Find("debu");
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        return least;
+    }
+
+    /// <summary>Also: no key is bound to an action Find Action leaves out, every action is titled by words of its own (a
+    /// resource's, keyed by its name in AppActions or EditorActions, never another action's), and what ran last is offered
+    /// first next time, what could not run taking no place from it.</summary>
     private void Every_action_Find_Action_lists_runs_where_it_was_asked_for_or_says_why_it_cannot()
     {
         File.WriteAllText(Path.Combine(folder, "One.cs"), "class One\n{\n    int Two() => 2;\n}\n");
@@ -50,18 +122,25 @@ public sealed class ActionsTests : IDisposable
             Ui.Press(window, "ESCAPE");
             string[] unlisted = [.. window.Actions.Keymap.Actions.Where(id => listed.All(a => a.Id != id))];
             Assert.True(unlisted.Length == 0, $"Keys are bound to actions Find Action does not list, and run nothing: {string.Join(", ", unlisted)}");
+            Dictionary<string, string> named = typeof(AppActions).GetFields().Concat(typeof(EditorActions).GetFields())
+                .Where(f => f.IsLiteral && f.FieldType == typeof(string)).ToDictionary(f => f.Name, f => (string)f.GetRawConstantValue()!, StringComparer.Ordinal);
+            // A tool window's own action may be titled by the window's name, ToolWindowTitles' words.
+            string[] mistitled = [.. listed.Where(a => window.DockHost.Windows.All(w => w.Action != a.Id || w.Title != a.Title)
+                    && (a.Title.IsVerbatim || named.TryGetValue(a.Title.Key, out string? of) && of != a.Id))
+                .Select(a => a.Title.IsVerbatim ? $"{a.Id} ('{a.Title.English}', words written in the code)" : $"{a.Id} ('{a.Title.English}', {named[a.Title.Key]}'s title)")];
+            Assert.True(mistitled.Length == 0, $"Actions a translation never reaches, or titled by another action's words, which a translation of one changes in both: {string.Join(", ", mistitled)}");
 
             IdeAction first = listed[0];
             IdeAction? previous = null;
             foreach (IdeAction action in listed.Where(a => !LeftAlone.Contains(a.Id)))
             {
-                string? why = window.Actions.WhyNot(action.Id, window.Actions.Context());
+                string? why = window.Actions.WhyNot(action.Id, window.Actions.Context())?.Shown;
                 ActionPopup popup = FindAction(window);
                 Assert.True(popup.Rows[0].Id == first.Id, (previous is null || previous == first
                     ? $"{first.Title} ({first.Id}) ran from Find Action but is not offered first the next time"
                     : $"{previous.Title} ({previous.Id}) could not run, yet Find Action offers {popup.Rows[0].Title} first rather than {first.Title}, run last")
                     + $": it offers {popup.Rows[0].Title} ({popup.Rows[0].Id}) first; {Said(window)}");
-                popup.Query = action.Title;
+                popup.Query = action.Title.English;
                 Ui.Settle();
                 int row = popup.Rows.ToList().FindIndex(a => a.Id == action.Id);
                 Assert.True(row >= 0, $"Find Action lists {action.Id} by its title, '{action.Title}', with nothing typed, but not once it is typed");
@@ -110,7 +189,7 @@ public sealed class ActionsTests : IDisposable
         {
             IReadOnlyList<Shortcut> bound = window.Actions.Keymap.ShortcutsFor(AppActions.ServiceDebug);
             Assert.True(bound.Count == 1 && bound[0].First.Notation() == Shortcut.Parse(keys).First.Notation(),
-                $"Debug Service's keys are [{string.Join(", ", bound.Select(s => s.Display()))}], not those kept under app.aspire.debug");
+                $"Debug Service's keys are [{string.Join(", ", bound.Select(s => s.Display().Shown))}], not those kept under app.aspire.debug");
             Ui.Press(window, bound[0].First.Notation());
             Assert.Equal("No container run is under way: Run, Debug or Profile a container configuration first", window.Status);
             Assert.Same(window.Actions[AppActions.ServiceDebug], window.Actions["app.containers.service.debug"]);
@@ -145,7 +224,7 @@ public sealed class ActionsTests : IDisposable
         });
         try
         {
-            string commit = platforms.ShortcutsFor(AppActions.Commit)[0].Display();
+            string commit = platforms.ShortcutsFor(AppActions.Commit)[0].Display().Shown;
             Assert.True(window.Perform(AppActions.Branches));
             Ui.WaitFor(() => window.OpenContextMenu is not null, "the branch menu");
             Ui.Settle();
@@ -162,7 +241,7 @@ public sealed class ActionsTests : IDisposable
             Passenger.App.Debugging.LineBreakpoint breakpoint = Toggled(window);
             window.ShowBreakpointPopup(breakpoint);
             Ui.Settle();
-            string viewBreakpoints = platforms.ShortcutsFor(AppActions.ViewBreakpoints)[0].Display();
+            string viewBreakpoints = platforms.ShortcutsFor(AppActions.ViewBreakpoints)[0].Display().Shown;
             string[] buttons = [.. window.Popup!.GetVisualDescendants().OfType<Button>().Select(b => b.Content as string ?? string.Empty)];
             Assert.True(buttons.Contains($"More ({viewBreakpoints})"),
                 $"The breakpoint's popup does not show View Breakpoints' shortcut in this window's keymap, {viewBreakpoints}: [{string.Join(", ", buttons)}]");
@@ -184,7 +263,7 @@ public sealed class ActionsTests : IDisposable
         try
         {
             IdeAction quit = window.Actions[AppActions.Exit]!;
-            Assert.Equal(OperatingSystem.IsMacOS() ? "Quit Passenger" : "Exit", quit.Title);
+            Assert.Equal(OperatingSystem.IsMacOS() ? "Quit Passenger" : "Exit", quit.Title.English);
             foreach (string asked in (string[])["Quit", "Exit"])
             {
                 ActionPopup popup = FindAction(window);

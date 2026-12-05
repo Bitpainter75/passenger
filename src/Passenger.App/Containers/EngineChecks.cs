@@ -270,7 +270,10 @@ internal sealed record Finding(ProblemSeverity Severity, string Message, string 
 
     public string? LinkText { get; init; }
 
-    public Problem Problem => new(Severity, Message, null, Path, Position, null) { Link = Link, LinkText = LinkText };
+    /// <summary>What it says in the person's language, where Passenger wrote it; <see cref="Message"/> is its English.</summary>
+    public Words? Worded { get; init; }
+
+    public Problem Problem => new(Severity, Message, null, Path, Position, null) { Link = Link, LinkText = LinkText, Worded = Worded };
 }
 
 /// <summary>What a check found: problems, and hints for the file checked, in its text as checked.</summary>
@@ -427,6 +430,7 @@ internal abstract class EngineCheck : IDisposable
         web.ShowEngine([.. found.Findings.Where(f => f.Range is not null).Select(f =>
             new Marker(f.Range!.Value, f.Severity == ProblemSeverity.Error ? MarkerKind.Error : f.Weak ? MarkerKind.Info : MarkerKind.Warning, f.Message)
             {
+                Worded = f.Worded,
                 Link = f.Link,
                 LinkText = f.LinkText,
             })]);
@@ -553,13 +557,17 @@ internal sealed class DockerfileCheck(EngineChecks owner, OpenDocument document,
             TextRange line = Lines(snapshot, base_.Line, base_.Line);
             if (report.Problem is { } problem)
             {
-                found.Add(new Finding(ProblemSeverity.Warning, $"Docker Scout: {problem}", path, snapshot.GetPosition(line.Start), line));
+                Words said = ContainerWords.ScoutSaid(problem);
+                found.Add(new Finding(ProblemSeverity.Warning, said.English, path, snapshot.GetPosition(line.Start), line) { Worded = said });
             }
             else if (report.Grave)
             {
-                string fixedBy = report.Recommended is { } tag ? $"; Scout recommends {base_.Repository}:{tag}" : string.Empty;
-                found.Add(new Finding(ProblemSeverity.Warning, $"Docker Scout: {base_.Image} has {report.Counts}{fixedBy}", path, snapshot.GetPosition(line.Start), line)
+                Words image = Words.Verbatim(base_.Image);
+                Words said = report.Recommended is { } tag ? ContainerWords.ScoutFoundRecommends(image, report.Counts, Words.Verbatim($"{base_.Repository}:{tag}"))
+                    : ContainerWords.ScoutFound(image, report.Counts);
+                found.Add(new Finding(ProblemSeverity.Warning, said.English, path, snapshot.GetPosition(line.Start), line)
                 {
+                    Worded = said,
                     Fixes = report.Recommended is { } recommended ? (now, marked) => Fix(now, marked, base_, recommended) : null,
                 });
             }
@@ -577,15 +585,15 @@ internal sealed class DockerfileCheck(EngineChecks owner, OpenDocument document,
             return [];
         }
         string image = $"{at.Repository}:{tag}";
-        return [new CSharp.EditorFix($"Use {image}", $"The base image Docker Scout recommends in place of {at.Image}", at.Range, image)];
+        return [new CSharp.EditorFix(ContainerWords.UseImage(image), ContainerWords.ScoutRecommends(at.Image), at.Range, image)];
     }
 
     /// <summary>BuildKit's checks of the text: its rules' warnings and a build error it should say.</summary>
     private async Task<IReadOnlyList<Finding>> BuildKitAsync(ContainerEngine engine, string path, TextSnapshot snapshot, string text, CancellationToken cancel)
     {
         EngineState state = await engine.StateAsync(cancel: cancel);
-        // Podman has no BuildKit of its own: Docker's buildx on it would start one in a container. Said once by the window.
-        if (state.IsPodman && state.Status is EngineStatus.Ready or EngineStatus.NoCompose)
+        // Podman has no BuildKit (buildx would start one in a container), WSL Containers no Buildx: said once by the window.
+        if ((state.IsPodman || state.IsWslc) && state.Status is EngineStatus.Ready or EngineStatus.NoCompose)
         {
             Owner.Limit(state);
             return [];
@@ -619,10 +627,11 @@ internal sealed class DockerfileCheck(EngineChecks owner, OpenDocument document,
         foreach (JsonElement warning in JsonMembers.Items(root, "warnings"))
         {
             string? rule = JsonMembers.Scalar(warning, "ruleName");
-            string said = JsonMembers.Scalar(warning, "detail") ?? JsonMembers.Scalar(warning, "description") ?? rule ?? "BuildKit's check failed";
+            string? said = JsonMembers.Scalar(warning, "detail") ?? JsonMembers.Scalar(warning, "description") ?? rule;
             Uri? page = JsonMembers.Scalar(warning, "url") is { } url && Uri.TryCreate(url, UriKind.Absolute, out Uri? link) && link.Scheme == Uri.UriSchemeHttps ? link : null;
-            found.Add(At(snapshot, path, warning, ProblemSeverity.Warning, rule is null ? $"BuildKit: {said}" : $"BuildKit: {said} ({rule})")
-                with { Link = page, LinkText = page is null ? null : rule });
+            Words? unsaid = said is null ? ContainerWords.BuildKitCheckFailed : null;
+            found.Add(At(snapshot, path, warning, ProblemSeverity.Warning, unsaid?.English ?? (rule is null ? $"BuildKit: {said}" : $"BuildKit: {said} ({rule})"))
+                with { Link = page, LinkText = page is null ? null : rule, Worded = unsaid });
         }
         if (JsonMembers.Object(root, "buildError") is { } error && JsonMembers.Scalar(error, "message") is { } message && Shown(message))
         {
@@ -730,6 +739,7 @@ public static class BuildKitChecks
     public const string Variable = "PASSENGER_BUILDKIT_CHECKS";
 
     /// <summary>The setting's default; a value of the variable other than <c>off</c> or <c>on</c> is fatal as the IDE starts.</summary>
+    [VerbatimWords("a stand-in variable's value refused as Passenger starts, read in English by the developer or test run that set it")]
     public static bool ByDefault => Environment.GetEnvironmentVariable(Variable) switch
     {
         null or "" or "on" => true,

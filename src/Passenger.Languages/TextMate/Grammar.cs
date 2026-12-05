@@ -75,6 +75,7 @@ internal sealed class Grammar
     /// <summary>The kind a token's foreground colour id stands for.</summary>
     public TokenKind KindOf(int foreground) => foreground < kinds.Length ? kinds[foreground] : TokenKind.Text;
 
+    [VerbatimWords("a table or grammar the app carries gone, which only a broken build reaches and a bug report reads")]
     private (GrammarRegistry Registry, Tint.Theme Theme) Load(string scope)
     {
         GrammarRegistry registry = new();
@@ -137,6 +138,7 @@ internal sealed class Grammar
         return json.Append("]}").ToString();
     }
 
+    [VerbatimWords("a table or grammar the app carries gone, which only a broken build reaches and a bug report reads")]
     private static Stream Resource(string file) =>
         typeof(Grammar).Assembly.GetManifestResourceStream($"Grammars/{file}") ?? throw new InvalidOperationException($"No grammar {file} in {typeof(Grammar).Assembly.GetName().Name}");
 
@@ -180,11 +182,17 @@ internal sealed class Grammar
         {
             return;
         }
+        EndsReplaced(rules, @"(?=\s|;|&|$)", "$");
+    }
+
+    /// <summary>Each rule's end pattern in a list with a part of it written anew.</summary>
+    private static void EndsReplaced(JsonArray rules, string part, string with)
+    {
         foreach (JsonObject rule in rules.OfType<JsonObject>())
         {
             if (rule["end"]?.GetValue<string>() is { } end)
             {
-                rule["end"] = end.Replace(@"(?=\s|;|&|$)", "$", StringComparison.Ordinal);
+                rule["end"] = end.Replace(part, with, StringComparison.Ordinal);
             }
         }
     }
@@ -230,13 +238,7 @@ internal sealed class Grammar
         }
         if (repository["docstring"]?["patterns"] is JsonArray openings)
         {
-            foreach (JsonObject rule in openings.OfType<JsonObject>())
-            {
-                if (rule["end"]?.GetValue<string>() is { } end)
-                {
-                    rule["end"] = end.Replace(@"|(\n)", @"|((?<!\\)\n)", StringComparison.Ordinal);
-                }
-            }
+            EndsReplaced(openings, @"|(\n)", @"|((?<!\\)\n)");
         }
     }
 

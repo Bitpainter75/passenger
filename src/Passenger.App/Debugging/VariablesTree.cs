@@ -1,4 +1,5 @@
 using Avalonia;
+using Passenger.Core;
 using Passenger.Dap;
 
 namespace Passenger.App.Debugging;
@@ -55,14 +56,15 @@ public sealed class VariableNode(string name, string value, string? type, int re
 
     /// <summary>Why no expression reaches this row's value, so it can be neither set, watched nor inspected; null where one
     /// does.</summary>
-    public string? NoExpression =>
-        Role == VariableRole.Watch ? null
-        : Role == VariableRole.Scope ? "A scope groups the frame's values and is no value of its own"
-        : Role == VariableRole.Result ? "An evaluated result is no variable: its expression is the one evaluated"
-        : Role == VariableRole.Error ? "This row says why a value could not be read and is no value of its own"
+    public Words? NoExpression =>
+        Captured ? Refusals.SnapshotValue
+        : Role == VariableRole.Watch ? null
+        : Role == VariableRole.Scope ? DebuggingWords.ScopeNoValue
+        : Role == VariableRole.Result ? DebuggingWords.ResultNoVariable
+        : Role == VariableRole.Error ? DebuggingWords.ErrorRowNoValue
         : EvaluateName is not null ? null
-        : IsVirtual || Name is DapRows.RawView or DapRows.StaticMembers or DapRows.Results ? "The debugger adds this row to group the values under it, and no expression reaches it"
-        : "No C# expression reaches this value from the frame";
+        : IsVirtual || Name is DapRows.RawView or DapRows.StaticMembers or DapRows.Results ? DebuggingWords.GroupingRow
+        : DebuggingWords.NoExpressionReaches;
 
     /// <summary>The debugger says this row's evaluation did not end with every other thread of the program held, as it
     /// probably needs another thread to run: the person may run it again with every thread let go.</summary>
@@ -81,10 +83,33 @@ public sealed class VariableNode(string name, string value, string? type, int re
 
     /// <summary>Why this row's value cannot be set; null where it can.</summary>
     public string? NoSetting =>
-        NoExpression ?? Unsettable ?? (IsCopy ? "The debugger shows this value from a copy it made, so a value set here would leave the program's own unchanged" : null);
+        (NoExpression ?? Unsettable ?? (IsCopy ? DebuggingWords.ValueIsCopy : null))?.Shown;
 
     /// <summary>The debugger's word that it cannot set this value, and why, though an expression reaches it.</summary>
-    public string? Unsettable { get; init; }
+    public Words? Unsettable { get; init; }
+
+    /// <summary>The label of the marked object its value is ($1), which its row shows beside the value; null for any other.</summary>
+    public string? Mark { get; init; }
+
+    /// <summary>The address a live pointer or managed reference names for Memory.</summary>
+    public string? MemoryReference { get; init; }
+
+    /// <summary>A snapshot's value, read as the program ran on, which has run on since: no expression reaches it now.</summary>
+    public bool Captured { get; init; }
+
+    /// <summary>For a member of a value, whether it is a field or a property, as the debugger says; null for any other row.</summary>
+    public BadgeKind? MemberKind { get; init; }
+
+    /// <summary>A member only its own type's code reads (a private field beside the property that reads it out).</summary>
+    public bool NotPublic { get; init; }
+
+    /// <summary>A member's kind and visibility as the debugger's hint says them: only a member's hint says its visibility.</summary>
+    private static (BadgeKind? Kind, bool NotPublic) MemberOf(DapPresentationHint? hint) => hint is { Visibility: { } visibility }
+        ? (hint.Kind == PresentationHintKinds.Property ? BadgeKind.Property : hint.Kind == PresentationHintKinds.Data ? BadgeKind.Field : null, visibility != DapVisibilities.Public)
+        : default;
+
+    /// <summary>Its value differs from what its expression read in its frame at the stop before: a step changed it.</summary>
+    public bool Changed { get; set; }
 
     /// <summary>Its value is being typed over, in its row (Set Value, F2).</summary>
     public bool IsEditing
@@ -93,21 +118,42 @@ public sealed class VariableNode(string name, string value, string? type, int re
         set => Set(ref isEditing, value);
     }
 
+    /// <summary>The row's name: a local's, a member's, a watch's expression, or, where the debugger names the row in words of
+    /// its own (<see cref="NameWords"/>), their English, as an agent reads it.</summary>
     public string Name { get; } = name;
+
+    /// <summary>The debugger's words in the name's place (what a call returned): the row says them in the person's language.</summary>
+    public Words? NameWords { get; init; }
+
+    /// <summary>The name as its row shows it.</summary>
+    public string NameShown => NameWords?.Shown ?? Name;
+
+    /// <summary>The value as the debugger read it, or why it could not, in English, as an agent reads it.</summary>
     public string Value { get; } = value;
 
-    /// <summary>The value as its row shows it, on its one line (a query's SQL with each line break as a space), cut past
-    /// <see cref="Longest"/>; its tooltip shows its lines (<see cref="Lines"/>).</summary>
-    public string Shown => LineBreaks.Replace(Cut(Value), " ");
+    /// <summary>Why its value could not be read, as words where the debugger gave them: the row says them in the person's
+    /// language, <see cref="Value"/> their English.</summary>
+    public Words? Failure { get; init; }
 
-    /// <summary>The value with its lines, cut past <see cref="Longest"/>: its row's tooltip.</summary>
-    public string Lines => Cut(Value);
+    /// <summary>The value as its row shows it, on its one line (a query's SQL with each line break as a space), cut past
+    /// <see cref="Longest"/>, the type an exception's text begins with as C# writes it; its tooltip shows its lines as they
+    /// are (<see cref="Lines"/>).</summary>
+    public string Shown => LineBreaks.Replace(Cut(Failure?.Shown ?? Led(Value)), " ");
+
+    /// <summary>A value whose text begins with its type's full name and a colon (an exception's, as .NET writes it) begun
+    /// with its short name (<see cref="TypeNames.Short"/>); any other as it is.</summary>
+    private string Led(string value) => Type is { Length: > 0 } full && value.StartsWith($"{full}:", StringComparison.Ordinal) && TypeNames.Short(full) is var type && type != full
+        ? type + value[full.Length..] : value;
+
+    /// <summary>The value with its lines, cut past <see cref="Longest"/>: its row's tooltip; for a value that is its type alone
+    /// ({Catalog}), the type's full name.</summary>
+    public string Lines => Failure is null && Type is { Length: > 0 } type && Value == TypeNames.Braced(type) ? type : Cut(Failure?.Shown ?? Value);
 
     /// <summary>Line breaks with the blank lines and spaces round them, which a row shows as one space.</summary>
     private static readonly System.Text.RegularExpressions.Regex LineBreaks = new(@"[ \t]*[\r\n]\s*");
 
     /// <summary>A value as the debugger's rows and hovers show it, cut past <see cref="Longest"/>.</summary>
-    public static string Cut(string value) => value.Length <= Longest ? value : value[..(Longest - 1)] + "…";
+    public static string Cut(string value) => TextCuts.To(value, Longest);
     public string? Type { get; } = type;
     public int Reference { get; } = reference;
     public int Depth { get; } = depth;
@@ -119,10 +165,16 @@ public sealed class VariableNode(string name, string value, string? type, int re
     /// <summary>The colour a value of a colour type shows beside it (<see cref="Godot.GodotValues.Swatch"/>), null for any other.</summary>
     public Avalonia.Media.Color? Swatch => Godot.GodotValues.Swatch(Type, Value);
 
-    /// <summary>The type in braces before the value, unless the value already says it.</summary>
-    public string TypeLabel => Type is { Length: > 0 } t && Value != t && !Value.StartsWith(t, StringComparison.Ordinal) ? $"{{{t}}} " : string.Empty;
+    /// <summary>The type in braces before the value by its short name (List&lt;Transfer&gt;, <see cref="TypeNames.Short"/>), its
+    /// full name its tip's, unless the value already says it: the type, the type alone in braces (an object with nothing else
+    /// to show), a record's own name before its members, an exception's before its message, or an array's element type with
+    /// its length.</summary>
+    public string TypeLabel => Type is { Length: > 0 } full && TypeNames.Short(full) is var type
+        && !Value.StartsWith(full, StringComparison.Ordinal) && Value != TypeNames.Braced(full)
+        && !Value.StartsWith($"{type} {{", StringComparison.Ordinal) && !Value.StartsWith($"{type}:", StringComparison.Ordinal)
+        && !(type.EndsWith("[]", StringComparison.Ordinal) && Value.StartsWith(type[..^1], StringComparison.Ordinal)) ? $"{{{type}}} " : string.Empty;
 
-    public Thickness Indent => new(Depth * Gaps.Indent, 0, 0, 0);
+    public Thickness Indent => ListRow.Indent(Depth);
     public List<VariableNode>? Children { get; set; }
 
     public bool IsExpanded
@@ -131,22 +183,30 @@ public sealed class VariableNode(string name, string value, string? type, int re
         set => Set(ref isExpanded, value);
     }
 
-    public static VariableNode From(DapVariable variable, int depth, VariableNode? parent = null) =>
+    /// <summary>A row as the debugger read it, a snapshot's where it is <paramref name="captured"/> or its parent is.</summary>
+    public static VariableNode From(DapVariable variable, int depth, VariableNode? parent = null, bool captured = false) =>
         new(variable.Name, variable.Value, variable.Type, variable.VariablesReference, depth,
             variable.PresentationHint?.Has(DapAttributes.FailedEvaluation) == true ? VariableRole.Error : VariableRole.Value)
         {
+            Captured = captured || parent?.Captured == true,
             Parent = parent,
             EvaluateName = variable.EvaluateName is { Length: > 0 } named ? named : null,
             IsVirtual = variable.PresentationHint?.Kind == PresentationHintKinds.Virtual,
             IsCopy = variable.PresentationHint?.Has(DapAttributes.ReadOnly) == true,
             IsLazy = variable.PresentationHint?.Lazy == true && variable.VariablesReference > 0,
             NeedsThreads = SaysNeedsThreads(variable.PresentationHint),
-            Unsettable = variable.Unsettable,
+            Unsettable = variable.Unsettable?.Said,
+            Mark = variable.Mark,
+            MemoryReference = variable.MemoryReference,
+            Failure = variable.ValueWords?.Said,
+            NameWords = variable.NameWords?.Said,
+            MemberKind = MemberOf(variable.PresentationHint).Kind,
+            NotPublic = MemberOf(variable.PresentationHint).NotPublic,
         };
 
     /// <summary>A lazy row as what it read: the debugger's one variable in its place, by its name, or why it read none.</summary>
-    public static VariableNode Read(VariableNode lazy, DapVariable? read, string? refused) =>
-        new(lazy.Name, read?.Value ?? refused ?? "The debugger read nothing", read?.Type, read?.VariablesReference ?? 0, lazy.Depth,
+    public static VariableNode Read(VariableNode lazy, DapVariable? read, Words? refused) =>
+        new(lazy.Name, read?.Value ?? (refused ?? DebuggingWords.ReadNothing).English, read?.Type, read?.VariablesReference ?? 0, lazy.Depth,
             read is not null && read.PresentationHint?.Has(DapAttributes.FailedEvaluation) != true ? VariableRole.Value : VariableRole.Error)
         {
             Parent = lazy.Parent,
@@ -155,6 +215,12 @@ public sealed class VariableNode(string name, string value, string? type, int re
             IsCopy = lazy.IsCopy,
             WasRead = true,
             NeedsThreads = SaysNeedsThreads(read?.PresentationHint),
+            Mark = read?.Mark,
+            MemoryReference = read?.MemoryReference,
+            Failure = read is null ? refused ?? DebuggingWords.ReadNothing : read.ValueWords?.Said,
+            NameWords = lazy.NameWords,
+            MemberKind = lazy.MemberKind,
+            NotPublic = lazy.NotPublic,
         };
 
     /// <summary>A row as its expression read again with every thread let go, in its place: a watch stays a watch.</summary>
@@ -167,6 +233,12 @@ public sealed class VariableNode(string name, string value, string? type, int re
             IsVirtual = row.IsVirtual,
             IsCopy = row.IsCopy,
             NeedsThreads = SaysNeedsThreads(read.PresentationHint),
+            Mark = read.Mark,
+            MemoryReference = read.MemoryReference,
+            Failure = read.ResultWords?.Said,
+            NameWords = row.NameWords,
+            MemberKind = row.MemberKind,
+            NotPublic = row.NotPublic,
         };
 }
 
@@ -190,13 +262,24 @@ public sealed class VariablesTree
     /// <summary>Asks the debugger for a reference's children: the session's, while one runs.</summary>
     public Func<int, Task<IReadOnlyList<DapVariable>>>? Load { get; set; }
 
+    /// <summary>Whether a row's value differs from what its expression read at the stop before (<see cref="ChangedValues"/>),
+    /// asked of each row as it comes, which keeps its value for the next stop.</summary>
+    public Func<VariableNode, bool>? Compared { get; set; }
+
     public void Show(IEnumerable<VariableNode> top)
     {
         Rows.Clear();
         foreach (VariableNode node in top)
         {
-            Rows.Add(node);
+            Rows.Add(Marked(node));
         }
+    }
+
+    /// <summary>A row marked as a step changed it or not, before it is shown.</summary>
+    private VariableNode Marked(VariableNode node)
+    {
+        node.Changed = Compared?.Invoke(node) == true;
+        return node;
     }
 
     /// <summary>Shows rows read again in place of these, those open opened again by the names that reach them: what the
@@ -238,11 +321,11 @@ public sealed class VariablesTree
             using IDisposable held = Passenger.Core.BackgroundWork.Scope();
             try
             {
-                node.Children = [.. (await Load!(node.Reference)).Select(v => VariableNode.From(v, node.Depth + 1, node))];
+                node.Children = [.. (await Load!(node.Reference)).Select(v => Marked(VariableNode.From(v, node.Depth + 1, node)))];
             }
             catch (DapException error)
             {
-                node.Children = [new VariableNode("error", error.Reason, null, 0, node.Depth + 1, VariableRole.Error)];
+                node.Children = [new VariableNode(DebuggerWords.ErrorRow.English, error.Reason, null, 0, node.Depth + 1, VariableRole.Error) { Failure = error.Why, NameWords = DebuggerWords.ErrorRow }];
             }
         }
         if (!Rows.Contains(node))
@@ -272,23 +355,15 @@ public sealed class VariablesTree
             }
             catch (DapException error)
             {
-                read = VariableNode.Read(lazy, null, error.Reason);
+                read = VariableNode.Read(lazy, null, error.Why);
             }
         }
         finally
         {
             reading.Remove(lazy);
         }
-        lazy.ReadAs = read;
-        if (lazy.Parent?.Children is { } siblings && siblings.IndexOf(lazy) is >= 0 and int among)
-        {
-            siblings[among] = read;
-        }
-        int at = Rows.IndexOf(lazy);
-        if (at >= 0)
-        {
-            Rows[at] = read;
-        }
+        lazy.ReadAs = Marked(read);
+        Replace(lazy, read);
     }
 
     /// <summary>Puts a row read again in the place of the one it was, in its parent's children too.</summary>

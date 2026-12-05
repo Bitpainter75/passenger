@@ -32,25 +32,13 @@ public sealed class RemoteStylesheets(Func<bool> download)
     /// <summary>Until when each download that was not what its link's integrity says is left, by its address and that integrity.</summary>
     private readonly ConcurrentDictionary<(string Address, string? Integrity), Deadline> refused = new();
 
-    /// <summary>The copies' folder as last made of the state's root, swapped whole as any thread may read it.</summary>
-    private static (string Root, string Folder)? known;
+    private static readonly State.CacheFolder Copies = new("stylesheets");
 
     /// <summary>A stylesheet's copy and its text, or why there is none.</summary>
-    public sealed record Fetched(string? Path, string? Text, string? Why);
+    public sealed record Fetched(string? Path, string? Text, Words? Why);
 
     /// <summary>The folder the copies are kept in, as the file system names it.</summary>
-    public static string Folder
-    {
-        get
-        {
-            string root = State.StateStore.DefaultRoot;
-            if (known is not { } kept || kept.Root != root)
-            {
-                known = kept = (root, PathNames.Canonical(Path.Combine(root, "cache", "stylesheets")));
-            }
-            return kept.Folder;
-        }
-    }
+    public static string Folder => Copies.Folder;
 
     /// <summary>Whether a file is a stylesheet's copy, which the editor shows read-only.</summary>
     public static bool IsCopy(string path) => PathNames.IsUnder(path, Folder);
@@ -61,7 +49,7 @@ public sealed class RemoteStylesheets(Func<bool> download)
     {
         if (address.Scheme != Uri.UriSchemeHttps && address.Scheme != Uri.UriSchemeHttp)
         {
-            return new Fetched(null, null, $"Passenger reads stylesheets from http and https addresses, not {address}");
+            return new Fetched(null, null, WebWords.HttpStylesheetsOnly(address.ToString()));
         }
         (string, string?) link = (address.AbsoluteUri, integrity);
         return await fetches.Take(link, () => FetchOnceAsync(address, integrity, link)).WaitAsync(cancel);
@@ -85,14 +73,14 @@ public sealed class RemoteStylesheets(Func<bool> download)
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return new Fetched(null, null, $"{address}'s copy could not be read: {error.Message}");
+            return new Fetched(null, null, WebWords.CopyUnread(address.ToString(), RefusedException.Of(error)));
         }
         bool unsaid = bytes is not null && integrity is null;
         if (bytes is null || !PageLinks.Matches(integrity, bytes) || unsaid && download())
         {
             if (!download())
             {
-                return new Fetched(null, null, $"{address} is not downloaded: {SettingsDialog.PlaceOfPage(SettingsDialog.StylesheetsPage)} does not allow it");
+                return new Fetched(null, null, WebWords.NotDownloaded(address.ToString(), SettingsDialog.PlaceOf(SettingsDialog.WebPage)));
             }
             try
             {
@@ -103,7 +91,7 @@ public sealed class RemoteStylesheets(Func<bool> download)
                 // Asked again next time: a network that comes back finds it.
                 if (!unsaid)
                 {
-                    return new Fetched(null, null, $"{address} could not be downloaded: {error.Message}");
+                    return new Fetched(null, null, WebWords.CouldNotBeDownloaded(address.ToString(), RefusedException.Of(error)));
                 }
             }
             if (bytes is null)
@@ -116,7 +104,7 @@ public sealed class RemoteStylesheets(Func<bool> download)
         return new Fetched(path, Encoding.UTF8.GetString(bytes), null);
     }
 
-    private static Fetched NotWhatItSays(Uri address) => new(null, null, $"{address} is not used: its bytes are not what its link's integrity says");
+    private static Fetched NotWhatItSays(Uri address) => new(null, null, WebWords.BytesNotIntegrity(address.ToString()));
 
     /// <summary>Where a link's copy is kept: a folder of its own named by the hash of its address and integrity, holding a file
     /// of the name the address ends in.</summary>

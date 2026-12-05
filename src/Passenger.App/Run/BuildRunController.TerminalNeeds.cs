@@ -1,21 +1,22 @@
 using Passenger.App.Debugging;
 using Passenger.App.ToolWindows;
+using Passenger.Core;
 using Passenger.Dap;
 
 namespace Passenger.App.Run;
 
 /// <summary>A program run with the Run or Debug window's console whose output said it needs a terminal
 /// (<see cref="TerminalNeeds"/>): its configuration, the call it needs one for, and whether Debug started it.</summary>
-public sealed record TerminalNeed(string Configuration, string Call, bool Debugged)
+public sealed record TerminalNeed(string Configuration, Words Call, bool Debugged)
 {
     /// <summary>Whether Profile started it, writing to the Run window's console.</summary>
     public bool Profiled { get; init; }
 
-    /// <summary>The window whose console gave it pipes.</summary>
-    public string Window => Debugged ? "Debug" : "Run";
+    /// <summary>The title of the window whose console gave it pipes.</summary>
+    public Words Window => Debugged ? ToolWindowTitles.Debug : ToolWindowTitles.Run;
 
     /// <summary>What it needs, in Refusals' words.</summary>
-    public string Said => Refusals.NeedsTerminal(Configuration, Call, Window);
+    public Words Said => Refusals.NeedsTerminal(Configuration, Call, Window);
 }
 
 public sealed partial class BuildRunController
@@ -46,7 +47,7 @@ public sealed partial class BuildRunController
     {
         ref NeedHearing? hearing = ref debugged ? ref debugNeeds : ref runNeeds;
         hearing?.LetGo();
-        if (hearing is { Need: { } forgotten } before && before.Console.Offered == forgotten.Said)
+        if (hearing is { Need: { } forgotten } before && before.Console.Offered == forgotten.Said.Shown)
         {
             before.Console.ShowOffer(null);
         }
@@ -93,7 +94,7 @@ public sealed partial class BuildRunController
 
         /// <summary>The program said it needs a terminal for <paramref name="call"/>: nothing more is heard, and the window
         /// offers one.</summary>
-        public void Heard(string call)
+        public void Heard(Words call)
         {
             LetGo();
             Need = new TerminalNeed(configuration, call, debugged) { Profiled = profiled };

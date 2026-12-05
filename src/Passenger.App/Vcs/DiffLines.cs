@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Passenger.App.ToolWindows;
+using Passenger.Core;
 using Passenger.Editor;
 
 namespace Passenger.App.Vcs;
@@ -12,9 +13,29 @@ namespace Passenger.App.Vcs;
 public readonly record struct LinesAcross(int FromStart, int FromCount, int ToStart, int ToCount);
 
 /// <summary>What a diff and a merge share around their panes: where a line of one pane stands on another, the panes kept
-/// level as one scrolls, the keys that step between differences, and the bar and titles over the panes.</summary>
+/// level as one scrolls, the keys that step between differences, the bar and titles over the panes, and the strips between
+/// them that a drag moves.</summary>
 public static class DiffLines
 {
+    /// <summary>The least width a drag leaves a pane: room for its line numbers and a few words.</summary>
+    public const double LeastPane = 120;
+
+    /// <summary>Puts what stands between two panes (a strip of changes) in its column of <paramref name="panes"/>, under the
+    /// titles' row, over a divider as wide as it: a drag on it anywhere that takes no press of its own moves the panes
+    /// either side, each kept to <see cref="LeastPane"/>, its own width as it was.</summary>
+    public static void Divide(Grid panes, Control between, int column)
+    {
+        HairlineDivider divider = HairlineDivider.Under(GridResizeDirection.Columns);
+        Grid.SetColumn(divider, column);
+        Grid.SetRowSpan(divider, 2);
+        Grid.SetColumn(between, column);
+        Grid.SetRow(between, 1);
+        panes.Children.Add(divider);
+        panes.Children.Add(between);
+        panes.ColumnDefinitions[column - 1].MinWidth = LeastPane;
+        panes.ColumnDefinitions[column + 1].MinWidth = LeastPane;
+    }
+
     /// <summary>Where a line (fractional, from zero) stands on the other side, through the changes above it, given in
     /// order as <paramref name="count"/> spans.</summary>
     public static double Map(double line, int count, Func<int, LinesAcross> span)
@@ -54,7 +75,7 @@ public static class DiffLines
             : 0;
 
     /// <summary>The keys of a step (1 Next Difference, -1 Previous Difference) in words, as its button's tip names them.</summary>
-    private static string StepKeysShown(int step) =>
+    private static Words StepKeysShown(int step) =>
         KeyWords.Either(StepKeys.Select(key => new Keystroke(key, step < 0 ? KeyModifiers.Shift : KeyModifiers.None)));
 
     /// <summary>The bar over the panes: <paramref name="tools"/> first, then Previous and Next Difference, the file's
@@ -69,8 +90,8 @@ public static class DiffLines
             VerticalAlignment = VerticalAlignment.Center,
         };
         start.Children.AddRange(tools);
-        start.Children.Add(ToolButtons.Of(IconKeys.ArrowUp, ActionTips.Named("Previous Difference", StepKeysShown(-1)), () => step(-1)));
-        start.Children.Add(ToolButtons.Of(IconKeys.ArrowDown, ActionTips.Named("Next Difference", StepKeysShown(1)), () => step(1)));
+        start.Children.Add(ToolButtons.Of(IconKeys.ArrowUp, ActionTips.Named(VcsWords.PreviousDifference, StepKeysShown(-1)), () => step(-1)));
+        start.Children.Add(ToolButtons.Of(IconKeys.ArrowDown, ActionTips.Named(VcsWords.NextDifference, StepKeysShown(1)), () => step(1)));
         start.Children.Add(new TextBlock { Classes = { StyleClasses.Strong }, Text = name, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(Gaps.Normal, 0, 0, 0) });
         status.VerticalAlignment = VerticalAlignment.Center;
         status.Margin = new Thickness(Gaps.Wide, 0);
@@ -90,9 +111,9 @@ public static class DiffLines
     }
 
     /// <summary>What a pane shows, over it in its column, ending in an ellipsis where it has no room.</summary>
-    public static Control Title(string text, int column)
+    public static Control Title(Words text, int column)
     {
-        TextBlock label = new() { Classes = { StyleClasses.Caption }, Text = text, Margin = new Thickness(Gaps.Wide, Gaps.Tight), TextTrimming = TextTrimming.CharacterEllipsis };
+        TextBlock label = new() { Classes = { StyleClasses.Caption }, [ShownWords.TextProperty] = text, Margin = new Thickness(Gaps.Wide, Gaps.Tight), TextTrimming = TextTrimming.CharacterEllipsis };
         label.Classes.Add(StyleClasses.Muted);
         Grid.SetColumn(label, column);
         return label;

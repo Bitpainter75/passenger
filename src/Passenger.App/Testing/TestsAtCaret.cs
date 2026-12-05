@@ -14,12 +14,12 @@ public static class TestsAtCaret
 {
     /// <summary>The frameworks' own attributes that make a method a test, as written less "Attribute": xUnit's (and its
     /// culture's, STA's, WPF's, Avalonia's and Xunit.SkippableFact's, which Reqnroll's xUnit v2 code-behind writes), NUnit's
-    /// and TUnit's, and MSTest's (its STA and UI threads' too).</summary>
+    /// and TUnit's, MSTest's (its STA and UI threads' too), and the Unity Test Framework's coroutine test.</summary>
     private static readonly HashSet<string> TestAttributes = new(StringComparer.Ordinal)
     {
         "Fact", "Theory", "CulturedFact", "CulturedTheory", "StaFact", "StaTheory", "WpfFact", "WpfTheory", "UIFact", "UITheory",
         "AvaloniaFact", "AvaloniaTheory", "SkippableFact", "SkippableTheory", "Test", "TestCase", "TestCaseSource", "TestMethod", "DataTestMethod",
-        "STATestMethod", "UITestMethod",
+        "STATestMethod", "UITestMethod", "UnityTest",
     };
 
     /// <summary>The test the caret's line (from zero, the editor's line, which Roslyn may count as several) is in: its
@@ -28,14 +28,7 @@ public static class TestsAtCaret
     /// null where there is none.</summary>
     public static DeclaredPlace? At(ParsedText syntax, int line, Func<string, string?, bool>? found = null)
     {
-        TextSnapshot text = syntax.Text;
-        if (line < 0 || line >= text.LineCount)
-        {
-            return null;
-        }
-        string content = text.GetLineText(line);
-        SyntaxNode root = syntax.Root;
-        SyntaxNode? node = root.FindToken(Math.Min(text.GetLineStart(line) + (content.Length - content.TrimStart().Length), root.FullSpan.End)).Parent;
+        SyntaxNode? node = NodeAt(syntax, line);
         MethodDeclarationSyntax? method = node?.AncestorsAndSelf().OfType<MethodDeclarationSyntax>().FirstOrDefault();
         TypeDeclarationSyntax? type = (method?.Parent as TypeDeclarationSyntax) ?? node?.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().FirstOrDefault();
         if (type is null)
@@ -55,6 +48,26 @@ public static class TestsAtCaret
             }
         }
         return null;
+    }
+
+    /// <summary>The class, struct, record or interface the caret's line (from zero, the editor's) is in, the innermost; null
+    /// where it is in none.</summary>
+    public static DeclaredPlace? TypeAt(ParsedText syntax, int line) =>
+        NodeAt(syntax, line)?.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().FirstOrDefault() is { } type
+            ? Place(syntax, FullName(type), null, type.Identifier, type)
+            : null;
+
+    /// <summary>The syntax a line (from zero, the editor's) begins with, past its indent; null for a line the text lacks.</summary>
+    private static SyntaxNode? NodeAt(ParsedText syntax, int line)
+    {
+        TextSnapshot text = syntax.Text;
+        if (line < 0 || line >= text.LineCount)
+        {
+            return null;
+        }
+        string content = text.GetLineText(line);
+        SyntaxNode root = syntax.Root;
+        return root.FindToken(Math.Min(text.GetLineStart(line) + (content.Length - content.TrimStart().Length), root.FullSpan.End)).Parent;
     }
 
     /// <summary>Every type and method a file declares and where, read without going into any member's body.</summary>
@@ -102,6 +115,7 @@ public static class TestsAtCaret
                 attributes.Add(Unsuffixed(type.Identifier.ValueText));
             }
             IReadOnlyList<KeyValuePair<string, string>>? typeTraits = null;
+            bool? typeExplicit = null;
             foreach (MethodDeclarationSyntax method in type.Members.OfType<MethodDeclarationSyntax>())
             {
                 methods.Add(method.Identifier.ValueText);
@@ -111,10 +125,12 @@ public static class TestsAtCaret
                 }
                 any = true;
                 typeTraits ??= Traits(type.AttributeLists);
+                typeExplicit ??= type.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().Any(t => Explicit(t.AttributeLists));
                 tests.Add(new DeclaredTest(name, method.Identifier.ValueText, syntax.Text.GetLineFromOffset(method.Identifier.SpanStart),
                     [.. typeTraits, .. Traits(method.AttributeLists)], inherited)
                 {
                     Cases = Cases(method.AttributeLists),
+                    Explicit = typeExplicit.Value || Explicit(method.AttributeLists),
                     Code = TestCode.Of(method),
                     Written = syntax.Root.ContainsDirectives ? WrittenAt(method) : null,
                 });
@@ -198,6 +214,12 @@ public static class TestsAtCaret
         }
         return traits;
     }
+
+    /// <summary>Whether attributes mark what they sit on explicit: xUnit's test attribute with Explicit = true, or NUnit's and
+    /// TUnit's [Explicit].</summary>
+    private static bool Explicit(SyntaxList<AttributeListSyntax> lists) =>
+        lists.SelectMany(l => l.Attributes).Any(a => Name(a) == "Explicit" || (a.ArgumentList?.Arguments ?? []).Any(argument =>
+            argument.NameEquals?.Name.Identifier.ValueText == "Explicit" && argument.Expression.IsKind(SyntaxKind.TrueLiteralExpression)));
 
     /// <summary>The names TestCase attributes give their cases as string literals (TestName = "Adds"), but those NUnit makes
     /// from a pattern ("{m}({a})").</summary>

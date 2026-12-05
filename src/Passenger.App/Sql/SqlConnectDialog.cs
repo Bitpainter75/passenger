@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Sql;
 
 namespace Passenger.App.Sql;
@@ -11,48 +13,42 @@ namespace Passenger.App.Sql;
 /// once connected. The password goes to the connection alone and is kept in no file.</summary>
 public sealed class SqlConnectDialog : IdeWindow
 {
-    private const string Login = "SQL Server login";
-    private const string Integrated = "Windows or Kerberos, as you";
-
-    private readonly Func<SqlConnectionInfo, string?, Task<string?>> connect;
-    private readonly TextBox server = new() { PlaceholderText = "host, host,1433 or host\\instance" };
-    private readonly TextBox name = new() { PlaceholderText = "Optional: what the window calls it" };
-    private readonly FormDropDown signIn = new() { ItemsSource = new[] { Login, Integrated } };
+    private readonly Func<SqlConnectionInfo, string?, Task<Words?>> connect;
+    private readonly TextBox server = new() { [ShownWords.PlaceholderTextProperty] = SqlWindowWords.ServerPlaceholder };
+    private readonly TextBox name = new() { [ShownWords.PlaceholderTextProperty] = SqlWindowWords.NamePlaceholder };
+    private readonly FormDropDown signIn = new() { ItemsSource = DropDown.Choices([SqlWindowWords.Login, SqlWindowWords.Integrated]) };
     private readonly TextBox user = new();
     private readonly TextBox password = new() { PasswordChar = '•' };
-    private readonly CheckBox trust = new() { Content = "Trust the server's certificate" };
-    private readonly TextBlock problem = new() { Classes = { StyleClasses.Error }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button ok = DialogFooter.Default("Connect");
+    private readonly CheckBox trust = new() { [ShownWords.ContentProperty] = SqlWindowWords.TrustCertificate };
+    private readonly WrappingWords problem = new() { Classes = { StyleClasses.Error }, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button ok = DialogFooter.Default(SqlWindowWords.ConnectButton);
     private bool connecting;
 
     /// <param name="before">The server to connect to again, its password alone to give; null for a new one.</param>
     /// <param name="connect">Connects, answering null once connected, else why not.</param>
-    public SqlConnectDialog(SqlConnectionInfo? before, Func<SqlConnectionInfo, string?, Task<string?>> connect)
+    public SqlConnectDialog(SqlConnectionInfo? before, Func<SqlConnectionInfo, string?, Task<Words?>> connect)
     {
         this.connect = connect;
         ok.Name = "SqlConnectOk";
         trust.Name = "SqlTrust";
         FormRows.Scope(this);
-        Title = "Connect to SQL Server";
-        Width = DialogWidths.Question;
-        SizeToContent = SizeToContent.Height;
-        CanResize = false;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        server.Text = before?.Server ?? string.Empty;
-        name.Text = before?.Name ?? string.Empty;
-        user.Text = before?.User ?? string.Empty;
+        ShownWords.SetTitle(this, SqlWindowWords.ConnectTitle);
+        DialogWidths.Fix(this, DialogWidths.Question);
+        TypedText.Set(server, before?.Server ?? string.Empty);
+        TypedText.Set(name, before?.Name ?? string.Empty);
+        TypedText.Set(user, before?.User ?? string.Empty);
         trust.IsChecked = before?.TrustCertificate ?? false;
         signIn.SelectedIndex = before?.SignIn == SqlSignIn.Integrated ? 1 : 0;
-        Grid userRow = FormRows.Of("User", user);
-        Grid passwordRow = FormRows.Of("Password", password);
+        Grid userRow = FormRows.Of(SqlWindowWords.User, user);
+        Grid passwordRow = FormRows.Of(SqlWindowWords.Password, password);
         signIn.SelectionChanged += (_, _) => Paint();
-        server.TextChanged += (_, _) => Paint();
-        user.TextChanged += (_, _) => Paint();
+        TypedText.Hear(server, Paint);
+        TypedText.Hear(user, Paint);
         ok.Click += (_, _) => IdeErrors.Observe(ConnectAsync());
         StackPanel fields = new()
         {
             Spacing = Gaps.Wide,
-            Children = { FormRows.Of("Server", server), FormRows.Of("Name", name), FormRows.Of("Sign in", signIn), userRow, passwordRow, FormRows.Of(null, trust) },
+            Children = { FormRows.Of(SqlWindowWords.Server, server), FormRows.Of(SqlWindowWords.Name, name), FormRows.Of(SqlWindowWords.SignIn, signIn), userRow, passwordRow, FormRows.Of(null, trust) },
         };
         Content = DialogFooter.Page(fields, DialogFooter.OkCancel(ok, () => Close(false), problem));
         Opened += (_, _) => (before is null ? server : before.SignIn == SqlSignIn.Login ? password : (Control)ok).Focus();
@@ -63,7 +59,8 @@ public sealed class SqlConnectDialog : IdeWindow
             bool login = signIn.SelectedIndex == 0;
             userRow.IsVisible = login;
             passwordRow.IsVisible = login;
-            ok.IsEnabled = !connecting && !string.IsNullOrWhiteSpace(server.Text) && (!login || !string.IsNullOrWhiteSpace(user.Text));
+            ToolButtons.Grey(ok, connecting ? SqlWindowWords.Connecting : string.IsNullOrWhiteSpace(server.Text) ? SqlWindowWords.NoServerNamed
+                : login && string.IsNullOrWhiteSpace(user.Text) ? SqlWindowWords.NoUserNamed : null);
         }
     }
 
@@ -77,9 +74,9 @@ public sealed class SqlConnectDialog : IdeWindow
     /// <summary>Fills the dialog as a person would, then connects as Connect does.</summary>
     public Task FillAsync(SqlConnectionInfo info, string? secret)
     {
-        server.Text = info.Server;
-        name.Text = info.Name;
-        user.Text = info.User;
+        TypedText.Set(server, info.Server);
+        TypedText.Set(name, info.Name);
+        TypedText.Set(user, info.User);
         password.Text = secret;
         trust.IsChecked = info.TrustCertificate;
         signIn.SelectedIndex = info.SignIn == SqlSignIn.Integrated ? 1 : 0;
@@ -93,16 +90,16 @@ public sealed class SqlConnectDialog : IdeWindow
             return;
         }
         connecting = true;
-        ok.IsEnabled = false;
-        problem.Text = string.Empty;
-        string? refused = await connect(Info, signIn.SelectedIndex == 0 ? password.Text ?? string.Empty : null);
+        ToolButtons.Grey(ok, SqlWindowWords.Connecting);
+        ShownWords.SetText(problem, null);
+        Words? refused = await connect(Info, signIn.SelectedIndex == 0 ? password.Text ?? string.Empty : null);
         connecting = false;
         if (refused is null)
         {
             Close(true);
             return;
         }
-        problem.Text = refused;
-        ok.IsEnabled = true;
+        ShownWords.SetText(problem, refused);
+        ToolButtons.Grey(ok, null);
     }
 }

@@ -191,6 +191,9 @@ public sealed class McpAspireStandInTests(StandInAppHost project) : McpRig, ICla
             Assert.Empty(dashboard.Requests);
             Assert.Equal("Stopped", (await Call(client, McpTools.Stop)).GetString());
             Assert.Empty(resources.Errors);
+            JsonElement connections = default;
+            Assert.True(await Waiting.UntilAsync(async () => !(connections = await Call(client, McpTools.Database)).GetProperty("connections").EnumerateArray()
+                .Any(c => c.GetProperty("name").GetString() == "orders"), TimeSpan.FromSeconds(30), Cancel), $"The stopped replicas' database is still a connection: {connections}");
         }
     }
 
@@ -304,8 +307,9 @@ public sealed class McpAspireStandInTests(StandInAppHost project) : McpRig, ICla
 
     /// <summary>An agent's debug_start of one replica of a service its AppHost runs as two, named by its resource, debugs that
     /// replica: restarted held by its own resource's command, its session attached to its own new program (stopped at a
-    /// breakpoint, its process's id a local there), workspace naming that session on its resource alone, and the other
-    /// replica left running as it was, undebugged. The test starts each replica as DCP does, as the stand-in's commands ask.</summary>
+    /// breakpoint, its process's id a local there) and, asked to record, recording it from its start, workspace naming that
+    /// session on its resource alone, and the other replica left running as it was, undebugged. The test starts each replica
+    /// as DCP does, as the stand-in's commands ask.</summary>
     private async Task An_agents_debug_start_of_one_replica_debugs_that_replicas_own_program()
     {
         await project.ResetAsync();
@@ -343,13 +347,20 @@ public sealed class McpAspireStandInTests(StandInAppHost project) : McpRig, ICla
             JsonElement[] listed = [];
             Assert.True(await Waiting.UntilAsync(async () => (listed = Replicas(await Call(client, McpTools.Workspace))).Length == 2, TimeSpan.FromSeconds(30), Cancel),
                 $"workspace never listed both replicas running: {string.Join(", ", listed)}{Said()}");
+            // The database the AppHost gives its replicas is a connection while they run, gone once they stop.
+            Assert.Contains((await Call(client, McpTools.Database)).GetProperty("connections").EnumerateArray(),
+                c => c.GetProperty("name").GetString() == "orders" && c.GetProperty("found").GetString()!.Contains("running service", StringComparison.Ordinal));
             await Call(client, McpTools.BreakpointSet, new() { ["path"] = $"{StandInAppHost.Api}/Program.cs", ["line"] = project.ApiLoop });
 
-            JsonElement stop = await Call(client, McpTools.DebugStart, new() { ["resource"] = $"{host}::apiservice-{second}", ["waitSeconds"] = 60 });
+            JsonElement stop = await Call(client, McpTools.DebugStart, new() { ["resource"] = $"{host}::apiservice-{second}", ["waitSeconds"] = 60, ["record"] = true });
             int restarted = await Assert.Single(restarts);
             Assert.True(restarted != programs[second] && stop.GetProperty("state").GetString() == "paused" && Local(stop, "pid") == restarted.ToString(CultureInfo.InvariantCulture),
                 $"debug_start of the second replica stopped elsewhere than in its own new program {restarted} (it ran as {programs[second]}, the first as {programs[first]}): {stop}");
             Assert.True(Processes.IsRunning(programs[first]), "debug_start of the second replica ended the first");
+            // Started held for the debugger, its recorder loaded from its start: its Main's call led to the stop.
+            Assert.True(stop.TryGetProperty("recording", out JsonElement recording)
+                && System.Text.RegularExpressions.Regex.IsMatch(recording.GetString()!, @"^Recording: [1-9][\d,]* moments? led to this stop"),
+                $"debug_start with record of the replica its AppHost starts held answered {stop}, where its program records from its start");
             Assert.Equal(("resource-restart", $"apiservice-{second}"), Assert.Single(resources.Commands, command => command.CommandName != "resource-stop") is { } asked
                 ? (asked.CommandName, asked.ResourceName) : default);
             Assert.True(await Waiting.UntilAsync(async () => (listed = Replicas(await Call(client, McpTools.Workspace))).Length == 2
@@ -358,7 +369,7 @@ public sealed class McpAspireStandInTests(StandInAppHost project) : McpRig, ICla
             Assert.True(SessionOf(listed, first) is null, $"workspace named a session on the first replica, which nothing debugs: {string.Join(", ", listed)}");
             // Its runtime answers no session's start while the debugger holds it, so its metrics are refused rather than waited for.
             CallToolResult metrics = await Result(client, McpTools.Telemetry, new() { ["kind"] = "metrics", ["resource"] = $"{host}::apiservice-{second}" });
-            Assert.True(metrics.IsError == true && Text(metrics).Contains(Passenger.App.Refusals.PausedInDebugger("apiservice", "read its metrics"), StringComparison.Ordinal),
+            Assert.True(metrics.IsError == true && Text(metrics).Contains(Passenger.App.Refusals.PausedInDebugger("apiservice", "metrics").English, StringComparison.Ordinal),
                 $"telemetry's metrics of the replica paused in the debugger answered: {Text(metrics)}");
             Assert.Equal("Stopped", (await Call(client, McpTools.Stop)).GetString());
             Assert.Empty(resources.Errors);
@@ -389,6 +400,7 @@ public sealed class McpAspireStandInTests(StandInAppHost project) : McpRig, ICla
             {
                 [OtelVariables.ResourceAttributes] = $"service.instance.id={instance}",
                 ["STAND_IN_PID_FILE"] = told,
+                ["ConnectionStrings__orders"] = $"Data Source={Path.Combine(project.Folder, "orders.db")}",
             }, subscribe: subscribe);
             sockets.Add(notified);
             Assert.True((int)answer is >= 200 and < 300, $"The IDE refused replica {instance}'s run session: {answer}");

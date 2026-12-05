@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Passenger.App.Run;
+using Passenger.App.State;
 using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Workspace;
 
 namespace Passenger.App;
@@ -22,10 +24,6 @@ public partial class MainWindow
     /// <summary>What would put the installation found on the shell's PATH, read with it; null where it is there already.</summary>
     private ShellPath? shellPath;
 
-    /// <summary>The installations whose off-PATH word the person hid in this window, kept in the store's dotnet.json too by
-    /// the window a person uses (<see cref="State.DotnetState"/>).</summary>
-    private readonly HashSet<string> offPathHidden = new(PathNames.Comparer);
-
     private Button? installLink;
     private Button? downloadLink;
     private Button? systemsOwnLink;
@@ -41,7 +39,7 @@ public partial class MainWindow
 
     private void AddDotnet()
     {
-        actions!.Add(new IdeAction(AppActions.InstallDotnetSdk, "Install .NET SDK…", "IDE", context => IdeErrors.Observe(InstallDotnetAsync(context)))
+        actions!.Add(new IdeAction(AppActions.InstallDotnetSdk, ActionTitles.InstallDotnetSdk, ActionGroups.Ide, context => IdeErrors.Observe(InstallDotnetAsync(context)))
         {
             WhyNot = context => AskedByAgent(context) && (AgentsOwn || AgentsUnattended) ? Refusals.AgentInstalls
                 : DotnetWant.Installs is null ? Refusals.NothingToInstall(machine, DotnetWant)
@@ -50,7 +48,7 @@ public partial class MainWindow
             Words = ["dotnet", "Download .NET"],
             Works = AppActions.InstallDotnetSdk,
         });
-        actions.Add(new IdeAction(AppActions.AddDotnetToPath, "Add .NET to the Shell's PATH…", "IDE", _ => IdeErrors.Observe(AddDotnetToPathAsync()))
+        actions.Add(new IdeAction(AppActions.AddDotnetToPath, ActionTitles.AddDotnetToPath, ActionGroups.Ide, _ => IdeErrors.Observe(AddDotnetToPathAsync()))
         {
             WhyNot = context => AskedByAgent(context) ? Refusals.AgentChangesPath
                 : machine?.Found is not { } found ? Refusals.NoDotnet
@@ -61,11 +59,11 @@ public partial class MainWindow
             Works = AppActions.AddDotnetToPath,
         });
         installLink = DotnetBanner.Link(actions[AppActions.InstallDotnetSdk]!.Title, () => Request(AppActions.InstallDotnetSdk));
-        downloadLink = DotnetBanner.Link("Download Page", () => Browse(DotnetReleases.PageOf(DotnetWant.Install?.Channel ?? Channel(DotnetWant.Install?.Version))));
-        systemsOwnLink = DotnetBanner.Link(OperatingSystem.IsMacOS() ? "Download Passenger for Apple Silicon" : "Download Passenger for Arm64", () => SystemsOwnPlace.Go());
-        globalJsonLink = DotnetBanner.Link("Open global.json", OpenGlobalJson);
+        downloadLink = DotnetBanner.Link(MachineWords.DownloadPage, () => Browse(DotnetReleases.PageOf(DotnetWant.Install?.Channel ?? Channel(DotnetWant.Install?.Version))));
+        systemsOwnLink = DotnetBanner.Link(OperatingSystem.IsMacOS() ? MachineWords.DownloadForAppleSilicon : MachineWords.DownloadForArm64, () => SystemsOwnPlace.Go());
+        globalJsonLink = DotnetBanner.Link(MachineWords.OpenGlobalJson, OpenGlobalJson);
         pathLink = DotnetBanner.Link(actions[AppActions.AddDotnetToPath]!.Title, () => Request(AppActions.AddDotnetToPath));
-        hideLink = DotnetBanner.Link("Hide", HideOffPath);
+        hideLink = HideLink(DotnetBanner, () => machine?.Found is { } found ? OffPathKey(found) : null, ShowDotnet);
         Activated += (_, _) => ReadDotnet();
         // A C# file of no project shown or left changes what the banner says of it.
         Editors.ActiveChanged += (_, _) =>
@@ -78,24 +76,11 @@ public partial class MainWindow
         ReadDotnet();
     }
 
-    /// <summary>Hide on the off-PATH word: hidden for the installation found, in this window and, for the window a person
-    /// uses, every window from now (the store's dotnet.json).</summary>
-    private void HideOffPath()
-    {
-        if (machine?.Found is { } found)
-        {
-            offPathHidden.Add(found.Root);
-            if (keepsWorkspace && state is not null && !state.Dotnet.Value.Hides(found.Root))
-            {
-                state.Dotnet.Set(state.Dotnet.Value with { HiddenOffPath = [.. state.Dotnet.Value.HiddenOffPath, found.Root] });
-            }
-        }
-        ShowDotnet();
-    }
+    /// <summary>What the off-PATH word of an installation is hidden by: the installation, as Hide on it hides it for.</summary>
+    private static string OffPathKey(DotnetFound found) => HiddenBanner.Key(HiddenBanner.Dotnet, found.Root);
 
     /// <summary>Whether the person hid the off-PATH word of the installation found, here or, kept, in any window.</summary>
-    private bool OffPathHidden => machine?.Found is { } found
-        && (offPathHidden.Contains(found.Root) || (keepsWorkspace && state?.Dotnet.Value.Hides(found.Root) == true));
+    private bool OffPathHidden => machine?.Found is { } found && BannerHidden(OffPathKey(found));
 
     /// <summary>A version's channel ("10.0" for 10.0.100), null for none.</summary>
     private static string? Channel(string? version) => version?.Split('.') is { Length: >= 2 } parts ? $"{parts[0]}.{parts[1]}" : null;
@@ -168,15 +153,15 @@ public partial class MainWindow
         UiThread.Check();
         DotnetWant = DotnetWant.Of(machine, session.Models.MissingSdk, session.Models.SdkVersion,
             Projects.Where(p => p.IsEvaluated).Select(p => (p.Name, p.TargetFrameworks)), session.Models.SdkAsked);
-        string? said = DotnetWant.Lack == DotnetLack.OffPath && (OffPathHidden || shellPath is null) ? null : Refusals.Dotnet(DotnetWant, Folder);
+        Words? said = DotnetWant.Lack == DotnetLack.OffPath && (OffPathHidden || shellPath is null) ? null : Refusals.Dotnet(DotnetWant, Folder);
         if (said is not null && DotnetWant.NoSdkAtAll && LooseCSharp() is { } loose)
         {
-            said = $"{said}. {Refusals.LooseWithoutSdk(loose)}";
+            said = SharedWords.Sentences(said, Refusals.LooseWithoutSdk(loose));
         }
         DotnetBanner.Say(said);
         if (actions![AppActions.NewSolution] is not null)
         {
-            newSolutionWhyNot = actions.WhyNot(AppActions.NewSolution, actions.Context());
+            newSolutionWhyNot = actions.WhyNot(AppActions.NewSolution, actions.Context())?.Shown;
             if (welcome is { } shown)
             {
                 GreyNewSolution(shown);
@@ -197,7 +182,7 @@ public partial class MainWindow
 
     /// <summary>The name of the C# file shown while it is of no project of the folder's (a loose file), else null.</summary>
     private string? LooseCSharp() =>
-        Editors.Active is { Diff: null } shown && Path.GetExtension(shown.Path).Equals(".cs", StringComparison.OrdinalIgnoreCase)
+        Editors.ActiveFile is { } shown && Path.GetExtension(shown.Path).Equals(".cs", StringComparison.OrdinalIgnoreCase)
             && ProjectModel.Owning(session.Projects, shown.Path) is null
             ? Path.GetFileName(shown.Path)
             : null;
@@ -214,22 +199,22 @@ public partial class MainWindow
     /// <summary>Where global.json chose an SDK that does not build a project: the banner's words of it, global.json, and the
     /// line it asks for the SDK on, as a build that failed for it says them; null otherwise.</summary>
     public SdkChosen? ChosenSdk() => DotnetWant is { Lack: DotnetLack.OlderThanProject, ChosenBy: { } asked } && Refusals.Dotnet(DotnetWant, Folder) is { } words
-        ? new SdkChosen(words, PathNames.Canonical(asked.Path), new Text.TextPosition(asked.Line, 0))
+        ? new SdkChosen(words.Shown, PathNames.Canonical(asked.Path), new Text.TextPosition(asked.Line, 0))
         : null;
 
     /// <summary>What a person's action that needs a .NET SDK is refused with while the folder has none to load, build and
     /// run its projects with; null while it has one.</summary>
-    private string? WithoutSdk() => DotnetWant.NoSdkAtAll ? Refusals.Dotnet(DotnetWant, Folder) : null;
+    private Words? WithoutSdk() => DotnetWant.NoSdkAtAll ? Refusals.Dotnet(DotnetWant, Folder) : null;
 
     /// <summary>What New Solution and New Project are refused with while the machine has no SDK at all; null with one.</summary>
-    private string? WithoutAnySdk() => DotnetWant.Lack is DotnetLack.NoDotnet or DotnetLack.RuntimeOnly or DotnetLack.OtherProcessor ? Refusals.Dotnet(DotnetWant, Folder) : null;
+    private Words? WithoutAnySdk() => DotnetWant.Lack is DotnetLack.NoDotnet or DotnetLack.RuntimeOnly or DotnetLack.OtherProcessor ? Refusals.Dotnet(DotnetWant, Folder) : null;
 
     /// <summary>Install .NET SDK: Microsoft's metadata asked which SDK mends the want, the person asked, the SDK installed
     /// with its stages said, then taken up at once; it says what it came to. Refused to an agent's input.</summary>
     private async Task InstallDotnetAsync(ActionContext context)
     {
         UiThread.Check();
-        if (RefusedToAgentsInput(Refusals.InstallIsThePersons) || DotnetWant.Installs is not { } wanted || work.Begin(AppActions.InstallDotnetSdk, "Asking Microsoft which .NET SDK to install") is not { } installing)
+        if (RefusedToAgentsInput(Refusals.InstallIsThePersons) || DotnetWant.Installs is not { } wanted || work.Begin(AppActions.InstallDotnetSdk, MachineWords.AskingWhichSdk) is not { } installing)
         {
             return;
         }
@@ -247,24 +232,21 @@ public partial class MainWindow
             }
             catch (DotnetInstallFailed failed)
             {
-                Told(installing, false, $"No .NET SDK was installed: {failed.Message}");
+                Told(installing, false, MachineWords.NoSdkInstalledWhy(failed.Why));
                 return;
             }
             catch (OperationCanceledException) when (installing.IsStopped)
             {
-                Told(installing, false, "No .NET SDK was installed: stopped");
+                Told(installing, false, MachineWords.NoSdkInstalledStopped);
                 return;
             }
             ShellPath? onPath = await BackgroundWork.Run(() => ShellPath.For(into));
             long? size = await BackgroundWork.Run(() => DotnetReleases.SizeAsync(sdk, installing.Stopping));
-            CheckBox? addToPath = onPath is null ? null : new CheckBox { Name = "AddDotnetToPath", IsChecked = true, Content = $"Also add it to your shell's PATH: Passenger {onPath.Shown}" };
-            installing.Say($"Asking to install the .NET SDK {sdk.Version}");
-            string runtime = sdk.Runtime.Length > 0 ? $" (with the .NET runtime {sdk.Runtime})" : string.Empty;
-            string sized = size is > 0 ? $", {Sizes.Said(size.Value)}," : string.Empty;
-            string replacing = machine?.Found is { } found && !PathNames.Same(found.Root, into) ? $" in place of the one in {PathNames.Shown(found.Root, null)}" : string.Empty;
-            string title = $"Install the .NET SDK {sdk.Version}?";
-            string text = $"Passenger downloads the .NET SDK {sdk.Version}{runtime}{sized} from Microsoft ({sdk.Url.Host}), checks it against the SHA-512 Microsoft publishes, "
-                + $"and installs it into {PathNames.Shown(into, null)}, for you alone: no administrator rights are needed. Passenger, its terminal and the programs it starts use it at once{replacing}.";
+            CheckBox? addToPath = onPath is null ? null : new CheckBox { Name = "AddDotnetToPath", IsChecked = true, [ShownWords.ContentProperty] = MachineWords.AlsoAddToPath(onPath.Change) };
+            installing.Say(MachineWords.AskingToInstallSdk(sdk.Version));
+            DotnetFound? replaced = machine?.Found is { } found && !PathNames.Same(found.Root, into) ? found : null;
+            Words text = MachineWords.InstallSdkSays(sdk.Version, Yes(sdk.Runtime.Length > 0), sdk.Runtime, Yes(size is > 0), size is { } bytes ? Sizes.Words(bytes) : Words.Verbatim(string.Empty),
+                sdk.Url.Host, PathNames.Shown(into, null), Yes(replaced is not null), replaced is null ? string.Empty : PathNames.Shown(replaced.Root, null));
             if (context.ByAgent)
             {
                 if (await AskAgentInstallAsync(sdk, text, addToPath, installing) is { } refused)
@@ -273,9 +255,9 @@ public partial class MainWindow
                     return;
                 }
             }
-            else if (!await ConfirmAsync(title, text, "Install", addToPath, Refusals.InstallIsThePersons))
+            else if (!await ConfirmAsync(MachineWords.InstallSdkAsked(sdk.Version), text, MachineWords.Install, addToPath, Refusals.InstallIsThePersons))
             {
-                Told(installing, false, "No .NET SDK was installed");
+                Told(installing, false, MachineWords.NoSdkInstalled);
                 return;
             }
             bool path = addToPath?.IsChecked == true;
@@ -286,72 +268,76 @@ public partial class MainWindow
             }
             catch (DotnetInstallFailed failed)
             {
-                Told(installing, false, failed.Message);
+                Told(installing, false, failed.Why);
                 return;
             }
             catch (OperationCanceledException) when (installing.IsStopped)
             {
-                Told(installing, false, $"The .NET SDK {sdk.Version} was not installed: stopped, nothing of it left");
+                Told(installing, false, MachineWords.SdkNotInstalledStopped(sdk.Version));
                 return;
             }
             Dotnet.Use(installed.Root);
-            string pathSaid = path && onPath is not null ? await MakePathAsync(onPath) : string.Empty;
+            Words? pathSaid = path && onPath is not null ? await MakePathAsync(onPath) : null;
             if (!await ReadDotnetAsync())
             {
                 DotnetCame();
             }
-            Told(installing, true, $"The .NET SDK {sdk.Version} is installed in {PathNames.Shown(installed.Root, null)}: Passenger uses it now{pathSaid}");
+            string root = PathNames.Shown(installed.Root, null);
+            Told(installing, true, pathSaid is null ? MachineWords.SdkInstalled(sdk.Version, root) : MachineWords.SdkInstalledOnPath(sdk.Version, root, pathSaid));
         }
     }
 
     /// <summary>An agent's install put to the person at the window as the agent's question, the call waiting on it: null once
-    /// they let it install, else why not, in words the agent is told.</summary>
-    private async Task<string?> AskAgentInstallAsync(SdkDownload sdk, string text, CheckBox? addToPath, Working installing)
+    /// they let it install, else why not, which the agent is told in English.</summary>
+    private async Task<Words?> AskAgentInstallAsync(SdkDownload sdk, Words text, CheckBox? addToPath, Working installing)
     {
-        string agent = Mcp.AgentCall.Current?.Agent ?? "an agent";
-        ConfirmDialog dialog = new($"Let {agent} install the .NET SDK {sdk.Version}?",
-            $"{char.ToUpperInvariant(agent[0])}{agent[1..]}, connected through Passenger's MCP server, asks to install it. {text}", "Install", "Don't Install", addToPath)
+        Words agent = Mcp.AgentCall.Current?.Agent ?? MachineWords.AnAgent;
+        ConfirmDialog dialog = new(MachineWords.AgentInstallAsked(agent, sdk.Version), MachineWords.AgentInstallSays(agent.Capitalized(), text),
+            MachineWords.Install, MachineWords.DontInstall, addToPath)
         {
             EnterAgrees = false,
         };
-        installing.Say($"Waiting for the person to allow installing the .NET SDK {sdk.Version}");
-        IdeErrors.Write($"Agents: {agent} asks to install the .NET SDK {sdk.Version} in the window on {Folder ?? "no folder"}");
-        Mcp.Admission said = await AskForAgentAsync(dialog, () => Answered(dialog.Answered), $"{agent} waits for you: install the .NET SDK {sdk.Version}?", installing.Stopping);
-        IdeErrors.Write($"Agents: {agent} {said} to install the .NET SDK {sdk.Version}");
+        installing.Say(MachineWords.WaitingToAllowInstall(sdk.Version));
+        IdeErrors.Write($"Agents: {agent.English} asks to install the .NET SDK {sdk.Version} in the window on {Folder ?? "no folder"}");
+        Mcp.Admission said = await AskForAgentAsync(dialog, () => Answered(dialog.Answered), MachineWords.WaitsToInstall(agent.Capitalized(), sdk.Version), installing.Stopping);
+        IdeErrors.Write($"Agents: {agent.English} {said} to install the .NET SDK {sdk.Version}");
         return said switch
         {
             Mcp.Admission.Allowed => null,
-            Mcp.Admission.NotAllowed => $"The person did not allow installing the .NET SDK {sdk.Version}, so nothing was installed",
+            Mcp.Admission.NotAllowed => MachineWords.InstallNotAllowed(sdk.Version),
             Mcp.Admission.FolderChanged => Refusals.FolderChanged(Folder),
-            _ => $"Nobody at the window answered within {Mcp.AgentConnection.Limit(this)} whether to install the .NET SDK {sdk.Version}, so nothing was installed",
+            _ => MachineWords.InstallUnanswered(Durations.Words(AgentAnswerLimit), sdk.Version),
         };
     }
+
+    /// <summary>A select's value in words a sentence takes or leaves out.</summary>
+    private static string Yes(bool taken) => taken ? "true" : "false";
 
     /// <summary>Add .NET to the Shell's PATH: the change said and asked, then made; it says what it came to. Refused to an
     /// agent's input.</summary>
     private async Task AddDotnetToPathAsync()
     {
         UiThread.Check();
-        if (RefusedToAgentsInput(Refusals.AgentChangesPath) || shellPath is not { } change || work.Begin(AppActions.AddDotnetToPath, "Asking to add .NET to your shell's PATH", stoppable: false) is not { } adding)
+        if (RefusedToAgentsInput(Refusals.AgentChangesPath) || shellPath is not { } change || work.Begin(AppActions.AddDotnetToPath, MachineWords.AskingToAddToPath, stoppable: false) is not { } adding)
         {
             return;
         }
         using (adding)
         {
-            if (!await ConfirmAsync("Add .NET to your shell's PATH?", $"Passenger {change.Shown}.", "Add to PATH", null, Refusals.AgentChangesPath))
+            if (!await ConfirmAsync(MachineWords.AddToPathAsked, MachineWords.AddToPathSays(change.Change), MachineWords.AddToPath, null, Refusals.AgentChangesPath))
             {
-                Told(adding, false, "Your shell's PATH was left as it was");
+                Told(adding, false, MachineWords.PathLeft);
                 return;
             }
-            string said = await MakePathAsync(change);
+            Words? said = await MakePathAsync(change);
             await ReadDotnetAsync();
-            Told(adding, said.Length > 0 && shellPath is null, said.Length > 0 ? $"{PathNames.Shown(change.Root, null)} is on your shell's PATH{said}" : "Your shell's PATH was left as it was");
+            Told(adding, said is not null && shellPath is null, said is not null ? MachineWords.OnPath(PathNames.Shown(change.Root, null), said) : MachineWords.PathLeft);
         }
     }
 
-    /// <summary>Makes a change of the shell's PATH off the UI thread: what it did, after a "; " (empty when it failed, which
-    /// the status bar says).</summary>
-    private async Task<string> MakePathAsync(ShellPath change)
+    /// <summary>Makes a change of the shell's PATH off the UI thread: what it did (null when it failed, which the status bar
+    /// says).</summary>
+    private async Task<Words?> MakePathAsync(ShellPath change)
     {
         string? failed = await BackgroundWork.Run(() =>
         {
@@ -367,9 +353,9 @@ public partial class MainWindow
         });
         if (failed is not null)
         {
-            status.Say($"Your shell's PATH could not be changed: {failed}", ProblemSeverity.Error, null);
-            return string.Empty;
+            status.Say(MachineWords.PathUnchanged(failed), ProblemSeverity.Error, null);
+            return null;
         }
-        return change.File is { } file ? $"; {PathNames.Shown(file, null)} puts it on the PATH of shells started from now on" : "; programs started from now on find it on your Path";
+        return change.File is { } file ? MachineWords.PathByFile(PathNames.Shown(file, null)) : MachineWords.PathByUser;
     }
 }

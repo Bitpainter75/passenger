@@ -25,7 +25,7 @@ internal sealed class HeapHistory : IAsyncDisposable
     private const long CollectKeyword = 0x800000;
 
     private readonly int processId;
-    private readonly Action<string>? staged;
+    private readonly Action<SnapshotStage>? staged;
     private readonly KeptSnapshots kept;
     private readonly object gate = new();
     private readonly SemaphoreSlim taking = new(1, 1);
@@ -44,10 +44,10 @@ internal sealed class HeapHistory : IAsyncDisposable
 
     /// <summary>How Passenger writes the program's dump itself (<see cref="DumpTool.Find"/>), or why it cannot, found with
     /// the first snapshot.</summary>
-    private (string? Tool, string? WhyNot)? dumpTool;
+    private (string? Tool, Words? WhyNot)? dumpTool;
 
     /// <summary>The snapshots of process <paramref name="processId"/>, each stage told to <paramref name="staged"/> as it begins.</summary>
-    public HeapHistory(int processId, Action<string>? staged = null)
+    public HeapHistory(int processId, Action<SnapshotStage>? staged = null)
     {
         this.processId = processId;
         this.staged = staged;
@@ -71,12 +71,11 @@ internal sealed class HeapHistory : IAsyncDisposable
             // Neither Passenger's createdump nor the runtime's own can read such a program: its runtime walks its heap itself.
             if (DotnetProcesses.WhyUnreadable(processId) is { } unreadable)
             {
-                return await HeapDumpAsync($"{GcHeapDump.Lacks}: {unreadable}", clock, cancel);
+                return await HeapDumpAsync(ProfilerWords.HeapDumpLacksBecause(GcHeapDump.Lacks, unreadable), clock, cancel);
             }
-            if (dumpTool is (_, string why) && !intoOutput)
+            if (dumpTool is (_, Words why) && !intoOutput)
             {
-                throw new DumpIntoOutputException($"Only the program's runtime can write its memory snapshot, as {why}, and it writes "
-                    + "createdump's progress into the program's output, which a program speaking over its output (a language or MCP server) takes for its own");
+                throw new DumpIntoOutputException(why);
             }
             await ListenAsync(cancel);
             lock (gate)
@@ -96,12 +95,12 @@ internal sealed class HeapHistory : IAsyncDisposable
                         Dumped written = await DumpAsync(dump, started => writing = started, cancel);
                         TimeSpan dumped = clock.Elapsed;
                         reading = BackgroundWork.Run(() => HeapGraph.Read(dump, unread.Token), unread.Token);
-                        bool heard = await StageAsync(SnapshotStages.Collecting, async () =>
+                        bool heard = await StageAsync(SnapshotStage.Collecting, async () =>
                         {
                             int induced = await InduceAsync(cancel);
                             return induced >= 0 && await HeardAsync(induced, TimeSpan.FromSeconds(30));
                         }, cancel);
-                        staged?.Invoke(SnapshotStages.Reading);
+                        staged?.Invoke(SnapshotStage.Reading);
                         HeapGraph graph;
                         try
                         {
@@ -111,7 +110,7 @@ internal sealed class HeapHistory : IAsyncDisposable
                         {
                             continue;
                         }
-                        string phases = $"dump {Durations.Said(dumped)}, reading {Durations.Said(graph.Walked)}, retention {Durations.Said(graph.Analysed)}";
+                        SnapshotPhases phases = new(dumped, graph.Walked, graph.Analysed);
                         return Place(graph, heard ? collections => Before(written, collections) : null, clock.Elapsed, phases);
                     }
                     finally
@@ -138,7 +137,7 @@ internal sealed class HeapHistory : IAsyncDisposable
 
     /// <summary>The snapshot read from the runtime's own GC heap dump (<see cref="GcHeapDump"/>), saying what it lacks: its
     /// objects are where the collection that walked them left them, so the collections up to that one come before it.</summary>
-    private async Task<MemorySnapshot> HeapDumpAsync(string lacks, System.Diagnostics.Stopwatch clock, CancellationToken cancel)
+    private async Task<MemorySnapshot> HeapDumpAsync(Words lacks, System.Diagnostics.Stopwatch clock, CancellationToken cancel)
     {
         await ListenAsync(cancel);
         lock (gate)
@@ -147,9 +146,9 @@ internal sealed class HeapHistory : IAsyncDisposable
         }
         try
         {
-            (HeapGraph graph, int collection, TimeSpan dumped) = await StageAsync(SnapshotStages.Walking, () => GcHeapDump.ReadAsync(processId, cancel), cancel);
+            (HeapGraph graph, int collection, TimeSpan dumped) = await StageAsync(SnapshotStage.Walking, () => GcHeapDump.ReadAsync(processId, cancel), cancel);
             bool heard = collection >= 0 && await HeardAsync(collection, TimeSpan.FromSeconds(30));
-            string phases = $"heap dump {Durations.Said(dumped)}, retention {Durations.Said(graph.Analysed)}";
+            SnapshotPhases phases = new(dumped, null, graph.Analysed);
             return Place(graph, heard ? collections => collections.FindIndex(r => r.Count > collection) is var after and >= 0 ? after : collections.Count : null,
                 clock.Elapsed, phases, lacks);
         }
@@ -171,7 +170,7 @@ internal sealed class HeapHistory : IAsyncDisposable
     {
         DiagnosticsClient client = await DiagnosticPorts.ClientAsync(processId);
         List<DateTime> samples = [];
-        EventPipeSession sampling = await StageAsync(SnapshotStages.Sampling,
+        EventPipeSession sampling = await StageAsync(SnapshotStage.Sampling,
             () => SessionStarts.OnAsync(client, [new EventPipeProvider(Snapshot.SampleProvider, EventLevel.Informational)], circularBufferMB: 64, cancel), cancel);
         Task reading = EventPipeReads.ToEndAsync(sampling.EventStream, events => events.AllEvents += e =>
         {
@@ -185,7 +184,7 @@ internal sealed class HeapHistory : IAsyncDisposable
         {
             Task writing = DumpTool.WriteAsync(dumpTool?.Tool, dumpTool is { WhyNot: null } ? null : client, processId, dump);
             started(writing);
-            await StageAsync(SnapshotStages.Dumping, () => WrittenAsync(writing, cancel), cancel);
+            await StageAsync(SnapshotStage.Dumping, () => WrittenAsync(writing, cancel), cancel);
         }
         finally
         {
@@ -221,14 +220,14 @@ internal sealed class HeapHistory : IAsyncDisposable
         }
         catch (TimeoutException past) when (!writing.IsCompleted)
         {
-            string writer = dumpTool is { WhyNot: null, Tool: null } ? "Windows" : dumpTool is { WhyNot: null } ? "createdump" : "The program's runtime";
-            throw new TimeoutException($"{writer} wrote no dump in {Durations.Said(limit)}", past);
+            string writer = dumpTool is { WhyNot: null, Tool: null } ? "windows" : dumpTool is { WhyNot: null } ? "createdump" : "runtime";
+            throw new ProfilerTimeout(ProfilerWords.NoDumpWritten(writer, Durations.Words(limit)), past);
         }
     }
 
     /// <summary>One stage of a snapshot, told as it begins: a request of the runtime in it past its limit (a
     /// <see cref="TimeoutException"/>) fails the snapshot naming the stage, with what the program's port shows then.</summary>
-    private async Task<T> StageAsync<T>(string stage, Func<Task<T>> work, CancellationToken cancel)
+    private async Task<T> StageAsync<T>(SnapshotStage stage, Func<Task<T>> work, CancellationToken cancel)
     {
         staged?.Invoke(stage);
         try
@@ -237,8 +236,8 @@ internal sealed class HeapHistory : IAsyncDisposable
         }
         catch (TimeoutException past)
         {
-            (string why, _) = await UnansweredPorts.WhyAsync(processId, cancel);
-            throw new ProfilingException($"{past.Message} while {stage} ({why})", past);
+            (Words why, _) = await UnansweredPorts.WhyAsync(processId, cancel);
+            throw new ProfilingException(ProfilerWords.TimedOutWhile(SystemFailures.Of(past), SnapshotStages.Words(stage), why), past);
         }
     }
 
@@ -272,7 +271,7 @@ internal sealed class HeapHistory : IAsyncDisposable
     /// <summary>Places a snapshot among the collections held while it was taken, as many as came before it
     /// (<paramref name="before"/>): earlier snapshots are carried up to it and matched with it, then this one is followed
     /// too, through the collections after. With no placing (the collection never heard), its objects are not followed.</summary>
-    private MemorySnapshot Place(HeapGraph graph, Func<List<GcRecord>, int>? before, TimeSpan took, string phases, string? lacks = null)
+    private MemorySnapshot Place(HeapGraph graph, Func<List<GcRecord>, int>? before, TimeSpan took, SnapshotPhases phases, Words? lacks = null)
     {
         lock (gate)
         {
@@ -281,7 +280,7 @@ internal sealed class HeapHistory : IAsyncDisposable
             if (source is { EventsLost: > 0 } listened && listened.EventsLost != lostEvents)
             {
                 lostEvents = listened.EventsLost;
-                Lose("The profiler lost some of the program's events");
+                Lose(FollowLost.EventsLost);
             }
             if (before?.Invoke(held) is int came)
             {
@@ -333,7 +332,7 @@ internal sealed class HeapHistory : IAsyncDisposable
         }
     }
 
-    private void Lose(string why)
+    private void Lose(FollowLost why)
     {
         foreach (Tracker tracker in trackers)
         {
@@ -349,35 +348,23 @@ internal sealed class HeapHistory : IAsyncDisposable
             return;
         }
         DiagnosticsClient client = await DiagnosticPorts.ClientAsync(processId);
-        session = await StageAsync(SnapshotStages.Following,
+        session = await StageAsync(SnapshotStage.Following,
             () => SessionStarts.OnAsync(client, [new EventPipeProvider(Runtime, EventLevel.Informational, GcKeyword | MovementKeyword)], circularBufferMB: 256, cancel),
             cancel);
         source = new EventPipeEventSource(session.EventStream);
         source.Clr.GCStart += OnStart;
         source.Clr.GCGenerationRange += e => Current(lose: false)?.Range(e.Generation, e.RangeStart, e.RangeUsedLength);
         source.Clr.GCGlobalHeapHistory += _ => Current(lose: false)?.Planned();
-        source.Clr.GCBulkMovedObjectRanges += e =>
+        source.Clr.GCBulkMovedObjectRanges += e => Survived(e.Count, i =>
         {
-            if (Current(lose: true) is { } record)
-            {
-                for (int i = 0; i < e.Count; i++)
-                {
-                    GCBulkMovedObjectRangesValues range = e.Values(i);
-                    record.Survive(range.OldRangeBase, range.NewRangeBase, range.RangeLength);
-                }
-            }
-        };
-        source.Clr.GCBulkSurvivingObjectRanges += e =>
+            GCBulkMovedObjectRangesValues range = e.Values(i);
+            return (range.OldRangeBase, range.NewRangeBase, range.RangeLength);
+        });
+        source.Clr.GCBulkSurvivingObjectRanges += e => Survived(e.Count, i =>
         {
-            if (Current(lose: true) is { } record)
-            {
-                for (int i = 0; i < e.Count; i++)
-                {
-                    GCBulkSurvivingObjectRangesValues range = e.Values(i);
-                    record.Survive(range.RangeBase, range.RangeBase, range.RangeLength);
-                }
-            }
-        };
+            GCBulkSurvivingObjectRangesValues range = e.Values(i);
+            return (range.RangeBase, range.RangeBase, range.RangeLength);
+        });
         source.Clr.GCStop += OnEnd;
         // The stream is read until the program ends or the run is put away.
         listening = HeardToEndAsync(EventPipeReads.ToEndAsync(source, lasting: true));
@@ -398,6 +385,19 @@ internal sealed class HeapHistory : IAsyncDisposable
         }
     }
 
+    /// <summary>The ranges a collection kept, moved or where they were, told the collection being recorded.</summary>
+    private void Survived(int count, Func<int, (ulong From, ulong To, ulong Length)> range)
+    {
+        if (Current(lose: true) is { } record)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                (ulong from, ulong to, ulong length) = range(i);
+                record.Survive(from, to, length);
+            }
+        }
+    }
+
     /// <summary>The collection under way that the events in between belong to: the innermost begun, as a background
     /// collection's own come once the foreground ones inside it have ended. Null for one begun before the session, whose
     /// objects kept, when it has any, cannot be followed.</summary>
@@ -411,7 +411,7 @@ internal sealed class HeapHistory : IAsyncDisposable
             }
             if (lose)
             {
-                Lose("A collection was under way when the profiler began to follow the objects");
+                Lose(FollowLost.CollectionUnderWay);
             }
             return null;
         }
@@ -446,7 +446,7 @@ internal sealed class HeapHistory : IAsyncDisposable
             }
             else
             {
-                Lose("A collection began before the profiler began to follow the objects");
+                Lose(FollowLost.CollectionBefore);
             }
             lastEnded = Math.Max(lastEnded, e.Count);
             for (int i = waiting.Count - 1; i >= 0; i--)
@@ -615,7 +615,7 @@ internal sealed class Tracker
     public int Number { get; }
 
     /// <summary>Why its objects may not all be followed exactly, or null.</summary>
-    public string? Lost { get; set; }
+    public FollowLost? Lost { get; set; }
 
     /// <summary>Carries the objects through a collection: those it condemned go where the stretch they were in went, or
     /// die when they were in none; the rest stay put. Only a collection that condemned some of them costs a pass.</summary>
@@ -624,7 +624,7 @@ internal sealed class Tracker
         List<(ulong Start, ulong End)> condemned = record.Condemned();
         if (condemned.Count == 0 && record.Kept().Count > 0)
         {
-            Lost ??= "The runtime did not say which generations a collection condemned";
+            Lost ??= FollowLost.GenerationsUnsaid;
         }
         if (condemned.Count == 0 || !Touches(condemned))
         {

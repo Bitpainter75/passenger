@@ -30,18 +30,7 @@ public partial class MainWindow
         };
         // Leaving Passenger saves (OnLeft), as does going to its terminal; going to one of its own windows does not.
         Editors.Opened += (_, document) => document.Text.Changed += (_, _) => RestartIdleSave();
-        Editors.Opened += (_, document) =>
-        {
-            document.Converted += (_, message) => status.Text = message;
-            // The status bar's encoding follows a file's: saved as UTF-8, or a BOM added on disk.
-            document.PropertyChanged += (_, e) =>
-            {
-                if (e.PropertyName == nameof(OpenDocument.EncodingName) && Editors.Active == document)
-                {
-                    status.ShowStorage(document);
-                }
-            };
-        };
+        Editors.Opened += (_, document) => document.Converted += (_, message) => status.Text = message;
     }
 
     private void SaveOnLeaving()
@@ -65,8 +54,8 @@ public partial class MainWindow
     /// <summary>Saves before anything else hears of the close (but a close refused to an agent's input, <see
     /// cref="CloseRefused"/>, or asked about first, <see cref="ConfirmFirst"/>); a file that cannot be written keeps the window
     /// open and asks whether to make it writable or close without it (<see cref="CloseUnsavedAsync"/>). A save still landing
-    /// holds the close until it has (<see cref="CloseLandedAsync"/>), and a program Hot Reload changed that it would stop is
-    /// asked about (<see cref="CloseHeldAsync"/>), as are the containers of runs Detach let go of (<see cref="CloseLetGoAsync"/>).</summary>
+    /// holds the close until it has (<see cref="CloseLandedAsync"/>); programs Hot Reload changed, runs Detach let go of and
+    /// database changes not written are asked about (<see cref="CloseHeldAsync"/>, <see cref="CloseLetGoAsync"/>, <see cref="CloseDatabaseAsync"/>).</summary>
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         if (CloseRefused())
@@ -106,6 +95,13 @@ public partial class MainWindow
         {
             e.Cancel = true;
             IdeErrors.Observe(CloseLetGoAsync(quit));
+            return;
+        }
+        // A table's changes not submitted and a console's open transaction: written, or dropped, as the person answers.
+        if (e.CloseReason != WindowCloseReason.OSShutdown && AsksOfDatabase)
+        {
+            e.Cancel = true;
+            IdeErrors.Observe(CloseDatabaseAsync(quit));
             return;
         }
         quitting = quit;
@@ -151,14 +147,14 @@ public partial class MainWindow
         using Working underWay = work.Unseen(all ? AppActions.SaveAll : AppActions.Save);
         OpenDocument? pressed = all ? null : Editors.Active?.Saves;
         List<OpenDocument> saving = all ? [.. Editors.Documents.Where(d => d.IsModified)] : pressed is { IsModified: true } ? [pressed] : [];
-        string? held = await Editors.ClearAsync([.. saving.Select(d => d.Path)]);
+        Words? held = await Editors.ClearAsync([.. saving.Select(d => d.Path)]);
         if (held is not null)
         {
             // The rest are saved as asked, those held left as they are.
             status.Text = held;
             saving.RemoveAll(d => Editors.HeldElsewhere(d.Path) is not null);
         }
-        List<string> unformatted = [];
+        List<Words> unformatted = [];
         BackgroundWork.Begin();
         try
         {
@@ -179,7 +175,7 @@ public partial class MainWindow
             }
             if (unformatted.Count > 0)
             {
-                status.Text = unformatted.Count == 1 ? unformatted[0] : $"{unformatted[0]} (and {Plural.Of(unformatted.Count - 1, "more file")})";
+                status.Text = unformatted.Count == 1 ? unformatted[0] : WindowWords.FirstAndMore(unformatted[0], unformatted.Count - 1);
             }
             if (all && held is null)
             {
@@ -205,6 +201,7 @@ public partial class MainWindow
         {
             await EditorArea.LandedAsync(saving.Select(d => d.Path), null);
         }
+        AskSaveFormatting(saving);
         // Not held while the person is asked, so a screenshot or a test finds the question.
         await SaveReadOnlyAsync(saving);
     }

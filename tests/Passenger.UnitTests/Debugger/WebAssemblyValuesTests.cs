@@ -1,12 +1,14 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Passenger.App.Debugging;
+using Passenger.Core;
 using Passenger.Dap;
 
 namespace Passenger.UnitTests.Debugger;
 
 /// <summary>What .NET's browser debug proxy says of a stop and of values, as the Debug window shows them: a stop's .NET frames
-/// alone, the browser's own passed over; values in C#'s words and types; a breakpoint's file matched whole by its pattern.</summary>
+/// alone, the browser's own passed over; values in C#'s words and types, an array's elements by their indices, a RootHidden
+/// collection's gathered as one; a breakpoint's file matched whole by its pattern.</summary>
 public sealed class WebAssemblyValuesTests
 {
     private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
@@ -26,7 +28,41 @@ public sealed class WebAssemblyValuesTests
                  "reason":"other","hitBreakpoints":["br:1:17:0"]}
                 """);
             WebAssemblyFrame frame = Assert.Single(WebAssemblyValues.Frames(paused));
-            Assert.Equal(new WebAssemblyFrame("dotnet:scope:1", "App.Pages.Counter.OnInitialized", file, 17, 8, "dotnet:scope:1"), frame);
+            Assert.Equal(new WebAssemblyFrame("dotnet:scope:1", "App.Pages.Counter.OnInitialized", file, 17, 8, "dotnet:scope:1", "dotnet://197_0"), frame);
+        }),
+        ("a frame's module is the one the proxy told its source of, the user's where its symbols name a file of theirs or it was built unoptimized", () =>
+        {
+            string root = OperatingSystem.IsWindows() ? @"C:\" : "/";
+            string app = Path.Combine(root, "app"), library = Path.Combine(root, "library");
+            // A source this machine has is told by its file's address, one it has not by the proxy's own.
+            JsonElement Parsed(string script, string module, string path, bool here)
+            {
+                string written = path.Replace('\\', '/').TrimStart('/');
+                string url = here ? new Uri(path).AbsoluteUri : $"dotnet://{module}/{written}";
+                return Json($$"""{"scriptId":"{{script}}","url":"{{url}}","dotNetUrl":"dotnet://{{module}}/{{written}}"}""");
+            }
+            static WebAssemblyFrame Frame(string script, string? path) => new("dotnet:scope:1", "M", path, 0, 0, null, script);
+            void Tell(WebAssemblyModules modules)
+            {
+                modules.Heard(Parsed("dotnet://1_0", "App.dll", Path.Combine(app, "Pages", "Counter.razor"), here: true));
+                modules.Heard(Parsed("dotnet://2_0", "Library.dll", Path.Combine(library, "Twice.cs"), here: true));
+                modules.Heard(Parsed("dotnet://3_0", "Debug.dll", Path.Combine(root, "elsewhere", "Steps.cs"), here: false));
+                modules.Heard(Parsed("dotnet://4_0", "Made.dll", Path.Combine(app, "generated", "Made.cs"), here: true));
+                modules.Heard(Json("""{"scriptId":"15","url":"http://localhost/_framework/dotnet.js"}"""));
+            }
+            HashSet<string> unoptimized = ["Debug.dll"];
+            WebAssemblyModules modules = new(new OwnCode([app], Apart: [Path.Combine(app, "generated")]), unoptimized.Contains);
+            Tell(modules);
+            Assert.Equal(("App.dll", "Library.dll", (string?)null), (modules.ModuleOf(Frame("dotnet://1_0", null)), modules.ModuleOf(Frame("dotnet://2_0", null)), modules.ModuleOf(Frame("15", null))));
+            Assert.True(modules.IsOwn(Frame("dotnet://1_0", Path.Combine(app, "Pages", "Counter.razor"))) && modules.IsOwn(Frame("dotnet://3_0", null)),
+                "The app's module, or one built unoptimized, was judged outside the user's code");
+            Assert.False(modules.IsOwn(Frame("dotnet://2_0", Path.Combine(library, "Twice.cs"))) || modules.IsOwn(Frame("dotnet://4_0", Path.Combine(app, "generated", "Made.cs"))),
+                "A library built optimized whose sources are elsewhere, or set apart, was judged the user's code");
+            Assert.True(modules.IsOwn(Frame("dotnet://9_9", Path.Combine(app, "Told.cs"))) && !modules.IsOwn(Frame("dotnet://9_9", Path.Combine(library, "Told.cs"))),
+                "A frame of a module the proxy told nothing of was not judged by its own file");
+            WebAssemblyModules alone = new(new OwnCode([app], Alone: true), unoptimized.Contains);
+            Tell(alone);
+            Assert.False(alone.IsOwn(Frame("dotnet://3_0", null)), "A module built unoptimized was the user's where their files alone make code theirs");
         }),
         ("values show as C# writes them with C#'s type names and only objects open", () =>
         {
@@ -42,6 +78,37 @@ public sealed class WebAssemblyValuesTests
             Assert.Equal("null", WebAssemblyValues.Shown(none));
             Assert.Null(WebAssemblyValues.Inside(none));
             Assert.Null(WebAssemblyValues.TypeOf(Json("""{"type":"number","value":1.0,"description":"1","className":"Object"}""")));
+        }),
+        ("an array's elements are read in order by their indices, an object's members are no array's", () =>
+        {
+            JsonElement numbers = Json("""{"type":"object","value":null,"description":"int[250]","className":"int[]","objectId":"dotnet:array:7","subtype":"array"}""");
+            Assert.True(WebAssemblyValues.Inside(numbers) is { } array && WebAssemblyValues.IsArray(array), "An array's value opened to no elements");
+            Assert.False(WebAssemblyValues.IsArray("dotnet:object:2"), "An object's members were read as an array's elements");
+            JsonElement read = Json("""
+                {"result":[{"name":"0","value":{"type":"number","value":4,"description":"4","className":"Int32"}},
+                  {"name":"1, 2","value":{"type":"number","value":5,"description":"5","className":"Int32"}},{"name":"broken"}]}
+                """);
+            Assert.Equal(["0 = 4", "1, 2 = 5"], WebAssemblyValues.Elements(read).Select(element => $"{element.Index} = {WebAssemblyValues.Shown(element.Value)}"));
+        }),
+        ("a RootHidden collection's elements the proxy lifts into an object's members gather by their indices where the first stood, to open in ranges", () =>
+        {
+            string items = string.Join(",", Enumerable.Range(0, 250).Select(i => $$$"""{"name":"Items[{{{i}}}]","value":{"type":"number","value":{{{i}}},"description":"{{{i}}}","className":"Int32"}}"""));
+            JsonElement read = Json($$$"""
+                {"result":[{"name":"Count","value":{"type":"number","value":250,"description":"250","className":"Int32"}},{{{items}}},
+                  {"name":"Grid (Base)[1, 2]","value":{"type":"number","value":7,"description":"7","className":"Int32"}},{"name":"Capacity","get":{"type":"function"}},{"name":"Gone"}],
+                 "privateProperties":[{"name":"Count","value":{"type":"number","value":0,"description":"0","className":"Int32"}}]}
+                """);
+            IReadOnlyList<WebAssemblyMember> members = WebAssemblyValues.Members(read);
+            Assert.Equal(["Count", "Items", "Grid (Base)", "Capacity"], members.Select(member => member.Name));
+            Assert.True(members[0].Run is null && members[3].Run is null, "An object's own member was taken for a lifted element");
+            Assert.Equal("250", WebAssemblyValues.Shown(JsonMembers.Object(members[0].Property, "value")!.Value));
+            IReadOnlyList<WebAssemblyElement> run = members[1].Run!;
+            Assert.Equal(Enumerable.Range(0, 250).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)), run.Select(element => element.Index));
+            Assert.Equal(("Items[249]", "249"), (run[^1].Member, WebAssemblyValues.Shown(run[^1].Value)));
+            Assert.Equal([(0UL, 100UL), (100UL, 100UL), (200UL, 50UL)], ValueRanges.Of(0, (ulong)run.Count));
+            Assert.Equal(("1, 2", "Grid (Base)[1, 2]"), (members[2].Run!.Single().Index, members[2].Run!.Single().Member));
+            Assert.True(WebAssemblyValues.Lifted("Items[]") is null && WebAssemblyValues.Lifted("[4]") is null && WebAssemblyValues.Lifted("Name[x]") is null,
+                "A name that is no member's lifted element was read as one");
         }),
         ("a breakpoint's pattern matches its file whole by either separator and in any case only where asked", () =>
         {

@@ -1,13 +1,22 @@
+using Passenger.Core;
+using Passenger.Workspace;
+
 namespace Passenger.App.Templates;
 
 /// <summary>An item template of Passenger's own: a file of the name given with this extension, its text made from that
-/// name and the folder's namespace (<see cref="Text"/>, given them in that order); one of a language whose files name no
-/// namespace of their folder's (Visual Basic's, whose project's root namespace holds them) is not <see cref="Namespaced"/>.</summary>
-public sealed record OwnTemplate(string Extension, Func<string, string, string> Text, bool Namespaced = true);
+/// name and the folder's namespace (<see cref="Text"/>, given them in that order), and whether it declares a C# type of
+/// that name, which a C# name and a namespace are asked for (<see cref="DeclaresType"/>), or a Visual Basic one, which a
+/// Visual Basic name is asked for and no namespace, as its project's root namespace holds it (<see cref="VisualBasic"/>).</summary>
+public sealed record OwnTemplate(string Extension, Func<string, string, string> Text, bool DeclaresType, bool VisualBasic = false)
+{
+    /// <summary>The name given without the extension, where it was written with it ("notes.txt" for "notes").</summary>
+    public string Bare(string name) => name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ? name[..^Extension.Length] : name;
+}
 
 /// <summary>Passenger's own templates, a source beside dotnet new's: its item templates, which New Item lists and searches
-/// as it does dotnet new's, one more being one more entry in <see cref="All"/> (Add's Class/Interface makes the same types);
-/// and its Godot 4 game, which New Project lists beside dotnet new's project templates (<see cref="GodotGame"/>).</summary>
+/// as it does dotnet new's and Add's New offers where they fit, one more being one more entry in <see cref="All"/>;
+/// and its Godot 4 game and WinUI app, which New Project lists beside dotnet new's project templates
+/// (<see cref="GodotGame"/>, <see cref="WinUIApp"/>).</summary>
 public static class OwnTemplates
 {
     /// <summary>The C# types Class/Interface makes, in the order its popup lists them.</summary>
@@ -16,8 +25,9 @@ public static class OwnTemplates
     /// <summary>The Visual Basic types Class/Interface makes in a Visual Basic project, in the order its popup lists them.</summary>
     public static IReadOnlyList<string> VisualBasicKinds { get; } = ["Class", "Module", "Interface", "Structure", "Enum"];
 
-    /// <summary>Every one, as New Item lists it: an entry with one variant, C#'s or Visual Basic's, and no options.</summary>
-    public static IReadOnlyList<ProjectTemplate> All { get; } = [.. TypeKinds.Select(Type), .. VisualBasicKinds.Select(VisualBasicType)];
+    /// <summary>Every one, as New Item lists it, with no options: each C# type, each Visual Basic type, then a text file of
+    /// no language.</summary>
+    public static IReadOnlyList<ProjectTemplate> All { get; } = [.. TypeKinds.Select(Type), .. VisualBasicKinds.Select(VisualBasicType), TextFile()];
 
     /// <summary>A Visual Basic file declaring a type of a kind (<see cref="VisualBasicKinds"/>), in its project's root
     /// namespace as every file of the project is.</summary>
@@ -45,32 +55,61 @@ public static class OwnTemplates
     /// (<paramref name="scripts"/>).</summary>
     public static ProjectTemplate GodotGame(IReadOnlyList<string> frameworks, string? framework, bool scripts)
     {
-        TemplateVariant csharp = new("Godot.Game.CSharp", "C#", 0,
-            "A Godot 4 game in C#: project.godot, a main scene, the script on its root, and its project on the Godot.NET.Sdk of the Godot found, "
-            + "restored from that Godot's own packages", null, frameworks, framework, []);
-        TemplateVariant gdscript = new("Godot.Game.GDScript", GDScript, 0,
-            "A Godot 4 game in GDScript: project.godot, a main scene and the script on its root", null, [], null, []);
+        TemplateVariant csharp = new("Godot.Game.CSharp", "C#", 0, TemplateWords.GodotCSharpDescription, null, frameworks, framework, []);
+        TemplateVariant gdscript = new("Godot.Game.GDScript", GDScript, 0, TemplateWords.GodotScriptDescription, null, [], null, []);
         return new ProjectTemplate("Godot 4 Game", ["godot"], "Passenger", ["Game", "Godot"], "Game", scripts ? [csharp, gdscript] : [csharp]) { GodotGame = true };
+    }
+
+    /// <summary>The option of Passenger's WinUI app that says how it is packaged (<see cref="WinUIApp"/>).</summary>
+    public const string Packaging = "packaging";
+
+    /// <summary>Its value for an app run as an MSIX package, registered from its build.</summary>
+    public const string Packaged = "MSIX";
+
+    /// <summary>A WinUI app New Project makes itself (<see cref="WinUIApps"/>), as Visual Studio's template lays one out, on
+    /// the frameworks given, the default first chosen; packaged as an MSIX by default, as that template is, or unpackaged.
+    /// Made on Windows alone, where it runs.</summary>
+    public static ProjectTemplate WinUIApp(IReadOnlyList<string> frameworks, string? framework)
+    {
+        TemplateOption packaging = new(Packaging, Packaging, "Packaging", TemplateWords.WinUIPackagingDescription, TemplateOptionKind.Choice, Packaged,
+            [new(Packaged, "Packaged (MSIX)", "Registered from its build as a development package and started by Windows, as a Store app is"),
+                new("None", "Unpackaged", "Run as a plain program, the Windows App SDK carried in its output")], Inverted: false, Required: false, EnabledWhen: null)
+        {
+            Picked = true,
+        };
+        TemplateVariant csharp = new("WinUI.App.CSharp", "C#", 0, TemplateWords.WinUIDescription(WinUIApps.WindowsAppSdk), null, frameworks, framework, [packaging])
+        {
+            OutputType = "WinExe",
+        };
+        return new ProjectTemplate("WinUI App", ["winui"], "Passenger", ["Desktop", "WinUI"], "App", [csharp]) { OwnProject = true, Systems = ["Windows"] };
     }
 
     private static ProjectTemplate VisualBasicType(string kind)
     {
         string lower = kind.ToLowerInvariant();
-        TemplateVariant variant = new($"Passenger.{kind}.VisualBasic", "VB", 0, $"A Visual Basic {lower} in a file of its own, in the project's root namespace",
-            null, [], null, []);
+        TemplateVariant variant = new($"Passenger.{kind}.VisualBasic", "VB", 0, TemplateWords.VisualBasicTypeDescription(kind), null, [], null, []);
         return new ProjectTemplate(kind, [lower], "Passenger", ["Common", "Code"], kind, [variant])
         {
-            Own = new OwnTemplate(".vb", (name, _) => VisualBasicText(kind, name), Namespaced: false),
+            Own = new OwnTemplate(".vb", (name, _) => VisualBasicText(kind, name), DeclaresType: false, VisualBasic: true),
         };
     }
 
     private static ProjectTemplate Type(string kind)
     {
         string lower = kind.ToLowerInvariant();
-        TemplateVariant variant = new($"Passenger.{kind}.CSharp", "C#", 0, $"A C# {lower} in a file of its own, in the namespace of its folder", null, [], null, []);
+        TemplateVariant variant = new($"Passenger.{kind}.CSharp", "C#", 0, TemplateWords.TypeDescription(kind), null, [], null, []);
         return new ProjectTemplate(kind, [lower], "Passenger", ["Common", "Code"], kind, [variant])
         {
-            Own = new OwnTemplate(".cs", (name, space) => TypeText(kind, name, space)),
+            Own = new OwnTemplate(".cs", (name, space) => TypeText(kind, name, space), DeclaresType: true),
+        };
+    }
+
+    private static ProjectTemplate TextFile()
+    {
+        TemplateVariant variant = new($"Passenger.{nameof(TextFile)}", null, 0, TemplateWords.TextFileDescription, null, [], null, []);
+        return new ProjectTemplate("Text File", ["text", "txt"], "Passenger", ["Common", "Text"], "TextFile", [variant])
+        {
+            Own = new OwnTemplate(".txt", (_, _) => string.Empty, DeclaresType: false),
         };
     }
 }

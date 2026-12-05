@@ -105,7 +105,7 @@ public sealed class AspireFunctionsTests : IClassFixture<AspireFunctionsApp>, ID
                 TimeSpan.FromMinutes(2));
             Assert.Contains("Azure Functions Core Tools", ran(), StringComparison.Ordinal);
             Assert.Equal(AspireFunctionsApp.Answer, Ui.AwaitPumped(http.GetStringAsync(Listening(function)), "the function's answer under Run"));
-            Assert.Contains(Refusals.FunctionsUnreloaded, window.Status, StringComparison.Ordinal);
+            Assert.Contains(Refusals.FunctionsUnreloaded.Shown, window.Status, StringComparison.Ordinal);
             window.Perform(AppActions.Stop);
             Ui.WaitFor(() => Leftovers().Count == 0, () => $"Stop to end func and its worker: {string.Join("; ", Leftovers().Values)}");
 
@@ -174,7 +174,7 @@ public sealed class AspireFunctionsTests : IClassFixture<AspireFunctionsApp>, ID
             string own = window.Configurations.First(configuration => PathNames.Same(configuration.Project, project.FunctionProject) && configuration.LaunchProfile == "Fn").Name;
             Assert.True(window.SelectConfiguration(own));
             window.Debugger.RefuseNextAttach(own, Refused);
-            string? refused = Ui.Await(window.DebugAsync(), "func's start, the attach to its worker refused", TimeSpan.FromMinutes(3));
+            string? refused = Ui.Await(window.DebugAsync(), "func's start, the attach to its worker refused", TimeSpan.FromMinutes(3))?.English;
             Assert.True(refused is not null && refused.Contains(Refused, StringComparison.Ordinal) && refused.Contains("all it started end", StringComparison.Ordinal),
                 $"Debug with the attach to the worker refused said \"{refused}\", not why and that func ends");
             Ui.WaitFor(() => Leftovers().Count == 0, () => $"func and its worker to end with the refused start: {string.Join("; ", Leftovers().Values)}");
@@ -202,7 +202,8 @@ public sealed class AspireFunctionsTests : IClassFixture<AspireFunctionsApp>, ID
         return started;
     }
 
-    /// <summary>A request of the function stops at its breakpoint with its local shown, and once let go answers.</summary>
+    /// <summary>A request of the function stops at its breakpoint with its local shown, the Timeline saying why its worker records
+    /// nothing, and once let go answers.</summary>
     private void StopsAndAnswers(MainWindow window, DebugTab tab, Uri function, int line, HttpClient http)
     {
         Task<string> request = http.GetStringAsync(Listening(function));
@@ -216,6 +217,12 @@ public sealed class AspireFunctionsTests : IClassFixture<AspireFunctionsApp>, ID
         Assert.Equal(line + 1, top.Line);
         Assert.True(PathNames.Same(project.Function, top.Source!.Path!), $"The worker stopped in {top.Source.Path}, not the function's file");
         Ui.WaitFor(() => window.BottomPanel.Debug.Tree.Rows.Any(row => row.Name == "answer" && row.Value == "42"), "the function's local in the Variables");
+        // Recording on, its worker records nothing, which func starts with startup hooks of its own: the Timeline and a step back say why.
+        Assert.True(window.Debugger.RecordsCalls && session.Recordable?.English == Refusals.RecordsNoFunctionsWorker.English
+            && window.BottomPanel.Debug.TimelineEmpty().English == Refusals.RecordsNoFunctionsWorker.English
+            && window.Actions.WhyNot(AppActions.StepBack, window.Actions.Context())?.English == Refusals.RecordsNoFunctionsWorker.English,
+            $"With recording {(window.Debugger.RecordsCalls ? "on" : "off")}, the worker's Timeline says \"{window.BottomPanel.Debug.TimelineEmpty().English}\" and Step Back Into "
+            + $"\"{window.Actions.WhyNot(AppActions.StepBack, window.Actions.Context())?.English}\", where both say a Functions app's worker records nothing");
         window.Perform(AppActions.Resume);
         Assert.Equal(AspireFunctionsApp.Answer, Ui.AwaitPumped(request, "the function's answer once let go"));
     }

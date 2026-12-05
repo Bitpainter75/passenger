@@ -21,9 +21,9 @@ public sealed class McpLanguagesTests(McpLanguagesTests.Restored restored) : Mcp
 
     /// <summary>An agent's languages beyond C# as one flow, each step one test's check in an instance of its own: a C#
     /// file nested past what Passenger reads left out, Avalonia's and WPF's XAML read, navigated, renamed and
-    /// refactored, Aspire resources gone to, set and renamed, a project file's evaluated values, a web app's routes, a
-    /// Markdown outline, a configuration key's value and a Razor component by symbol, a multi-targeted project's
-    /// framework chosen, and an escaped item going to its file.</summary>
+    /// refactored, Aspire resources gone to, set and renamed, a project file's evaluated values, Git's and
+    /// EditorConfig's files as their cards say, a web app's routes, a Markdown outline, a configuration key's value and
+    /// a Razor component by symbol, a multi-targeted project's framework chosen and an escaped item's file.</summary>
     [Fact]
     public async Task An_agent_reads_navigates_and_renames_XAML_Aspire_project_files_and_Razor_through_Passengers_own_readers()
     {
@@ -32,6 +32,7 @@ public sealed class McpLanguagesTests(McpLanguagesTests.Restored restored) : Mcp
         await Flow.StepApartAsync("an agent goes to sets and renames aspire resources as the window does", () => new McpLanguagesTests(restored), t => t.An_agent_goes_to_sets_and_renames_aspire_resources_as_the_window_does());
         await Flow.StepApartAsync("an agent reads navigates renames and refactors wpf xaml through passengers own xaml", () => new McpLanguagesTests(restored), t => t.An_agent_reads_navigates_renames_and_refactors_wpf_xaml_through_passengers_own_xaml());
         await Flow.StepApartAsync("an agent reads a project files evaluated values and goes where each name is defined", () => new McpLanguagesTests(restored), t => t.An_agent_reads_a_project_files_evaluated_values_and_goes_where_each_name_is_defined());
+        await Flow.StepApartAsync("an agent reads an editorconfig a gitattributes and a gitignore as their hover cards say", () => new McpLanguagesTests(restored), t => t.An_agent_reads_an_editorconfig_a_gitattributes_and_a_gitignore_as_their_hover_cards_say());
         await Flow.StepApartAsync("an agent lists a web apps routes read from its code", () => new McpLanguagesTests(restored), t => t.An_agent_lists_a_web_apps_routes_read_from_its_code());
         await Flow.StepApartAsync("an agents outline of a markdown file is its headings nested by level", () => new McpLanguagesTests(restored), t => t.An_agents_outline_of_a_markdown_file_is_its_headings_nested_by_level());
         await Flow.StepApartAsync("an agent goes to a configuration keys value and names a razor component and its members by symbol", () => new McpLanguagesTests(restored), t => t.An_agent_goes_to_a_configuration_keys_value_and_names_a_razor_component_and_its_members_by_symbol());
@@ -74,16 +75,23 @@ public sealed class McpLanguagesTests(McpLanguagesTests.Restored restored) : Mcp
         JsonElement note = Assert.Single((await Call(client, McpTools.Diagnostics, new() { ["path"] = "Deep.cs" })).EnumerateArray());
         Assert.Equal(("info", Languages.CSharp.CSharpParsing.TooDeep, 3), (note.GetProperty("severity").GetString(), note.GetProperty("message").GetString(), note.GetProperty("line").GetInt32()));
         CallToolResult refused = await Result(client, McpTools.SymbolInfo, new() { ["path"] = "Deep.cs", ["line"] = 3, ["column"] = 24 });
-        Assert.True(refused.IsError == true && Text(refused).Contains(Refusals.TooDeep("Deep.cs"), StringComparison.Ordinal), $"symbol_info on a file too deep answered: {Text(refused)}");
+        Assert.True(refused.IsError == true && Text(refused).Contains(Refusals.TooDeep("Deep.cs").English, StringComparison.Ordinal), $"symbol_info on a file too deep answered: {Text(refused)}");
         Assert.Equal("ready", (await Call(client, McpTools.Workspace)).GetProperty("languageServer").GetString());
     }
+
+    /// <summary>The one file of a library's code among usages, which declares its symbol; null where there is none, or more.</summary>
+    private static string? Declared(IReadOnlyList<(string Path, int Line, int Column, string Text)> used) =>
+        used.Select(u => u.Path).Where(Passenger.Lsp.MetadataAsSource.Holds).Distinct(StringComparer.Ordinal).ToList() is [{ } only] ? only : null;
 
     /// <summary>A class whose one method's pattern nests <paramref name="deep"/> levels: 2 KB of the parser's stack each.</summary>
     private static string Patterns(string name, int deep) => $"public static class {name}\n{{\n    public static bool Is(object x) => x is "
         + string.Concat(Enumerable.Repeat("{ a: ", deep)) + "1" + string.Concat(Enumerable.Repeat(" }", deep)) + ";\n}\n";
 
-    /// <summary>Avalonia's XAML, and a library type it names decompiled once across sessions, another version's decompiled
-    /// files unused for months pruned.</summary>
+    /// <summary>Avalonia's XAML, and a library type it names: with no language server, decompiled by Passenger once across
+    /// sessions, another version's decompiled files unused for months pruned; with one, the server's code of it as from C#,
+    /// and from the code-behind's C# too, on from a type that code names to that type's own decompiled file, with what it
+    /// is, from the library's code, C# and XAML the gallery's own uses of it, its XAML among them, and from a call in that
+    /// code on to what it calls, and a member's uses in it.</summary>
     private async Task An_agent_reads_navigates_renames_and_refactors_avalonia_xaml_through_passengers_own_xaml_and_a_library_type_decompiled_once()
     {
         string gallery = await Taken("mcpaxaml-");
@@ -92,17 +100,69 @@ public sealed class McpLanguagesTests(McpLanguagesTests.Restored restored) : Mcp
         Directory.CreateDirectory(stale);
         File.WriteAllText(Path.Combine(stale, "Avalonia.Controls.StackPanel.cs"), "// Decompiled from a version long gone\n");
         Directory.SetLastWriteTimeUtc(stale, DateTime.UtcNow - TimeSpan.FromDays(60));
-        McpClient client = await Start(["--mcp", gallery]);
         string window = File.ReadAllText(Path.Combine(gallery, "MainWindow.axaml"));
-
-        string decompiled = Assert.Single((await Call(client, McpTools.Definition, At(window, "MainWindow.axaml", "<StackPan"))).EnumerateArray()).GetProperty("path").GetString()!;
+        string decompiled;
+        await using (McpClient alone = await Start(["--mcp", gallery], languageServer: false))
+        {
+            decompiled = Assert.Single((await Call(alone, McpTools.Definition, At(window, "MainWindow.axaml", "<StackPan"))).EnumerateArray()).GetProperty("path").GetString()!;
+        }
         Assert.EndsWith("Avalonia.Controls.StackPanel.cs", decompiled, StringComparison.Ordinal);
         Assert.False(Directory.Exists(stale), $"The decompiled files of a version unused for two months were kept: {stale}");
         DateTime written = File.GetLastWriteTimeUtc(decompiled);
+        const string Starting = "using Avalonia;\n\nnamespace Gallery;\n\npublic static class Program\n{\n    public static void Main(string[] args) => AppBuilder.Configure<App>().StartWithClassicDesktopLifetime(args);\n}\n";
+        File.WriteAllText(Path.Combine(gallery, "Program.cs"), Starting);
+
+        McpClient client = await Start(["--mcp", gallery]);
+        string panel = Assert.Single((await Call(client, McpTools.Definition, At(window, "MainWindow.axaml", "<StackPan"))).EnumerateArray()).GetProperty("path").GetString()!;
+        Assert.True(panel.EndsWith($"{Path.DirectorySeparatorChar}StackPanel.cs", StringComparison.Ordinal) && !PathNames.IsUnder(panel, PathNames.Canonical(OwnState)),
+            $"definition from XAML at a library type answered {panel}, not the language server's code of it, which it reads on from");
+        JsonElement based = Assert.Single((await Call(client, McpTools.Definition, At(File.ReadAllText(panel), panel, "class StackPanel : Pan"))).EnumerateArray());
+        Assert.True(based.GetProperty("path").GetString()!.EndsWith($"{Path.DirectorySeparatorChar}Panel.cs", StringComparison.Ordinal),
+            $"definition of the type the StackPanel reached from XAML derives from answered {based.GetRawText()}, so an agent can't follow a library's code on from XAML");
+
+        string library = Assert.Single((await Call(client, McpTools.Definition, At(File.ReadAllText(Path.Combine(gallery, "MainWindow.axaml.cs")), "MainWindow.axaml.cs", " : Win")))
+            .EnumerateArray()).GetProperty("path").GetString()!;
+        Assert.EndsWith($"{Path.DirectorySeparatorChar}Window.cs", library, StringComparison.Ordinal);
+        Dictionary<string, object?> derived = At(File.ReadAllText(library), library, "class Window : Win");
+        JsonElement next = Assert.Single((await Call(client, McpTools.Definition, derived)).EnumerateArray());
+        Assert.True(next.GetProperty("path").GetString()!.EndsWith($"{Path.DirectorySeparatorChar}WindowBase.cs", StringComparison.Ordinal)
+            && next.GetProperty("text").GetString()!.Contains("class WindowBase", StringComparison.Ordinal),
+            $"definition of the type the decompiled {library} derives from answered {next.GetRawText()}, so an agent can't follow a library's code on from it");
+        string card = (await Call(client, McpTools.SymbolInfo, derived)).GetString()!;
+        Assert.True(card.Contains("class Avalonia.Controls.WindowBase", StringComparison.Ordinal), $"symbol_info of the type the decompiled Window derives from answered: {card}");
+        // A library type's usages list its XAML, declared in the file asked from, else where definition goes.
+        Dictionary<string, object?>[] windowAt = [At(File.ReadAllText(library), library, "class Win"), At(File.ReadAllText(Path.Combine(gallery, "MainWindow.axaml.cs")), "MainWindow.axaml.cs", " : Win")];
+        foreach (Dictionary<string, object?> asked in windowAt)
+        {
+            JsonElement windowUses = await Call(client, McpTools.Usages, asked);
+            IReadOnlyList<(string Path, int Line, int Column, string Text)> used = Used(windowUses);
+            Assert.True(windowUses.GetProperty("symbol").GetString() == "Window (class)" && used.Any(u => u.Path == "MainWindow.axaml.cs" && u.Line == 5)
+                && used.Any(u => u.Path == "MainWindow.axaml" && u.Line == 1) && Declared(used) == library,
+                $"usages of the decompiled Window from {asked["path"]} did not list the gallery's MainWindow deriving from it, its XAML's root and its declaration in {library}: {windowUses.GetRawText()}");
+        }
+        // From a call in the library's code as from the gallery's own: on to what it calls, and the uses of a member only it calls.
+        string lifetime = Assert.Single((await Call(client, McpTools.Definition, At(Starting, "Program.cs", "StartWithClassicDesktopLif"))).EnumerateArray()).GetProperty("path").GetString()!;
+        string lifetimeCode = File.ReadAllText(lifetime);
+        JsonElement setUp = Assert.Single((await Call(client, McpTools.Definition, At(lifetimeCode, lifetime, "builder.SetupWithLif"))).EnumerateArray());
+        Assert.True(setUp.GetProperty("path").GetString()!.EndsWith($"{Path.DirectorySeparatorChar}AppBuilder.cs", StringComparison.Ordinal)
+            && setUp.GetProperty("text").GetString()!.Contains("SetupWithLifetime", StringComparison.Ordinal),
+            $"definition of the call the decompiled {lifetime} makes of SetupWithLifetime answered {setUp.GetRawText()}, so an agent can't follow a library's code on from a call in it");
+        int[] creating = [.. lifetimeCode.Split('\n').Select((text, i) => (Text: text, Line: i + 1)).Where(l => l.Text.Contains("CreateLifetime(", StringComparison.Ordinal)).Select(l => l.Line)];
+        JsonElement created = await Call(client, McpTools.Usages, At(lifetimeCode, lifetime, "= CreateLif"));
+        Assert.True(Used(created).Where(u => u.Path == lifetime).Select(u => u.Line).Order().SequenceEqual(creating),
+            $"usages of the library's own CreateLifetime from a call of it in {lifetime} did not list its declaration and each call there once, lines {string.Join(", ", creating)}: {created.GetRawText()}");
+        JsonElement buttonUses = await Call(client, McpTools.Usages, At(window, "MainWindow.axaml", "<Butt"));
+        string button = Declared(Used(buttonUses)) ?? string.Empty;
+        JsonElement goneTo = await Call(client, McpTools.Definition, At(window, "MainWindow.axaml", "<Butt"));
+        Assert.True(Used(buttonUses).Any(u => u.Path == "MainWindow.axaml" && u.Line == 12) && goneTo.EnumerateArray().Any(d => d.GetProperty("path").GetString() == button),
+            $"usages of the library's Button from XAML did not list the button and its declaration where definition goes, {goneTo.GetRawText()}: {buttonUses.GetRawText()}");
+        buttonUses = await Call(client, McpTools.Usages, At(File.ReadAllText(button), button, "class Butt"));
+        Assert.True(Used(buttonUses).Any(u => u.Path == "MainWindow.axaml" && u.Line == 12) && Declared(Used(buttonUses)) == button,
+            $"usages of the decompiled Button from its own code did not list the button its window's XAML names and its declaration in {button}: {buttonUses.GetRawText()}");
 
         string outline = (await Call(client, McpTools.Outline, new() { ["path"] = "MainWindow.axaml" })).GetString()!;
-        Assert.True(outline.StartsWith("Window x:Class=\"Gallery.MainWindow\" x:DataType=\"vm:MainViewModel\" (line 1)\n  StackPanel (line 10)\n", StringComparison.Ordinal)
-            && outline.Contains("\n    Button Name=\"Go\" (line 12)", StringComparison.Ordinal), $"The window's outline is not its element tree:\n{outline}");
+        Assert.True(outline.StartsWith("Gallery.MainWindow: Window x:DataType=\"vm:MainViewModel\" (line 1)\n  StackPanel (line 10)\n", StringComparison.Ordinal)
+            && outline.Contains("\n    Go: Button (line 12)", StringComparison.Ordinal), $"The window's outline is not its element tree as File Structure names it:\n{outline}");
 
         Assert.Equal("class Avalonia.Controls.Button : ContentControl", (await Call(client, McpTools.SymbolInfo, At(window, "MainWindow.axaml", "<Butt"))).GetString());
         JsonElement greeting = Assert.Single((await Call(client, McpTools.Definition, At(window, "MainWindow.axaml", "{Binding Gree"))).EnumerateArray());
@@ -195,7 +255,7 @@ public sealed class McpLanguagesTests(McpLanguagesTests.Restored restored) : Mcp
         Assert.Contains("public string Greeting", File.ReadAllText(Path.Combine(gallery, viewModel)), StringComparison.Ordinal);
         await client.DisposeAsync();
 
-        // A second session, as after a restart: the same version's file, not decompiled again.
+        // Another session with no language server, as after a restart: the same version's file, not decompiled again.
         window = File.ReadAllText(Path.Combine(gallery, "MainWindow.axaml"));
         await using (McpClient again = await Start(["--mcp", gallery], languageServer: false))
         {
@@ -253,14 +313,16 @@ public sealed class McpLanguagesTests(McpLanguagesTests.Restored restored) : Mcp
         string window = File.ReadAllText(Path.Combine(gallery, "MainWindow.xaml"));
 
         string outline = (await Call(client, McpTools.Outline, new() { ["path"] = "MainWindow.xaml" })).GetString()!;
-        Assert.True(outline.StartsWith("Window x:Class=\"Gallery.MainWindow\" (line 1)\n  Window.Resources (line 10)\n    Style TargetType=\"Button\" (line 11)\n", StringComparison.Ordinal)
-            && outline.Contains("\n    Button x:Name=\"Go\" (line 30)", StringComparison.Ordinal), $"The window's outline is not its element tree:\n{outline}");
+        Assert.True(outline.StartsWith("Gallery.MainWindow: Window (line 1)\n  Window.Resources (line 10)\n    Button: Style (line 11)\n", StringComparison.Ordinal)
+            && outline.Contains("\n    Go: Button (line 30)", StringComparison.Ordinal), $"The window's outline is not its element tree as File Structure names it:\n{outline}");
         Assert.Equal("class System.Windows.Controls.TextBlock : FrameworkElement",
             (await Call(client, McpTools.SymbolInfo, At(window, "MainWindow.xaml", "<StackPanel Margin=\"12\">\n        <TextBl"))).GetString());
         JsonElement accent = Assert.Single((await Call(client, McpTools.Definition, At(window, "MainWindow.xaml", "{StaticResource Acc"))).EnumerateArray());
         Assert.Equal((Path.Combine("Themes", "Brushes.xaml"), 4), (accent.GetProperty("path").GetString(), accent.GetProperty("line").GetInt32()));
         JsonElement library = Assert.Single((await Call(client, McpTools.Definition, At(window, "MainWindow.xaml", "<StackPanel Margin=\"12\">\n        <TextBl"))).EnumerateArray());
-        Assert.EndsWith("System.Windows.Controls.TextBlock.cs", library.GetProperty("path").GetString(), StringComparison.Ordinal);
+        string textBlock = library.GetProperty("path").GetString()!;
+        Assert.True(textBlock.EndsWith($"{Path.DirectorySeparatorChar}TextBlock.cs", StringComparison.Ordinal) && !PathNames.IsUnder(textBlock, PathNames.Canonical(OwnState)),
+            $"definition from WPF's XAML at a library type answered {textBlock}, not the language server's code of it, which it reads on from");
 
         string[] keyed = [.. Used(await Call(client, McpTools.Usages, At(window, "MainWindow.xaml", "{StaticResource Acc"))).Select(u => $"{u.Path}:{u.Line}")];
         Assert.True(keyed.Contains("App.xaml:12") && keyed.Contains("MainWindow.xaml:30") && keyed.Contains($"{Path.Combine("Themes", "Brushes.xaml")}:4"),
@@ -482,7 +544,8 @@ public sealed class McpLanguagesTests(McpLanguagesTests.Restored restored) : Mcp
 
     /// <summary>A project whose property comes from its Directory.Build.props and whose target another names: what MSBuild's
     /// evaluation makes of each name, where each is defined (the SDK's own files among them, and a target below a lone
-    /// '\r', which ends a line for MSBuild alone), the file's elements, and the commands MSBuild files lack said plainly.</summary>
+    /// '\r', which ends a line for MSBuild alone), the file's elements, the commands MSBuild files lack said plainly, and an
+    /// XML file reformatted.</summary>
     private async Task An_agent_reads_a_project_files_evaluated_values_and_goes_where_each_name_is_defined()
     {
         string shop = Made("mcpmsbuild-", made =>
@@ -525,13 +588,18 @@ public sealed class McpLanguagesTests(McpLanguagesTests.Restored restored) : Mcp
             (McpTools.Usages, company),
             (McpTools.Rename, new(company) { ["newName"] = "Maker" }),
             (McpTools.CodeActions, company),
-            (McpTools.Format, new() { ["path"] = "Shop.csproj" }),
         })
         {
             CallToolResult lacking = await Result(client, tool, arguments);
             Assert.True(lacking.IsError == true && Text(lacking).Contains("MSBuild files have no ", StringComparison.Ordinal)
                 && Text(lacking).Contains("definition goes to where a property", StringComparison.Ordinal), $"{tool} on a project file answered: {Text(lacking)}");
         }
+
+        // An XML file's lines laid out as Reformat Code lays them, a comment's lines as written, and saved.
+        string spec = Path.Combine(shop, "Shop.nuspec");
+        File.WriteAllText(spec, "<package>\n  <metadata>\n      <id>Shop</id>\n  <!-- Pasted:\ra\rb -->\n  </metadata>\n</package>\n");
+        Assert.Equal("Reformatted", (await Call(client, McpTools.Format, new() { ["path"] = "Shop.nuspec" })).GetString());
+        Assert.Equal("<package>\n  <metadata>\n    <id>Shop</id>\n    <!-- Pasted:\ra\rb -->\n  </metadata>\n</package>\n", File.ReadAllText(spec));
     }
 
     /// <summary>A web app's routes, read from its code: the workspace with routes lists each with its handler, parameters and
@@ -635,7 +703,6 @@ public sealed class McpLanguagesTests(McpLanguagesTests.Restored restored) : Mcp
         Assert.StartsWith($"Salutation (class) at {razor}:1:1, T:Shop.Components.Salutation", component, StringComparison.Ordinal);
     }
 
-    /// <summary>The test's own restored folder (<see cref="Restored"/>), removed with the test.</summary>
     /// <summary>A multi-targeted project's framework chosen by an agent through Target Framework, as the XAML file's switcher
     /// chooses it: workspace names the first, then the one chosen; the XAML file's preview says it waits for that framework's
     /// build, and Build for XAML Preview builds that framework alone, the other's never built.</summary>
@@ -667,6 +734,7 @@ public sealed class McpLanguagesTests(McpLanguagesTests.Restored restored) : Mcp
     private static string? Chosen(JsonElement workspace) =>
         Assert.Single(workspace.GetProperty("projects").EnumerateArray()).TryGetProperty("chosenFramework", out JsonElement chosen) ? chosen.GetString() : null;
 
+    /// <summary>The test's own restored folder (<see cref="Restored"/>), removed with the test.</summary>
     private async Task<string> Taken(string name)
     {
         string taken = await restored.Take(name);
@@ -806,6 +874,42 @@ public sealed class McpLanguagesTests(McpLanguagesTests.Restored restored) : Mcp
     }
 
     private static string[] Strings(JsonElement list) => [.. list.EnumerateArray().Select(e => e.GetString()!)];
+
+    /// <summary>An agent's symbol_info in an .editorconfig, a .gitattributes and a .gitignore says what the window's hover
+    /// card says of a key, an attribute and a line, definition from an .editorconfig section lists the files its glob
+    /// matches as Go to Declaration does, and a tool these files have no answer for says what they have.</summary>
+    private async Task An_agent_reads_an_editorconfig_a_gitattributes_and_a_gitignore_as_their_hover_cards_say()
+    {
+        const string EditorConfig = "root = true\n\n[*.md]\nindent_style = space\n";
+        const string Attributes = "*.sh text eol=lf\n";
+        string folder = Made("mcpconfig-", made =>
+        {
+            File.WriteAllText(Path.Combine(made, ".editorconfig"), EditorConfig);
+            File.WriteAllText(Path.Combine(made, ".gitattributes"), Attributes);
+            File.WriteAllText(Path.Combine(made, ".gitignore"), "*.log\n");
+            File.WriteAllText(Path.Combine(made, "README.md"), "# Notes\n");
+            File.WriteAllText(Path.Combine(made, "notes.md"), "Kept\n");
+            File.WriteAllText(Path.Combine(made, "build.log"), "Built\n");
+        });
+        await TestGit.InitAsync(folder);
+        await using McpClient client = await Start(["--mcp", folder], languageServer: false);
+
+        string key = (await Call(client, McpTools.SymbolInfo, At(EditorConfig, ".editorconfig", "indent_sty"))).GetString()!;
+        Assert.True(key.Contains("Whether a line is indented with tabs or spaces.", StringComparison.Ordinal) && key.Contains("Takes tab or space", StringComparison.Ordinal),
+            $"symbol_info on an .editorconfig key did not say what its card says: {key}");
+        string attribute = (await Call(client, McpTools.SymbolInfo, At(Attributes, ".gitattributes", "eo"))).GetString()!;
+        Assert.True(attribute.Contains("The line break Git writes the file with in the working tree", StringComparison.Ordinal),
+            $"symbol_info on a .gitattributes attribute did not say what its card says: {attribute}");
+        string line = (await Call(client, McpTools.SymbolInfo, new() { ["path"] = ".gitignore", ["line"] = 1, ["column"] = 2 })).GetString()!;
+        Assert.True(line.Contains("Ignores 1 path here: build.log", StringComparison.Ordinal), $"symbol_info on a .gitignore line did not say what git ignores by it: {line}");
+
+        string[] matched = [.. (await Call(client, McpTools.Definition, At(EditorConfig, ".editorconfig", "[*.m"))).EnumerateArray()
+            .Select(p => $"{p.GetProperty("path").GetString()}:{p.GetProperty("line").GetInt32()}")];
+        Assert.True(matched.SequenceEqual(["README.md:1", "notes.md:1"]), $"definition from an .editorconfig section did not list the files its glob matches: {string.Join(", ", matched)}");
+        CallToolResult lacking = await Result(client, McpTools.Usages, new() { ["path"] = ".gitignore", ["line"] = 1, ["column"] = 2 });
+        Assert.True(lacking.IsError == true && Text(lacking).Contains("have no Find Usages", StringComparison.Ordinal)
+            && Text(lacking).Contains("symbol_info says what an .editorconfig's key", StringComparison.Ordinal), $"usages in a .gitignore answered: {Text(lacking)}");
+    }
 
     /// <summary>An agent on a compose file and a Dockerfile: their servers' outline and problems, Passenger's own declarations
     /// in the compose file (a service's, a build's Dockerfile), an image's registry page said, Passenger's own Rename of a

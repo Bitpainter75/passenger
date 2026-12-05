@@ -1,8 +1,10 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 using Microsoft.Diagnostics.NETCore.Client;
 using Passenger.Debugger.Interop;
+using Passenger.Dap;
 
 namespace Passenger.Debugger;
 
@@ -11,11 +13,12 @@ namespace Passenger.Debugger;
 public static class ClrDebugExtensions
 {
     /// <summary>dbgshim's word that a runtime has started (or was running already), on dbgshim's own thread. A starting
-    /// runtime waits for this to return, so it returns only once the debugger has taken hold of the process.</summary>
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    /// runtime waits for this to return, so it returns only once the debugger has taken hold of the process. Of the
+    /// platform's default convention, as <see cref="DbgShim.RegisterForRuntimeStartup"/> takes it.</summary>
+    [UnmanagedCallersOnly]
     public static unsafe void OnRuntimeStartup(void* pCorDebug, void* parameter, int hr)
     {
-        ICorDebug? corDebug = ComInterfaceMarshaller<ICorDebug>.ConvertToManaged(pCorDebug);
+        ICorDebug? corDebug = InterfacePointers<ICorDebug>.ConvertToManaged(pCorDebug);
         if (GCHandle.FromIntPtr((IntPtr)parameter).Target is RuntimeStartup startup)
         {
             startup.Told(hr);
@@ -34,7 +37,7 @@ public static class ClrDebugExtensions
         {
             try
             {
-                log?.Invoke($"The runtime in process {pid} answered the handshake: 0x{hr:X8}");
+                log?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The runtime in process {pid} answered the handshake: 0x{hr:X8}"));
             }
             catch (Exception error) when (error is IOException or ObjectDisposedException)
             {
@@ -69,34 +72,34 @@ public static class ClrDebugExtensions
                 int registerHr = DbgShim.RegisterForRuntimeStartup(checked((uint)pid), &OnRuntimeStartup, GCHandle.ToIntPtr(startupHandle), out unregisterToken);
                 if (registerHr < 0)
                 {
-                    throw new InvalidOperationException($"dbgshim could not watch for its runtime to start: {Described(registerHr)}", Marshal.GetExceptionForHR(registerHr));
+                    throw new DebuggerException(DebuggerWords.StartUnwatched(Described(registerHr)), Marshal.GetExceptionForHR(registerHr));
                 }
             }
             pipe?.StopWatching();
-            log?.Invoke($"Registered for the runtime's start in process {pid}" + (pipe is null ? "" : pipe.Held ? ", its startup pipes held" : ", its startup pipes not found"));
+            log?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Registered for the runtime's start in process {pid}") + (pipe is null ? "" : pipe.Held ? ", its startup pipes held" : ", its startup pipes not found"));
 
             if (resume is not null)
             {
                 await resume(startup.Answered.Task);
-                log?.Invoke($"Let process {pid} go; its runtime's answer is waited for while it lives");
+                log?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Let process {pid} go; its runtime's answer is waited for while it lives"));
             }
 
             while (!startup.Answered.Task.IsCompleted)
             {
                 if (sessionEnded.IsCancellationRequested)
                 {
-                    throw new InvalidOperationException("the session ended before its runtime told the debugger it had started");
+                    throw new DebuggerException(DebuggerWords.SessionEndedBeforeStart);
                 }
                 if (ended())
                 {
-                    throw new InvalidOperationException("it ended before its runtime told the debugger it had started");
+                    throw new DebuggerException(DebuggerWords.EndedBeforeStart);
                 }
                 await Task.WhenAny(startup.Answered.Task, Task.Delay(100, sessionEnded)).ConfigureAwait(false);
             }
             (ICorDebug? CorDebug, int Hr) result = await startup.Answered.Task.ConfigureAwait(false);
             if (result.CorDebug is not { } corDebug)
             {
-                throw new InvalidOperationException($"dbgshim could not take hold of process {pid}'s runtime: {Described(result.Hr)}");
+                throw new DebuggerException(DebuggerWords.RuntimeNotHeld(pid.ToString(System.Globalization.CultureInfo.InvariantCulture), Described(result.Hr)));
             }
             try
             {
@@ -104,8 +107,8 @@ public static class ClrDebugExtensions
             }
             catch (Exception error)
             {
-                log?.Invoke($"Taking hold of process {pid} as its runtime started failed: {error}");
-                throw new InvalidOperationException(Described(error.HResult), error);
+                log?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Taking hold of process {pid} as its runtime started failed: {error}"));
+                throw new DebuggerException(Described(error.HResult), error);
             }
         }
         finally
@@ -122,9 +125,9 @@ public static class ClrDebugExtensions
 
     /// <summary>An HRESULT as a person reads it: the system's words, and for the one Windows gives a debugger kept from a
     /// process, when it gives it (ICorDebug attaches as Windows' own debugger too, and puts a handle in the process).</summary>
-    private static string Described(int hr) => hr switch
+    private static Core.Words Described(int hr) => hr switch
     {
-        unchecked((int)0x80070005) => "Windows denied the debugger access to the process (E_ACCESSDENIED), as it does to one that is ending or that another debugger has",
-        _ => Marshal.GetExceptionForHR(hr)?.Message ?? $"0x{hr:X8}",
+        unchecked((int)0x80070005) => DebuggerWords.AccessDenied,
+        _ => Marshal.GetExceptionForHR(hr) is { } failure ? Core.SystemFailures.Of(failure) : Core.Words.Verbatim($"0x{hr:X8}"),
     };
 }

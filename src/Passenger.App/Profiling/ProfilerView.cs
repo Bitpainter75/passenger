@@ -14,7 +14,7 @@ namespace Passenger.App.Profiling;
 
 /// <summary>A row of the call tree or of a type's back traces: a node, how deep it sits, and whether its callees are listed
 /// under it.</summary>
-public sealed class CallRow(CallNode node, int depth, TreeRows<CallRow> list, string unit, int whole, double scale = 1) : Observable, ITreeRow
+public sealed class CallRow(CallNode node, int depth, TreeRows<CallRow> list, Func<Words, Words, Words> weighed, int whole, double scale = 1) : Observable, ITreeRow
 {
     private bool isExpanded;
     private List<CallRow>? callees;
@@ -25,8 +25,9 @@ public sealed class CallRow(CallNode node, int depth, TreeRows<CallRow> list, st
     /// <summary>The rows the row is in, which its callees join when it opens.</summary>
     public TreeRows<CallRow> List { get; } = list;
 
-    /// <summary>What its weight counts (ms of samples, KB allocated), and the whole a share is of.</summary>
-    public string Unit { get; } = unit;
+    /// <summary>Its share and weight said by what the weight counts (<see cref="ProfilingWords.CallTime"/> of samples,
+    /// <see cref="ProfilingWords.CallKilobytes"/> allocated), and the whole a share is of.</summary>
+    public Func<Words, Words, Words> Weighed { get; } = weighed;
     public int Whole { get; } = whole;
 
     /// <summary>How much of the unit one count of the weight is: a sample's milliseconds (<see cref="Snapshot.SampleMs"/>).</summary>
@@ -35,7 +36,7 @@ public sealed class CallRow(CallNode node, int depth, TreeRows<CallRow> list, st
     public bool Expands => Node.Children.Count > 0;
 
     /// <summary>Its callees' rows, the heaviest first, made the first time it opens.</summary>
-    public IReadOnlyList<CallRow> Callees => callees ??= [.. Node.Ordered.Select(c => new CallRow(c, Depth + 1, List, Unit, Whole, Scale))];
+    public IReadOnlyList<CallRow> Callees => callees ??= [.. Node.Ordered.Select(c => new CallRow(c, Depth + 1, List, Weighed, Whole, Scale))];
 
     public bool IsExpanded
     {
@@ -135,7 +136,7 @@ public sealed class ProfilerView : DockPanel
         ReusedRows.Use(backTraces, Row);
         TreeKeys.Attach<CallRow>(backTraces, Toggle, row => Open(row.Node.Name, row.Node.Code));
         allocations = new PaneSplit(types, backTraces, "2*,1,3*");
-        collectionsSummary = new TextBlock { Margin = new Thickness(Gaps.Wide, Gaps.Normal), TextWrapping = TextWrapping.Wrap };
+        collectionsSummary = new WrappingWords { Margin = new Thickness(Gaps.Wide, Gaps.Normal) };
         collections = new ListBox
         {
             Classes = { StyleClasses.Tree },
@@ -146,6 +147,7 @@ public sealed class ProfilerView : DockPanel
         garbage.Children.Add(collectionsSummary);
         garbage.Children.Add(collections);
         memory = new MemoryView();
+        memory.ActionRequested += (_, action) => ActionRequested?.Invoke(this, action);
         frames = new FramesView();
         game = new GameFramesView { IsVisible = false };
         game.FrameOpened += (_, frame) => IdeErrors.Observe(OpenFrameAsync(frame));
@@ -158,10 +160,10 @@ public sealed class ProfilerView : DockPanel
         };
         ReusedRows.Use(kept, KeptRow);
         ListKeys.Act(kept, new ListActs { Open = OpenKept });
-        keptSummary = new TextBlock { Margin = new Thickness(Gaps.Wide, Gaps.Normal), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        keptSummary = new WrappingWords { Margin = new Thickness(Gaps.Wide, Gaps.Normal), VerticalAlignment = VerticalAlignment.Center };
         Button reveal = new()
         {
-            Content = FileManager.Showing,
+            [ShownWords.ContentProperty] = FileManager.Showing,
             Margin = new Thickness(0, 0, Gaps.Wide, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -173,27 +175,27 @@ public sealed class ProfilerView : DockPanel
         keptPage = new DockPanel();
         keptPage.Children.Add(keptHead);
         keptPage.Children.Add(kept);
-        placeholder = new EmptyState("The chosen configuration runs under the profiler; Get Snapshot shows where its time went");
-        placeholder.Offer(AppActions.Profile, "Profile");
+        placeholder = new EmptyState(ProfilingWords.ProfilePlaceholder);
+        placeholder.Offer(AppActions.Profile, ProfilingWords.ProfileOffer);
         placeholder.ActionRequested += (_, action) => ActionRequested?.Invoke(this, action);
 
         // Cut where it is longer than its line, its whole text on hover.
         status = new TextBlock { Name = "ProfilerSummary", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(Gaps.Wide, 0), TextTrimming = TextTrimming.CharacterEllipsis };
-        status.Bind(ToolTip.TipProperty, status.GetObservable(TextBlock.TextProperty));
-        stop = new Button { Name = "ProfilerGetSnapshot", Content = "Get Snapshot", Classes = { StyleClasses.Primary }, IsVisible = false };
+        stop = new Button { Name = "ProfilerGetSnapshot", [ShownWords.ContentProperty] = ProfilingWords.GetSnapshot, Classes = { StyleClasses.Primary }, IsVisible = false };
         stop.Click += (_, _) => StopRequested?.Invoke(this, EventArgs.Empty);
-        kill = new Button { Content = "Kill", IsVisible = false };
+        kill = new Button { [ShownWords.ContentProperty] = ProfilingWords.Kill, IsVisible = false };
         kill.Click += (_, _) => KillRequested?.Invoke(this, EventArgs.Empty);
-        string[] titles = ["Call Tree", "Hot Spots", "Flame Graph", "Frames", "Allocations", "GC", "Memory", "Snapshots"];
+        Words[] titles = [ProfilingWords.CallTreeTab, ProfilingWords.HotSpotsTab, ProfilingWords.FlameGraphTab, ProfilingWords.FramesTab, ProfilingWords.AllocationsTab, ProfilingWords.GcTab,
+            ProfilingWords.MemoryTab, ProfilingWords.SnapshotsTab];
         foreach (ProfilerPage page in Enum.GetValues<ProfilerPage>())
         {
             // Named for a screenshot's --click-name: ProfilerHotSpots, ProfilerMemory and the rest.
             pages.Add(page, titles[(int)page], name: $"Profiler{page}");
         }
         pages.Chosen += (_, page) => ShowPage(page);
-        Button open = ToolButtons.Of(IconKeys.FolderOpen, "Open Snapshot", () => OpenSnapshotRequested?.Invoke(this, EventArgs.Empty));
+        Button open = ToolButtons.Of(IconKeys.FolderOpen, ProfilingWords.OpenSnapshot, () => OpenSnapshotRequested?.Invoke(this, EventArgs.Empty));
         open.Name = "ProfilerOpenSnapshot";
-        heap = new Button { Name = "ProfilerGetMemorySnapshot", Content = "Get Memory Snapshot", IsVisible = false };
+        heap = new Button { Name = "ProfilerGetMemorySnapshot", [ShownWords.ContentProperty] = ProfilingWords.GetMemorySnapshot, IsVisible = false };
         heap.Click += (_, _) => MemoryRequested?.Invoke(this, EventArgs.Empty);
         ActionButtons.Mark(heap, AppActions.MemorySnapshot);
         StackPanel right = new() { Orientation = Orientation.Horizontal, Spacing = Gaps.Small, Margin = new Thickness(Gaps.Small, 0), VerticalAlignment = VerticalAlignment.Center, Children = { heap, stop, kill, open } };
@@ -214,11 +216,11 @@ public sealed class ProfilerView : DockPanel
         Children.Add(timelineBand);
         Children.Add(new Panel { Children = { tree, spots, flameScroll, framesPage, allocations, garbage, memory, keptPage, placeholder } });
         ticking = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
-        ticking.Tick += (_, _) => status.Text = $"Profiling {running}: {Durations.Said(elapsed?.Invoke() ?? TimeSpan.Zero)}";
+        ticking.Tick += (_, _) => ShownWords.Set(status, TextBlock.TextProperty, ProfilingWords.ProfilingFor(running, Durations.Words(elapsed?.Invoke() ?? TimeSpan.Zero)));
         ShowPage(ProfilerPage.CallTree);
         foreach (ToggleButton page in pages.Toggles)
         {
-            page.IsEnabled = false;
+            ToolButtons.Grey(page, Refusals.NoProfileShown);
         }
     }
 
@@ -286,9 +288,7 @@ public sealed class ProfilerView : DockPanel
     {
         keptFolder = folder;
         kept.ItemsSource = files;
-        keptSummary.Text = files.Count == 0
-            ? $"No snapshots yet. Each run's is kept in {folder}, the newest {Numbers.Said(Snapshots.Kept)}."
-            : $"{Plural.Of(files.Count, "snapshot")}, the newest first, kept in {folder}. Past {Numbers.Said(Snapshots.Kept)}, the oldest go.";
+        ShownWords.Set(keptSummary, TextBlock.TextProperty, files.Count == 0 ? ProfilingWords.NoSnapshotsKept(folder, Snapshots.Kept) : ProfilingWords.SnapshotsKept(files.Count, folder, Snapshots.Kept));
         pages[ProfilerPage.Snapshots].IsEnabled = true;
         ShowPage(Snapshot is null && Memory is null && !ticking.IsEnabled && files.Count > 0 ? ProfilerPage.Snapshots : pages.Choice);
     }
@@ -318,8 +318,8 @@ public sealed class ProfilerView : DockPanel
         ShrinkingRow row = new() { Height = ListRow.Height, Margin = new Thickness(Gaps.Small, 0), Children = { when, size, program } };
         return row.Showing<SnapshotFile>(file =>
         {
-            when.Text = file.Written.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.CurrentCulture);
-            size.Text = Sizes.Said(file.Bytes).PadLeft(10);
+            ShownWords.Set(when, TextBlock.TextProperty, Moments.Words(new DateTimeOffset(file.Written), MomentParts.DayAndClockSeconds));
+            ShownWords.Set(size, TextBlock.TextProperty, Sizes.Words(file.Bytes).PaddedLeft(10));
             // Named for its program and when it ran, which the row says already.
             program.Text = System.Text.RegularExpressions.Regex.Replace(file.Name, @"-\d{8}-\d{6}(-\d+)?$", string.Empty);
         });
@@ -367,14 +367,14 @@ public sealed class ProfilerView : DockPanel
 
     private void ShowOffer(object? sender, EventArgs e)
     {
-        if (offering?.Offered is not { } said)
+        if (offering?.OfferWords is not { } said)
         {
             LetGoOfOffer();
             offer.Say(null);
             return;
         }
-        offerLink.Content = offering.OfferLink;
-        offer.Say(said);
+        ShownWords.Set(offerLink, ContentControl.ContentProperty, said.Link);
+        offer.Say(said.Said);
     }
 
     /// <summary>A run is starting, its program not yet at the profiler: Kill ends it, and nothing is recorded to snapshot.</summary>
@@ -383,7 +383,7 @@ public sealed class ProfilerView : DockPanel
         stop.IsVisible = false;
         heap.IsVisible = false;
         kill.IsVisible = true;
-        status.Text = $"Starting {name} under the profiler…";
+        ShownWords.Set(status, TextBlock.TextProperty, ProfilingWords.StartingUnder(name));
     }
 
     /// <summary>A run has begun; one attached to a program Profile did not start has no Kill, the program being another's.</summary>
@@ -394,7 +394,7 @@ public sealed class ProfilerView : DockPanel
         stop.IsVisible = true;
         kill.IsVisible = killable;
         heap.IsVisible = true;
-        placeholder.Text = $"Profiling {name}. Get Snapshot when it has done what is to be measured.";
+        placeholder.Say(ProfilingWords.ProfilingUntilSnapshot(name));
         placeholder.Offer(null, null);
         ticking.Start();
         if (Snapshot is null)
@@ -405,19 +405,19 @@ public sealed class ProfilerView : DockPanel
 
     /// <summary>The run is over, or never began; when it found nothing to show, says why, in the window's middle while
     /// it has no snapshot to show.</summary>
-    public void Stopped(string? why = null)
+    public void Stopped(Words? why = null)
     {
         ticking.Stop();
         stop.IsVisible = false;
         kill.IsVisible = false;
         heap.IsVisible = false;
-        placeholder.Offer(AppActions.Profile, "Profile");
+        placeholder.Offer(AppActions.Profile, ProfilingWords.ProfileOffer);
         if (why is not null)
         {
-            status.Text = why;
+            ShownWords.Set(status, TextBlock.TextProperty, why);
             if (Snapshot is null)
             {
-                placeholder.Text = why;
+                placeholder.Say(why);
                 ShowPage(ProfilerPage.CallTree);
             }
         }
@@ -470,7 +470,7 @@ public sealed class ProfilerView : DockPanel
             Fill(whole);
             return;
         }
-        status.Text = $"{snapshotName}: reading {Numbers.Fixed(span.From - whole.StartMs, 0)} to {Numbers.Fixed(span.To - whole.StartMs, 0)} ms…";
+        ShownWords.Set(status, TextBlock.TextProperty, ProfilingWords.ReadingStretch(snapshotName, Numbers.Column(span.From - whole.StartMs, 0), Numbers.Column(span.To - whole.StartMs, 0)));
         // Shown on a later turn of the window's loop even when worked out already, so a choice never fills the views itself.
         Snapshot within = await BackgroundWork.Run(() => whole.Within(span.From, span.To)).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
         if (chosen == choosing)
@@ -485,14 +485,16 @@ public sealed class ProfilerView : DockPanel
         ProfilerPage current = pages.Choice;
         Snapshot = snapshot;
         Snapshot whole = snapshot.Whole;
-        status.Text = snapshot.FramesAlone
-            ? $"{snapshotName}: {Durations.Said(snapshot.Duration)}, {Plural.Of(snapshot.GameFrames.Count, "frame")} as Godot's profiler measured them; no samples, as a game of GDScript alone runs no .NET code"
+        ShownWords.Set(status, TextBlock.TextProperty, snapshot.FramesAlone
+            ? ProfilingWords.FramesAloneSummary(snapshotName, Durations.Words(snapshot.Duration), snapshot.GameFrames.Count)
             : ReferenceEquals(whole, snapshot)
-            ? $"{snapshotName}: {Durations.Said(snapshot.Duration)}, {Plural.Of(snapshot.Threads.Count, "thread")}, {Numbers.Said(snapshot.Samples)} samples{(snapshot.CutShort is null ? string.Empty : ", its trace cut short")}"
-            : $"{snapshotName}: {Numbers.Fixed(snapshot.StartMs - whole.StartMs, 0)} to {Numbers.Fixed(snapshot.EndMs - whole.StartMs, 0)} ms of {Numbers.Fixed(whole.Duration.TotalMilliseconds, 0)}, {Numbers.Said(snapshot.Samples)} samples";
+            ? ProfilingWords.SnapshotRunSummary(snapshotName, Durations.Words(snapshot.Duration), snapshot.Threads.Count, Numbers.Words(snapshot.Samples),
+                snapshot.CutShort is null ? "whole" : "cut")
+            : ProfilingWords.StretchSummary(snapshotName, Numbers.Column(snapshot.StartMs - whole.StartMs, 0), Numbers.Column(snapshot.EndMs - whole.StartMs, 0),
+                Numbers.Column(whole.Duration.TotalMilliseconds, 0), Numbers.Words(snapshot.Samples)));
         foreach (ToggleButton page in pages.Toggles)
         {
-            page.IsEnabled = true;
+            ToolButtons.Grey(page, null);
         }
         rows.Clear();
         // A Godot game's frames give its GDScript and Godot's own work, counted as samples of the run's period, beside the threads.
@@ -503,11 +505,11 @@ public sealed class ProfilerView : DockPanel
         int counted = snapshot.Samples > 0 ? snapshot.Samples : Math.Max(1, gameRoots.Sum(r => r.Total));
         foreach (CallNode thread in snapshot.Threads)
         {
-            rows.Add(new CallRow(thread, 0, rows, "ms", counted, period));
+            rows.Add(new CallRow(thread, 0, rows, ProfilingWords.CallTime, counted, period));
         }
         foreach (CallNode root in gameRoots)
         {
-            rows.Add(new CallRow(root, 0, rows, "ms", counted, period));
+            rows.Add(new CallRow(root, 0, rows, ProfilingWords.CallTime, counted, period));
         }
         if (rows.Count > 0)
         {
@@ -542,10 +544,10 @@ public sealed class ProfilerView : DockPanel
         ShowBackTraces();
         IReadOnlyList<Collection> gcs = snapshot.Collections;
         collections.ItemsSource = gcs;
-        collectionsSummary.Text = gcs.Count == 0
-            ? "No garbage collections ran"
-            : $"{Numbers.Said(gcs.Count)} collections ({string.Join(", ", gcs.GroupBy(c => c.Generation).OrderBy(g => g.Key).Select(g => $"{Numbers.Said(g.Count())} of generation {g.Key}"))}), "
-              + $"the program paused {Numbers.Fixed(gcs.Sum(c => c.PauseMs), 1)} ms in all, {Numbers.Fixed(gcs.Max(c => c.PauseMs), 1)} ms at the longest";
+        ShownWords.Set(collectionsSummary, TextBlock.TextProperty, gcs.Count == 0 ? ProfilingWords.NoCollections
+            : ProfilingWords.CollectionsSummary(Numbers.Words(gcs.Count),
+                gcs.GroupBy(c => c.Generation).OrderBy(g => g.Key).Select(g => ProfilingWords.OfGeneration(Numbers.Words(g.Count()), g.Key.ToString(System.Globalization.CultureInfo.InvariantCulture))).Aggregate(Clauses.Beside),
+                Numbers.Column(gcs.Sum(c => c.PauseMs), 1), Numbers.Column(gcs.Max(c => c.PauseMs), 1)));
         ShowPage(shownPage);
     }
 
@@ -572,7 +574,7 @@ public sealed class ProfilerView : DockPanel
         {
             return;
         }
-        CallRow root = new(type.BackTraces, 0, traces, "KB", type.BackTraces.Total);
+        CallRow root = new(type.BackTraces, 0, traces, ProfilingWords.CallKilobytes, type.BackTraces.Total);
         traces.Add(root);
         Expand(root);
         CallRow at = root;
@@ -593,7 +595,8 @@ public sealed class ProfilerView : DockPanel
         return row.Showing<AllocatedType>(type =>
         {
             long whole = Snapshot?.Allocations.Sum(a => a.Bytes) ?? 0;
-            size.Text = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{(whole > 0 ? 100.0 * type.Bytes / whole : 0),5:0.0}%  {Sizes.Said(type.Bytes),11}");
+            ShownWords.Set(size, TextBlock.TextProperty, ProfilingWords.AllocatedShare(Numbers.Percent(whole > 0 ? 100.0 * type.Bytes / whole : 0, 1).PaddedLeft(6),
+                Sizes.Words(type.Bytes).PaddedLeft(11)));
             name.Text = type.Name;
         });
     }
@@ -608,10 +611,10 @@ public sealed class ProfilerView : DockPanel
         ShrinkingRow row = new() { Height = ListRow.Height, Margin = new Thickness(Gaps.Small, 0), Children = { what, when, pause, why } };
         return row.Showing<Collection>(gc =>
         {
-            what.Text = $"#{gc.Number}  generation {gc.Generation}";
-            when.Text = $"at {Numbers.Fixed(gc.AtMs, 0)} ms";
-            pause.Text = $"paused {Numbers.Fixed(gc.PauseMs, 2)} ms";
-            why.Text = gc.Reason;
+            ShownWords.Set(what, TextBlock.TextProperty, ProfilingWords.CollectionNumbered(gc.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), gc.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            ShownWords.Set(when, TextBlock.TextProperty, ProfilingWords.CollectionAt(Numbers.Column(gc.AtMs, 0)));
+            ShownWords.Set(pause, TextBlock.TextProperty, ProfilingWords.CollectionPaused(Numbers.Column(gc.PauseMs, 2)));
+            ShownWords.Set(why, TextBlock.TextProperty, Words.Verbatim(gc.Reason));
         });
     }
 
@@ -752,7 +755,7 @@ public sealed class ProfilerView : DockPanel
         timelineBand.IsVisible = timeline.Snapshot is not null && page is not (ProfilerPage.Snapshots or ProfilerPage.Frames);
     }
 
-    private string Share(int samples) => Snapshot is { Samples: > 0 } shot ? $"{Numbers.Fixed(100.0 * samples / shot.Samples, 1),5}%" : "";
+    private Words Share(int samples) => Snapshot is { Samples: > 0 } shot ? Numbers.Percent(100.0 * samples / shot.Samples, 1).PaddedLeft(6) : Words.Verbatim(string.Empty);
 
     /// <summary>A row for whichever call the list hands its container: its chevron, its share and weight, and its method.</summary>
     private Control Row()
@@ -763,12 +766,12 @@ public sealed class ProfilerView : DockPanel
         ShrinkingRow line = new() { Height = ListRow.Height, Children = { chevron, share, method.Row } };
         return line.Showing<CallRow>(row =>
         {
-            line.Margin = new Thickness(row.Depth * Gaps.Indent, 0, 0, 0);
+            line.Margin = ListRow.Indent(row.Depth);
             chevron.Expands = row.Node.Children.Count > 0;
             chevron.IsOpen = row.IsExpanded;
-            string percent = row.Whole > 0 ? $"{Numbers.Fixed(100.0 * row.Node.Total / row.Whole, 1),5}%" : string.Empty;
-            share.Text = $"{percent}  {Numbers.Fixed(row.Node.Total * row.Scale, 0),7} {row.Unit}";
-            method.Show(row.Node.Name, row.Depth == 0);
+            Words percent = row.Whole > 0 ? Numbers.Percent(100.0 * row.Node.Total / row.Whole, 1).PaddedLeft(6) : Words.Verbatim(string.Empty);
+            ShownWords.Set(share, TextBlock.TextProperty, row.Weighed(percent, Numbers.Column(row.Node.Total * row.Scale, 0).PaddedLeft(7)));
+            method.Show(row.Node, row.Depth == 0);
         });
     }
 
@@ -783,8 +786,8 @@ public sealed class ProfilerView : DockPanel
         return row.Showing<HotSpot>(spot =>
         {
             double sampleMs = Snapshot?.SampleMs ?? 1;
-            own.Text = $"{Share(spot.Self)}  {Numbers.Fixed(spot.Self * sampleMs, 0),7} ms";
-            total.Text = $"{Numbers.Fixed(spot.Total * sampleMs, 0),7} ms in all";
+            ShownWords.Set(own, TextBlock.TextProperty, ProfilingWords.SpotOwn(Share(spot.Self), Numbers.Column(spot.Self * sampleMs, 0).PaddedLeft(7)));
+            ShownWords.Set(total, TextBlock.TextProperty, ProfilingWords.SpotTotal(Numbers.Column(spot.Total * sampleMs, 0).PaddedLeft(7)));
             method.Show(spot.Name, false);
         });
     }
@@ -799,12 +802,25 @@ public sealed class ProfilerView : DockPanel
 
         public ShrinkingRow Row { get; }
 
+        /// <summary>A node's name: a thread's in words, said in the person's language.</summary>
+        public void Show(CallNode node, bool thread)
+        {
+            if (node.NameWords is { } words)
+            {
+                before.IsVisible = false;
+                ShownWords.Set(own, TextBlock.TextProperty, words);
+                own.Classes.Set(StyleClasses.Strong, thread);
+                return;
+            }
+            Show(node.Name, thread);
+        }
+
         public void Show(string name, bool thread)
         {
             if (thread || name.StartsWith('['))
             {
                 before.IsVisible = false;
-                own.Text = name;
+                ShownWords.Set(own, TextBlock.TextProperty, Words.Verbatim(name));
                 own.Classes.Set(StyleClasses.Strong, thread);
                 return;
             }
@@ -812,8 +828,8 @@ public sealed class ProfilerView : DockPanel
             int dot = bare.LastIndexOf('.');
             string owner = dot > 0 ? bare[..(dot + 1)] : string.Empty;
             before.IsVisible = true;
-            before.Text = owner;
-            own.Text = name[owner.Length..];
+            ShownWords.Set(before, TextBlock.TextProperty, Words.Verbatim(owner));
+            ShownWords.Set(own, TextBlock.TextProperty, Words.Verbatim(name[owner.Length..]));
             own.Classes.Set(StyleClasses.Strong, true);
         }
     }

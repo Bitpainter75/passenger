@@ -22,12 +22,13 @@ public sealed record MergeChange(MergeChunk Chunk, int ResultStart, int ResultEn
 }
 
 /// <summary>The three-way merge: yours on the left and theirs on the right (read-only), the result between them, which
-/// starts as the version both came from. Each change is tinted on its sides and joined to the result by a band whose
-/// arrow takes that side's lines into the result (a conflict's second arrow adds them after the first's, and a
-/// Ctrl+click on either resolves it with that side) and whose X ignores it; Apply All Non-Conflicting Changes takes
-/// every change only one side made, and Resolve Simple Conflicts those and every conflict whose sides changed different
-/// words. The result can be edited too; undo takes back a change taken. F7 and Shift+F7 (F8 and Shift+F8 too off the
-/// Mac) go to the next and previous change; Accept Left Side and Accept Right Side take the one at the caret.</summary>
+/// starts as the version both came from, a drag on either strip between them moving the two it divides. Each change is
+/// tinted on its sides and joined to the result by a band whose arrow takes that side's lines into the result (a
+/// conflict's second arrow adds them after the first's, and a Ctrl+click on either resolves it with that side) and
+/// whose X ignores it; Apply All Non-Conflicting Changes takes every change only one side made, and Resolve Simple
+/// Conflicts those and every conflict whose sides changed different words. The result can be edited too; undo takes
+/// back a change taken. F7 and Shift+F7 (F8 and Shift+F8 too off the Mac) go to the next and previous change; Accept
+/// Left Side and Accept Right Side take the one at the caret.</summary>
 public sealed class MergeView : DockPanel
 {
     private const double StripWidth = 48;
@@ -94,22 +95,24 @@ public sealed class MergeView : DockPanel
 
         Grid sides = new() { ColumnDefinitions = new ColumnDefinitions(string.Create(CultureInfo.InvariantCulture, $"*,{StripWidth},*,{StripWidth},*")), RowDefinitions = new RowDefinitions("Auto,*") };
         sides.Children.Add(DiffLines.Title(texts.Sides.LeftTitle, 0));
-        sides.Children.Add(DiffLines.Title("Result", 2));
+        sides.Children.Add(DiffLines.Title(VcsWords.ResultTitle, 2));
         sides.Children.Add(DiffLines.Title(texts.Sides.RightTitle, 4));
-        Control[] panes = [Left, leftStrip, Result, rightStrip, Right];
+        Control[] panes = [Left, Result, Right];
         for (int i = 0; i < panes.Length; i++)
         {
             Grid.SetRow(panes[i], 1);
-            Grid.SetColumn(panes[i], i);
+            Grid.SetColumn(panes[i], i * 2);
             sides.Children.Add(panes[i]);
         }
+        DiffLines.Divide(sides, leftStrip, 1);
+        DiffLines.Divide(sides, rightStrip, 3);
 
         status = new TextBlock();
         // Two arrows meeting in the middle: the vertical one turned on its side.
         PathIcon meeting = new() { RenderTransform = new RotateTransform(90) };
         meeting.Bind(PathIcon.DataProperty, meeting.GetResourceObservable(IconKeys.ApplyNonConflicts));
-        applyNonConflicting = ToolButtons.Of(meeting, "Apply All Non-Conflicting Changes", ApplyNonConflicting);
-        resolveSimple = ToolButtons.Of(IconKeys.Wand, "Resolve Simple Conflicts", ResolveSimpleConflicts);
+        applyNonConflicting = ToolButtons.Of(meeting, VcsWords.ApplyNonConflicting, ApplyNonConflicting);
+        resolveSimple = ToolButtons.Of(IconKeys.Wand, VcsWords.ResolveSimple, ResolveSimpleConflicts);
         Children.Add(DiffLines.Bar(name, Step, status, [applyNonConflicting, resolveSimple, ToolWindows.ToolBars.Rule()]));
         Children.Add(sides);
 
@@ -447,18 +450,12 @@ public sealed class MergeView : DockPanel
         ShowWords();
         int changes = UnresolvedChanges;
         int conflicts = UnresolvedConflicts;
-        status.Text = changes + conflicts == 0 ? "All conflicts resolved"
-            : $"{Count(changes, "change", "No changes")}, {Count(conflicts, "conflict", "No conflicts")}";
+        status[ShownWords.TextProperty] = changes + conflicts == 0 ? VcsWords.AllConflictsResolved : VcsWords.MergeLeft(changes, conflicts);
         applyNonConflicting.IsEnabled = changes > 0;
         resolveSimple.IsEnabled = changes > 0 || Enumerable.Range(0, chunks.Count).Any(i => chunks[i].IsConflict && !Done(i) && !state[i].Taken && simple[i] is not null);
         leftStrip.Refresh();
         rightStrip.Refresh();
 
-        static string Count(int count, string what, string none) => count switch
-        {
-            0 => none,
-            _ => Core.Plural.Of(count, what),
-        };
     }
 
     /// <summary>The changed words of each change not dealt with: on a side while that side's lines wait to be taken, and in
@@ -688,8 +685,8 @@ public sealed class MergeView : DockPanel
     /// to the result's, with the arrow that takes it and the X that ignores it at the side's end.</summary>
     private DiffStrip Strip(MergeSide side) =>
         new(() => Bands(side), side, side == MergeSide.Left ? Left : Right, () => true, ignores: true, (_, ignore) => ignore
-            ? ($"Ignore {side} Side", null)
-            : ($"Accept {side} Side", KeyWords.Of(AcceptKeys(side))), (band, ignore, keys) =>
+            ? (side == MergeSide.Left ? VcsWords.IgnoreLeftSide : VcsWords.IgnoreRightSide, null)
+            : (side == MergeSide.Left ? VcsWords.AcceptLeftSide : VcsWords.AcceptRightSide, KeyWords.Of(AcceptKeys(side))), (band, ignore, keys) =>
         {
             if (ignore)
             {

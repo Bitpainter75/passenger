@@ -547,10 +547,11 @@ public partial class MainWindow
                 }
                 continue;
             }
-            string from = here.Length > 1 && target.Service is not null ? $" ({target.Configuration.Name})" : string.Empty;
-            menu.Items.Add(ToolWindows.ListMenus.Item($"Run '{what}'{from}", () => IdeErrors.Observe(RunTarget(target))));
-            menu.Items.Add(ToolWindows.ListMenus.Item($"Debug '{what}'{from}", () => IdeErrors.Observe(RunTarget(target, RunStart.Debug))));
-            menu.Items.Add(ToolWindows.ListMenus.Item($"Profile '{what}'{from}", () => IdeErrors.Observe(RunTarget(target, RunStart.Profile))));
+            string? from = here.Length > 1 && target.Service is not null ? target.Configuration.Name : null;
+            Words? untrusted = Untrusted();
+            menu.Items.Add(ToolWindows.ListMenus.Item(RunMarkItem("run", what, from), () => IdeErrors.Observe(RunTarget(target)), untrusted));
+            menu.Items.Add(ToolWindows.ListMenus.Item(RunMarkItem("debug", what, from), () => IdeErrors.Observe(RunTarget(target, RunStart.Debug)), untrusted));
+            menu.Items.Add(ToolWindows.ListMenus.Item(RunMarkItem("profile", what, from), () => IdeErrors.Observe(RunTarget(target, RunStart.Profile)), untrusted));
         }
         RunMarkMenu = menu;
         menu.Placement = PlacementMode.Pointer;
@@ -563,7 +564,7 @@ public partial class MainWindow
     /// <summary>Runs (or debugs, or profiles) what a run icon stands beside: a Compose configuration's one service (with what
     /// it depends on, the service alone debugged or profiled), or a Dockerfile configuration; what stopped it, if anything,
     /// is in the status bar.</summary>
-    public Task<string?> RunTarget(RunTarget target, RunStart how = RunStart.Run)
+    public Task<Words?> RunTarget(RunTarget target, RunStart how = RunStart.Run)
     {
         if (target.Configuration.Aspire)
         {
@@ -581,12 +582,12 @@ public partial class MainWindow
         return how == RunStart.Profile ? ProfileAsync(configuration) : buildRun.RunContainersAsync(configuration, how);
     }
 
-    private async Task<string?> RunAspireTargetAsync(RunTarget target, RunStart how)
+    private async Task<Words?> RunAspireTargetAsync(RunTarget target, RunStart how)
     {
         ProjectSession current = session;
         if (target.Service is not { } name)
         {
-            return "No Aspire project resource is selected";
+            return LaunchWords.NoAspireResourceChosen;
         }
         IReadOnlyList<AspireRunResource> declared = await ReadAspireConfigurationResourcesAsync(target.Configuration, CancellationToken.None);
         if (session != current || current.IsEnded || target.Declaration is not { } original
@@ -594,7 +595,7 @@ public partial class MainWindow
             || !Editors.Documents.Any(document => Core.PathNames.Same(document.Path, original.Source)
                 && TextHash.Of(document.Text.Snapshot.ToString()) == original.SourceHash))
         {
-            return "The AppHost source changed; open its gutter action again";
+            return LaunchWords.AppHostSourceChanged;
         }
         if (current.Aspire.FindApp(target.Configuration.Project) is { IsTest: false, IsStopped: false } app)
         {
@@ -604,7 +605,7 @@ public partial class MainWindow
         }
         if (session != current || current.IsEnded || declared.Count(resource => resource.Name == name) != 1)
         {
-            return "The selected AppHost resource changed";
+            return LaunchWords.AppHostResourceChanged;
         }
         RunConfiguration configuration = Targeting(target.Configuration, declared.Select(resource => (resource.Name, resource.Project)), name,
             debug: how is RunStart.Debug or RunStart.Profile);
@@ -634,4 +635,7 @@ public partial class MainWindow
 
     [GeneratedRegex(@"^\s*FROM\s", RegexOptions.IgnoreCase)]
     private static partial Regex From();
+
+    /// <summary>A run mark's menu item: Run, Debug or Profile what it marks, with the configuration it is of where several are.</summary>
+    private static Words RunMarkItem(string verb, string what, string? of) => of is null ? LaunchWords.RunMarkItem(verb, what) : LaunchWords.RunMarkItemOf(verb, what, of);
 }

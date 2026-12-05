@@ -640,7 +640,7 @@
       },
       "Microsoft.VisualStudio.Threading.Only": {
         "type": "CentralTransitive",
-        "requested": "[18.7.23, )",
+        "requested": "[18.12.1, )",
         "resolved": "17.14.15",
         "contentHash": "NqONyw1RXyj9P3k5e1uU2k9kc1ptwuU5NJQzG+MPq7vQVHUzBY8HLuJf/N2Rw5H/myD96CVxziDxmjawPuzntw==",
         "dependencies": {
@@ -649,7 +649,7 @@
       },
       "ModelContextProtocol.Core": {
         "type": "CentralTransitive",
-        "requested": "[2.4.0, )",
+        "requested": "[2.4.1, )",
         "resolved": "1.4.1",
         "contentHash": "G/hOBZkJsvF3MSy0sOvXdxca5uRe2Sb4xk7xRuTWNZI45khVBjOLo6nSzGilctIICavNVxbxUF908fLYI9RxkQ==",
         "dependencies": {

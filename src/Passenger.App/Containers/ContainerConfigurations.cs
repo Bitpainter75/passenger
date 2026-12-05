@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.App.Run;
 using Passenger.App.Workspace;
 using Passenger.Core;
@@ -11,10 +12,10 @@ namespace Passenger.App.Containers;
 /// and each of its launch profiles; one for each runnable project with a Dockerfile; and one for each project the .NET SDK
 /// makes a container of (<see cref="AsksForSdkContainer"/>); a project whose launch profile is a Docker or SdkContainer one
 /// has that profile's instead. A project's properties are MSBuild's evaluation of it (<see cref="ProjectModel.Property"/>),
-/// the rest the files' text, on the window's thread: the few files it reads are kept by their time.</summary>
+/// the rest the files' text, on the window's thread: the few files it reads are kept by their stamps.</summary>
 public static class ContainerConfigurations
 {
-    private static readonly Dictionary<string, (DateTime Written, string Text)> Read = new(StringComparer.Ordinal);
+    private static readonly FileMemo<string> Texts = new();
 
     public static bool IsComposeProject(string path) => WorkspaceModel.IsComposeProject(path);
 
@@ -50,7 +51,8 @@ public static class ContainerConfigurations
                 // The first .NET service's published port, once it answers; none for an application that publishes none.
                 LaunchBrowser = true,
                 BrowserUrl = ServiceUrl,
-                Origin = $"Generated for {relative}{(files.Count > 1 ? $" with {string.Join(", ", files.Skip(1).Select(Path.GetFileName))}" : string.Empty)}",
+                Origin = files.Count > 1 ? ContainerWords.ForComposeFiles(relative, Words.Verbatim(string.Join(", ", files.Skip(1).Select(Path.GetFileName))))
+                    : ContainerWords.ForComposeFile(relative),
             });
         }
         foreach (ProjectModel project in projects.Where(p => p.Exists && p.IsRunnable))
@@ -71,7 +73,7 @@ public static class ContainerConfigurations
                     RunArguments = "-P",
                     LaunchBrowser = web,
                     BrowserUrl = web ? ServiceUrl : string.Empty,
-                    Origin = $"Generated for {project.Name}'s {Path.GetFileName(dockerfile)}",
+                    Origin = ContainerWords.ForDockerfile(project.Name, Path.GetFileName(dockerfile)),
                     Unsupported = WindowsContainer(project),
                 });
             }
@@ -79,13 +81,13 @@ public static class ContainerConfigurations
             {
                 made.Add(new RunConfiguration
                 {
-                    Name = $"{project.Name}: SDK container",
+                    Name = SdkContainerName(project.Name),
                     Kind = RunKind.SdkContainer,
                     Project = project.Path,
                     RunArguments = "-P",
                     LaunchBrowser = web,
                     BrowserUrl = web ? ServiceUrl : string.Empty,
-                    Origin = $"Generated for {project.Name}, whose project has the .NET SDK make its container",
+                    Origin = ContainerWords.ForSdkContainer(project.Name),
                 });
             }
         }
@@ -103,11 +105,11 @@ public static class ContainerConfigurations
         List<string> run = [];
         if (profile.HttpPort is { } http)
         {
-            run.Add($"-p {http}:8080");
+            run.Add(string.Create(CultureInfo.InvariantCulture, $"-p {http}:8080"));
         }
         if (profile.UseSsl && profile.SslPort is { } ssl)
         {
-            run.Add($"-p {ssl}:8081");
+            run.Add(string.Create(CultureInfo.InvariantCulture, $"-p {ssl}:8081"));
         }
         if (profile.PublishAllPorts || (profile.HttpPort is null && profile.SslPort is null))
         {
@@ -166,7 +168,7 @@ public static class ContainerConfigurations
             LaunchService = service,
             LaunchBrowser = browser,
             BrowserUrl = url.Length > 0 ? url : browser ? ServiceUrl : string.Empty,
-            Origin = $"Generated for the Docker Compose project {Path.GetFileName(dcproj)}",
+            Origin = ContainerWords.ForComposeProject(Path.GetFileName(dcproj)),
         };
         List<RunConfiguration> made = [own];
         foreach (LaunchProfile profile in LaunchProfile.Read(LaunchProfile.SettingsIn(folder)).Where(p => p.Is(LaunchProfile.DockerComposeCommand)))
@@ -187,7 +189,7 @@ public static class ContainerConfigurations
                 LaunchService = profile.ComposeLaunchService ?? service,
                 LaunchBrowser = action.Length > 0 ? string.Equals(action, ComposeProjectFile.LaunchBrowserAction, StringComparison.OrdinalIgnoreCase) : browser,
                 BrowserUrl = profile.ComposeLaunchUrl ?? own.BrowserUrl,
-                Origin = $"Generated from the launch profile {profile.Name} of the Docker Compose project {Path.GetFileName(dcproj)}",
+                Origin = ContainerWords.FromComposeProfile(profile.Name, Path.GetFileName(dcproj)),
             });
         }
         return made;
@@ -271,42 +273,19 @@ public static class ContainerConfigurations
 
     /// <summary>Why a project's Dockerfile cannot run here: its DockerDefaultTargetOS says it builds a Windows container,
     /// where Passenger runs Linux ones; null otherwise.</summary>
-    private static string? WindowsContainer(ProjectModel project) =>
+    private static Words? WindowsContainer(ProjectModel project) =>
         string.Equals(project.Property(CarriedProperties.DockerDefaultTargetOS), "Windows", StringComparison.OrdinalIgnoreCase)
-            ? $"{project.Name}'s Dockerfile builds a Windows container (its DockerDefaultTargetOS), and Passenger runs Linux containers"
+            ? ContainerWords.WindowsContainer(project.Name)
             : null;
 
     /// <summary>Whether a project is an ASP.NET Core app, whose container serves a page: as Add Docker Support decides its
     /// image (<see cref="DockerFiles.Describe"/>), through the projects it references and the packages its restore took.</summary>
     public static bool IsWeb(ProjectModel project, IReadOnlyList<ProjectModel> all) => DockerFiles.Describe(project, all).Web;
 
-    /// <summary>A file's text, read again only once it was written since; null for one that is not there.</summary>
-    public static string? Text(string path)
-    {
-        try
-        {
-            DateTime written = File.GetLastWriteTimeUtc(path);
-            if (written.Year < 1700)
-            {
-                return null;
-            }
-            lock (Read)
-            {
-                if (Read.TryGetValue(path, out (DateTime Written, string Text) kept) && kept.Written == written)
-                {
-                    return kept.Text;
-                }
-            }
-            string text = File.ReadAllText(path);
-            lock (Read)
-            {
-                Read[path] = (written, text);
-            }
-            return text;
-        }
-        catch (Exception unreadable) when (unreadable is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
+    /// <summary>A file's text, read again only once it changed since (<see cref="FileMemo{T}"/>); null for one that is not there.</summary>
+    public static string? Text(string path) => Texts.Read(path, File.ReadAllText);
+
+    /// <summary>The name of a project's SDK container configuration, which the window and agents find it by.</summary>
+    [VerbatimWords("a run configuration's name, kept and found by as written")]
+    private static string SdkContainerName(string project) => $"{project}: SDK container";
 }

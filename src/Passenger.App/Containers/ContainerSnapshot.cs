@@ -20,7 +20,7 @@ public sealed record ContainerPort(string HostPort, string Inside, string Protoc
         string host = endpoint is not null && Uri.TryCreate(endpoint, UriKind.Absolute, out Uri? engine) && engine.Scheme is "tcp" or "ssh" or "http" or "https"
             && engine.HostNameType is UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6 && engine.Host.Length > 0
             ? engine.Host : "localhost";
-        return Uri.TryCreate($"http://{host}:{port}/", UriKind.Absolute, out Uri? link) ? link : null;
+        return Uri.TryCreate(string.Create(CultureInfo.InvariantCulture, $"http://{host}:{port}/"), UriKind.Absolute, out Uri? link) ? link : null;
     }
 
     public override string ToString() => $"{HostPort}→{Inside}{(Protocol == "tcp" ? string.Empty : $"/{Protocol}")}";
@@ -121,7 +121,7 @@ public sealed record ContainerInfo(string Id, string Name, string Image, string 
             : status.Contains("(healthy)", StringComparison.Ordinal) ? "healthy"
             : status.Contains("(unhealthy)", StringComparison.Ordinal) ? "unhealthy"
             : status.Contains("(health: starting)", StringComparison.Ordinal) || status.Contains("(starting)", StringComparison.Ordinal) ? "starting" : null;
-        return new ContainerInfo(IdOf(row) ?? string.Empty, First(row, "Names") ?? string.Empty,
+        return new ContainerInfo(IdOf(row) ?? string.Empty, First(row, "Names")?.TrimStart('/') ?? string.Empty,
             JsonMembers.Scalar(row, "Image") ?? string.Empty, (JsonMembers.Scalar(row, "State") ?? string.Empty).ToLowerInvariant(), status, health,
             ContainerPort.Read(row), ReadLabels(row));
     }
@@ -279,10 +279,15 @@ public sealed record ContainerSnapshot(IReadOnlyList<ComposeProject> Projects, I
                 .OrderBy(n => n.Name, StringComparer.Ordinal)]);
 
         static string Status(IEnumerable<ContainerInfo> containers) =>
-            string.Join(", ", containers.GroupBy(c => c.State).Select(g => $"{g.Key}({g.Count()})"));
+            string.Join(", ", containers.GroupBy(c => c.State).Select(g => string.Create(CultureInfo.InvariantCulture, $"{g.Key}({g.Count()})")));
 
         async Task<IReadOnlyList<JsonElement>> ProjectsAsync()
         {
+            // WSL Containers' wslc has no compose command, which it would refuse at each read.
+            if (engine.Known is { IsWslc: true } || ContainerEngine.IsWslc(engine.Cli))
+            {
+                return [];
+            }
             try
             {
                 return await engine.JsonLinesAsync(["compose", "ls", "-a", "--format", "json"], cancel);

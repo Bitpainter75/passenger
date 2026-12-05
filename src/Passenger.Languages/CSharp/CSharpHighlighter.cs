@@ -268,13 +268,7 @@ public sealed class CSharpHighlighter : IHighlighter, IBraceMatcher, IFoldFinder
     /// classified there, and the colours carried forward again.</summary>
     private List<SyntaxSpan> Classified(int start, int length)
     {
-        int from = start;
-        int to = start + length;
-        for (int i = sinceTree.Count - 1; i >= 0; i--)
-        {
-            from = CarriedSpans.Back(sinceTree[i].Edits, from, toEnd: false);
-            to = CarriedSpans.Back(sinceTree[i].Edits, to, toEnd: true);
-        }
+        (int from, int to) = CarriedSpans.Back(sinceTree, static b => b.Edits, start, start + length);
         SyntaxNode root = tree!.GetRoot();
         // One character to the left, so a word being typed at its end is found and its colour carried over the new letters.
         from = sinceTree.Count > 0 ? from - 1 : from;
@@ -416,13 +410,7 @@ public sealed class CSharpHighlighter : IHighlighter, IBraceMatcher, IFoldFinder
     /// <summary>Lines' colours carried through an edit into another set, those it reaches left out.</summary>
     private static void Carry(Dictionary<int, (int Length, SyntaxSpan[] Spans)> from, Dictionary<int, (int Length, SyntaxSpan[] Spans)> into, IReadOnlyList<TextEdit> edits)
     {
-        int first = edits[0].Start;
-        int last = edits[^1].Start + edits[^1].Length;
-        int shift = 0;
-        foreach (TextEdit edit in edits)
-        {
-            shift += edit.Text.Length - edit.Length;
-        }
+        (int first, int last, int shift) = TextEdit.Reach(edits);
         into.Clear();
         foreach ((int start, (int Length, SyntaxSpan[] Spans) kept) in from)
         {

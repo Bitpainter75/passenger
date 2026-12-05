@@ -1,0 +1,2457 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="HierarchyShownHere" xml:space="preserve">
+    <value>The hierarchy of the symbol at the caret shows here</value>
+    <comment>The Hierarchy window's words while it shows nothing, above links to Call Hierarchy, Type Hierarchy and Inspect This.</comment>
+  </data>
+  <data name="LevelUnlisted" xml:space="preserve">
+    <value>{direction} of {symbol} could not be listed: {why}</value>
+    <comment>The status bar when a level of the Hierarchy window could not be listed; {direction} is its toggle's words (Callers, Subtypes), {symbol} the symbol's name, {why} a clause saying why.</comment>
+  </data>
+  <data name="CallsOf" xml:space="preserve">
+    <value>Calls of {symbol}</value>
+    <comment>The Hierarchy window's heading over a symbol's call hierarchy; {symbol} is its name.</comment>
+  </data>
+  <data name="HierarchyOf" xml:space="preserve">
+    <value>Hierarchy of {symbol}</value>
+    <comment>The Hierarchy window's heading over a type's hierarchy; {symbol} is the type's name.</comment>
+  </data>
+  <data name="ValueOf" xml:space="preserve">
+    <value>Value of {symbol}</value>
+    <comment>The Hierarchy window's heading over where a value comes from or goes (Inspect This); {symbol} is the name holding it.</comment>
+  </data>
+  <data name="Callers" xml:space="preserve">
+    <value>Callers</value>
+    <comment>The Hierarchy window's toggle listing what calls the symbol.</comment>
+  </data>
+  <data name="Callees" xml:space="preserve">
+    <value>Callees</value>
+    <comment>The Hierarchy window's toggle listing what the symbol calls.</comment>
+  </data>
+  <data name="Supertypes" xml:space="preserve">
+    <value>Supertypes</value>
+    <comment>The Hierarchy window's toggle listing a type's base types and interfaces.</comment>
+  </data>
+  <data name="Subtypes" xml:space="preserve">
+    <value>Subtypes</value>
+    <comment>The Hierarchy window's toggle listing the types deriving from a type.</comment>
+  </data>
+  <data name="Origins" xml:space="preserve">
+    <value>Origins</value>
+    <comment>The Hierarchy window's toggle listing where a value comes from.</comment>
+  </data>
+  <data name="Destinations" xml:space="preserve">
+    <value>Destinations</value>
+    <comment>The Hierarchy window's toggle listing where a value goes.</comment>
+  </data>
+  <data name="OutlineShownHere" xml:space="preserve">
+    <value>The open file's outline shows here</value>
+    <comment>The Structure window's words while no file is open, above a link to Go to File.</comment>
+  </data>
+  <data name="PropertiesShowHere" xml:space="preserve">
+    <value>The properties of what is chosen in a design show here: a form's component, the XAML element at the caret, a scene's node in Structure</value>
+    <comment>The Properties window's words while nothing it shows the properties of is chosen. Structure is the Structure tool window's name.</comment>
+  </data>
+  <data name="NothingToOutline" xml:space="preserve">
+    <value>{file} has nothing to outline</value>
+    <comment>The Structure window's words over a file with no types, members or parts; {file} is its name.</comment>
+  </data>
+  <data name="ClearConsole" xml:space="preserve">
+    <value>Clear</value>
+    <comment>The tip of a console's toolbar button that clears what it shows.</comment>
+  </data>
+  <data name="GodotErrorsOnly" xml:space="preserve">
+    <value>Show only Godot's errors and warnings, each once with how many times it came</value>
+    <comment>The tip of a console's toggle, while a Godot game runs, that shows only the game's errors and warnings, each folded once.</comment>
+  </data>
+  <data name="SelectAll" xml:space="preserve">
+    <value>Select All</value>
+    <comment>A console's menu item selecting all its text.</comment>
+  </data>
+  <data name="ClearAll" xml:space="preserve">
+    <value>Clear All</value>
+    <comment>A console's menu item clearing all it shows, as its toolbar's Clear does.</comment>
+  </data>
+  <data name="CameAgain" xml:space="preserve">
+    <value>×{count, number} · last at {last, time, medium}</value>
+    <comment>After the first line of a Godot error or warning that came again in a console: how many times it came, and the time it last came.</comment>
+  </data>
+  <data name="FindInLog" xml:space="preserve">
+    <value>Find in the log</value>
+    <comment>The tip of the Find button over a merged log (a Compose project's or an Aspire app's).</comment>
+  </data>
+  <data name="More" xml:space="preserve">
+    <value>More</value>
+    <comment>The tip of the button at the foot of a tool window's toolbar down its left, listing the buttons it has no room for.</comment>
+  </data>
+  <data name="CloseSession" xml:space="preserve">
+    <value>Close Session</value>
+    <comment>The tip of the close button on a tab of the Terminal or the Debug window.</comment>
+  </data>
+  <data name="CouldNotStart" xml:space="preserve">
+    <value>Could not start {program}: {why}</value>
+    <comment>What a Terminal tab says when a run configuration's program could not start in it; {program} is the program's file name, {why} the system's words.</comment>
+  </data>
+  <data name="LocalShell" xml:space="preserve">
+    <value>Local</value>
+    <comment>The name of the Terminal window's first shell tab: a shell on this machine.</comment>
+  </data>
+  <data name="LocalShellCounted" xml:space="preserve">
+    <value>Local ({count, number})</value>
+    <comment>The name of the Terminal window's second and later shell tabs: a shell on this machine, numbered as they opened.</comment>
+  </data>
+  <data name="AgentShell" xml:space="preserve">
+    <value>Agent Shell</value>
+    <comment>The name of the Terminal tab an attached agent's commands run in.</comment>
+  </data>
+  <data name="ShellUnstarted" xml:space="preserve">
+    <value>Passenger could not start a shell: {why}</value>
+    <comment>What a new Terminal tab shows when its shell could not start; {why} is the system's words or Passenger's.</comment>
+  </data>
+  <data name="ShellPathNamesNone" xml:space="preserve">
+    <value>the Shell path in {place} names no program to start</value>
+    <comment>Why a Terminal tab's shell could not start, a clause: Settings' Shell path is set but empty; {place} is where it is in Settings (Settings | Tools | Terminal).</comment>
+  </data>
+  <data name="NoSyntaxSource" xml:space="preserve">
+    <value>Open a C# file to see its syntax tree.</value>
+    <comment>The Syntax Tree window's words while no C# file is shown.</comment>
+  </data>
+  <data name="ReadingSyntax" xml:space="preserve">
+    <value>Reading C# syntax…</value>
+    <comment>The Syntax Tree window's words while it reads the shown file's syntax.</comment>
+  </data>
+  <data name="PictureGone" xml:space="preserve">
+    <value>The picture is gone</value>
+    <comment>Under a test's frame in the Unit Tests window when its picture file is no longer there.</comment>
+  </data>
+  <data name="FrameTitle" xml:space="preserve">
+    <value>{frame} — {test}</value>
+    <comment>The window showing a test's frame, titled with the frame's name and the test's.</comment>
+  </data>
+  <data name="FrameOfTest" xml:space="preserve">
+    <value>{frame} ({at, number} of {count, number}) — {test}</value>
+    <comment>The window showing one of a test's frames, titled with the frame's name, which it is of how many, and the test's name.</comment>
+  </data>
+  <data name="PictureSize" xml:space="preserve">
+    <value>{width} × {height} px</value>
+    <comment>The size of a test's frame in the window showing it: its width and height in pixels.</comment>
+  </data>
+  <data name="FpsOverlay" xml:space="preserve">
+    <value>FPS</value>
+    <comment>Avalonia's debug overlay showing frames per second, in the Avalonia Debug Overlays menu.</comment>
+  </data>
+  <data name="DirtyRectsOverlay" xml:space="preserve">
+    <value>Dirty Rects</value>
+    <comment>Avalonia's debug overlay marking the rectangles it draws again, in the Avalonia Debug Overlays menu.</comment>
+  </data>
+  <data name="LayoutTimeOverlay" xml:space="preserve">
+    <value>Layout Time Graph</value>
+    <comment>Avalonia's debug overlay graphing how long each layout takes, in the Avalonia Debug Overlays menu.</comment>
+  </data>
+  <data name="RenderTimeOverlay" xml:space="preserve">
+    <value>Render Time Graph</value>
+    <comment>Avalonia's debug overlay graphing how long each frame takes to render, in the Avalonia Debug Overlays menu.</comment>
+  </data>
+  <data name="CommaApart" xml:space="preserve">
+    <value>{first}, {then}</value>
+    <comment>Names listed apart by commas (the debug overlays an app shows).</comment>
+  </data>
+  <data name="FileTab" xml:space="preserve">
+    <value>File</value>
+    <comment>Problems' tab listing the current file's problems, while no file is open.</comment>
+  </data>
+  <data name="FileTabOf" xml:space="preserve">
+    <value>File: {file}</value>
+    <comment>Problems' tab listing the current file's problems; {file} is its name.</comment>
+  </data>
+  <data name="SolutionTab" xml:space="preserve">
+    <value>Solution</value>
+    <comment>Problems' tab listing the whole solution's problems, with solution-wide analysis on.</comment>
+  </data>
+  <data name="ToolsetTab" xml:space="preserve">
+    <value>Toolset, Environment</value>
+    <comment>Problems' tab listing what went wrong loading the projects: the SDK, MSBuild, the machine.</comment>
+  </data>
+  <data name="BindingsTab" xml:space="preserve">
+    <value>Bindings</value>
+    <comment>Problems' tab listing the failed bindings of an app run or debugged.</comment>
+  </data>
+  <data name="HotReloadTab" xml:space="preserve">
+    <value>Hot Reload</value>
+    <comment>Problems' tab listing what the last Hot Reload could not apply.</comment>
+  </data>
+  <data name="ContainersTab" xml:space="preserve">
+    <value>Containers</value>
+    <comment>Problems' tab listing the container engine's problems and those of its files.</comment>
+  </data>
+  <data name="GodotTab" xml:space="preserve">
+    <value>Godot</value>
+    <comment>Problems' tab listing the errors and warnings a Godot game raised.</comment>
+  </data>
+  <data name="BreakpointsTab" xml:space="preserve">
+    <value>Breakpoints</value>
+    <comment>Problems' tab listing the breakpoints a program debugged will not stop at.</comment>
+  </data>
+  <data name="InspectionTab" xml:space="preserve">
+    <value>Inspection</value>
+    <comment>Problems' tab listing the places a rule run by name reports.</comment>
+  </data>
+  <data name="BuildTab" xml:space="preserve">
+    <value>Build</value>
+    <comment>Problems' tab listing the last build's problems.</comment>
+  </data>
+  <data name="TabCounted" xml:space="preserve">
+    <value>{tab}  {count, number}</value>
+    <comment>A Problems tab's words with how many problems it lists (Build  12).</comment>
+  </data>
+  <data name="SolutionGroup" xml:space="preserve">
+    <value>Solution</value>
+    <comment>In Problems, the group of the problems of no project.</comment>
+  </data>
+  <data name="ProblemsCounted" xml:space="preserve">
+    <value>{count, plural, one {# problem} other {# problems}}</value>
+    <comment>How many problems a group of Problems has (a project's, a file's).</comment>
+  </data>
+  <data name="NoProblemsInFile" xml:space="preserve">
+    <value>No problems in this file</value>
+    <comment>Problems' words while the current file has no problems.</comment>
+  </data>
+  <data name="NoProblemsInSolution" xml:space="preserve">
+    <value>No problems in the solution</value>
+    <comment>Problems' words while the solution has no problems.</comment>
+  </data>
+  <data name="ProjectsLoadedWell" xml:space="preserve">
+    <value>The projects loaded without problems</value>
+    <comment>Problems' Toolset tab's words while loading the projects had no problems.</comment>
+  </data>
+  <data name="NotFromXaml" xml:space="preserve">
+    <value>Not from XAML</value>
+    <comment>In Problems' Bindings tab, the group of the failed bindings no XAML file declares.</comment>
+  </data>
+  <data name="NoFailedBindings" xml:space="preserve">
+    <value>No failed bindings: those of an Avalonia, WPF or WinUI app run or debugged here are listed as they fail</value>
+    <comment>Problems' Bindings tab's words while no binding failed.</comment>
+  </data>
+  <data name="HotReloadAppliedAll" xml:space="preserve">
+    <value>Hot Reload applied every change</value>
+    <comment>Problems' Hot Reload tab's words while the last Hot Reload left nothing out.</comment>
+  </data>
+  <data name="EngineWell" xml:space="preserve">
+    <value>The container engine has no problems</value>
+    <comment>Problems' Containers tab's words while there are no problems.</comment>
+  </data>
+  <data name="GodotRaisedNothing" xml:space="preserve">
+    <value>The Godot game has raised no error or warning</value>
+    <comment>Problems' Godot tab's words while the game raised nothing.</comment>
+  </data>
+  <data name="BreakpointsBind" xml:space="preserve">
+    <value>Every breakpoint binds, or may yet as its code loads</value>
+    <comment>Problems' Breakpoints tab's words while no breakpoint fails to bind.</comment>
+  </data>
+  <data name="RuleReportsNothing" xml:space="preserve">
+    <value>The rule reports no place in the solution</value>
+    <comment>Problems' Inspection tab's words while the rule run reports nothing.</comment>
+  </data>
+  <data name="NoBuildProblems" xml:space="preserve">
+    <value>No problems from the last build</value>
+    <comment>Problems' Build tab's words while the last build had no problems.</comment>
+  </data>
+  <data name="NoProblemsMatch" xml:space="preserve">
+    <value>No problems match the filter</value>
+    <comment>Problems' words while its filter hides every problem of the tab shown.</comment>
+  </data>
+  <data name="ShowErrors" xml:space="preserve">
+    <value>Show Errors</value>
+    <comment>The tip of Problems' toggle showing or hiding errors.</comment>
+  </data>
+  <data name="ShowWarnings" xml:space="preserve">
+    <value>Show Warnings</value>
+    <comment>The tip of Problems' toggle showing or hiding warnings.</comment>
+  </data>
+  <data name="ShowMessages" xml:space="preserve">
+    <value>Show Messages</value>
+    <comment>The tip of Problems' toggle showing or hiding messages.</comment>
+  </data>
+  <data name="FilterProblems" xml:space="preserve">
+    <value>Filter problems</value>
+    <comment>The name of Problems' search field, which filters the problems by their words.</comment>
+  </data>
+  <data name="CopyMessage" xml:space="preserve">
+    <value>Copy Message</value>
+    <comment>A Problems row's menu item copying the problem's message.</comment>
+  </data>
+  <data name="OpenLink" xml:space="preserve">
+    <value>Open Link</value>
+    <comment>A Problems row's menu item opening the page the problem links to.</comment>
+  </data>
+  <data name="OpenInBrowser" xml:space="preserve">
+    <value>Open {address} in the browser</value>
+    <comment>The tip of a link in a problem's message; {address} is the page's address.</comment>
+  </data>
+  <data name="BookmarksShownHere" xml:space="preserve">
+    <value>Bookmarked lines show here</value>
+    <comment>The Bookmarks window's words while there are none, above a link to Toggle Bookmark.</comment>
+  </data>
+  <data name="RemoveBookmark" xml:space="preserve">
+    <value>Remove Bookmark</value>
+    <comment>A bookmark's menu item in the Bookmarks window.</comment>
+  </data>
+  <data name="CompareWithFirstClone" xml:space="preserve">
+    <value>Compare with First Clone</value>
+    <comment>A clone's menu item in the Clones window, comparing it with its group's first.</comment>
+  </data>
+  <data name="ClonesShownHere" xml:space="preserve">
+    <value>Code repeated across the solution shows here</value>
+    <comment>The Clones window's words before a search, above a link to Find Code Clones.</comment>
+  </data>
+  <data name="NoClones" xml:space="preserve">
+    <value>No code is repeated there</value>
+    <comment>The Clones window's words when a search found no clones.</comment>
+  </data>
+  <data name="ExactClones" xml:space="preserve">
+    <value>Exact</value>
+    <comment>A group of clones in the Clones window whose code is written alike.</comment>
+  </data>
+  <data name="RenamedClones" xml:space="preserve">
+    <value>Renamed, {alike, number}% alike</value>
+    <comment>A group of clones in the Clones window alike but for names and literals; {alike} is the share of their tokens written alike, a percentage.</comment>
+  </data>
+  <data name="ClonesOfLines" xml:space="preserve">
+    <value>{clones, plural, one {# clone} other {# clones}} of {lines, plural, one {# line} other {# lines}}</value>
+    <comment>After a group of clones in the Clones window: how many clones, each of how many lines.</comment>
+  </data>
+  <data name="CloneSetTip" xml:space="preserve">
+    <value>{kind}: {clones, plural, one {# clone} other {# clones}}, each {statements, plural, one {# statement} other {# statements}} and {tokens, plural, one {# token} other {# tokens}}</value>
+    <comment>The tip of a group of clones in the Clones window; {kind} is how alike they are (Exact).</comment>
+  </data>
+  <data name="FilterCoverage" xml:space="preserve">
+    <value>Filter coverage</value>
+    <comment>The name of the Coverage window's search field.</comment>
+  </data>
+  <data name="NameColumn" xml:space="preserve">
+    <value>Name</value>
+    <comment>The title of a table's column of names (the Coverage window's, the Modules window's).</comment>
+  </data>
+  <data name="LinesColumn" xml:space="preserve">
+    <value>Lines</value>
+    <comment>The title of the Coverage window's column of the share of lines run.</comment>
+  </data>
+  <data name="BranchesColumn" xml:space="preserve">
+    <value>Branches</value>
+    <comment>The title of the Coverage window's column of the share of branches taken.</comment>
+  </data>
+  <data name="NotMeasured" xml:space="preserve">
+    <value>not measured: {projects}</value>
+    <comment>The Coverage window's summary goes on to say the projects a run with coverage could not measure, listed as a sentence lists them.</comment>
+  </data>
+  <data name="TestedLinesShownHere" xml:space="preserve">
+    <value>Which lines and branches the tests ran shows here</value>
+    <comment>The Coverage window's words before a run, above a link to Run All Tests with Coverage.</comment>
+  </data>
+  <data name="NoOwnCodeMeasured" xml:space="preserve">
+    <value>The run measured no code of the folder's own</value>
+    <comment>The Coverage window's words when a run measured only code not the folder's own.</comment>
+  </data>
+  <data name="NothingMeasuredFits" xml:space="preserve">
+    <value>Nothing measured fits the filter</value>
+    <comment>The Coverage window's words when its filter hides every row.</comment>
+  </data>
+  <data name="CoveredTip" xml:space="preserve">
+    <value>{name}
+{lines}, {branches}</value>
+    <comment>The tip of a row of the Coverage window: its full name, then its lines and branches run.</comment>
+  </data>
+  <data name="CoveredAtTip" xml:space="preserve">
+    <value>{name}
+{place}
+{lines}, {branches}</value>
+    <comment>The tip of a row of the Coverage window: its full name, its file and line, then its lines and branches run.</comment>
+  </data>
+  <data name="DeclarationGroup" xml:space="preserve">
+    <value>Declaration</value>
+    <comment>The Find window's group of a symbol's declarations.</comment>
+  </data>
+  <data name="WriteGroup" xml:space="preserve">
+    <value>Write access</value>
+    <comment>The Find window's group of the usages writing to a symbol.</comment>
+  </data>
+  <data name="ReadGroup" xml:space="preserve">
+    <value>Read access</value>
+    <comment>The Find window's group of the usages reading a symbol.</comment>
+  </data>
+  <data name="InvocationGroup" xml:space="preserve">
+    <value>Invocation</value>
+    <comment>The Find window's group of the usages calling a symbol.</comment>
+  </data>
+  <data name="ImportGroup" xml:space="preserve">
+    <value>Usage in import</value>
+    <comment>The Find window's group of the usages importing a symbol (a using directive).</comment>
+  </data>
+  <data name="UsageGroup" xml:space="preserve">
+    <value>Usage</value>
+    <comment>The Find window's group of a symbol's other usages.</comment>
+  </data>
+  <data name="GeneratedCodeGroup" xml:space="preserve">
+    <value>Generated code</value>
+    <comment>The Find window's group of the usages in generated code, after those in the person's own.</comment>
+  </data>
+  <data name="UsagesCounted" xml:space="preserve">
+    <value>{count, plural, one {# usage} other {# usages}}</value>
+    <comment>How many usages a group of the Find window has.</comment>
+  </data>
+  <data name="MatchesCounted" xml:space="preserve">
+    <value>{count, plural, one {# match} other {# matches}}</value>
+    <comment>How many matches a group of the Find window has, for a search of text.</comment>
+  </data>
+  <data name="OnlyYourUsages" xml:space="preserve">
+    <value>Show only usages in your code</value>
+    <comment>The tip of the Find window's toggle showing the usages in the person's own code alone.</comment>
+  </data>
+  <data name="OnlyGeneratedUsages" xml:space="preserve">
+    <value>Show only usages in generated code</value>
+    <comment>The tip of the Find window's toggle showing the usages in generated code alone.</comment>
+  </data>
+  <data name="CopyLine" xml:space="preserve">
+    <value>Copy Line</value>
+    <comment>A usage's menu item in the Find window, copying its line's code.</comment>
+  </data>
+  <data name="NoUsagesInYourCode" xml:space="preserve">
+    <value>No usages in your code</value>
+    <comment>The Find window's words when a search's usages are all in generated code and only the person's own are shown.</comment>
+  </data>
+  <data name="UsagesShownHere" xml:space="preserve">
+    <value>A symbol's usages show here</value>
+    <comment>The Find window's words before a search, above a link to Find Usages.</comment>
+  </data>
+  <data name="FilterMoments" xml:space="preserve">
+    <value>Filter moments</value>
+    <comment>The name of the Debug window's Timeline tab's search field.</comment>
+  </data>
+  <data name="NoMomentFits" xml:space="preserve">
+    <value>No recorded moment fits the filter</value>
+    <comment>The Timeline tab's words when its filter hides every recorded moment.</comment>
+  </data>
+  <data name="FilterModules" xml:space="preserve">
+    <value>Filter modules</value>
+    <comment>The name of the Modules window's search field.</comment>
+  </data>
+  <data name="VersionColumn" xml:space="preserve">
+    <value>Version</value>
+    <comment>The title of the Modules window's column of each module's version.</comment>
+  </data>
+  <data name="SymbolsColumn" xml:space="preserve">
+    <value>Symbols</value>
+    <comment>The title of the Modules window's column saying whether a module's symbols are loaded.</comment>
+  </data>
+  <data name="UserCodeColumn" xml:space="preserve">
+    <value>User code</value>
+    <comment>The title of the Modules window's column saying whether Just My Code takes a module for the user's own code.</comment>
+  </data>
+  <data name="PathColumn" xml:space="preserve">
+    <value>Path</value>
+    <comment>The title of the Modules window's column of each module's file.</comment>
+  </data>
+  <data name="ModulesShownHere" xml:space="preserve">
+    <value>The modules of a program being debugged show here</value>
+    <comment>The Modules window's words while nothing is debugged.</comment>
+  </data>
+  <data name="NoModuleYet" xml:space="preserve">
+    <value>The program has loaded no module yet</value>
+    <comment>The Modules window's words while the program debugged has loaded none.</comment>
+  </data>
+  <data name="NoModuleFits" xml:space="preserve">
+    <value>No module fits the filter</value>
+    <comment>The Modules window's words when its filter hides every module.</comment>
+  </data>
+  <data name="Yes" xml:space="preserve">
+    <value>Yes</value>
+    <comment>A table's cell saying yes (the Modules window's User code).</comment>
+  </data>
+  <data name="No" xml:space="preserve">
+    <value>No</value>
+    <comment>A table's cell saying no (the Modules window's User code).</comment>
+  </data>
+  <data name="SymbolsLoaded" xml:space="preserve">
+    <value>Loaded</value>
+    <comment>A module's symbols in the Modules window: its own, from a PDB.</comment>
+  </data>
+  <data name="SymbolsDecompiled" xml:space="preserve">
+    <value>Decompiled</value>
+    <comment>A module's symbols in the Modules window: made by decompiling it.</comment>
+  </data>
+  <data name="SymbolsNotLoaded" xml:space="preserve">
+    <value>Not loaded</value>
+    <comment>A module's symbols in the Modules window: none yet.</comment>
+  </data>
+  <data name="DynamicModule" xml:space="preserve">
+    <value>{module}: made as the program runs, with no file</value>
+    <comment>A module's tip in the Modules window when the program made it as it ran.</comment>
+  </data>
+  <data name="NoSymbolsTip" xml:space="preserve">
+    <value>No symbols: a frame in it shows no source until it is decompiled</value>
+    <comment>A module's tip in the Modules window when its symbols are not loaded.</comment>
+  </data>
+  <data name="SymbolsLoadedTip" xml:space="preserve">
+    <value>Symbols loaded</value>
+    <comment>A module's tip in the Modules window: its symbols are its own.</comment>
+  </data>
+  <data name="SymbolsDecompiledTip" xml:space="preserve">
+    <value>Symbols decompiled</value>
+    <comment>A module's tip in the Modules window: its symbols were made by decompiling it.</comment>
+  </data>
+  <data name="SymbolsFrom" xml:space="preserve">
+    <value>{symbols}, from {file}</value>
+    <comment>A module's tip in the Modules window: its symbols, then the file they came from.</comment>
+  </data>
+  <data name="SymbolsBy" xml:space="preserve">
+    <value>{symbols}, {source}</value>
+    <comment>A module's tip in the Modules window: its symbols, then where they came from as the debugger says it (embedded).</comment>
+  </data>
+  <data name="UserCodeTip" xml:space="preserve">
+    <value>User code: Just My Code steps into it and stops in it</value>
+    <comment>A module's tip in the Modules window when it is the user's own code.</comment>
+  </data>
+  <data name="NotUserCodeTip" xml:space="preserve">
+    <value>Not user code: Just My Code steps over it</value>
+    <comment>A module's tip in the Modules window when it is not the user's own code.</comment>
+  </data>
+  <data name="OptimizedTip" xml:space="preserve">
+    <value>Compiled optimized</value>
+    <comment>A module's tip in the Modules window when the runtime compiles it optimized.</comment>
+  </data>
+  <data name="UnoptimizedTip" xml:space="preserve">
+    <value>Compiled unoptimized, for debugging</value>
+    <comment>A module's tip in the Modules window when the runtime compiles it for debugging.</comment>
+  </data>
+  <data name="LoadedAt" xml:space="preserve">
+    <value>Loaded at {address}</value>
+    <comment>A module's tip in the Modules window: where its image lies in memory.</comment>
+  </data>
+  <data name="LinesApart" xml:space="preserve">
+    <value>{first}
+{then}</value>
+    <comment>Lines of a tip, each on a line of its own.</comment>
+  </data>
+  <data name="NoPausedThreads" xml:space="preserve">
+    <value>No paused threads</value>
+    <comment>The Debug window's list of threads while none is paused.</comment>
+  </data>
+  <data name="Threads" xml:space="preserve">
+    <value>Threads</value>
+    <comment>The name of the Debug window's list of the paused program's threads, for a screen reader.</comment>
+  </data>
+  <data name="StoppedThread" xml:space="preserve">
+    <value>{thread}, stopped here</value>
+    <comment>A row of the Debug window's list of threads, as a screen reader names it, for the thread the program stopped on, which the row marks; {thread} its name (Main Thread).</comment>
+  </data>
+  <data name="Frames" xml:space="preserve">
+    <value>Frames</value>
+    <comment>The name of the Debug window's list of the chosen thread's frames (its call stack), for a screen reader.</comment>
+  </data>
+  <data name="EvaluateField" xml:space="preserve">
+    <value>Evaluate expression</value>
+    <comment>The name of the Debug window's field for an expression to evaluate, for a screen reader.</comment>
+  </data>
+  <data name="EvaluateWithKey" xml:space="preserve">
+    <value>Evaluate expression ({enter})</value>
+    <comment>The Debug window's field for an expression to evaluate, while empty; {enter} is the key that evaluates it.</comment>
+  </data>
+  <data name="EvaluateOrWatch" xml:space="preserve">
+    <value>Evaluate expression ({enter}) or add a watch ({keys})</value>
+    <comment>The Debug window's field for an expression, while empty; {enter} is the key that evaluates it, {keys} those that add it as a watch.</comment>
+  </data>
+  <data name="CopyStack" xml:space="preserve">
+    <value>Copy Stack</value>
+    <comment>A menu item of the Debug window's frames or a snapshot, copying every frame a line.</comment>
+  </data>
+  <data name="FrameCopied" xml:space="preserve">
+    <value>{frame} in {path}:{line}</value>
+    <comment>A frame's line of the stack Copy Stack copies: {frame} its method as the frames name it (Shop.dll!Shop.Pricing.Discount(int quantity, decimal unit)), {path} its file's full path, {line} the line its code is on.</comment>
+  </data>
+  <data name="FramesOf" xml:space="preserve">
+    <value>{count, plural, one {# frame of {owners}} other {# frames of {owners}}}</value>
+    <comment>A row of the Debug window's frames standing for a run of frames outside the person's own code, which opening lists; {owners} whose code they are, listed: .NET, or a library's assembly name (Avalonia.Controls, .NET and Avalonia.Base).</comment>
+  </data>
+  <data name="ShowAllFrames" xml:space="preserve">
+    <value>Show All Frames</value>
+    <comment>A check item of the Debug window's frames menu: every frame a row of its own, the runs outside the person's code no longer folded into one row.</comment>
+  </data>
+  <data name="DebuggerTab" xml:space="preserve">
+    <value>Debugger</value>
+    <comment>The Debug window's tab of the frames and values.</comment>
+  </data>
+  <data name="ConsoleTab" xml:space="preserve">
+    <value>Console</value>
+    <comment>The tab of a debugged or run program's console.</comment>
+  </data>
+  <data name="MemoryTab" xml:space="preserve">
+    <value>Memory</value>
+    <comment>The Debug window's tab of the paused program's memory.</comment>
+  </data>
+  <data name="SnapshotsTab" xml:space="preserve">
+    <value>Snapshots</value>
+    <comment>The Debug window's tab of the snapshots taken.</comment>
+  </data>
+  <data name="TimelineTab" xml:space="preserve">
+    <value>Timeline</value>
+    <comment>The Debug window's pane of the calls recorded, over the frames, as a screen reader names its list.</comment>
+  </data>
+  <data name="ReadAgain" xml:space="preserve">
+    <value>Read Again</value>
+    <comment>The link over the Debug window's values that reads them anew, once every thread ran in an evaluation.</comment>
+  </data>
+  <data name="AllSnapshots" xml:space="preserve">
+    <value>All Snapshots</value>
+    <comment>The link over a snapshot's values in the Debug window back to the list of snapshots.</comment>
+  </data>
+  <data name="ShowFramesAndValues" xml:space="preserve">
+    <value>Show Frames and Values</value>
+    <comment>A snapshot's or a recorded moment's menu item showing its frames and values, as Enter does.</comment>
+  </data>
+  <data name="SnapshotNamed" xml:space="preserve">
+    <value>{point} #{number}</value>
+    <comment>A snapshot's row in the Debug window's Snapshots, before what it read: {point} its snapshot point's place (Program.cs:12), {number} its number among the folder's snapshots.</comment>
+  </data>
+  <data name="SnapshotTaken" xml:space="preserve">
+    <value>{time} · {program} · {thread} · held {paused}</value>
+    <comment>A snapshot's row in the Debug window, after its point: when it was taken, the program, the thread, and how long the program was held.</comment>
+  </data>
+  <data name="MomentsLed" xml:space="preserve">
+    <value>{moments, plural, one {# moment led} other {# moments led}} to this stop ({recorded, number} recorded in all)</value>
+    <comment>What the Debug window's Timeline says over its moments: how many recorded moments of the stopped thread's run led to its stop, of how many the program recorded, a clause.</comment>
+  </data>
+  <data name="MomentsLetGo" xml:space="preserve">
+    <value>{kept}; {dropped, number} were let go, the oldest of the methods called most first, as a recording keeps {most, number} moments and {size} of values</value>
+    <comment>What a timeline keeps, then what it let go: {kept} is how many moments it keeps, {size} how much of values a recording keeps. Past them, the methods holding the most moments (a query's lambda called thousands of times) let their oldest go first, so a method called a few times keeps its calls.</comment>
+  </data>
+  <data name="TimelineSaid" xml:space="preserve">
+    <value>{what}.</value>
+    <comment>What the Debug window's Timeline says over its moments, a sentence: {what} how many led to the stop (MomentsLed), and what it let go.</comment>
+  </data>
+  <data name="TimelineLeftOut" xml:space="preserve">
+    <value>{said} Past {limit, number} calls a second a method records, {count, plural, one {# call was} other {# calls were}} left out, the most of {method}.</value>
+    <comment>What the Debug window's Timeline says over its moments ({said}, TimelineSaid), then the calls the recording left out as their method was called more than {limit} times a second (a setting), {method} the method that left out the most (a name, as Update).</comment>
+  </data>
+  <data name="TimelineLeftOutDeep" xml:space="preserve">
+    <value>{said} {count, plural, one {# call wasn't recorded} other {# calls weren't recorded}}: a recording follows a thread's calls {depth, number} deep.</value>
+    <comment>What the Debug window's Timeline says over its moments ({said}), then the calls the recording left out, none of them shown, as they ran deeper than it follows a thread's calls ({depth}, calls one inside another).</comment>
+  </data>
+  <data name="TimelineUnhooked" xml:space="preserve">
+    <value>{said} Calls of {count, plural, one {# method} other {# methods}} weren't recorded: a recording follows at most {most, number} methods.</value>
+    <comment>What the Debug window's Timeline says over its moments ({said}), then the methods none of whose calls the recording kept, compiled after it was following as many methods as it can ({most}).</comment>
+  </data>
+  <data name="EarlierMoments" xml:space="preserve">
+    <value>{count, plural, one {# earlier moment} other {# earlier moments}}</value>
+    <comment>A row at the top of the Debug window's Timeline standing for the moments recorded before those it lists, which choosing it lists.</comment>
+  </data>
+  <data name="LaterMoments" xml:space="preserve">
+    <value>{count, plural, one {# later moment} other {# later moments}}</value>
+    <comment>A row of the Debug window's Timeline standing for the moments recorded after those it lists, which choosing it lists.</comment>
+  </data>
+  <data name="LiveStopRow" xml:space="preserve">
+    <value>Live stop</value>
+    <comment>The last row of the Debug window's Timeline: where the program is stopped now, after every moment recorded; choosing it shows its values again.</comment>
+  </data>
+  <data name="MomentWhere" xml:space="preserve">
+    <value>{place} · {before}</value>
+    <comment>A recorded moment's row in the Debug window's Timeline, after what happened: where ({place}: Shop.cs:53) and how long before the stop ({before}: BeforeTheStop).</comment>
+  </data>
+  <data name="BeforeTheStop" xml:space="preserve">
+    <value>−{time}</value>
+    <comment>How long before the program's stop a moment was recorded, in a Timeline row: {time} the while (600 ms), with a minus sign before it.</comment>
+  </data>
+  <data name="ThisMethod" xml:space="preserve">
+    <value>This Method</value>
+    <comment>The Debug window's Timeline's segment listing the recorded calls of one method, the one the caret is in.</comment>
+  </data>
+  <data name="AllMoments" xml:space="preserve">
+    <value>All Moments</value>
+    <comment>The Debug window's Timeline's segment listing every moment recorded before the stop.</comment>
+  </data>
+  <data name="FilterCalls" xml:space="preserve">
+    <value>Filter calls</value>
+    <comment>The name of the Debug window's Timeline's search field while it lists one method's calls.</comment>
+  </data>
+  <data name="CallsSaid" xml:space="preserve">
+    <value>{calls, plural, one {# call} other {# calls}} of {method}</value>
+    <comment>What the Debug window's Timeline says beside its filter of one method's calls recorded in the run, {method} its name (PriceAsync), a clause.</comment>
+  </data>
+  <data name="CallsFiltered" xml:space="preserve">
+    <value>{said}. The filter shows {shown, number, integer} of {all, number, integer}.</value>
+    <comment>What the Timeline says over a method's calls while its filter has words: what it says of them all ({said}, CallsSaid), then how many of them the filter shows.</comment>
+  </data>
+  <data name="Plotting" xml:space="preserve">
+    <value>{said} · plotting {column}</value>
+    <comment>What the Timeline says over a method's calls while one of their columns is plotted: {said} (CallsSaid), then the column's name ({column}: an argument's, or Result).</comment>
+  </data>
+  <data name="NoMethodChosen" xml:space="preserve">
+    <value>Put the caret in a method to list its recorded calls</value>
+    <comment>The Debug window's Timeline's words where it lists one method's calls and the caret is in no method.</comment>
+  </data>
+  <data name="ReadingCalls" xml:space="preserve">
+    <value>Reading the recorded calls…</value>
+    <comment>The Debug window's Timeline's words while it reads one method's recorded calls.</comment>
+  </data>
+  <data name="NoCallFits" xml:space="preserve">
+    <value>No recorded call fits the filter</value>
+    <comment>The Debug window's Timeline's words when its filter hides every call of its method.</comment>
+  </data>
+  <data name="NoCallsOf" xml:space="preserve">
+    <value>No call of {method} was recorded in this run</value>
+    <comment>The Debug window's Timeline's words where it lists one method's calls and none was recorded, {method} its name (PriceAsync).</comment>
+  </data>
+  <data name="MomentColumn" xml:space="preserve">
+    <value>Moment</value>
+    <comment>The title of the Debug window's Timeline's column of each call's moment number (#37).</comment>
+  </data>
+  <data name="CalledFromColumn" xml:space="preserve">
+    <value>Called from</value>
+    <comment>The title of the Debug window's Timeline's column of where each call was made (Program.cs:13).</comment>
+  </data>
+  <data name="ResultColumn" xml:space="preserve">
+    <value>Result</value>
+    <comment>The title of the Debug window's Timeline's column of what each call returned or threw, or that it runs still.</comment>
+  </data>
+  <data name="TookColumn" xml:space="preserve">
+    <value>Took</value>
+    <comment>The title of the Debug window's Timeline's column of how long each call ran (6.1 ms).</comment>
+  </data>
+  <data name="CallThrew" xml:space="preserve">
+    <value>threw</value>
+    <comment>In the Debug window's Timeline's Result column: the call ended by an exception that went out of it, its words not read.</comment>
+  </data>
+  <data name="CallRunning" xml:space="preserve">
+    <value>running at the stop</value>
+    <comment>In the Debug window's Timeline's Result column: the call has not ended, the stopped thread is inside it.</comment>
+  </data>
+  <data name="EarlierCalls" xml:space="preserve">
+    <value>{count, plural, one {# earlier call} other {# earlier calls}}</value>
+    <comment>A row at the top of the Debug window's Timeline's calls standing for the calls recorded before those it lists, which choosing it lists.</comment>
+  </data>
+  <data name="LaterCalls" xml:space="preserve">
+    <value>{count, plural, one {# later call} other {# later calls}}</value>
+    <comment>A row at the bottom of the Debug window's Timeline's calls standing for the calls recorded after those it lists, which choosing it lists.</comment>
+  </data>
+  <data name="CallSaid" xml:space="preserve">
+    <value>Moment {number, number, integer}, called from {caller}: {values}; {result}; took {took}</value>
+    <comment>As a screen reader names a row of the Debug window's Timeline's calls: its moment number, where it was called from (Program.cs:13), its arguments (order = O-3), what it returned or threw, how long it ran.</comment>
+  </data>
+  <data name="TookHeld" xml:space="preserve">
+    <value>{took}, held {held} by the debugger</value>
+    <comment>A recorded call's time as a screen reader says it in its row of the Debug window's Timeline (CallSaid's {took}), where the debugger held the program while it ran: the time the program took ({took}: 0.2 ms), that hold left out, and how long it held it ({held}: 23.5 ms).</comment>
+  </data>
+  <data name="CallHeldTip" xml:space="preserve">
+    <value>Held {held} by the debugger as it ran (a stop, a breakpoint's condition or message, an evaluation), left out of the {took} it took</value>
+    <comment>The tip of a row of the Debug window's Timeline's calls marked held: how long the debugger held the program while the call ran ({held}: 23.5 ms), at a stop, a breakpoint's condition or log message, or an evaluation, which the call's time ({took}: 0.2 ms) leaves out.</comment>
+  </data>
+  <data name="PlotColumn" xml:space="preserve">
+    <value>Plot {column}</value>
+    <comment>The tip of a numeric column's title in the Debug window's Timeline's calls, and its menu item: draws the column ({column}, an argument's name or Result) across the calls under the overview.</comment>
+  </data>
+  <data name="PlottedTitle" xml:space="preserve">
+    <value>{title} · plotted</value>
+    <comment>The title of the column the Debug window's Timeline plots, {title} its own (quantity).</comment>
+  </data>
+  <data name="StopPlotting" xml:space="preserve">
+    <value>Stop Plotting</value>
+    <comment>The tip of the plotted column's title in the Debug window's Timeline, and its menu item: the plot goes.</comment>
+  </data>
+  <data name="ShowCallsOfMethod" xml:space="preserve">
+    <value>Show Calls of This Method</value>
+    <comment>A menu item on a moment of the Debug window's Timeline: lists every recorded call of the method it ran in.</comment>
+  </data>
+  <data name="OverviewSaid" xml:space="preserve">
+    <value>Overview of the run: {calls, plural, one {# call} other {# calls}}, {passed, plural, one {# breakpoint passed} other {# breakpoints passed}}, {errors, plural, one {# exception} other {# exceptions}}</value>
+    <comment>As a screen reader names the strip over the Debug window's Timeline: how many calls it shows, breakpoints passed and exceptions thrown or caught along the run.</comment>
+  </data>
+  <data name="TrendSaid" xml:space="preserve">
+    <value>{column} across the calls, from {least} to {greatest}</value>
+    <comment>As a screen reader names the Debug window's Timeline's plot of a column ({column}) across a method's calls, with its least and greatest values.</comment>
+  </data>
+  <data name="NothingPlotted" xml:space="preserve">
+    <value>{column} across the calls: no value of it reads as a number</value>
+    <comment>As a screen reader names the Debug window's Timeline's plot when the column it plots holds no number.</comment>
+  </data>
+  <data name="LaneCalls" xml:space="preserve">
+    <value>{calls, plural, one {# call} other {# calls}} in the run</value>
+    <comment>The tip of the top lane's swatch in the Debug window's Timeline's overview while it lists every moment: every recorded call of the run.</comment>
+  </data>
+  <data name="LanePassed" xml:space="preserve">
+    <value>{passed, plural, one {# breakpoint passed} other {# breakpoints passed}}</value>
+    <comment>The tip of the middle lane's swatch in the Debug window's Timeline's overview: the breakpoints the run went past without stopping.</comment>
+  </data>
+  <data name="LaneErrors" xml:space="preserve">
+    <value>{errors, plural, one {# exception thrown or caught} other {# exceptions thrown or caught}}</value>
+    <comment>The tip of the bottom lane's swatch in the Debug window's Timeline's overview: the exceptions thrown or caught in the run.</comment>
+  </data>
+  <data name="TimelineFiltered" xml:space="preserve">
+    <value>{said} The filter shows {shown, number, integer} of {all, number, integer}.</value>
+    <comment>What the Timeline tab says over its moments while its filter has words: what it says of them all, then how many of them the filter shows.</comment>
+  </data>
+  <data name="AddressPrompt" xml:space="preserve">
+    <value>Enter a hexadecimal address or an address expression</value>
+    <comment>The Memory tab's words before an address is given.</comment>
+  </data>
+  <data name="AddressPlaceholder" xml:space="preserve">
+    <value>0x… or an address expression</value>
+    <comment>The Memory tab's address field, while empty.</comment>
+  </data>
+  <data name="GoToAddress" xml:space="preserve">
+    <value>Go</value>
+    <comment>The Memory tab's button reading the memory at the address given.</comment>
+  </data>
+  <data name="FollowAddress" xml:space="preserve">
+    <value>Follow</value>
+    <comment>The Memory tab's check box: resolve the address expression again at each stop.</comment>
+  </data>
+  <data name="PreviousBytes" xml:space="preserve">
+    <value>Previous {count, number} bytes</value>
+    <comment>The tip of the Memory tab's button showing the bytes before those shown.</comment>
+  </data>
+  <data name="NextBytes" xml:space="preserve">
+    <value>Next {count, number} bytes</value>
+    <comment>The tip of the Memory tab's button showing the bytes after those shown.</comment>
+  </data>
+  <data name="MemoryAddress" xml:space="preserve">
+    <value>Memory address</value>
+    <comment>The name of the Memory tab's address field, for a screen reader.</comment>
+  </data>
+  <data name="FollowTip" xml:space="preserve">
+    <value>Resolve the address expression again when the program stops</value>
+    <comment>The tip of the Memory tab's Follow check box.</comment>
+  </data>
+  <data name="AddressLabel" xml:space="preserve">
+    <value>Address</value>
+    <comment>The label before the Memory tab's address field.</comment>
+  </data>
+  <data name="ReadingFrame" xml:space="preserve">
+    <value>Reading the current stack frame…</value>
+    <comment>The Memory tab's words while it reads the frame its address expression is resolved in.</comment>
+  </data>
+  <data name="ReadingMemory" xml:space="preserve">
+    <value>Reading memory…</value>
+    <comment>The Memory tab's words while it reads the program's memory.</comment>
+  </data>
+  <data name="Resolved" xml:space="preserve">
+    <value>Resolved {address}</value>
+    <comment>Under the Memory tab's bytes: the address the expression resolved to.</comment>
+  </data>
+  <data name="PartsApart" xml:space="preserve">
+    <value>{first} · {then}</value>
+    <comment>Parts of a line apart by a middle dot (the Memory tab's status).</comment>
+  </data>
+  <data name="BytesChanged" xml:space="preserve">
+    <value>{count, plural, one {# changed} other {# changed}} since the previous stop</value>
+    <comment>Under the Memory tab's bytes: how many changed since the previous stop.</comment>
+  </data>
+  <data name="BytesUnreadable" xml:space="preserve">
+    <value>{count, plural, one {# unreadable byte} other {# unreadable bytes}}</value>
+    <comment>Under the Memory tab's bytes: how many could not be read.</comment>
+  </data>
+  <data name="MemoryBytes" xml:space="preserve">
+    <value>Memory bytes</value>
+    <comment>The name of the Memory tab's grid of bytes, for a screen reader.</comment>
+  </data>
+  <data name="CopyAddress" xml:space="preserve">
+    <value>Copy Address</value>
+    <comment>The Memory tab's menu: copies the chosen byte's address.</comment>
+  </data>
+  <data name="ByteChosen" xml:space="preserve">
+    <value>{address}: {hex}</value>
+    <comment>What a screen reader hears as a byte is chosen in the Memory tab: its address and its value in hexadecimal.</comment>
+  </data>
+  <data name="ByteShowing" xml:space="preserve">
+    <value>{address}: {hex}, {character}</value>
+    <comment>What a screen reader hears as a byte is chosen in the Memory tab: its address, its value in hexadecimal and the character it shows as.</comment>
+  </data>
+  <data name="MemoryHeading" xml:space="preserve">
+    <value>Address             Offset  00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F  ASCII</value>
+    <comment>The heading over the Memory tab's bytes, in the code's font: the address's column 20 characters wide and the offset's 8, so the hexadecimal digits stand over their bytes; translate Address, Offset and ASCII alone, padded to those widths.</comment>
+  </data>
+  <data name="LittleEndian" xml:space="preserve">
+    <value>Little endian</value>
+    <comment>The Data Inspector's byte order: the least significant byte first.</comment>
+  </data>
+  <data name="BigEndian" xml:space="preserve">
+    <value>Big endian</value>
+    <comment>The Data Inspector's byte order: the most significant byte first.</comment>
+  </data>
+  <data name="ByteOrder" xml:space="preserve">
+    <value>Byte order</value>
+    <comment>The name of the Data Inspector's choice of byte order, for a screen reader.</comment>
+  </data>
+  <data name="DataInterpretations" xml:space="preserve">
+    <value>Data interpretations</value>
+    <comment>The name of the Data Inspector's list of what the chosen bytes read as, for a screen reader.</comment>
+  </data>
+  <data name="DataInspector" xml:space="preserve">
+    <value>Data Inspector</value>
+    <comment>The heading of the Memory tab's pane reading the chosen bytes as numbers.</comment>
+  </data>
+  <data name="PointerOfBits" xml:space="preserve">
+    <value>Pointer ({bits, number}-bit)</value>
+    <comment>The Data Inspector's row reading the chosen bytes as a pointer; {bits} is its width (64).</comment>
+  </data>
+  <data name="TooFewBytes" xml:space="preserve">
+    <value>Not enough readable bytes</value>
+    <comment>A Data Inspector row's value when fewer bytes than it reads could be read.</comment>
+  </data>
+  <data name="LogTab" xml:space="preserve">
+    <value>Log</value>
+    <comment>The tab of a run's row's log in the Containers and Aspire windows (a container's, a resource's merged with the rest).</comment>
+  </data>
+  <data name="StatsTab" xml:space="preserve">
+    <value>Stats</value>
+    <comment>The tab of a running container's or resource's figures (its processor, memory).</comment>
+  </data>
+  <data name="FilesTab" xml:space="preserve">
+    <value>Files</value>
+    <comment>The tab of a container's files.</comment>
+  </data>
+  <data name="DetailsTab" xml:space="preserve">
+    <value>Details</value>
+    <comment>The tab of a container's or resource's details.</comment>
+  </data>
+  <data name="GraphTab" xml:space="preserve">
+    <value>Graph</value>
+    <comment>The tab of an AppHost's resources laid out by their waits and references.</comment>
+  </data>
+  <data name="TelemetryTab" xml:space="preserve">
+    <value>Telemetry</value>
+    <comment>The tab of a run's structured logs and traces.</comment>
+  </data>
+  <data name="AppHostLogTab" xml:space="preserve">
+    <value>AppHost Log</value>
+    <comment>The tab of an AppHost's own console.</comment>
+  </data>
+  <data name="PartWaiting" xml:space="preserve">
+    <value>waiting</value>
+    <comment>Beside a part's name on its tab in the Run window: it waits to start.</comment>
+  </data>
+  <data name="PartStarting" xml:space="preserve">
+    <value>starting</value>
+    <comment>Beside a part's name on its tab in the Run window: it is starting.</comment>
+  </data>
+  <data name="PartRunning" xml:space="preserve">
+    <value>running</value>
+    <comment>Beside a part's name on its tab in the Run window: it runs.</comment>
+  </data>
+  <data name="PartPaused" xml:space="preserve">
+    <value>paused</value>
+    <comment>Beside a debugged program's name on its tab in the Debug window: it is paused, at a breakpoint or a step.</comment>
+  </data>
+  <data name="PartEnded" xml:space="preserve">
+    <value>ended</value>
+    <comment>Beside a part's name on its tab in the Run window: it has ended.</comment>
+  </data>
+  <data name="PartEndedWith" xml:space="preserve">
+    <value>ended {code}</value>
+    <comment>Beside a part's name on its tab in the Run window: it has ended with the exit code {code}.</comment>
+  </data>
+  <data name="Refresh" xml:space="preserve">
+    <value>Refresh</value>
+    <comment>The tip of a tool window's button reading its list again (the Git log's, the stashes', the Commit window's).</comment>
+  </data>
+  <data name="GitLogTab" xml:space="preserve">
+    <value>Log</value>
+    <comment>The Git window's tab of the repository's log.</comment>
+  </data>
+  <data name="CompareBranches" xml:space="preserve">
+    <value>Compare {first} and {second}</value>
+    <comment>The Git window's tab comparing two branches' commits.</comment>
+  </data>
+  <data name="CompareWithWorkingTree" xml:space="preserve">
+    <value>Compare {name} and Working Tree</value>
+    <comment>The Git window's tab of the files that differ between a branch or a stash and the working tree.</comment>
+  </data>
+  <data name="CommitsMissing" xml:space="preserve">
+    <value>Commits that exist in {branch} but don't exist in {other}</value>
+    <comment>Over one of the two lists of the Git window's comparison of two branches.</comment>
+  </data>
+  <data name="CompareWithLocal" xml:space="preserve">
+    <value>Compare with Local</value>
+    <comment>A commit's file's menu item in the Git log, comparing it with the file as it is now.</comment>
+  </data>
+  <data name="CopyRevisionNumber" xml:space="preserve">
+    <value>Copy Revision Number</value>
+    <comment>A commit's menu item in the Git log, copying its hash.</comment>
+  </data>
+  <data name="CheckoutRevision" xml:space="preserve">
+    <value>Checkout Revision</value>
+    <comment>A commit's menu item in the Git log, checking it out.</comment>
+  </data>
+  <data name="CherryPick" xml:space="preserve">
+    <value>Cherry-Pick</value>
+    <comment>A commit's menu item in the Git log, applying its changes on the current branch.</comment>
+  </data>
+  <data name="RevertCommit" xml:space="preserve">
+    <value>Revert Commit</value>
+    <comment>A commit's menu item in the Git log, making a commit that undoes it.</comment>
+  </data>
+  <data name="ResetToHere" xml:space="preserve">
+    <value>Reset Current Branch to Here</value>
+    <comment>A commit's submenu in the Git log, moving the current branch to it.</comment>
+  </data>
+  <data name="ResetSoft" xml:space="preserve">
+    <value>Soft: the changes since kept staged</value>
+    <comment>Reset Current Branch to Here's choice keeping the changes since staged.</comment>
+  </data>
+  <data name="ResetMixed" xml:space="preserve">
+    <value>Mixed: the changes since kept in the files</value>
+    <comment>Reset Current Branch to Here's choice keeping the changes since in the files, unstaged.</comment>
+  </data>
+  <data name="ResetHard" xml:space="preserve">
+    <value>Hard: the changes since dropped…</value>
+    <comment>Reset Current Branch to Here's choice dropping the changes since; it asks first.</comment>
+  </data>
+  <data name="CommitDetails" xml:space="preserve">
+    <value>Commit details</value>
+    <comment>The name of the Git log's pane of the chosen commit's details, for a screen reader.</comment>
+  </data>
+  <data name="FilterCommits" xml:space="preserve">
+    <value>Filter commits</value>
+    <comment>The name of the Git log's search field.</comment>
+  </data>
+  <data name="FilterCommitsTip" xml:space="preserve">
+    <value>Commits whose message, author or branch holds the words, or whose hash starts with them</value>
+    <comment>The tip of the Git log's search field.</comment>
+  </data>
+  <data name="ClearBranchFilter" xml:space="preserve">
+    <value>Clear Branch Filter</value>
+    <comment>The button on the Git log's chip of the branch it lists alone, listing every branch again.</comment>
+  </data>
+  <data name="BranchFiltered" xml:space="preserve">
+    <value>Branch: {branch}</value>
+    <comment>The Git log's chip while it lists one branch's commits alone.</comment>
+  </data>
+  <data name="ContainsAll" xml:space="preserve">
+    <value>{branch} contains all commits from {other}</value>
+    <comment>One list of the Git window's comparison of two branches, while it has no commit.</comment>
+  </data>
+  <data name="NoCommitsYet" xml:space="preserve">
+    <value>No commits yet</value>
+    <comment>The Git log's words over a repository with no commit.</comment>
+  </data>
+  <data name="ChooseCommitToSee" xml:space="preserve">
+    <value>Choose a commit to see its files and message</value>
+    <comment>The Git window's place for a commit's changed files and message while no commit is chosen.</comment>
+  </data>
+  <data name="NoCommitChangedLines" xml:space="preserve">
+    <value>No commit changed these lines of {file}</value>
+    <comment>The history of chosen lines' words while no commit changed them.</comment>
+  </data>
+  <data name="NoHistoryOf" xml:space="preserve">
+    <value>Git has no history of {file}</value>
+    <comment>A file's or folder's history's words while Git has none.</comment>
+  </data>
+  <data name="PopStash" xml:space="preserve">
+    <value>Pop</value>
+    <comment>The Stashes tab's button putting the chosen stash back into the files and dropping it.</comment>
+  </data>
+  <data name="ApplyStash" xml:space="preserve">
+    <value>Apply</value>
+    <comment>The Stashes tab's button putting the chosen stash back into the files, keeping it.</comment>
+  </data>
+  <data name="DropStash" xml:space="preserve">
+    <value>Drop…</value>
+    <comment>The Stashes tab's button deleting the chosen stash; it asks first.</comment>
+  </data>
+  <data name="NothingStashed" xml:space="preserve">
+    <value>Nothing is stashed: changes put away wait here to be popped back later</value>
+    <comment>The Stashes tab's words while there is no stash, above a link to Stash Changes.</comment>
+  </data>
+  <data name="ChooseStashFirst" xml:space="preserve">
+    <value>Choose a stash first</value>
+    <comment>Why the Stashes tab's buttons are greyed while no stash is chosen.</comment>
+  </data>
+  <data name="ChooseStash" xml:space="preserve">
+    <value>Choose a stash to see what it holds and what Pop, Apply and Drop do with it.</value>
+    <comment>The Stashes tab's words while no stash is chosen.</comment>
+  </data>
+  <data name="PopPutsBack" xml:space="preserve">
+    <value>Pop puts {what} back into your files and drops the stash; Apply puts them back and keeps it.</value>
+    <comment>What the Stashes tab's buttons do with the chosen stash; {what} is what it holds (the changes to a.cs and b.cs).</comment>
+  </data>
+  <data name="StashConflicts" xml:space="preserve">
+    <value>Where your files changed the same lines since, git stops for the conflicts and the stash stays.</value>
+    <comment>What Pop and Apply do where the files changed since the stash was made.</comment>
+  </data>
+  <data name="DropDeletes" xml:space="preserve">
+    <value>Drop deletes it without putting anything back; Undo brings it back while git keeps its commit.</value>
+    <comment>What the Stashes tab's Drop does.</comment>
+  </data>
+  <data name="ItsChanges" xml:space="preserve">
+    <value>its changes</value>
+    <comment>What a stash holds, as Pop names it, before its files are read.</comment>
+  </data>
+  <data name="NothingHeld" xml:space="preserve">
+    <value>nothing</value>
+    <comment>What a stash holds, as Pop names it, when it holds no file.</comment>
+  </data>
+  <data name="ChangesTo" xml:space="preserve">
+    <value>the changes to {files}</value>
+    <comment>What a stash holds, as Pop names it: changes to files it names.</comment>
+  </data>
+  <data name="NewFiles" xml:space="preserve">
+    <value>{count, plural, one {the new file {files}} other {the new files {files}}}</value>
+    <comment>What a stash holds, as Pop names it: new files it names.</comment>
+  </data>
+  <data name="ChangesAndNew" xml:space="preserve">
+    <value>{changes} and {news}</value>
+    <comment>What a stash holds, as Pop names it: the changes to some files and the new files.</comment>
+  </data>
+  <data name="NamesAndMore" xml:space="preserve">
+    <value>{first}, {second} and {more, plural, one {# more} other {# more}}</value>
+    <comment>Files named, the first two and how many more.</comment>
+  </data>
+  <data name="StashedOn" xml:space="preserve">
+    <value>on {branch}, {when}</value>
+    <comment>After a stash's message: the branch it was made on and when.</comment>
+  </data>
+  <data name="GetFrom" xml:space="preserve">
+    <value>Get from ''{name}''</value>
+    <comment>A file's menu item in the comparison with the working tree, taking the file as the branch or stash has it.</comment>
+  </data>
+  <data name="NoDifferences" xml:space="preserve">
+    <value>No differences</value>
+    <comment>The comparison with the working tree's words while nothing differs.</comment>
+  </data>
+  <data name="Rollback" xml:space="preserve">
+    <value>Rollback</value>
+    <comment>The tip of the Commit window's button putting the chosen files back as the last commit has them.</comment>
+  </data>
+  <data name="RollbackEllipsis" xml:space="preserve">
+    <value>Rollback…</value>
+    <comment>A changed file's menu item in the Commit window: put it back as the last commit has it, once the person agrees.</comment>
+  </data>
+  <data name="GroupBy" xml:space="preserve">
+    <value>Group By</value>
+    <comment>The tip of a tool window's button opening its menu of how its list is grouped (the Commit window's, the Tests window's).</comment>
+  </data>
+  <data name="ByDirectory" xml:space="preserve">
+    <value>Directory</value>
+    <comment>An item of the Commit window's Group By menu: the files listed under their folders.</comment>
+  </data>
+  <data name="CommitMerge" xml:space="preserve">
+    <value>Merge…</value>
+    <comment>A conflicted file's menu item in the Commit window: the merge window on the file.</comment>
+  </data>
+  <data name="Amend" xml:space="preserve">
+    <value>Amend</value>
+    <comment>A check box over the commit message: the commit replaces the last one.</comment>
+  </data>
+  <data name="SignOff" xml:space="preserve">
+    <value>Sign-off</value>
+    <comment>A check box over the commit message: git's --signoff, a Signed-off-by line.</comment>
+  </data>
+  <data name="SignOffTip" xml:space="preserve">
+    <value>Adds a Signed-off-by line with your name and email to the message (git commit --signoff), kept for this folder</value>
+    <comment>The tip of the Sign-off check box.</comment>
+  </data>
+  <data name="Sign" xml:space="preserve">
+    <value>Sign</value>
+    <comment>A check box over the commit message: the commit is signed, before git's config is read.</comment>
+  </data>
+  <data name="SignWith" xml:space="preserve">
+    <value>Sign with {key}</value>
+    <comment>The Sign check box's words: {key} is the key git signs with (SSH key own.pub, GPG key 1234ABCD).</comment>
+  </data>
+  <data name="SignNoKey" xml:space="preserve">
+    <value>Sign: no key is set to sign with</value>
+    <comment>The Sign check box's words where git's config signs but names no key.</comment>
+  </data>
+  <data name="SignNotSetUp" xml:space="preserve">
+    <value>Sign: not set up</value>
+    <comment>The Sign check box's words where git's config sets up no signing.</comment>
+  </data>
+  <data name="MovesMessage" xml:space="preserve">
+    <value>Message of the moves' commit</value>
+    <comment>The placeholder and accessible name of the box holding the message of the commit that takes the moves first.</comment>
+  </data>
+  <data name="CommitMessage" xml:space="preserve">
+    <value>Commit Message</value>
+    <comment>The placeholder of the Commit window's message box.</comment>
+  </data>
+  <data name="CommitMessageName" xml:space="preserve">
+    <value>Commit message</value>
+    <comment>The accessible name of the Commit window's message box.</comment>
+  </data>
+  <data name="CommitButton" xml:space="preserve">
+    <value>Commit</value>
+    <comment>The Commit window's button that makes the commit.</comment>
+  </data>
+  <data name="ChangesTab" xml:space="preserve">
+    <value>Changes</value>
+    <comment>The Commit window's tab listing the changed files.</comment>
+  </data>
+  <data name="StashesTab" xml:space="preserve">
+    <value>Stashes</value>
+    <comment>The Commit window's tab listing the stashes.</comment>
+  </data>
+  <data name="RepositoryTab" xml:space="preserve">
+    <value>{repository} · {branch}</value>
+    <comment>A repository's tab in the Commit window, where the folder holds several: its name and its branch, no file changed.</comment>
+  </data>
+  <data name="RepositoryTabCounted" xml:space="preserve">
+    <value>{repository} · {branch} ({count, number, integer})</value>
+    <comment>A repository's tab in the Commit window: its name, its branch and how many files changed.</comment>
+  </data>
+  <data name="NoRepositoryName" xml:space="preserve">
+    <value>?</value>
+    <comment>A repository's tab in the Commit window, in the place of its name, while it has no repository.</comment>
+  </data>
+  <data name="Detached" xml:space="preserve">
+    <value>detached</value>
+    <comment>A repository's tab in the Commit window, in the place of its branch, while no branch is checked out.</comment>
+  </data>
+  <data name="ExcludedFromMerge" xml:space="preserve">
+    <value>Changes Excluded from Merge Commit</value>
+    <comment>The title of the question asked as a merge's commit leaves changed files out.</comment>
+  </data>
+  <data name="ExcludeFromMerge" xml:space="preserve">
+    <value>Are you sure you want to exclude these changed files from merge commit?</value>
+    <comment>The question asked as a merge's commit leaves changed files out.</comment>
+  </data>
+  <data name="MovesFirst" xml:space="preserve">
+    <value>Commit the moves first, then the edits</value>
+    <comment>The check box offering to commit the chosen files' moves in a commit of their own, before their edits.</comment>
+  </data>
+  <data name="MoveLost" xml:space="preserve">
+    <value>Committed with its edits, {file} would no longer be seen by Git as {moved}: too much of it changed. Committing the moves first, on their own, keeps its history.</value>
+    <comment>Why the Commit window offers to commit a move first: {file} is the file's name, {moved} where it came from (renamed from a.cs, moved from src/a.cs).</comment>
+  </data>
+  <data name="MovesLost" xml:space="preserve">
+    <value>Committed with their edits, {count, plural, one {# moved file} other {# moved files}} would no longer be seen by Git as moved: too much of them changed. Committing the moves first, on their own, keeps their history.</value>
+    <comment>Why the Commit window offers to commit the moves first, where several would be lost.</comment>
+  </data>
+  <data name="RenamedFrom" xml:space="preserve">
+    <value>renamed from {name}</value>
+    <comment>Where a file a commit would lose the move of came from, in its folder: its old name.</comment>
+  </data>
+  <data name="MovedFrom" xml:space="preserve">
+    <value>moved from {path}</value>
+    <comment>Where a file a commit would lose the move of came from, in another folder: its old path.</comment>
+  </data>
+  <data name="RollbackWhole" xml:space="preserve">
+    <value>Rollback puts back whole files, and only some changes to {file} are chosen: select the files to roll back</value>
+    <comment>Why the Commit window's Rollback puts nothing back while some of a file's changes are chosen.</comment>
+  </data>
+  <data name="NoChanges" xml:space="preserve">
+    <value>No changes</value>
+    <comment>The Commit window's words while no file changed.</comment>
+  </data>
+  <data name="StagedWhole" xml:space="preserve">
+    <value>{count, plural, one {It is staged whole already} other {They are staged whole already}}</value>
+    <comment>Why Stage is greyed: git's index holds the files chosen whole.</comment>
+  </data>
+  <data name="NothingStaged" xml:space="preserve">
+    <value>{count, plural, one {Nothing of it is staged} other {Nothing of them is staged}}</value>
+    <comment>Why Unstage is greyed: git's index holds nothing of the files chosen.</comment>
+  </data>
+  <data name="StagedGroup" xml:space="preserve">
+    <value>Staged</value>
+    <comment>The Commit window's group of the files git's index holds changes of.</comment>
+  </data>
+  <data name="UnstagedGroup" xml:space="preserve">
+    <value>Unstaged</value>
+    <comment>The Commit window's group of the files with changes git's index does not hold.</comment>
+  </data>
+  <data name="ChangesGroup" xml:space="preserve">
+    <value>Changes</value>
+    <comment>The Commit window's group of the changed files, while git's index holds nothing staged.</comment>
+  </data>
+  <data name="UnversionedGroup" xml:space="preserve">
+    <value>Unversioned Files</value>
+    <comment>The Commit window's group of the files Git does not track yet.</comment>
+  </data>
+  <data name="ConflictsGroup" xml:space="preserve">
+    <value>Merge Conflicts</value>
+    <comment>The Commit window's group of the files in conflict.</comment>
+  </data>
+  <data name="Resolve" xml:space="preserve">
+    <value>Resolve</value>
+    <comment>The link beside the Commit window's Merge Conflicts group: the Conflicts dialog.</comment>
+  </data>
+  <data name="FilesCounted" xml:space="preserve">
+    <value>{count, plural, one {# file} other {# files}}</value>
+    <comment>How many files a group or folder of the Commit window holds.</comment>
+  </data>
+  <data name="ChangeTip" xml:space="preserve">
+    <value>{kind}: {path}</value>
+    <comment>A changed file's tip in the Commit window: how it changed (Modified, Added) and its path.</comment>
+  </data>
+  <data name="MovedTip" xml:space="preserve">
+    <value>{kind}: {from} -&gt; {path}</value>
+    <comment>A moved file's tip in the Commit window: how it changed, where it came from and its path.</comment>
+  </data>
+  <data name="UncommittableTip" xml:space="preserve">
+    <value>{kind}: {path}
+{why}</value>
+    <comment>A changed file's tip in the Commit window where it has nothing to commit here: how it changed, its path and why.</comment>
+  </data>
+  <data name="DeleteFile" xml:space="preserve">
+    <value>Delete…</value>
+    <comment>A changed file's menu item in the Commit window: the file moved to the Trash, once the person agrees.</comment>
+  </data>
+  <data name="AddRemote" xml:space="preserve">
+    <value>Add Remote…</value>
+    <comment>The menu item of the branches panel's Remote group: a remote to add, asked for in a dialog.</comment>
+  </data>
+  <data name="EditRemote" xml:space="preserve">
+    <value>Edit Remote…</value>
+    <comment>A remote's menu item in the branches panel: its name or URL to change, in a dialog.</comment>
+  </data>
+  <data name="RemoveRemote" xml:space="preserve">
+    <value>Remove Remote…</value>
+    <comment>A remote's menu item in the branches panel: the remote removed, once the person agrees.</comment>
+  </data>
+  <data name="FilterBranches" xml:space="preserve">
+    <value>Filter branches and tags</value>
+    <comment>The accessible name of the branches panel's search.</comment>
+  </data>
+  <data name="UpdateSelected" xml:space="preserve">
+    <value>Update Selected</value>
+    <comment>The tip of the branches panel's button bringing the chosen local branch up to the remote branch it tracks.</comment>
+  </data>
+  <data name="DeleteBranch" xml:space="preserve">
+    <value>Delete</value>
+    <comment>The tip of the branches panel's button, and the menu item, deleting the chosen branch or tag.</comment>
+  </data>
+  <data name="ToggleFavorite" xml:space="preserve">
+    <value>Mark/Unmark As Favorite</value>
+    <comment>The tip of the branches panel's button marking the chosen branch as a favourite, or no longer.</comment>
+  </data>
+  <data name="NavigateToBranch" xml:space="preserve">
+    <value>Navigate Log to Selected Branch Head</value>
+    <comment>The tip of the branches panel's button choosing the chosen branch's last commit in the log.</comment>
+  </data>
+  <data name="Checkout" xml:space="preserve">
+    <value>Checkout</value>
+    <comment>A branch's or tag's menu item: it checked out.</comment>
+  </data>
+  <data name="NewBranchFrom" xml:space="preserve">
+    <value>New Branch from ''{branch}''…</value>
+    <comment>A branch's or tag's menu item: a branch made from it, named in a popup.</comment>
+  </data>
+  <data name="NewTagAt" xml:space="preserve">
+    <value>New Tag at ''{branch}''…</value>
+    <comment>A branch's menu item: a tag made where it is, named in a dialog.</comment>
+  </data>
+  <data name="NewWorktreeFrom" xml:space="preserve">
+    <value>New Worktree from ''{branch}''…</value>
+    <comment>A branch's or tag's menu item: a working tree made from it.</comment>
+  </data>
+  <data name="CheckoutAndRebaseOntoCurrent" xml:space="preserve">
+    <value>Checkout and Rebase onto Current</value>
+    <comment>A local branch's menu item, while no branch is checked out: it checked out and rebased onto the commit checked out.</comment>
+  </data>
+  <data name="CheckoutAndRebaseOnto" xml:space="preserve">
+    <value>Checkout and Rebase onto ''{current}''</value>
+    <comment>A local branch's menu item: it checked out and rebased onto {current}, the branch checked out.</comment>
+  </data>
+  <data name="CompareWithCurrent" xml:space="preserve">
+    <value>Compare with Current</value>
+    <comment>A branch's or tag's menu item, while no branch is checked out: its commits beside those checked out.</comment>
+  </data>
+  <data name="CompareWith" xml:space="preserve">
+    <value>Compare with ''{current}''</value>
+    <comment>A branch's or tag's menu item: its commits beside those of {current}, the branch checked out.</comment>
+  </data>
+  <data name="DiffWithWorkingTree" xml:space="preserve">
+    <value>Show Diff with Working Tree</value>
+    <comment>A branch's or tag's menu item: its files beside the working tree's.</comment>
+  </data>
+  <data name="RebaseCurrentOntoSelected" xml:space="preserve">
+    <value>Rebase Current onto Selected</value>
+    <comment>A branch's menu item, while no branch is checked out: what is checked out rebased onto it.</comment>
+  </data>
+  <data name="RebaseOnto" xml:space="preserve">
+    <value>Rebase ''{current}'' onto ''{branch}''</value>
+    <comment>A branch's menu item: {current}, the branch checked out, rebased onto {branch}.</comment>
+  </data>
+  <data name="MergeIntoCurrent" xml:space="preserve">
+    <value>Merge into Current</value>
+    <comment>A branch's or tag's menu item, while no branch is checked out: it merged into what is checked out.</comment>
+  </data>
+  <data name="MergeInto" xml:space="preserve">
+    <value>Merge ''{branch}'' into ''{current}''</value>
+    <comment>A branch's or tag's menu item: {branch} merged into {current}, the branch checked out.</comment>
+  </data>
+  <data name="UpdateBranch" xml:space="preserve">
+    <value>Update</value>
+    <comment>A local branch's menu item: it brought up to the remote branch it tracks.</comment>
+  </data>
+  <data name="RenameBranch" xml:space="preserve">
+    <value>Rename…</value>
+    <comment>A local branch's menu item: it renamed, in a popup.</comment>
+  </data>
+  <data name="MoveTag" xml:space="preserve">
+    <value>Move Tag…</value>
+    <comment>A tag's menu item: it moved to another commit, in a dialog.</comment>
+  </data>
+  <data name="DeleteOnRemote" xml:space="preserve">
+    <value>Delete on Remote…</value>
+    <comment>A tag's menu item: it deleted on a remote, once the person agrees.</comment>
+  </data>
+  <data name="WorktreeShownHere" xml:space="preserve">
+    <value>This window shows {worktree}</value>
+    <comment>Why a working tree's Open items are greyed: this window shows it.</comment>
+  </data>
+  <data name="WorktreeGone" xml:space="preserve">
+    <value>{worktree} cannot be opened: {why}</value>
+    <comment>Why a working tree's Open items are greyed: its folder cannot be opened, and why.</comment>
+  </data>
+  <data name="OpenInNewWindow" xml:space="preserve">
+    <value>Open in New Window</value>
+    <comment>A working tree's menu item: it opened in a window of its own.</comment>
+  </data>
+  <data name="OpenInThisWindow" xml:space="preserve">
+    <value>Open in This Window</value>
+    <comment>A working tree's menu item: it opened in this window, in place of the folder open.</comment>
+  </data>
+  <data name="RemoveWorktree" xml:space="preserve">
+    <value>Remove Worktree…</value>
+    <comment>A working tree's menu item: it removed, once the person agrees.</comment>
+  </data>
+  <data name="MainWorktree" xml:space="preserve">
+    <value>{worktree} is the repository's main worktree, which holds the repository itself</value>
+    <comment>Why the main working tree cannot be removed.</comment>
+  </data>
+  <data name="WorktreeLocked" xml:space="preserve">
+    <value>{worktree} is locked</value>
+    <comment>Why a working tree git keeps locked cannot be removed.</comment>
+  </data>
+  <data name="WorktreeLockedFor" xml:space="preserve">
+    <value>{worktree} is locked: {reason}</value>
+    <comment>Why a working tree git keeps locked cannot be removed, with the reason it was locked for, as written.</comment>
+  </data>
+  <data name="WorktreeShownRemove" xml:space="preserve">
+    <value>This window shows {worktree}: open another to remove it</value>
+    <comment>Why the working tree this window shows cannot be removed from here.</comment>
+  </data>
+  <data name="HeadNode" xml:space="preserve">
+    <value>HEAD (Current Branch)</value>
+    <comment>The branches panel's first row: what is checked out, which filters the log to it.</comment>
+  </data>
+  <data name="LocalGroup" xml:space="preserve">
+    <value>Local</value>
+    <comment>The branches panel's group of local branches.</comment>
+  </data>
+  <data name="RemoteGroup" xml:space="preserve">
+    <value>Remote</value>
+    <comment>The branches panel's group of remote branches, by remote.</comment>
+  </data>
+  <data name="TagsGroup" xml:space="preserve">
+    <value>Tags</value>
+    <comment>The branches panel's group of tags.</comment>
+  </data>
+  <data name="WorktreesGroup" xml:space="preserve">
+    <value>Worktrees</value>
+    <comment>The branches panel's group of the repository's working trees.</comment>
+  </data>
+  <data name="DetachedAt" xml:space="preserve">
+    <value>detached at {commit}</value>
+    <comment>What a working tree has checked out, muted after its name, where it is no branch: the commit.</comment>
+  </data>
+  <data name="NoCommitYet" xml:space="preserve">
+    <value>no commit yet</value>
+    <comment>What a working tree has checked out, muted after its name, where its repository has no commit.</comment>
+  </data>
+  <data name="ThisWindow" xml:space="preserve">
+    <value>this window</value>
+    <comment>Muted after a working tree's name, where this window shows it.</comment>
+  </data>
+  <data name="Locked" xml:space="preserve">
+    <value>locked</value>
+    <comment>Muted after a working tree's name, where git keeps it locked.</comment>
+  </data>
+  <data name="FolderGone" xml:space="preserve">
+    <value>folder gone</value>
+    <comment>Muted after a working tree's name, where its folder is gone.</comment>
+  </data>
+  <data name="InWorktree" xml:space="preserve">
+    <value>in worktree {worktree}</value>
+    <comment>Muted after a local branch's name, where another working tree has it checked out.</comment>
+  </data>
+  <data name="PassedTests" xml:space="preserve">
+    <value>Passed Tests</value>
+    <comment>The Tests window's filter of the tests that passed, named in its tip.</comment>
+  </data>
+  <data name="FailedTests" xml:space="preserve">
+    <value>Failed Tests</value>
+    <comment>The Tests window's filter of the tests that failed, named in its tip.</comment>
+  </data>
+  <data name="IgnoredTests" xml:space="preserve">
+    <value>Ignored Tests</value>
+    <comment>The Tests window's filter of the tests skipped, named in its tip.</comment>
+  </data>
+  <data name="TestsNotRun" xml:space="preserve">
+    <value>Tests Not Run</value>
+    <comment>The Tests window's filter of the tests not run, named in its tip.</comment>
+  </data>
+  <data name="RunningTests" xml:space="preserve">
+    <value>Running Tests</value>
+    <comment>The Tests window's filter of the tests running, named in its tip.</comment>
+  </data>
+  <data name="AllTests" xml:space="preserve">
+    <value>All Tests</value>
+    <comment>The Tests window's filter of every test, and the tab of every test beside the sessions' tabs.</comment>
+  </data>
+  <data name="FilterTip" xml:space="preserve">
+    <value>Filter {tests}
+Hold {key} to select multiple filters</value>
+    <comment>The tip of a Tests window's filter: {tests} the tests it shows (Passed Tests), {key} the key that adds a filter to those chosen (Ctrl, ⌘).</comment>
+  </data>
+  <data name="RemoveFromSession" xml:space="preserve">
+    <value>Remove from {session}</value>
+    <comment>A test's menu item: the tests chosen taken out of the session shown, {session} its name.</comment>
+  </data>
+  <data name="RemoveFromSessionNone" xml:space="preserve">
+    <value>Remove from Session</value>
+    <comment>A test's menu item, greyed while no session is shown: the tests chosen taken out of the session shown.</comment>
+  </data>
+  <data name="FilterTests" xml:space="preserve">
+    <value>Filter tests</value>
+    <comment>The accessible name of the Tests window's search.</comment>
+  </data>
+  <data name="CloseTestSession" xml:space="preserve">
+    <value>Close Session</value>
+    <comment>The tip of the close button on a test session's tab.</comment>
+  </data>
+  <data name="MoreFailed" xml:space="preserve">
+    <value>…and {count, plural, one {# more failed} other {# more failed}}</value>
+    <comment>The end of a group's failures in the Tests window's details, where it shows only the first: how many more failed.</comment>
+  </data>
+  <data name="ChooseTestToSee" xml:space="preserve">
+    <value>Choose a test to see how it ran</value>
+    <comment>The Tests window's details while no test is chosen.</comment>
+  </data>
+  <data name="TestNotRunYet" xml:space="preserve">
+    <value>{test} has not run yet</value>
+    <comment>The Tests window's details while the test chosen has no result: {test} is its name.</comment>
+  </data>
+  <data name="TestRunning" xml:space="preserve">
+    <value>{test} is running</value>
+    <comment>The Tests window's details while the test chosen runs and has no result yet: {test} is its name.</comment>
+  </data>
+  <data name="NoTestRunUnder" xml:space="preserve">
+    <value>No test under {group} has run yet</value>
+    <comment>The Tests window's details while the group chosen (a project, a namespace, a class) has no test that has run: {group} is its name.</comment>
+  </data>
+  <data name="NoTestFailedUnder" xml:space="preserve">
+    <value>No test under {group} has failed</value>
+    <comment>The Tests window's details, which list a group's failures, while no test under the group chosen (a project, a namespace, a class) has failed: {group} is its name.</comment>
+  </data>
+  <data name="TestTitle" xml:space="preserve">
+    <value>{test}, {outcome, select, passed {passed} failed {failed} skipped {skipped} running {running} other {not run}}</value>
+    <comment>The title of a test's result read as text: the test and its outcome.</comment>
+  </data>
+  <data name="TestOutcome" xml:space="preserve">
+    <value>{test}: {outcome, select, passed {passed} failed {failed} skipped {skipped} running {running} other {not run}}</value>
+    <comment>The first line of a test's result read as text: the test and its outcome.</comment>
+  </data>
+  <data name="TestsCounted" xml:space="preserve">
+    <value>{count, plural, one {# test} other {# tests}}</value>
+    <comment>How many tests a group or class of the Tests window holds, as the tree shows them.</comment>
+  </data>
+  <data name="EarlierRun" xml:space="preserve">
+    <value>earlier run, {when}</value>
+    <comment>After a test's mark, where its result is an earlier session's run: when that run began.</comment>
+  </data>
+  <data name="EarlierRunChanged" xml:space="preserve">
+    <value>earlier run, {when}; code changed</value>
+    <comment>After a test's mark, where its result is an earlier session's run and its code changed since: when that run began.</comment>
+  </data>
+  <data name="CodeChanged" xml:space="preserve">
+    <value>code changed</value>
+    <comment>After a test's mark, where its code changed since its result.</comment>
+  </data>
+  <data name="SearchPackages" xml:space="preserve">
+    <value>Search packages</value>
+    <comment>The accessible name of the NuGet window's search.</comment>
+  </data>
+  <data name="FeedsSearched" xml:space="preserve">
+    <value>Feeds searched</value>
+    <comment>The accessible name of the NuGet window's choice of the feeds searched.</comment>
+  </data>
+  <data name="FeedsSearchedTip" xml:space="preserve">
+    <value>The feeds searched</value>
+    <comment>The tip of the NuGet window's choice of the feeds searched.</comment>
+  </data>
+  <data name="Prerelease" xml:space="preserve">
+    <value>Prerelease</value>
+    <comment>A check box of the NuGet window: prerelease versions searched and listed too.</comment>
+  </data>
+  <data name="UpdateAll" xml:space="preserve">
+    <value>Update All</value>
+    <comment>The NuGet window's Updates tab's button updating every package the filters leave.</comment>
+  </data>
+  <data name="UpdateSelectedPackages" xml:space="preserve">
+    <value>Update Selected</value>
+    <comment>The NuGet window's Updates tab's button, and a row's menu item, updating the packages chosen.</comment>
+  </data>
+  <data name="SortFilterPackages" xml:space="preserve">
+    <value>Sort and Filter Packages</value>
+    <comment>The tip and accessible name of the NuGet window's menu sorting and filtering its packages.</comment>
+  </data>
+  <data name="PackageOutput" xml:space="preserve">
+    <value>Package changes' output</value>
+    <comment>The accessible name of the NuGet window's box of what a package change printed.</comment>
+  </data>
+  <data name="PackageWorking" xml:space="preserve">
+    <value>Working…</value>
+    <comment>The NuGet window's status while a package change runs.</comment>
+  </data>
+  <data name="PackageDone" xml:space="preserve">
+    <value>Done</value>
+    <comment>The NuGet window's status once a package change ended well.</comment>
+  </data>
+  <data name="PackageChangeFailed" xml:space="preserve">
+    <value>The change failed; the log says why</value>
+    <comment>The NuGet window's status once a package change failed.</comment>
+  </data>
+  <data name="PackageChangeFailedLeft" xml:space="preserve">
+    <value>The change failed, {left}; the log says why</value>
+    <comment>The NuGet window's status once a package change failed, with what it left as it was.</comment>
+  </data>
+  <data name="UpdateAllTip" xml:space="preserve">
+    <value>Update the {count, plural, one {# package} other {# packages}} the filters leave across their projects, including results hidden by search</value>
+    <comment>The tip of the NuGet window's Update All.</comment>
+  </data>
+  <data name="UpdateInAllProjects" xml:space="preserve">
+    <value>Update in All Projects</value>
+    <comment>The NuGet window's button, and a row's menu item, moving the chosen package to the chosen version in every project that references it.</comment>
+  </data>
+  <data name="PackagesTab" xml:space="preserve">
+    <value>Packages</value>
+    <comment>The NuGet window's tab of the packages installed or found.</comment>
+  </data>
+  <data name="UpdatesTab" xml:space="preserve">
+    <value>Updates</value>
+    <comment>The NuGet window's tab of the packages with an update.</comment>
+  </data>
+  <data name="SourcesTab" xml:space="preserve">
+    <value>Sources</value>
+    <comment>The NuGet window's tab of the nuget.config files and their feeds.</comment>
+  </data>
+  <data name="SearchingFeed" xml:space="preserve">
+    <value>Searching {feed}…</value>
+    <comment>The NuGet window's status while it searches a feed, or All Feeds.</comment>
+  </data>
+  <data name="FeedNotAnswered" xml:space="preserve">
+    <value>{feed} did not answer: {why}</value>
+    <comment>The NuGet window's status where a feed did not answer a search.</comment>
+  </data>
+  <data name="NoPackagesMatchFilters" xml:space="preserve">
+    <value>No packages match the filters</value>
+    <comment>The NuGet window's words while its filters leave none of the packages listed.</comment>
+  </data>
+  <data name="CheckingForUpdates" xml:space="preserve">
+    <value>Checking for updates…</value>
+    <comment>The NuGet window's Updates tab's words while it checks the feeds.</comment>
+  </data>
+  <data name="NoUpdateMatches" xml:space="preserve">
+    <value>No update matches the search</value>
+    <comment>The NuGet window's Updates tab's words while the search leaves no update.</comment>
+  </data>
+  <data name="EveryPackageUpToDate" xml:space="preserve">
+    <value>Every package is up to date</value>
+    <comment>The NuGet window's Updates tab's words while no package has an update.</comment>
+  </data>
+  <data name="NoPackageMatches" xml:space="preserve">
+    <value>No package on the feeds matches the search</value>
+    <comment>The NuGet window's words while a search found nothing.</comment>
+  </data>
+  <data name="NoPackagesInstalled" xml:space="preserve">
+    <value>No packages installed: search the feeds to add one</value>
+    <comment>The NuGet window's words while no project references a package.</comment>
+  </data>
+  <data name="InstalledCount" xml:space="preserve">
+    <value>{count, plural, one {# package} other {# packages}} installed</value>
+    <comment>The NuGet window's status over the installed packages: how many.</comment>
+  </data>
+  <data name="TransitiveCount" xml:space="preserve">
+    <value>{count, number, integer} transitive</value>
+    <comment>Part of the NuGet window's status over the installed packages, after a comma: how many are transitive.</comment>
+  </data>
+  <data name="VulnerableCount" xml:space="preserve">
+    <value>{count, number, integer} vulnerable</value>
+    <comment>Part of the NuGet window's status over the installed packages, after a comma: how many have a known vulnerability.</comment>
+  </data>
+  <data name="DeprecatedCount" xml:space="preserve">
+    <value>{count, number, integer} deprecated</value>
+    <comment>Part of the NuGet window's status over the installed packages, after a comma: how many have a deprecated version.</comment>
+  </data>
+  <data name="VulnerabilitiesUnknown" xml:space="preserve">
+    <value>vulnerabilities unknown: {feeds} did not answer</value>
+    <comment>Part of the NuGet window's status, after a semicolon: the feeds that did not say which versions are vulnerable.</comment>
+  </data>
+  <data name="DeprecationsUnknown" xml:space="preserve">
+    <value>deprecations unknown: {feeds} did not answer</value>
+    <comment>Part of the NuGet window's status, after a semicolon: the feeds that did not say which versions are deprecated.</comment>
+  </data>
+  <data name="UnableToFetch" xml:space="preserve">
+    <value>Unable to fetch packages: {feeds} {count, plural, one {is invalid} other {are invalid}}</value>
+    <comment>The NuGet window's status where feeds did not answer a search.</comment>
+  </data>
+  <data name="UnableToFetchWhy" xml:space="preserve">
+    <value>Unable to fetch packages: {feed} is invalid ({why})</value>
+    <comment>The NuGet window's status where one feed did not answer a search, and why.</comment>
+  </data>
+  <data name="NothingFound" xml:space="preserve">
+    <value>Nothing found</value>
+    <comment>The NuGet window's status where a search of every feed found nothing.</comment>
+  </data>
+  <data name="NothingFoundIn" xml:space="preserve">
+    <value>Nothing found in {feed}</value>
+    <comment>The NuGet window's status where a search of a feed found nothing.</comment>
+  </data>
+  <data name="LeftOutByMapping" xml:space="preserve">
+    <value>{count, plural, one {# package} other {# packages}} left out by package source mapping</value>
+    <comment>Part of the NuGet window's status after a search: how many packages found nuget.config's package source mapping leaves out.</comment>
+  </data>
+  <data name="FeedProblem" xml:space="preserve">
+    <value>{feed}: {why}</value>
+    <comment>A line of the NuGet window's status's tip: a feed that did not answer, and why.</comment>
+  </data>
+  <data name="VersionOf" xml:space="preserve">
+    <value>Version of {package}</value>
+    <comment>The accessible name of the chosen package's version picker.</comment>
+  </data>
+  <data name="AuthorsDownloads" xml:space="preserve">
+    <value>{authors}, {count, number, integer} downloads</value>
+    <comment>Under a package's description: its authors and how many times it was downloaded.</comment>
+  </data>
+  <data name="InFeeds" xml:space="preserve">
+    <value>In {feeds}</value>
+    <comment>Under a package's description: the feeds it was found in.</comment>
+  </data>
+  <data name="AskingFeeds" xml:space="preserve">
+    <value>Asking {feeds} which versions have known vulnerabilities…</value>
+    <comment>The NuGet window's words while the feeds that audit are asked which versions are vulnerable.</comment>
+  </data>
+  <data name="AskingTheFeeds" xml:space="preserve">
+    <value>Asking the feeds which versions have known vulnerabilities…</value>
+    <comment>The NuGet window's words while the feeds are asked which versions are vulnerable, none named.</comment>
+  </data>
+  <data name="KnownVulnerabilityIn" xml:space="preserve">
+    <value>Known security vulnerability in {versions}. It could be exploited in certain scenarios. See the advisories below for details.</value>
+    <comment>The word on a package's vulnerable versions.</comment>
+  </data>
+  <data name="Advisory" xml:space="preserve">
+    <value>Advisory:</value>
+    <comment>Before an advisory's address in the word on a package's vulnerable versions.</comment>
+  </data>
+  <data name="AdvisorySeverity" xml:space="preserve">
+    <value>(Severity: {severity})</value>
+    <comment>After an advisory's address: how grave the feed says it is (High, Moderate).</comment>
+  </data>
+  <data name="NoFixOffered" xml:space="preserve">
+    <value>No version without a known vulnerability is offered</value>
+    <comment>The end of the word on vulnerable versions where no version fixes them.</comment>
+  </data>
+  <data name="FixedIn" xml:space="preserve">
+    <value>Fixed in {version}</value>
+    <comment>The end of the word on vulnerable versions: the least version that fixes them.</comment>
+  </data>
+  <data name="VersionsDeprecated" xml:space="preserve">
+    <value>{count, plural, one {{versions} is deprecated: {why}.} other {{versions} are deprecated: {why}.}}</value>
+    <comment>The word on a package's deprecated versions: which, and why their owner deprecated them.</comment>
+  </data>
+  <data name="SearchFor" xml:space="preserve">
+    <value>Search for {package}</value>
+    <comment>The tip of the package a deprecated one names to use instead: a click searches the feeds for it.</comment>
+  </data>
+  <data name="UseInstead" xml:space="preserve">
+    <value>Use instead:</value>
+    <comment>Before the package a deprecated one names to use instead.</comment>
+  </data>
+  <data name="ProjectsShown" xml:space="preserve">
+    <value>{shown, number, integer} of {all, number, integer}</value>
+    <comment>Beside the chosen package's Projects: how many the filters leave of all.</comment>
+  </data>
+  <data name="InstallReferencesDirectly" xml:space="preserve">
+    <value>Install references {version} directly</value>
+    <comment>The tip of a project's versions where it gets the package only through others: what Install does.</comment>
+  </data>
+  <data name="VulnerabilityAt" xml:space="preserve">
+    <value>Known security vulnerability in {version}: {severity} severity ({address})</value>
+    <comment>The tip of a project's warning: the vulnerable version it references, the gravest advisory's severity and address.</comment>
+  </data>
+  <data name="VulnerabilityAtFor" xml:space="preserve">
+    <value>Known security vulnerability in {version} for {framework}: {severity} severity ({address})</value>
+    <comment>The tip of a project's warning: the vulnerable version it references for a framework, the gravest advisory's severity and address.</comment>
+  </data>
+  <data name="VulnerabilityBrought" xml:space="preserve">
+    <value>Known security vulnerability in {version}, brought in by {by}: {severity} severity ({address})</value>
+    <comment>The tip of a project's warning: the vulnerable version others bring in, what brings it, the gravest advisory's severity and address.</comment>
+  </data>
+  <data name="VulnerabilityBroughtFor" xml:space="preserve">
+    <value>Known security vulnerability in {version} for {framework}, brought in by {by}: {severity} severity ({address})</value>
+    <comment>The tip of a project's warning: the vulnerable version others bring in for a framework, what brings it, the gravest advisory's severity and address.</comment>
+  </data>
+  <data name="FixPackage" xml:space="preserve">
+    <value>Fix</value>
+    <comment>A project's button referencing a version of the package that fixes the vulnerable one others bring in.</comment>
+  </data>
+  <data name="InstallPackage" xml:space="preserve">
+    <value>Install</value>
+    <comment>A project's button referencing the chosen version of the package.</comment>
+  </data>
+  <data name="RemovePackage" xml:space="preserve">
+    <value>Remove</value>
+    <comment>A project's button removing its reference to the package.</comment>
+  </data>
+  <data name="UpdatePackage" xml:space="preserve">
+    <value>Update</value>
+    <comment>A project's button moving its reference up to the chosen version.</comment>
+  </data>
+  <data name="DowngradePackage" xml:space="preserve">
+    <value>Downgrade</value>
+    <comment>A project's button moving its reference down to the chosen version.</comment>
+  </data>
+  <data name="DowngradeFrameworks" xml:space="preserve">
+    <value>Downgrade {frameworks}</value>
+    <comment>A project's button moving its references for some frameworks down to the chosen version, those named.</comment>
+  </data>
+  <data name="DowngradeIt" xml:space="preserve">
+    <value>it</value>
+    <comment>In a project's Downgrade, in the place of a framework, where its reference is the project's for every framework.</comment>
+  </data>
+  <data name="OutsideGiven" xml:space="preserve">
+    <value>{version} is outside {given}, as {project} gives it</value>
+    <comment>The tip of a project's Update or Downgrade where the version chosen is outside the range the project gives.</comment>
+  </data>
+  <data name="MovesEveryFramework" xml:space="preserve">
+    <value>Moves every framework to {version}: {moves}</value>
+    <comment>The tip of a project's button moving some frameworks up and some down: each framework and the version it moves from.</comment>
+  </data>
+  <data name="FrameworkFrom" xml:space="preserve">
+    <value>{framework} from {version}</value>
+    <comment>One framework of a project's move, in the tip of its button.</comment>
+  </data>
+  <data name="TransitiveTag" xml:space="preserve">
+    <value>transitive</value>
+    <comment>A tag after a package or project: it gets the package only through others.</comment>
+  </data>
+  <data name="DeprecatedTag" xml:space="preserve">
+    <value>deprecated</value>
+    <comment>A tag after a package or project: a version it has is deprecated.</comment>
+  </data>
+  <data name="HeldBackTag" xml:space="preserve">
+    <value>held back</value>
+    <comment>A tag after a package: a range a project gives keeps its newer version out.</comment>
+  </data>
+  <data name="VulnerabilityFixTag" xml:space="preserve">
+    <value>vulnerability fix</value>
+    <comment>A tag after a package in the Updates tab: a reference of its fixes a vulnerable version others bring in.</comment>
+  </data>
+  <data name="BroughtInBy" xml:space="preserve">
+    <value>Brought in by {by}</value>
+    <comment>The tip of a package only others bring in: what brings it.</comment>
+  </data>
+  <data name="VulnerabilityTip" xml:space="preserve">
+    <value>Known security vulnerability: {severity} severity ({address})</value>
+    <comment>The tip of a package's warning: the gravest advisory's severity and address.</comment>
+  </data>
+  <data name="FixReferences" xml:space="preserve">
+    <value>References {version}, in place of the vulnerable {versions} brought in by {by}</value>
+    <comment>The tip of a project's Fix: the version it references, in place of what, brought in by what.</comment>
+  </data>
+  <data name="FixReferencesFor" xml:space="preserve">
+    <value>References {version} for {frameworks}, in place of the vulnerable {versions} brought in by {by}</value>
+    <comment>The tip of a project's Fix: the version it references for some frameworks, in place of what, brought in by what.</comment>
+  </data>
+  <data name="FixReferencesCentral" xml:space="preserve">
+    <value>References its central version, {version} where that is lower, in place of the vulnerable {versions} brought in by {by}</value>
+    <comment>The tip of a project's Fix under central package management: the version referenced, in place of what, brought in by what.</comment>
+  </data>
+  <data name="FixReferencesCentralFor" xml:space="preserve">
+    <value>References its central version, {version} where that is lower, for {frameworks}, in place of the vulnerable {versions} brought in by {by}</value>
+    <comment>The tip of a project's Fix under central package management, for some frameworks: the version referenced, in place of what, brought in by what.</comment>
+  </data>
+  <data name="FixLine" xml:space="preserve">
+    <value>{project}: references {version}, in place of the vulnerable {versions} brought in by {by}</value>
+    <comment>A line of a package's vulnerability fix tag's tip: a project, the version it will reference, in place of what, brought in by what.</comment>
+  </data>
+  <data name="FixLineFor" xml:space="preserve">
+    <value>{project}: references {version} for {frameworks}, in place of the vulnerable {versions} brought in by {by}</value>
+    <comment>A line of a package's vulnerability fix tag's tip: a project, the version it will reference for some frameworks, in place of what, brought in by what.</comment>
+  </data>
+  <data name="DeprecationTip" xml:space="preserve">
+    <value>{version} is deprecated: {why}</value>
+    <comment>The tip of a deprecated tag: the version and why its owner deprecated it.</comment>
+  </data>
+  <data name="UseInsteadTip" xml:space="preserve">
+    <value>Use {instead} instead</value>
+    <comment>A line of a deprecated tag's tip: what its owner names to use in its place.</comment>
+  </data>
+  <data name="SeverityLow" xml:space="preserve">
+    <value>Low</value>
+    <comment>An advisory's severity, as a feed grades it, in the NuGet window.</comment>
+  </data>
+  <data name="SeverityModerate" xml:space="preserve">
+    <value>Moderate</value>
+    <comment>An advisory's severity, as a feed grades it, in the NuGet window.</comment>
+  </data>
+  <data name="SeverityHigh" xml:space="preserve">
+    <value>High</value>
+    <comment>An advisory's severity, as a feed grades it, in the NuGet window.</comment>
+  </data>
+  <data name="SeverityCritical" xml:space="preserve">
+    <value>Critical</value>
+    <comment>An advisory's severity, as a feed grades it, in the NuGet window.</comment>
+  </data>
+  <data name="UsedByProject" xml:space="preserve">
+    <value>used by {project}</value>
+    <comment>What narrows the NuGet window's list, after its count: the packages one project uses.</comment>
+  </data>
+  <data name="VulnerableNarrowed" xml:space="preserve">
+    <value>vulnerable</value>
+    <comment>What narrows the NuGet window's list, after its count: the vulnerable packages alone.</comment>
+  </data>
+  <data name="DeprecatedNarrowed" xml:space="preserve">
+    <value>deprecated</value>
+    <comment>What narrows the NuGet window's list, after its count: the deprecated packages alone.</comment>
+  </data>
+  <data name="TransitiveNarrowed" xml:space="preserve">
+    <value>transitive</value>
+    <comment>What narrows the NuGet window's list, after its count: the transitive packages alone.</comment>
+  </data>
+  <data name="ReferencedNarrowed" xml:space="preserve">
+    <value>referenced</value>
+    <comment>What narrows the NuGet window's Updates list, after its count: the referenced packages alone.</comment>
+  </data>
+  <data name="RowsShown" xml:space="preserve">
+    <value>{shown, number, integer} of {all, number, integer} shown</value>
+    <comment>Part of the NuGet window's status: how many packages the filters leave of all.</comment>
+  </data>
+  <data name="RowsShownBy" xml:space="preserve">
+    <value>{shown, number, integer} of {all, number, integer} shown: {by}</value>
+    <comment>Part of the NuGet window's status: how many packages the filters leave of all, and what narrows them.</comment>
+  </data>
+  <data name="SortBestMatch" xml:space="preserve">
+    <value>Sort by Best Match</value>
+    <comment>An item of the NuGet window's Sort and Filter menu.</comment>
+  </data>
+  <data name="SortNameAscending" xml:space="preserve">
+    <value>Sort by Name, A to Z</value>
+    <comment>An item of the NuGet window's Sort and Filter menus (the packages', the projects').</comment>
+  </data>
+  <data name="SortNameDescending" xml:space="preserve">
+    <value>Sort by Name, Z to A</value>
+    <comment>An item of the NuGet window's Sort and Filter menus (the packages', the projects').</comment>
+  </data>
+  <data name="ReferencedPackages" xml:space="preserve">
+    <value>Referenced Packages</value>
+    <comment>An item of the NuGet window's Sort and Filter menu: the packages projects reference.</comment>
+  </data>
+  <data name="WithTransitivePackages" xml:space="preserve">
+    <value>Referenced and Transitive Packages</value>
+    <comment>An item of the NuGet window's Sort and Filter menu: the packages projects reference and those they bring in.</comment>
+  </data>
+  <data name="TransitivePackagesOnly" xml:space="preserve">
+    <value>Transitive Packages Only</value>
+    <comment>An item of the NuGet window's Sort and Filter menu: the packages only others bring in.</comment>
+  </data>
+  <data name="VulnerableOnly" xml:space="preserve">
+    <value>Vulnerable Only</value>
+    <comment>An item of the NuGet window's Sort and Filter menu: the vulnerable packages alone.</comment>
+  </data>
+  <data name="DeprecatedOnly" xml:space="preserve">
+    <value>Deprecated Only</value>
+    <comment>An item of the NuGet window's Sort and Filter menu: the deprecated packages alone.</comment>
+  </data>
+  <data name="AllProjects" xml:space="preserve">
+    <value>All Projects</value>
+    <comment>An item of the NuGet window's Sort and Filter menus: every project's packages, or every project listed.</comment>
+  </data>
+  <data name="UsedBy" xml:space="preserve">
+    <value>Used By</value>
+    <comment>A submenu of the NuGet window's Sort and Filter menu: the packages one project uses.</comment>
+  </data>
+  <data name="ClearFilters" xml:space="preserve">
+    <value>Clear Filters</value>
+    <comment>An item of the NuGet window's Sort and Filter menu: the order and the filters as they were at first.</comment>
+  </data>
+  <data name="FilterProjects" xml:space="preserve">
+    <value>Filter projects</value>
+    <comment>The accessible name of the search over the chosen package's projects.</comment>
+  </data>
+  <data name="SortFilterProjects" xml:space="preserve">
+    <value>Sort and Filter Projects</value>
+    <comment>The tip and accessible name of the menu sorting and filtering the chosen package's projects.</comment>
+  </data>
+  <data name="ProjectsTitle" xml:space="preserve">
+    <value>Projects</value>
+    <comment>The title over the chosen package's projects.</comment>
+  </data>
+  <data name="SortInstalledFirst" xml:space="preserve">
+    <value>Sort Installed First</value>
+    <comment>An item of the projects' Sort and Filter menu.</comment>
+  </data>
+  <data name="SortNotInstalledFirst" xml:space="preserve">
+    <value>Sort Not Installed First</value>
+    <comment>An item of the projects' Sort and Filter menu.</comment>
+  </data>
+  <data name="SortNewestFirst" xml:space="preserve">
+    <value>Sort by Version, Newest First</value>
+    <comment>An item of the projects' Sort and Filter menu.</comment>
+  </data>
+  <data name="InstalledProjects" xml:space="preserve">
+    <value>Installed</value>
+    <comment>An item of the projects' Sort and Filter menu: the projects that reference the package.</comment>
+  </data>
+  <data name="NotInstalledProjects" xml:space="preserve">
+    <value>Not Installed</value>
+    <comment>An item of the projects' Sort and Filter menu: the projects that don't reference the package.</comment>
+  </data>
+  <data name="WithAnUpdate" xml:space="preserve">
+    <value>With an Update</value>
+    <comment>An item of the projects' Sort and Filter menu: the projects whose reference the chosen version moves up.</comment>
+  </data>
+  <data name="VersionInstalled" xml:space="preserve">
+    <value>installed</value>
+    <comment>A project's version of a package where its reference names none it can read.</comment>
+  </data>
+  <data name="VersionGivenAs" xml:space="preserve">
+    <value>{version}, given as {given}</value>
+    <comment>A line of a project's versions tip: the version and the range the project gives for it.</comment>
+  </data>
+  <data name="FrameworkVersion" xml:space="preserve">
+    <value>{framework}: {version}</value>
+    <comment>A line of a project's versions tip where it has several: the framework and what it has.</comment>
+  </data>
+  <data name="VersionBroughtBy" xml:space="preserve">
+    <value>{version}, brought in by {by}</value>
+    <comment>A line of a project's versions tip: a version others bring in, and what brings it.</comment>
+  </data>
+  <data name="FiltersLeaveNoUpdate" xml:space="preserve">
+    <value>The filters leave no update</value>
+    <comment>Why the NuGet window's Update All is greyed: the filters leave none of the updates.</comment>
+  </data>
+  <data name="NoUpdatesAvailable" xml:space="preserve">
+    <value>No updates available</value>
+    <comment>Why the NuGet window's Update All is greyed: no package has an update.</comment>
+  </data>
+  <data name="CheckingUpdatesWhy" xml:space="preserve">
+    <value>Checking for updates</value>
+    <comment>Why the NuGet window's Update All or Update Selected is greyed: the feeds are still checked.</comment>
+  </data>
+  <data name="CheckingProgress" xml:space="preserve">
+    <value>Checking for updates… {done, number, integer}/{all, number, integer}</value>
+    <comment>The NuGet window's status while it checks for updates: how many packages of all it checked.</comment>
+  </data>
+  <data name="FeedPackageProblem" xml:space="preserve">
+    <value>{package}: {feed}: {why}</value>
+    <comment>A problem of the check for updates: a package, the feed that did not answer for it, and why.</comment>
+  </data>
+  <data name="InstalledVersionUnknown" xml:space="preserve">
+    <value>{package}: installed version unknown</value>
+    <comment>A problem of the check for updates: a package whose version a project has is not known.</comment>
+  </data>
+  <data name="NoVersionsFrom" xml:space="preserve">
+    <value>{package}: no versions available from {feed}</value>
+    <comment>A problem of the check for updates: a package no feed offers a version of.</comment>
+  </data>
+  <data name="PackageProblem" xml:space="preserve">
+    <value>{package}: {why}</value>
+    <comment>A problem of the check for updates: a package and why it was not checked.</comment>
+  </data>
+  <data name="UnknownVersion" xml:space="preserve">
+    <value>unknown</value>
+    <comment>A package's version in the Updates tab where a project's version is not known.</comment>
+  </data>
+  <data name="NoUpdatesFound" xml:space="preserve">
+    <value>No updates found</value>
+    <comment>The NuGet window's status once its check found no update.</comment>
+  </data>
+  <data name="UpdatesFound" xml:space="preserve">
+    <value>{count, plural, one {# update} other {# updates}} available</value>
+    <comment>The NuGet window's status once its check is done: how many updates.</comment>
+  </data>
+  <data name="FixesFound" xml:space="preserve">
+    <value>{count, plural, one {# vulnerable transitive version} other {# vulnerable transitive versions}} to fix</value>
+    <comment>The NuGet window's status once its check is done: how many vulnerable versions others bring in a reference fixes.</comment>
+  </data>
+  <data name="CheckIncomplete" xml:space="preserve">
+    <value>check incomplete: {problems}</value>
+    <comment>Part of the NuGet window's status, after a semicolon: what the check for updates could not check.</comment>
+  </data>
+  <data name="OutsideRanges" xml:space="preserve">
+    <value>{version} is outside {ranges}</value>
+    <comment>Why a package's newest version is held back: the ranges projects give that keep it out.</comment>
+  </data>
+  <data name="GivenIn" xml:space="preserve">
+    <value>{range} in {project}</value>
+    <comment>A range a project gives a package, named in why its newest version is held back.</comment>
+  </data>
+  <data name="UpdateNamed" xml:space="preserve">
+    <value>Update {packages}</value>
+    <comment>The name of Update Selected's change, as Undo and Local History name it: the packages it updates.</comment>
+  </data>
+  <data name="UpdatingNamed" xml:space="preserve">
+    <value>Updating {packages}…</value>
+    <comment>What Update Selected is doing, said while it runs.</comment>
+  </data>
+  <data name="NuGetPackagesCount" xml:space="preserve">
+    <value>{count, plural, one {# NuGet package} other {# NuGet packages}}</value>
+    <comment>The packages Update Selected updates, counted where they are many.</comment>
+  </data>
+  <data name="UpdateSelectedTip" xml:space="preserve">
+    <value>Update {packages} across their projects, as one step of Undo</value>
+    <comment>The tip of the NuGet window's Update Selected: the packages it updates.</comment>
+  </data>
+  <data name="UpdateEverywhereName" xml:space="preserve">
+    <value>Update {package} to {version} in All Projects</value>
+    <comment>The name of Update in All Projects' change, as Undo and Local History name it.</comment>
+  </data>
+  <data name="UpdatingEverywhere" xml:space="preserve">
+    <value>Updating {package} to {version} in every project…</value>
+    <comment>What Update in All Projects is doing, said while it runs.</comment>
+  </data>
+  <data name="MovesPackageIn" xml:space="preserve">
+    <value>Moves {package} to {version} in {projects}, as one step of Undo</value>
+    <comment>The tip of the NuGet window's Update in All Projects: the projects it moves.</comment>
+  </data>
+  <data name="KeptNewer" xml:space="preserve">
+    <value>{count, plural, one {{projects} has it or a newer version} other {{projects} have it or a newer version}}</value>
+    <comment>Part of Update in All Projects' tip, after a semicolon: the projects it leaves as they are.</comment>
+  </data>
+  <data name="ConfigUnread" xml:space="preserve">
+    <value>NuGet could not read the configuration: {why}</value>
+    <comment>The Sources tab's words where NuGet could not read the nuget.config files, and why, as NuGet says it.</comment>
+  </data>
+  <data name="SummaryTitle" xml:space="preserve">
+    <value>Summary</value>
+    <comment>The Sources tab's title over the feeds a restore uses.</comment>
+  </data>
+  <data name="NoFeedsAtAll" xml:space="preserve">
+    <value>No feeds: a restore finds no packages</value>
+    <comment>The Sources tab's summary where the nuget.config files leave no feed.</comment>
+  </data>
+  <data name="SourceMapping" xml:space="preserve">
+    <value>Package source mapping:</value>
+    <comment>The Sources tab's summary: over the package patterns each feed is mapped to.</comment>
+  </data>
+  <data name="MappingLine" xml:space="preserve">
+    <value>    {feed}: {patterns}</value>
+    <comment>A line of the Sources tab's package source mapping: a feed and its package patterns.</comment>
+  </data>
+  <data name="MachineWide" xml:space="preserve">
+    <value>A machine-wide file: NuGet reads it and never writes it</value>
+    <comment>Why a machine-wide nuget.config's feeds are shown but never changed.</comment>
+  </data>
+  <data name="FileDoesNotRead" xml:space="preserve">
+    <value>The file does not read</value>
+    <comment>Why Add Feed is greyed: the nuget.config chosen does not read.</comment>
+  </data>
+  <data name="FileDoesNotReadWhy" xml:space="preserve">
+    <value>The file does not read: {why}</value>
+    <comment>The Sources tab's words where the nuget.config chosen does not read, and why, as NuGet says it.</comment>
+  </data>
+  <data name="AddFeed" xml:space="preserve">
+    <value>Add Feed</value>
+    <comment>The tip of the Sources tab's button adding a feed to the nuget.config chosen.</comment>
+  </data>
+  <data name="FeedsTitle" xml:space="preserve">
+    <value>Feeds</value>
+    <comment>The Sources tab's title over the feeds of the nuget.config chosen.</comment>
+  </data>
+  <data name="NoFeedsInFile" xml:space="preserve">
+    <value>No feeds in this file</value>
+    <comment>The Sources tab's words where the nuget.config chosen names no feed.</comment>
+  </data>
+  <data name="ClearsHere" xml:space="preserve">
+    <value>&lt;clear /&gt; here: the feeds of the files after this one are not used</value>
+    <comment>The Sources tab's words where the nuget.config chosen clears the feeds of those read before it.</comment>
+  </data>
+  <data name="PropertiesTitle" xml:space="preserve">
+    <value>Properties</value>
+    <comment>The Sources tab's title over the nuget.config chosen's settings.</comment>
+  </data>
+  <data name="GlobalPackagesFolder" xml:space="preserve">
+    <value>Global packages folder</value>
+    <comment>A setting of a nuget.config: where restored packages are kept.</comment>
+  </data>
+  <data name="RepositoryPath" xml:space="preserve">
+    <value>Repository path</value>
+    <comment>A setting of a nuget.config: where a packages.config project's packages are kept.</comment>
+  </data>
+  <data name="NotSet" xml:space="preserve">
+    <value>not set</value>
+    <comment>A nuget.config setting's value where the file sets none.</comment>
+  </data>
+  <data name="FeedEnabledBox" xml:space="preserve">
+    <value>Enabled</value>
+    <comment>The tip and accessible name of a feed's check box in the Sources tab: whether a restore uses it.</comment>
+  </data>
+  <data name="CredentialsFor" xml:space="preserve">
+    <value>Credentials for {user} in this file</value>
+    <comment>The tip of a feed's lock: the file holds credentials for this user.</comment>
+  </data>
+  <data name="CredentialsHere" xml:space="preserve">
+    <value>Credentials in this file</value>
+    <comment>The tip of a feed's lock: the file holds credentials for it.</comment>
+  </data>
+  <data name="EditFeed" xml:space="preserve">
+    <value>Edit</value>
+    <comment>The tip of a feed's button changing its name or URL.</comment>
+  </data>
+  <data name="DeleteFeed" xml:space="preserve">
+    <value>Delete Feed</value>
+    <comment>The tip of a feed's button deleting it, and the question's answer that deletes it.</comment>
+  </data>
+  <data name="FeedNotUsed" xml:space="preserve">
+    <value>Not used: a nuget.config before this one clears packageSources, or names a feed of this name itself</value>
+    <comment>The tip of a feed a restore does not use.</comment>
+  </data>
+  <data name="FeedDisabled" xml:space="preserve">
+    <value>disabled</value>
+    <comment>After a feed in the Sources tab's summary: a restore does not use it.</comment>
+  </data>
+  <data name="FeedFrom" xml:space="preserve">
+    <value>{enabled, select, true {Enabled} other {Disabled}}, from {from}</value>
+    <comment>The tip of a feed in the Sources tab's summary: whether a restore uses it, and the file that names it.</comment>
+  </data>
+  <data name="FeedFromWith" xml:space="preserve">
+    <value>{enabled, select, true {Enabled} other {Disabled}}, from {from}, with credentials of {user}</value>
+    <comment>The tip of a feed in the Sources tab's summary: whether a restore uses it, the file that names it, and whose credentials it is given.</comment>
+  </data>
+  <data name="FeedWithheld" xml:space="preserve">
+    <value>{said}. {withheld}</value>
+    <comment>The tip of a feed in the Sources tab's summary, and why credentials found for it are not given it.</comment>
+  </data>
+  <data name="FromEnvironment" xml:space="preserve">
+    <value>the environment</value>
+    <comment>Where a feed in the Sources tab's summary comes from, where no nuget.config names it.</comment>
+  </data>
+  <data name="DeletingFeed" xml:space="preserve">
+    <value>Deleting Feed</value>
+    <comment>The title of the question asked before a feed is deleted.</comment>
+  </data>
+  <data name="DeleteFeedQuestion" xml:space="preserve">
+    <value>Are you sure you want to delete feed {feed}?</value>
+    <comment>The question asked before a feed is deleted.</comment>
+  </data>
+  <data name="ChangeNotWritten" xml:space="preserve">
+    <value>The change could not be written: {why}</value>
+    <comment>The Sources tab's words where a change to a nuget.config could not be written.</comment>
+  </data>
+  <data name="PlaceSolution" xml:space="preserve">
+    <value>solution</value>
+    <comment>Where a nuget.config applies, beside its name in the Sources tab: the solution's.</comment>
+  </data>
+  <data name="PlaceFolder" xml:space="preserve">
+    <value>folder</value>
+    <comment>Where a nuget.config applies, beside its name in the Sources tab: a folder's.</comment>
+  </data>
+  <data name="PlaceUser" xml:space="preserve">
+    <value>user</value>
+    <comment>Where a nuget.config applies, beside its name in the Sources tab: the user's own.</comment>
+  </data>
+  <data name="PlaceMachine" xml:space="preserve">
+    <value>machine</value>
+    <comment>Where a nuget.config applies, beside its name in the Sources tab: every user's of the machine.</comment>
+  </data>
+  <data name="DetailsState" xml:space="preserve">
+    <value>State</value>
+    <comment>A row of a Details tab (a container's, an Aspire resource's): its state, beside its health's tag.</comment>
+  </data>
+  <data name="DetailsHealth" xml:space="preserve">
+    <value>Health</value>
+    <comment>A Details tab's heading over a container's health check or an Aspire resource's health reports.</comment>
+  </data>
+  <data name="DetailsEnvironment" xml:space="preserve">
+    <value>Environment</value>
+    <comment>A Details tab's heading over a container's or an Aspire resource's environment variables.</comment>
+  </data>
+  <data name="DetailsProperties" xml:space="preserve">
+    <value>Properties</value>
+    <comment>A Details tab's heading over the properties of what it shows (an Aspire resource's, a syntax item's).</comment>
+  </data>
+  <data name="SelectSyntaxItem" xml:space="preserve">
+    <value>Select a syntax item to see its details</value>
+    <comment>The Syntax Tree window's details while no syntax item is chosen.</comment>
+  </data>
+  <data name="SyntaxKindRow" xml:space="preserve">
+    <value>Kind</value>
+    <comment>A row of a syntax item's details: its Roslyn SyntaxKind.</comment>
+  </data>
+  <data name="SyntaxDescription" xml:space="preserve">
+    <value>Description</value>
+    <comment>A row of a syntax item's details: what it is, in words.</comment>
+  </data>
+  <data name="SyntaxRoslynType" xml:space="preserve">
+    <value>Roslyn type</value>
+    <comment>A row of a syntax item's details: the Roslyn type that holds it.</comment>
+  </data>
+  <data name="SyntaxSpan" xml:space="preserve">
+    <value>Span</value>
+    <comment>A row of a syntax item's details: where it stands in the text.</comment>
+  </data>
+  <data name="SyntaxFullSpan" xml:space="preserve">
+    <value>Full span</value>
+    <comment>A row of a syntax item's details: where it stands in the text with its leading and trailing trivia.</comment>
+  </data>
+  <data name="SyntaxSource" xml:space="preserve">
+    <value>Source</value>
+    <comment>A row of a syntax item's details: its text.</comment>
+  </data>
+  <data name="SyntaxProblem" xml:space="preserve">
+    <value>Syntax</value>
+    <comment>A row of a syntax item's details: the parser's diagnostic on it, or that it is missing from the source.</comment>
+  </data>
+  <data name="SyntaxMissing" xml:space="preserve">
+    <value>Missing from source</value>
+    <comment>A syntax item's details where the parser made it up: the source lacks it.</comment>
+  </data>
+  <data name="SyntaxCompilationUnit" xml:space="preserve">
+    <value>The root of a C# source file.</value>
+    <comment>What a syntax item of the kind CompilationUnit is.</comment>
+  </data>
+  <data name="SyntaxNamespaceDeclaration" xml:space="preserve">
+    <value>Declares a namespace for the enclosed code.</value>
+    <comment>What a syntax item of the kind NamespaceDeclaration or FileScopedNamespaceDeclaration is.</comment>
+  </data>
+  <data name="SyntaxClassDeclaration" xml:space="preserve">
+    <value>Declares a class type.</value>
+    <comment>What a syntax item of the kind ClassDeclaration is.</comment>
+  </data>
+  <data name="SyntaxMethodDeclaration" xml:space="preserve">
+    <value>Declares a method, its parameters, and any body.</value>
+    <comment>What a syntax item of the kind MethodDeclaration is.</comment>
+  </data>
+  <data name="SyntaxLocalDeclarationStatement" xml:space="preserve">
+    <value>Declares one or more local variables or constants.</value>
+    <comment>What a syntax item of the kind LocalDeclarationStatement is.</comment>
+  </data>
+  <data name="SyntaxBlock" xml:space="preserve">
+    <value>A group of statements enclosed in braces.</value>
+    <comment>What a syntax item of the kind Block is.</comment>
+  </data>
+  <data name="SyntaxIfStatement" xml:space="preserve">
+    <value>Runs a statement when a condition is true, with an optional else branch.</value>
+    <comment>What a syntax item of the kind IfStatement is.</comment>
+  </data>
+  <data name="SyntaxReturnStatement" xml:space="preserve">
+    <value>Exits a function, optionally returning a value.</value>
+    <comment>What a syntax item of the kind ReturnStatement is.</comment>
+  </data>
+  <data name="SyntaxIdentifierName" xml:space="preserve">
+    <value>Refers to a name written as an identifier.</value>
+    <comment>What a syntax item of the kind IdentifierName is.</comment>
+  </data>
+  <data name="SyntaxInvocationExpression" xml:space="preserve">
+    <value>Invokes a callable expression with an argument list.</value>
+    <comment>What a syntax item of the kind InvocationExpression is.</comment>
+  </data>
+  <data name="SyntaxSimpleMemberAccessExpression" xml:space="preserve">
+    <value>Accesses a named member with a dot.</value>
+    <comment>What a syntax item of the kind SimpleMemberAccessExpression is.</comment>
+  </data>
+  <data name="SyntaxObjectCreationExpression" xml:space="preserve">
+    <value>Creates a new instance with the new keyword.</value>
+    <comment>What a syntax item of the kind ObjectCreationExpression or ImplicitObjectCreationExpression is.</comment>
+  </data>
+  <data name="SyntaxParenthesizedExpression" xml:space="preserve">
+    <value>An expression enclosed in parentheses.</value>
+    <comment>What a syntax item of the kind ParenthesizedExpression is.</comment>
+  </data>
+  <data name="SyntaxConditionalExpression" xml:space="preserve">
+    <value>Chooses a value using the conditional ? : operator.</value>
+    <comment>What a syntax item of the kind ConditionalExpression is.</comment>
+  </data>
+  <data name="SyntaxSimpleAssignmentExpression" xml:space="preserve">
+    <value>Assigns the right operand to the left operand.</value>
+    <comment>What a syntax item of the kind SimpleAssignmentExpression is.</comment>
+  </data>
+  <data name="SyntaxAddExpression" xml:space="preserve">
+    <value>A binary + expression.</value>
+    <comment>What a syntax item of the kind AddExpression is.</comment>
+  </data>
+  <data name="SyntaxSubtractExpression" xml:space="preserve">
+    <value>A binary - expression.</value>
+    <comment>What a syntax item of the kind SubtractExpression is.</comment>
+  </data>
+  <data name="SyntaxMultiplyExpression" xml:space="preserve">
+    <value>A binary * expression.</value>
+    <comment>What a syntax item of the kind MultiplyExpression is.</comment>
+  </data>
+  <data name="SyntaxDivideExpression" xml:space="preserve">
+    <value>A binary / expression.</value>
+    <comment>What a syntax item of the kind DivideExpression is.</comment>
+  </data>
+  <data name="SyntaxEqualsExpression" xml:space="preserve">
+    <value>An equality comparison using ==.</value>
+    <comment>What a syntax item of the kind EqualsExpression is.</comment>
+  </data>
+  <data name="SyntaxNotEqualsExpression" xml:space="preserve">
+    <value>An inequality comparison using !=.</value>
+    <comment>What a syntax item of the kind NotEqualsExpression is.</comment>
+  </data>
+  <data name="SyntaxLogicalAndExpression" xml:space="preserve">
+    <value>A conditional AND expression using &amp;&amp;.</value>
+    <comment>What a syntax item of the kind LogicalAndExpression is.</comment>
+  </data>
+  <data name="SyntaxLogicalOrExpression" xml:space="preserve">
+    <value>A conditional OR expression using ||.</value>
+    <comment>What a syntax item of the kind LogicalOrExpression is.</comment>
+  </data>
+  <data name="SyntaxCoalesceExpression" xml:space="preserve">
+    <value>A null-coalescing expression using ??.</value>
+    <comment>What a syntax item of the kind CoalesceExpression is.</comment>
+  </data>
+  <data name="SyntaxLambdaExpression" xml:space="preserve">
+    <value>An anonymous function written with =&gt;.</value>
+    <comment>What a syntax item of the kind SimpleLambdaExpression or ParenthesizedLambdaExpression is.</comment>
+  </data>
+  <data name="NoClonesIn" xml:space="preserve">
+    <value>No code clones in {searched} ({files, plural, one {# file} other {# files}} read in {took})</value>
+    <comment>What Find Code Clones came to where it found none: what it searched (the solution, a project, a file), how many files it read and how long it took.</comment>
+  </data>
+  <data name="ClonesIn" xml:space="preserve">
+    <value>{groups, plural, one {# group} other {# groups}} of code clones in {searched} ({files, plural, one {# file} other {# files}} read in {took})</value>
+    <comment>What Find Code Clones came to: how many groups of clones, what it searched (the solution, a project, a file), how many files it read and how long it took.</comment>
+  </data>
+  <data name="SomeClonesIn" xml:space="preserve">
+    <value>{listed, number} of {groups, plural, one {# group} other {# groups}} of code clones in {searched} ({files, plural, one {# file} other {# files}} read in {took})</value>
+    <comment>What Find Code Clones came to where it found more groups of clones than the Clones window lists: how many it lists, how many it found, what it searched (the solution, a project, a file), how many files it read and how long it took.</comment>
+  </data>
+  <data name="ClonesListedFirst" xml:space="preserve">
+    <value>Listed here are the {listed, plural, one {# group} other {# groups}} with the most code repeated: {findClones} on a project, folder or file in the Explorer finds those within it</value>
+    <comment>Over the Clones window's groups where a search found more than it lists: which it lists, and how to find the rest; {findClones} is the action Find Code Clones, which the Explorer's menu of a project, folder or file runs over that alone.</comment>
+  </data>
+  <data name="ClonesInSolution" xml:space="preserve">
+    <value>the solution</value>
+    <comment>What Find Code Clones searched where it searched the whole solution, as its words and the Clones window say it (Finding code clones in the solution…).</comment>
+  </data>
+  <data name="ClonesInChosen" xml:space="preserve">
+    <value>the {count, number, integer} chosen</value>
+    <comment>What Find Code Clones searched where several of the Explorer's rows were chosen (Finding code clones in the 3 chosen…).</comment>
+  </data>
+  <data name="ClonesOfSelection" xml:space="preserve">
+    <value>the solution for the selection in {file}</value>
+    <comment>What Find Clones of Selection searched: the solution, for the statements chosen in a file.</comment>
+  </data>
+  <data name="AllFeeds" xml:space="preserve">
+    <value>All Feeds</value>
+    <comment>The NuGet window's choice of the feeds searched: every enabled feed at once; and what it searches then (Searching All Feeds…).</comment>
+  </data>
+  <data name="VersionMovesTo" xml:space="preserve">
+    <value>{version} → {latest}</value>
+    <comment>A package's line in the Updates tab: the versions the projects have (or unknown), then the version an update moves them to.</comment>
+  </data>
+</root>

@@ -5,6 +5,7 @@ using Passenger.App.Debugging;
 using Passenger.App.Testing;
 using Passenger.App.Vcs;
 using Passenger.App.Workspace;
+using Passenger.Core;
 using Passenger.Editor;
 
 namespace Passenger.App.Editors;
@@ -18,7 +19,7 @@ public readonly record struct RunMark(int Line);
 public sealed record SceneMark(int Line, IReadOnlyList<SceneLead> Leads);
 
 /// <summary>Where a scene mark leads: its words, the scene's file, and the line (from zero) to go to.</summary>
-public sealed record SceneLead(string Words, string File, int Line);
+public sealed record SceneLead(Words Words, string File, int Line);
 
 /// <summary>A colour a line (from zero) writes or names, shown as a swatch right of the line numbers; a click on it opens
 /// its picker. <see cref="Data"/> is what the language knows it by.</summary>
@@ -94,46 +95,42 @@ public sealed class MarkColumn : IGutterColumn
 
     public double Width(GutterFont font) => StripWidth;
 
+    /// <summary>Each mark of a kind on a line the frame draws, given to <paramref name="take"/> into what the frame draws
+    /// from; the marks are read in line order, so a frame reads only those on screen and makes nothing.</summary>
+    private static void Shown<T, TInto>(IReadOnlyList<T> marks, Func<T, int> line, GutterFrame frame, TInto into, Action<TInto, T> take)
+    {
+        LineOrdered<T> ordered = LineOrdered<T>.Of(marks, line);
+        for (int i = ordered.From(frame.First); i < ordered.Count && ordered.LineOf(i) <= frame.Last; i++)
+        {
+            take(into, ordered[i]);
+        }
+    }
+
     public void Draw(GutterFrame frame)
     {
         debug.Marks = LineMarks;
         debug.Find(frame.First, frame.Last);
         tests.Clear();
-        LineOrdered<TestMark> testMarks = LineOrdered<TestMark>.Of(TestMarks, static m => m.Line);
-        for (int i = testMarks.From(frame.First); i < testMarks.Count && testMarks.LineOf(i) <= frame.Last; i++)
-        {
-            tests[testMarks[i].Line] = testMarks[i].Kind;
-        }
         runs.Clear();
-        LineOrdered<RunMark> runMarks = LineOrdered<RunMark>.Of(RunMarks, static m => m.Line);
-        for (int i = runMarks.From(frame.First); i < runMarks.Count && runMarks.LineOf(i) <= frame.Last; i++)
-        {
-            runs.Add(runMarks[i].Line);
-        }
         colours.Clear();
-        LineOrdered<ColourMark> colourMarks = LineOrdered<ColourMark>.Of(ColourMarks, static m => m.Line);
-        for (int i = colourMarks.From(frame.First); i < colourMarks.Count && colourMarks.LineOf(i) <= frame.Last; i++)
-        {
-            colours.TryAdd(colourMarks[i].Line, colourMarks[i].Colour);
-        }
         scenes.Clear();
-        LineOrdered<SceneMark> sceneMarks = LineOrdered<SceneMark>.Of(SceneMarks, static m => m.Line);
-        for (int i = sceneMarks.From(frame.First); i < sceneMarks.Count && sceneMarks.LineOf(i) <= frame.Last; i++)
-        {
-            scenes.Add(sceneMarks[i].Line);
-        }
         steps.Clear();
-        LineOrdered<StepMark> stepMarks = LineOrdered<StepMark>.Of(StepMarks, static m => m.Line);
-        for (int i = stepMarks.From(frame.First); i < stepMarks.Count && stepMarks.LineOf(i) <= frame.Last; i++)
-        {
-            steps.TryAdd(stepMarks[i].Line, stepMarks[i].Outcome);
-        }
+        Shown(TestMarks, static m => m.Line, frame, tests, static (into, m) => into[m.Line] = m.Kind);
+        Shown(RunMarks, static m => m.Line, frame, runs, static (into, m) => into.Add(m.Line));
+        Shown(ColourMarks, static m => m.Line, frame, colours, static (into, m) => into.TryAdd(m.Line, m.Colour));
+        Shown(SceneMarks, static m => m.Line, frame, scenes, static (into, m) => into.Add(m.Line));
+        Shown(StepMarks, static m => m.Line, frame, steps, static (into, m) => into.TryAdd(m.Line, m.Outcome));
         double left = frame.Left;
         foreach (GutterLine shown in frame.Lines)
         {
             int line = shown.Line;
             double top = shown.Top;
-            if (debug.IsExecuting(line))
+            if (debug.IsPast(line))
+            {
+                // The past stop's values are those shown, so its outline stands over the live stop's arrow on one line.
+                DebugMarks.DrawExecutionArrow(frame, left, top, past: true);
+            }
+            else if (debug.IsExecuting(line))
             {
                 DebugMarks.DrawExecutionArrow(frame, left, top);
             }
@@ -166,12 +163,15 @@ public sealed class MarkColumn : IGutterColumn
             {
                 Testing.StepMarks.Draw(frame, step, left, top);
             }
-            if (debug.TryBreakpoint(line, out LineMark mark))
+            bool preview = !debug.TryBreakpoint(line, out LineMark mark);
+            if (preview && (!shown.NumberHovered || file.Document is null))
             {
-                // Over the number, which gives way.
-                frame.Cover(line);
-                DebugMarks.DrawBreakpoint(frame, mark, left - frame.CharWidth, top + frame.LineHeight / 2);
+                continue;
             }
+            frame.Cover(line);
+            using DrawingContext.PushedState opacity = preview ? frame.Context.PushOpacity(0.5) : default;
+            DebugMarks.DrawBreakpoint(frame, preview ? new LineMark(line, LineMarkKind.Breakpoint) : mark,
+                left - frame.CharWidth, top + frame.LineHeight / 2);
         }
     }
 

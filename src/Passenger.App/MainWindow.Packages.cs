@@ -16,7 +16,7 @@ public partial class MainWindow
 
     private void AddPackages()
     {
-        Dock.Add(new Docking.ToolWindow(ToolWindowIds.NuGet, "NuGet", IconKeys.Package, () =>
+        Dock.Add(new Docking.ToolWindow(ToolWindowIds.NuGet, ToolWindowTitles.NuGet, IconKeys.Package, () =>
         {
             ToolWindows.NuGetView view = nuget = new ToolWindows.NuGetView(session.Packages);
             view.LinkClicked += (_, link) => Browse(link);
@@ -31,10 +31,20 @@ public partial class MainWindow
             Tools = () => nuget?.Tabs,
             Menus = [new MenuPlace("Tools", 0, 0)],
         });
-        actions!.Add(new IdeAction(AppActions.NuGetRefresh, "Refresh NuGet", "NuGet", _ => IdeErrors.Observe(NuGet.RefreshAskedAsync())) { WhyNot = NeedsFolder });
-        actions.Add(new IdeAction(AppActions.NuGetUpdateAll, "Update All NuGet Packages", "NuGet", _ => IdeErrors.Observe(NuGet.UpdateAllAsync()))
+        actions!.Add(new IdeAction(AppActions.NuGetRefresh, ActionTitles.NuGetRefresh, ActionGroups.NuGet, _ => IdeErrors.Observe(NuGet.RefreshAskedAsync())) { WhyNot = NeedsFolder });
+        actions.Add(new IdeAction(AppActions.NuGetUpdateAll, ActionTitles.NuGetUpdateAll, ActionGroups.NuGet, _ => IdeErrors.Observe(NuGet.UpdateAllAsync()))
         {
             WhyNot = c => NeedsFolder(c) ?? NuGet.UpdateAllWhyNot,
+        });
+        // The NuGet window's chosen package, so asked of its view only once built: no package is chosen before.
+        actions.Add(new IdeAction(AppActions.NuGetUpdateEverywhere, ActionTitles.NuGetUpdateEverywhere, ActionGroups.NuGet, _ => IdeErrors.Observe(NuGet.UpdateEverywhereAsync()))
+        {
+            WhyNot = c => NeedsFolder(c) ?? (nuget is { } shown ? shown.UpdateEverywhereWhyNot : Refusals.NoPackageChosen),
+            Words = ["Update Package Everywhere", "Update in Every Project"],
+        });
+        actions.Add(new IdeAction(AppActions.NuGetUpdateSelected, ActionTitles.NuGetUpdateSelected, ActionGroups.NuGet, _ => IdeErrors.Observe(NuGet.UpdateSelectedAsync()))
+        {
+            WhyNot = c => NeedsFolder(c) ?? (nuget is { } shown ? shown.UpdateSelectedWhyNot : Refusals.UpdatesNotShown),
         });
     }
 
@@ -73,13 +83,7 @@ public partial class MainWindow
                 ReloadSolution();
             }
         };
-        next.Packages.ConfigsWritten += (_, configs) =>
-        {
-            if (session == next)
-            {
-                FollowWritten(configs);
-            }
-        };
+        next.Packages.ConfigsWritten += (_, configs) => WhileBound(next, () => FollowWritten(configs));
         nuget?.Bind(next.Packages);
     }
 
@@ -89,18 +93,24 @@ public partial class MainWindow
     {
         if (outcome.Done)
         {
-            Say($"{outcome.Name}: done");
+            Say(PackagesWords.ChangeDone(outcome.Name));
         }
         else if (outcome.Refused is { } why)
         {
-            Say($"{outcome.Name}: {why}");
+            Say(PackagesWords.ChangeRefused(outcome.Name, why));
         }
         else
         {
-            Say($"{outcome.Name} failed{(outcome.Left is { } left ? $", {left}" : string.Empty)}; the NuGet window's log says why",
+            Say(outcome.Left is { } left ? PackagesWords.ChangeFailedLeftLog(outcome.Name, left) : PackagesWords.ChangeFailedLog(outcome.Name),
                 StatusPlace.Window(Dock, ToolWindowIds.NuGet));
         }
     }
+
+    /// <summary>A transitive fix's title: the package referenced at its fixed version, in the frameworks named where it goes
+    /// in only some of the project's.</summary>
+    private static Words FixTitle(string package, IReadOnlyList<string> frameworks) => frameworks.Count == 0
+        ? PackagesWords.ReferenceFixedVersion(Words.Verbatim(package))
+        : PackagesWords.ReferenceFixedVersionFor(Words.Verbatim(package), Words.Verbatim(string.Join(", ", frameworks)));
 
     /// <summary>On a project file's mark of a vulnerable version it gets only through others, the fix Show Context Actions and
     /// an agent's code_actions find: a reference of the project's own at the least version that fixes it, in the frameworks
@@ -112,11 +122,10 @@ public partial class MainWindow
             return [];
         }
         ProjectSession at = session;
-        return [.. document.ExposedAt(offset).Select(e => new CSharp.EditorFix($"Reference {e.Id}'s fixed version"
-            + TransitiveFix.Within(TransitiveFix.FrameworksOf(e.Uses, [.. FolderPackages.References(project).Where(r => r.Id.Equals(e.Id, StringComparison.OrdinalIgnoreCase))
-                .Select(r => r.Version)], project.TargetFrameworks)),
-            $"{Plural.Listed([.. e.Uses.Select(u => u.Version).Distinct(StringComparer.OrdinalIgnoreCase)])} brought in by "
-            + $"{Plural.Listed([.. e.Uses.SelectMany(u => u.BroughtBy).Distinct(StringComparer.OrdinalIgnoreCase)])} has a known vulnerability",
+        return [.. document.ExposedAt(offset).Select(e => new CSharp.EditorFix(FixTitle(e.Id, TransitiveFix.FrameworksOf(e.Uses,
+                [.. FolderPackages.References(project).Where(r => r.Id.Equals(e.Id, StringComparison.OrdinalIgnoreCase)).Select(r => r.Version)], project.TargetFrameworks)),
+            PackagesWords.BroughtInVulnerable(Plural.Listed(Words.Names(e.Uses.Select(u => u.Version).Distinct(StringComparer.OrdinalIgnoreCase))),
+                Plural.Listed(Words.Names(e.Uses.SelectMany(u => u.BroughtBy).Distinct(StringComparer.OrdinalIgnoreCase)))),
             new Text.TextRange(offset, 0), string.Empty)
         {
             Elsewhere = async (_, _) =>
@@ -132,18 +141,51 @@ public partial class MainWindow
                 }
                 catch (Exception failed) when (FeedSet.IsFeedFailure(failed))
                 {
-                    return CSharp.RefactorOutcome.Refused($"The versions of {e.Id} that may fix it could not be read: {failed.Message}");
+                    return CSharp.RefactorOutcome.Refused(PackagesWords.FixVersionsUnread(Words.Verbatim(e.Id), RefusedException.Of(failed)));
                 }
                 if (fix is null)
                 {
-                    return CSharp.RefactorOutcome.Refused($"No version of {e.Id} without a known vulnerability is offered");
+                    return CSharp.RefactorOutcome.Refused(PackagesWords.NoFixedVersion(Words.Verbatim(e.Id)));
                 }
                 PackageOutcome outcome = await at.Packages.InstallAsync(project, fix.Id, fix.Version, frameworks: fix.Frameworks);
                 return outcome.Done
-                    ? new CSharp.RefactorOutcome($"{outcome.Name}: done", null, [.. outcome.Changed.Select(f => new CSharp.RefactoredFile(f, CSharp.RefactoredChange.Changed, []))], [])
-                    : CSharp.RefactorOutcome.Refused(outcome.Failure($"{outcome.Name} failed") ?? $"{outcome.Name} failed");
+                    ? new CSharp.RefactorOutcome(PackagesWords.ChangeDone(outcome.Name), null, [.. outcome.Changed.Select(f => new CSharp.RefactoredFile(f, CSharp.RefactoredChange.Changed, []))], [])
+                    : CSharp.RefactorOutcome.Refused(outcome.Failure(PackagesWords.ChangeFailed(outcome.Name)) ?? PackagesWords.ChangeFailed(outcome.Name));
             },
         })];
+    }
+
+    /// <summary>A project's restore read off the window's thread for the Explorer, whose packages then open to the packages
+    /// each brings (<see cref="Explorer.ExplorerTree.ShowRestored"/>), never inside the load of the rows that asked for it;
+    /// never a restore of its own.</summary>
+    private async Task ShowRestoredAsync(string project)
+    {
+        ProjectSession at = session;
+        if (at.Projects.FirstOrDefault(p => PathNames.Same(p.Path, project)) is not { } model)
+        {
+            return;
+        }
+        // Held until the rows show it, landing on a turn of its own: a read done before its await would land inside the load that asked.
+        using IDisposable showing = BackgroundWork.Scope();
+        RestoredVersions read = await BackgroundWork.Run(() => at.Packages.RestoredSince(model))
+            .ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
+        if (session == at)
+        {
+            Explorer.Tree.ShowRestored(project, read);
+        }
+    }
+
+    /// <summary>A restore written, by whatever ran it, or changes lost: each restore the Explorer shows read again, which a
+    /// file not written since costs only a look at its time and length.</summary>
+    private void RestoresWritten(FolderChanges changes)
+    {
+        if (changes.Restored.Count > 0 || changes.Lost)
+        {
+            foreach (string project in Explorer.Tree.RestoresShown.ToList())
+            {
+                IdeErrors.Observe(ShowRestoredAsync(project));
+            }
+        }
     }
 
     /// <summary>A nuget.config written, made or deleted on disk: the folder's sources read again, once they have been, and

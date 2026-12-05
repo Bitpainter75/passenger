@@ -346,7 +346,8 @@ public sealed partial class GodotShaderLanguage
     /// <summary>A real as Godot's rtos writes it: up to 14 significant digits, no exponent for ordinary sizes.</summary>
     private static string Rtos(double value) => value.ToString("0.##############", CultureInfo.InvariantCulture);
 
-    private static bool IsAsciiIdentifierChar(char c) => char.IsAsciiLetterOrDigit(c) || c == '_';
+    /// <summary>Whether a character is one of a name's, as Godot's shading language reads one: an ASCII letter, digit or '_'.</summary>
+    internal static bool IsAsciiIdentifierChar(char c) => char.IsAsciiLetterOrDigit(c) || c == '_';
 
     private Token GetToken()
     {
@@ -641,7 +642,7 @@ public sealed partial class GodotShaderLanguage
             return MakeToken(Tk.Identifier, word.Replace("dus_", "_", StringComparison.Ordinal));
         }
         char c = GetChar(0);
-        return c > 32 ? MakeToken(Tk.Error, $"Tokenizer: Unknown character #{(int)c}: '{c}'") : MakeToken(Tk.Error, $"Tokenizer: Unknown character #{(int)c}");
+        return c > 32 ? MakeToken(Tk.Error, string.Create(CultureInfo.InvariantCulture, $"Tokenizer: Unknown character #{(int)c}: '{c}'")) : MakeToken(Tk.Error, string.Create(CultureInfo.InvariantCulture, $"Tokenizer: Unknown character #{(int)c}"));
     }
 
     private Token Number()

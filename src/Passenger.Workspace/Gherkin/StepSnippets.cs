@@ -36,10 +36,10 @@ public static partial class StepSnippets
                 continue;
             }
             expression.Append(cucumber ? part.Cucumber : part.Regex);
-            string name = part.Name ?? $"p{parameters.Count}";
+            string name = part.Name ?? string.Create(CultureInfo.InvariantCulture, $"p{parameters.Count}");
             while (!names.Add(name))
             {
-                name += parameters.Count;
+                name += parameters.Count.ToString(CultureInfo.InvariantCulture);
             }
             parameters.Add((part.Type, name));
         }
@@ -55,7 +55,7 @@ public static partial class StepSnippets
         method = Unique(async ? method + "Async" : method, taken);
         string attribute = cucumber ? CSharpLiterals.Quoted(expression.ToString()) : CSharpLiterals.Written(expression.ToString(), "@");
         string returns = async ? "async Task" : "void";
-        string code = $"[{step.Kind}({attribute})]\npublic {returns} {method}({string.Join(", ", parameters.Select(p => $"{p.Type} {Declared(p.Name)}"))})\n{{\n    throw new PendingStepException();\n}}\n";
+        string code = $"[{step.Kind}({attribute})]\npublic {returns} {method}({string.Join(", ", parameters.Select(p => $"{p.Type} {CSharpNames.Written(p.Name)}"))})\n{{\n    throw new PendingStepException();\n}}\n";
         return new StepSnippet(code, method, step.Kind);
     }
 
@@ -108,11 +108,11 @@ public static partial class StepSnippets
             return name;
         }
         int number = 2;
-        while (used.Contains(name + number))
+        while (used.Contains(name + number.ToString(CultureInfo.InvariantCulture)))
         {
             number++;
         }
-        return name + number;
+        return name + number.ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>A literal part of a Cucumber Expression: what Cucumber reads as syntax escaped.</summary>
@@ -201,20 +201,6 @@ public static partial class StepSnippets
         string joined = words[0].ToLowerInvariant() + string.Concat(words.Skip(1).Select(w => char.ToUpperInvariant(w[0]) + w[1..]));
         return CSharpNames.Starts(joined[0]) ? joined : "p" + joined;
     }
-
-    /// <summary>A parameter's name as its declaration writes it: one of C#'s reserved words verbatim (<c>@class</c>).</summary>
-    private static string Declared(string name) => Keywords.Contains(name) ? "@" + name : name;
-
-    /// <summary>C#'s reserved words, which a parameter named after one is written verbatim to take.</summary>
-    private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal)
-    {
-        "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const", "continue", "decimal", "default",
-        "delegate", "do", "double", "else", "enum", "event", "explicit", "extern", "false", "finally", "fixed", "float", "for", "foreach", "goto",
-        "if", "implicit", "in", "int", "interface", "internal", "is", "lock", "long", "namespace", "new", "null", "object", "operator", "out",
-        "override", "params", "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc",
-        "static", "string", "struct", "switch", "this", "throw", "true", "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort",
-        "using", "virtual", "void", "volatile", "while",
-    };
 
     /// <summary>A literal part, or an argument: its Cucumber Expression, its regular expression, its C# type and the name a
     /// parameter takes from it (null for p0, p1…).</summary>

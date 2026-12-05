@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Passenger.App.State;
@@ -227,7 +229,7 @@ public sealed class ProjectBuilds
         DateTime looked = DateTime.UtcNow;
         // Read off the window's thread: a large solution's builds are megabytes.
         Dictionary<string, ProjectToOpen> standing = await BackgroundWork.Run(() => all
-            .Where(p => held.TryGetValue(p, out KeptBuild? build) && build.Inputs.All(Stamps.Holds))
+            .Where(p => held.TryGetValue(p, out KeptBuild? build) && build.Stands())
             .ToDictionary(p => p, p => new ProjectToOpen(p, held[p].Read(), Said(held[p].Diagnostics)), StringComparer.Ordinal));
         if (mine != generation)
         {
@@ -302,7 +304,7 @@ public sealed class ProjectBuilds
         }
         await TakeCacheAsync();
         await LetGoneAsync(path, known.GetValueOrDefault(path)?.Inputs);
-        if (!waiting.ContainsKey(path) && known.TryGetValue(path, out KeptBuild? held) && await LookAsync(path, held.Inputs, () => held.Inputs.All(Stamps.Holds)))
+        if (!waiting.ContainsKey(path) && known.TryGetValue(path, out KeptBuild? held) && await LookAsync(path, held.Inputs, held.Stands))
         {
             return new FedProject(new ProjectInfoResult(held.Read(), null, Said(held.Diagnostics)), [], AsRead(held.Inputs));
         }
@@ -360,13 +362,13 @@ public sealed class ProjectBuilds
         }
     }
 
-    /// <summary>The files among a build's inputs that are no longer as it found them, each as made, changed or gone (a
-    /// folder's names changing names no file).</summary>
     /// <summary>The files builds read, as they read them, as the server is given them with the builds.</summary>
     internal static List<InputRead> AsRead(IReadOnlyList<Stamp> inputs) =>
         [.. inputs.Where(input => !input.Folder && !input.Head && !input.Presence)
             .Select(input => new InputRead(input.Path, input.Length < 0 ? null : new FileStamp(input.Length, new DateTime(input.Ticks, DateTimeKind.Utc))))];
 
+    /// <summary>The files among a build's inputs that are no longer as it found them, each as made, changed or gone (a
+    /// folder's names changing names no file).</summary>
     internal static List<FileEvent> Changed(IReadOnlyList<Stamp> inputs)
     {
         List<FileEvent> changed = [];
@@ -457,7 +459,7 @@ public sealed class ProjectBuilds
             if (Path.GetDirectoryName(project) is { } place && !Directory.Exists(place)
                 && (changes.Lost || changes.Paths.Any(p => PathNames.Within(p, place) || PathNames.IsUnder(place, p))))
             {
-                host.End($"the folder of {project} was deleted under its design-time build");
+                host.End(WorkspaceWords.FolderDeletedUnderBuild(project));
                 return;
             }
         }
@@ -488,8 +490,16 @@ public sealed class ProjectBuilds
     public static Dictionary<string, string> Properties(IReadOnlyDictionary<string, string> solution) => new(solution, StringComparer.OrdinalIgnoreCase)
     {
         // What Roslyn's server gives its own build host, so Razor's generated C# is in the builds as it would be there.
-        [MSBuildNames.RazorDesignTimeTargets] = Path.Combine(RoslynServerFolder.Carried, "Targets", "Microsoft.NET.Sdk.Razor.DesignTime.targets"),
+        [MSBuildNames.RazorDesignTimeTargets] = Path.Combine(Carried, "Targets", "Microsoft.NET.Sdk.Razor.DesignTime.targets"),
     };
+
+    /// <summary>A test's stand-in for the folder this Passenger carries Roslyn's server in, as another copy of Passenger
+    /// lies elsewhere.</summary>
+    public static string? CarriedStandIn { get; set; }
+
+    /// <summary>The folder this Passenger carries the files its builds read in (<see cref="CarriedRead"/>): Roslyn's
+    /// server's (<see cref="RoslynServerFolder.Carried"/>), or a test's stand-in.</summary>
+    internal static string Carried => CarriedStandIn ?? RoslynServerFolder.Carried;
 
     /// <summary>The solution the projects are built under now, by the path its global properties give.</summary>
     private string? Under() => solution().GetValueOrDefault(MSBuildNames.SolutionPath);
@@ -514,7 +524,7 @@ public sealed class ProjectBuilds
             {
                 // Every window shares the host, which another folder's build may have ended: a host started anew builds the rest once.
                 List<string> left = Left();
-                IdeErrors.Write($"Project host (process {host.ProcessId}) building the projects of {following} at design time: {ended.Reason}. The {Numbers.Said(left.Count)} not yet built are asked of a host started anew");
+                IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"Project host (process {host.ProcessId}) building the projects of {following} at design time: {ended.Reason}. The {Numbers.Said(left.Count)} not yet built are asked of a host started anew"));
                 // A project whose folder has gone holds no host: it finds no project file there, and fails at once.
                 (host, List<string> standing) = await BackgroundWork.Run(async () =>
                     (await ProjectHosts.ForAsync(following), left.Where(p => Directory.Exists(Path.GetDirectoryName(p))).ToList()));
@@ -522,7 +532,7 @@ public sealed class ProjectBuilds
             }
             if (mine == generation)
             {
-                IdeErrors.Write($"Project host (process {host.ProcessId}) built {Numbers.Said(done.Built)} projects of {following} at design time in {Durations.Said(TimeSpan.FromSeconds(done.Seconds))}, {Durations.Said(Stopwatch.GetElapsedTime(began))} after they were asked for");
+                IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"Project host (process {host.ProcessId}) built {Numbers.Said(done.Built)} projects of {following} at design time in {Durations.Said(TimeSpan.FromSeconds(done.Seconds))}, {Durations.Said(Stopwatch.GetElapsedTime(began))} after they were asked for"));
                 Keep();
             }
         }
@@ -650,20 +660,8 @@ public sealed record ProjectBuildCache : IStateDocument<ProjectBuildCache>
 
     /// <summary>The builds that failed off Windows for want of EnableWindowsTargeting (NETSDK1100), kept before the host
     /// gave it, are built again.</summary>
-    private static void ForgetWindowsTargeting(JsonObject document)
-    {
-        if (document["projects"] is not JsonObject projects)
-        {
-            return;
-        }
-        foreach (string path in projects.Where(p => p.Value?["diagnostics"] is JsonArray said
-            && said.Any(d => d?["message"] is JsonValue message && message.GetValueKind() == System.Text.Json.JsonValueKind.String
-                && message.GetValue<string>().Contains(MSBuildNames.EnableWindowsTargeting, StringComparison.Ordinal)))
-            .Select(p => p.Key).ToList())
-        {
-            projects.Remove(path);
-        }
-    }
+    private static void ForgetWindowsTargeting(JsonObject document) => ProjectModelCache.Forget(document, kept => kept["diagnostics"] is JsonArray said
+        && said.Any(d => ProjectModelCache.Text(d?["message"])?.Contains(MSBuildNames.EnableWindowsTargeting, StringComparison.Ordinal) == true));
 
     public ProjectBuildCache Clamped() => this with
     {
@@ -672,12 +670,14 @@ public sealed record ProjectBuildCache : IStateDocument<ProjectBuildCache>
 }
 
 /// <summary>One project's builds, compressed (Brotli, as Base64: a large solution's command lines repeat themselves many
-/// times over), and what they read.</summary>
+/// times over), and what they read: the files this Passenger carries apart (<see cref="CarriedRead"/>).</summary>
 public sealed record KeptBuild
 {
     public string Builds { get; init; } = string.Empty;
 
     public List<Stamp> Inputs { get; init; } = [];
+
+    public List<CarriedRead> Carried { get; init; } = [];
 
     /// <summary>The errors and warnings the builds logged, which the server is given again with them.</summary>
     public List<BuildDiagnostic> Diagnostics { get; init; } = [];
@@ -689,13 +689,64 @@ public sealed record KeptBuild
         {
             brotli.Write(built.Infos.Utf8.Span);
         }
-        return new KeptBuild { Builds = Convert.ToBase64String(packed.ToArray()), Inputs = [.. built.Inputs], Diagnostics = [.. built.Diagnostics ?? []] };
+        List<Stamp> inputs = [];
+        List<CarriedRead> carried = [];
+        foreach (Stamp input in built.Inputs)
+        {
+            if (CarriedRead.Of(input) is { } own)
+            {
+                carried.Add(own);
+            }
+            else
+            {
+                inputs.Add(input);
+            }
+        }
+        return new KeptBuild { Builds = Convert.ToBase64String(packed.ToArray()), Inputs = inputs, Carried = carried, Diagnostics = [.. built.Diagnostics ?? []] };
     }
+
+    /// <summary>Whether everything the builds read is as they found it; asked off the window's thread, as a large
+    /// solution's inputs are files by the hundred.</summary>
+    public bool Stands() => Inputs.All(Stamps.Holds) && Carried.All(c => c.Holds());
 
     public string Read()
     {
         using BrotliStream brotli = new(new MemoryStream(Convert.FromBase64String(Builds)), CompressionMode.Decompress);
         using StreamReader reader = new(brotli, Encoding.UTF8);
         return reader.ReadToEnd();
+    }
+}
+
+/// <summary>A file this Passenger carries that a project's builds read (the Razor design-time targets), kept by where it
+/// lies below the folder carrying it (<see cref="ProjectBuilds.Carried"/>) and its content's hash (SHA-256, null where it
+/// was not there), never by where this copy of Passenger lies: a build kept by a Passenger in another folder (an installed
+/// one, a build of the source) stands where the file is the same.</summary>
+public sealed record CarriedRead(string Path, string? Hash)
+{
+    /// <summary>A file input of the builds that this Passenger carries, kept by what it is; null for any other.</summary>
+    public static CarriedRead? Of(Stamp input) =>
+        input is { Folder: false, Head: false, Presence: false } && PathNames.Relative(input.Path, ProjectBuilds.Carried) is { } below
+            ? new CarriedRead(below, input.Length < 0 ? null : HashOf(input.Path) ?? string.Empty)
+            : null;
+
+    /// <summary>Whether the file this Passenger carries there is what the builds read.</summary>
+    public bool Holds() => HashOf(System.IO.Path.Combine(ProjectBuilds.Carried, Path)) == Hash;
+
+    /// <summary>A file's content hash; null where it is not there, empty where it cannot be read, which no hash is.</summary>
+    private static string? HashOf(string path)
+    {
+        try
+        {
+            using FileStream read = File.OpenRead(path);
+            return Convert.ToHexStringLower(SHA256.HashData(read));
+        }
+        catch (Exception gone) when (gone is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+        catch (Exception unread) when (unread is IOException or UnauthorizedAccessException)
+        {
+            return string.Empty;
+        }
     }
 }

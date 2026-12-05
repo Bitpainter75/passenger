@@ -29,6 +29,9 @@ public sealed class DebugSession : IAsyncDisposable
 
     /// <summary>The adapter's latest events and standard error, which a wait that fails quotes.</summary>
     private readonly Queue<string> heard = new();
+
+    /// <summary>The debugger's long work it told of, each begun as its title and ended as "ended", in order.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> progress = new();
     private readonly string engineLog;
     private readonly bool ownLog;
 
@@ -81,11 +84,19 @@ public sealed class DebugSession : IAsyncDisposable
             {
                 initialized.TrySetResult();
             }
+            else if (name == DapEvents.ProgressStart && body.ValueKind == JsonValueKind.Object && body.Deserialize<ProgressStartEvent>(DapConnection.Options) is { } begun)
+            {
+                progress.Enqueue(begun.Title);
+            }
+            else if (name == DapEvents.ProgressEnd)
+            {
+                progress.Enqueue(ProgressEnded);
+            }
             else if (name == DapEvents.Process && body.ValueKind == JsonValueKind.Object && body.TryGetProperty("systemProcessId", out JsonElement id) && id.TryGetInt32(out int process))
             {
                 launched.TrySetResult(process);
             }
-            else if (name is DapEvents.Stopped or DapEvents.Breakpoint or DapEvents.Output or DapEvents.Exited or DapEvents.Terminated)
+            else if (name is DapEvents.Stopped or DapEvents.Breakpoint or DapEvents.Output or DapEvents.Exited or DapEvents.Terminated or DapEvents.Snapshot)
             {
                 events.Writer.TryWrite((name, body.Clone()));
             }
@@ -94,6 +105,12 @@ public sealed class DebugSession : IAsyncDisposable
     }
 
     public DapConnection Connection { get; }
+
+    /// <summary>What <see cref="Progress"/> holds for the end of the debugger's long work.</summary>
+    public const string ProgressEnded = "ended";
+
+    /// <summary>The debugger's long work it told of so far, each begun as its title, each end as <see cref="ProgressEnded"/>.</summary>
+    public IReadOnlyList<string> Progress => [.. progress];
 
     /// <summary>The process the adapter started, as its process event names it.</summary>
     public Task<int> LaunchedProcess => launched.Task;
@@ -349,14 +366,15 @@ public sealed class DebugSession : IAsyncDisposable
         return this;
     }
 
-    public async Task<DebugSession> AttachAsync(int processId, bool justMyCode = true)
+    /// <summary>Attaches to a process, the user's code that named in <paramref name="own"/> (alone where <paramref name="ownAlone"/>).</summary>
+    public async Task<DebugSession> AttachAsync(int processId, bool justMyCode = true, IReadOnlyList<string>? own = null, bool ownAlone = false)
     {
-        await RequestAsync(DapCommands.Attach, new AttachArguments { ProcessId = processId, JustMyCode = justMyCode });
+        await RequestAsync(DapCommands.Attach, new AttachArguments { ProcessId = processId, JustMyCode = justMyCode, Own = own, OwnAlone = ownAlone ? true : null });
         return this;
     }
 
     public async Task<DebugSession> LaunchAsync(string program, bool stopAtEntry, bool justMyCode, IReadOnlyList<string>? arguments = null, string console = "internalConsole",
-        IReadOnlyDictionary<string, string>? environment = null, IReadOnlyList<DapTypePresentation>? presentations = null)
+        IReadOnlyDictionary<string, string>? environment = null, IReadOnlyList<DapTypePresentation>? presentations = null, IReadOnlyList<string>? symbolServers = null)
     {
         await RequestAsync(DapCommands.Launch, new LaunchArguments
         {
@@ -368,6 +386,7 @@ public sealed class DebugSession : IAsyncDisposable
             JustMyCode = justMyCode,
             StopAtEntry = stopAtEntry,
             Presentations = presentations,
+            SymbolServers = symbolServers,
         });
         return this;
     }
@@ -425,7 +444,7 @@ public sealed class DebugSession : IAsyncDisposable
         {
             return this;
         }
-        string? why = await HeldStart.LetGoAsync(processId);
+        string? why = (await HeldStart.LetGoAsync(processId))?.English;
         return why is null ? this : throw new TimeoutException($"The program started suspended (process {processId}) could not be let go: {why}. {Heard()}");
     }
 
@@ -483,8 +502,10 @@ public sealed class DebugSession : IAsyncDisposable
         ColumnsStartAt1 = true,
         PathFormat = "path",
         SupportsVariableType = true,
+        SupportsMemoryReferences = true,
         SupportsVariablePaging = true,
         SupportsRunInTerminalRequest = true,
+        SupportsProgressReporting = true,
     };
 
 
@@ -576,14 +597,15 @@ public sealed class DebugSession : IAsyncDisposable
         return stopped;
     }
 
-    /// <summary>The next stop or breakpoint change of type <typeparamref name="T"/> that meets the
+    /// <summary>The next stop, breakpoint change, output or snapshot of type <typeparamref name="T"/> that meets the
     /// condition; the other events before it are passed over.</summary>
     public async Task<T> WaitForEvent<T>(Predicate<T>? condition = null)
     {
         string name = typeof(T) == typeof(StoppedEvent) ? DapEvents.Stopped
             : typeof(T) == typeof(BreakpointEvent) ? DapEvents.Breakpoint
             : typeof(T) == typeof(OutputEvent) ? DapEvents.Output
-            : throw new ArgumentException($"Only stops, breakpoint changes and output are queued, not {typeof(T).Name}");
+            : typeof(T) == typeof(SnapshotEvent) ? DapEvents.Snapshot
+            : throw new ArgumentException($"Only stops, breakpoint changes, output and snapshots are queued, not {typeof(T).Name}");
         using EventWait wait = new(this);
         while (true)
         {
@@ -746,10 +768,16 @@ public sealed class DebugSession : IAsyncDisposable
 
 public static class StoppedEventExtensions
 {
-    /// <summary>The frames without what says whether each has source yet, for comparing with frames
+    /// <summary>The frames without what says whether each has source yet, nor what the build's symbols record of a frame's
+    /// document (its checksum, its Source Link), which follows the checkout it was built in, for comparing with frames
     /// written out by hand.</summary>
     public static List<DapStackFrame> WithoutResolution(this IEnumerable<DapStackFrame> frames) =>
-        [.. frames.Select(frame => frame with { IsResolved = null, DecompiledSourceInfo = null })];
+        [.. frames.Select(frame => frame with
+        {
+            IsResolved = null,
+            DecompiledSourceInfo = null,
+            Source = frame.Source is { } source ? source with { Checksums = null, SourceLink = null } : null,
+        })];
 
     /// <summary>Where a stop is, which this adapter puts in the event itself.</summary>
     public static (string filePath, int line, int column) ReadStopInfo(this StoppedEvent stopped) =>
@@ -803,13 +831,19 @@ public static class Debuggees
 
     public static string Apphost(string name) => Path.ChangeExtension(Program(name), OperatingSystem.IsWindows() ? ".exe" : null);
 
-    /// <summary>A debuggee as a project of a test's own folder, its project file and Program.cs copied there, for the window
-    /// to build, run and debug; the project file's path. The caller restores it.</summary>
-    public static string CopyTo(string name, string folder)
+    /// <summary>A debuggee as a project of a test's own folder, its project file and Program.cs copied there with the files
+    /// <paramref name="alongside"/> (its own projects' among them, by their paths in its folder), for the window to build, run
+    /// and debug; the project file's path. The caller restores it.</summary>
+    public static string CopyTo(string name, string folder, params string[] alongside)
     {
         string project = Path.Combine(folder, $"{name}.csproj");
         File.Copy(Source(name, $"{name}.csproj"), project, overwrite: true);
-        File.Copy(Source(name, "Program.cs"), Path.Combine(folder, "Program.cs"), overwrite: true);
+        foreach (string file in alongside.Prepend("Program.cs"))
+        {
+            string to = Path.Combine(folder, file);
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Copy(Source([name, .. file.Split('/')]), to, overwrite: true);
+        }
         return project;
     }
 
@@ -834,13 +868,14 @@ public static class Debuggees
 /// surfaces the first that failed, where the session's own call would have thrown it.</summary>
 public static class DebugSessionChain
 {
-    public static async Task<DebugSession> AttachAsync(this Task<DebugSession> chain, int processId, bool justMyCode = true) =>
-        await (await chain).AttachAsync(processId, justMyCode);
+    public static async Task<DebugSession> AttachAsync(this Task<DebugSession> chain, int processId, bool justMyCode = true, IReadOnlyList<string>? own = null,
+        bool ownAlone = false) =>
+        await (await chain).AttachAsync(processId, justMyCode, own, ownAlone);
 
     public static async Task<DebugSession> LaunchAsync(this Task<DebugSession> chain, string program, bool stopAtEntry, bool justMyCode,
         IReadOnlyList<string>? arguments = null, string console = "internalConsole", IReadOnlyDictionary<string, string>? environment = null,
-        IReadOnlyList<DapTypePresentation>? presentations = null) =>
-        await (await chain).LaunchAsync(program, stopAtEntry, justMyCode, arguments, console, environment, presentations);
+        IReadOnlyList<DapTypePresentation>? presentations = null, IReadOnlyList<string>? symbolServers = null) =>
+        await (await chain).LaunchAsync(program, stopAtEntry, justMyCode, arguments, console, environment, presentations, symbolServers);
 
     public static async Task<DebugSession> BreakpointsAsync(this Task<DebugSession> chain) => await (await chain).BreakpointsAsync();
 

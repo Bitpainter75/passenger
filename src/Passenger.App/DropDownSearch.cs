@@ -1,11 +1,13 @@
 using System.Runtime.CompilerServices;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App;
 
@@ -13,7 +15,7 @@ namespace Passenger.App;
 /// themes), letters typed open it and narrow it to the items whose words hold them, said at its top, Backspace taking the
 /// last back and Escape all of them before it closes the list; the first item left takes the keys, Enter choosing it. A
 /// shorter list keeps Fluent's jump to the item a letter starts. An item's words are what it shows itself as (its
-/// ToString, a ComboBoxItem's content).</summary>
+/// ToString, a ComboBoxItem's content) and what a screen reader names it (a language's name in the reader's too).</summary>
 public static class DropDownSearch
 {
     /// <summary>The most items a list has that a letter only jumps in.</summary>
@@ -35,8 +37,17 @@ public static class DropDownSearch
         });
     }
 
+    /// <summary>What a search says at its top (a drop-down's, a menu's, <see cref="MenuSearch"/>): how many items hold what is
+    /// typed.</summary>
+    public static Words Said(string typed, int left) => left == 0 ? WindowWords.SearchHoldsNothing(Words.Verbatim(typed)) : WindowWords.SearchMatches(Words.Verbatim(typed), left);
+
     /// <summary>What a drop-down's search holds now; empty while none is typed.</summary>
     public static string Query(ComboBox box) => Searches.TryGetValue(box, out Search? search) ? search.Typed : string.Empty;
+
+    /// <summary>Whether a drop-down's search for <paramref name="typed"/> keeps an item.</summary>
+    public static bool Finds(object? item, string typed) =>
+        (item is ContentControl { Content: var content } ? content : item)?.ToString() is { } shown && WordsMatch.Finds(shown, typed)
+        || item is ContentControl named && AutomationProperties.GetName(named) is { } heard && WordsMatch.Finds(heard, typed);
 
     /// <summary>The words over the list where its search is said, put at the top of the list's popup as its template is
     /// applied, and the list's items hearing the search as they are made.</summary>
@@ -129,7 +140,7 @@ public static class DropDownSearch
                 }
             }
             Said.IsVisible = typed.Length > 0;
-            Said.Text = left == 0 ? $"Nothing holds “{typed}”" : $"“{typed}”: {Plural.Of(left, "match", "matches")}";
+            Said[ShownWords.TextProperty] = DropDownSearch.Said(typed, left);
             if (typed.Length > 0 && first >= 0)
             {
                 // From the top, so the rows hidden before the first left are laid out at no height, not left as a gap.
@@ -142,7 +153,6 @@ public static class DropDownSearch
             }
         }
 
-        private bool Matches(int index) =>
-            Typed.Length == 0 || (box.Items[index] is ContentControl { Content: var content } ? content : box.Items[index])?.ToString()?.Contains(Typed, StringComparison.CurrentCultureIgnoreCase) == true;
+        private bool Matches(int index) => Typed.Length == 0 || Finds(box.Items[index], Typed);
     }
 }

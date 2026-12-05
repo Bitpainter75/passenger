@@ -6,30 +6,32 @@ using Passenger.App.Workspace;
 
 namespace Passenger.App.Editors;
 
-/// <summary>The tabs a group's strip has no room to show, in its order, each by its tab's icon and title and its file's
-/// folder: a name typed narrows them, Up and Down move, Enter or a click goes to the one chosen, Escape leaves.</summary>
+/// <summary>The tabs a group's strip has no room to show, in its order, each by its tab's icon and title (told apart from
+/// another tab's of its name) and its file's folder: a name typed narrows them, Up and Down move, Enter or a click goes to the
+/// one chosen, Escape leaves.</summary>
 public sealed class HiddenTabsPopup : SearchPopup<HiddenTab>
 {
     private readonly IReadOnlyList<HiddenTab> hidden;
 
-    public HiddenTabsPopup(IReadOnlyList<OpenDocument> documents, string? root)
-        : base(Core.Plural.Of(documents.Count, "Hidden Tab"), "A file's name", PopupFrame.Medium)
+    /// <param name="titleOf">A tab's title as the list names it (<see cref="EditorArea.ListedTitle"/>).</param>
+    public HiddenTabsPopup(IReadOnlyList<OpenDocument> documents, string? root, Func<OpenDocument, string> titleOf)
+        : base(EditorWords.HiddenTabsCounted(documents.Count), EditorWords.AFilesName, PopupFrame.Medium)
     {
-        hidden = [.. documents.Select(d => new HiddenTab(d, root is null ? string.Empty : Path.GetDirectoryName(Core.PathNames.Shown(d.Path, root)) ?? string.Empty))];
+        hidden = [.. documents.Select(d => new HiddenTab(d, titleOf(d), root is null ? string.Empty : Path.GetDirectoryName(Core.PathNames.Shown(d.Path, root)) ?? string.Empty))];
         QueryChanged();
     }
 
     protected override void QueryChanged()
     {
         string typed = Query.Trim();
-        Show([.. hidden.Where(h => h.Name.Contains(typed, StringComparison.OrdinalIgnoreCase))], "No hidden tab's name holds it");
+        Show([.. hidden.Where(h => h.Name.Contains(typed, StringComparison.OrdinalIgnoreCase))], EditorWords.NoHiddenTabHolds);
     }
 
     /// <summary>A tab's row: its icon, its title and its file's folder, muted.</summary>
     protected override Control Row() => TabRow<HiddenTab>((tab, icon, name, folder) =>
     {
-        icon.Data = tab.Icon;
-        icon.ForegroundKey = tab.IconTint;
+        icon.DataKey = tab.IconKey;
+        icon.ForegroundKey = tab.IconBrushKey;
         name.Text = tab.Name;
         folder.Text = tab.Folder;
     });
@@ -47,10 +49,9 @@ public sealed class HiddenTabsPopup : SearchPopup<HiddenTab>
     }
 }
 
-/// <summary>A hidden tab's row: its document, named as its tab is, and its file's folder in the open one.</summary>
-public sealed record HiddenTab(OpenDocument Document, string Folder)
+/// <summary>A hidden tab's row: its document, named as a list of the tabs names it, and its file's folder in the open one.</summary>
+public sealed record HiddenTab(OpenDocument Document, string Name, string Folder)
 {
-    public string Name => Document.Title;
-    public Geometry Icon => Document.Icon;
-    public string IconTint => Document.IconTint;
+    public string IconKey => Document.IconKey;
+    public string IconBrushKey => Document.IconBrushKey;
 }

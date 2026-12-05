@@ -15,6 +15,10 @@ namespace Passenger.VisualBasic;
 /// references of the runtime this server runs on, so it is still parsed and completed.</summary>
 internal sealed class Projects
 {
+    /// <summary>A change of the workspace's own solution it did not take, which only a bug reaches, read in the server's log.</summary>
+    [VerbatimWords("a fault only a bug reaches, read in Visual Basic's language server's log alone")]
+    private const string Fault = "The workspace did not take a change of its own solution";
+
     private const string LooseName = "Miscellaneous Files";
 
     private readonly AdhocWorkspace workspace = new(Fixes.Host);
@@ -117,7 +121,7 @@ internal sealed class Projects
     {
         if (solution != Solution && !workspace.TryApplyChanges(solution))
         {
-            throw new InvalidOperationException("The workspace did not take a change of its own solution");
+            throw new InvalidOperationException(Fault);
         }
     }
 

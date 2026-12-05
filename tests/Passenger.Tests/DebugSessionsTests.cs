@@ -125,6 +125,7 @@ public sealed class DebugSessionsTests : IClassFixture<DebugSessionsTests.Pair>
             Assert.Equal(["First", "Second"], window.Debugger.Tabs.Select(t => t.Name));
             Assert.Equal(["First", "Second"], Tabs(window).Select(t => t.Name));
             Assert.True(Tabs(window).Single(t => t.Name == "Second").Chosen, "The Debug window's tab of the program that stopped last is not the one chosen");
+            TabsSay(window, ["paused", "paused"]);
             Ui.WaitFor(() => window.BottomPanel.Debug.Frames.Count > 0 && window.BottomPanel.Debug.Frames[0].Line == Pair.Next + 1, "the second program's frames");
             // Said once the stop's frames and values are read, which take their own round trips.
             Ui.WaitFor(() => window.Status?.Contains("2 programs debugged, First and Second paused", StringComparison.Ordinal) == true,
@@ -157,6 +158,7 @@ public sealed class DebugSessionsTests : IClassFixture<DebugSessionsTests.Pair>
             Assert.Equal(DebugState.Paused, second.State);
             Assert.True(window.Debugger.IsDebugging, "Stop ended every program, where it ends the one chosen");
             Assert.True(window.Debugger.Tabs[0].HasEnded && Tabs(window).Single(t => t.Name == "First").Greyed, "The ended program's tab was not kept greyed");
+            TabsSay(window, ["ended", "paused"]);
 
             DebugSession again = Debug(window, "First");
             Assert.Equal(["First", "Second"], window.Debugger.Tabs.Select(t => t.Name));
@@ -164,12 +166,14 @@ public sealed class DebugSessionsTests : IClassFixture<DebugSessionsTests.Pair>
             Assert.False(Tabs(window).Single(t => t.Name == "First").Greyed, "The tab of the program debugged again stayed greyed");
 
             Stopped(window, 4, "the first program's stop at its breakpoint again");
+            TabsSay(window, ["paused", "paused"]);
             Assert.True(window.Perform(AppActions.StopAll), $"Stop All could not run: {Ui.Said(window)}");
             Ui.WaitFor(() => !window.Debugger.IsDebugging, "every program to end");
             Stopped(window, 4, "every program ended");
             Assert.Equal(DebugState.Ended, again.State);
             Assert.Equal(DebugState.Ended, second.State);
             Assert.All(Tabs(window), t => Assert.True(t.Greyed, $"{t.Name}'s tab was not greyed as its program ended"));
+            TabsSay(window, ["ended", "ended"]);
             Assert.DoesNotContain(editor.LineMarks, m => m.Kind == LineMarkKind.ExecutionPoint);
 
             Ui.Click(Tabs(window).Single(t => t.Name == "Second").Close);
@@ -211,7 +215,7 @@ public sealed class DebugSessionsTests : IClassFixture<DebugSessionsTests.Pair>
             Assert.True(window.IsActive, "The stop the person's resume came to left the window behind the program they went to");
 
             Ui.Leave(window);
-            Assert.Null(window.Actions.RunForAgent(AppActions.Resume));
+            Assert.Null(window.Actions.RunForAgent(AppActions.Resume)?.English);
             Ui.WaitFor(() => first is { State: DebugState.Paused, Stops: 3 }, $"the agent's resume to stop at the breakpoint again (it is {first.State})");
             Assert.True(!window.IsActive && !window.AsksAttention,
                 $"The stop an agent's resume came to {(window.IsActive ? "brought the window forward" : "asked for the person")}, taking them from what they were in");
@@ -349,7 +353,7 @@ public sealed class DebugSessionsTests : IClassFixture<DebugSessionsTests.Pair>
             // The IDE ends it on the window's thread as the adapter's end lands there: the wait runs that thread's loop.
             Ui.PumpUntil(() => !Processes.IsRunning(here.Id), "a session here to end the program its adapter let go of, left running");
             DebugSession placed = window.Debugger.SessionNamed("Here")!;
-            string endedHere = DebugSession.EndedLeftRunning(Path.GetFileName(placed.Program), here.Id);
+            string endedHere = DebugSession.EndedLeftRunning(Path.GetFileName(placed.Program), here.Id).Shown;
             Ui.WaitFor(() => window.Debugger.Output(placed).ToString().Contains(endedHere, StringComparison.Ordinal), $"the session here to say \"{endedHere}\"");
 
             (OwnProcess program, OwnProcess adapter) = LeftRunning(window, "Elsewhere", elsewhere: true);
@@ -358,7 +362,7 @@ public sealed class DebugSessionsTests : IClassFixture<DebugSessionsTests.Pair>
             DebugSession elsewhere = window.Debugger.SessionNamed("Elsewhere")!;
             Ui.WaitFor(() => elsewhere.AdapterEnded.IsCompleted, "the adapter's end to reach the session, which ends a program left running");
             Assert.True(Processes.IsRunning(program.Id), "A session whose program is elsewhere ended the process of this machine that has its program's id");
-            Assert.DoesNotContain(DebugSession.EndedLeftRunning(Path.GetFileName(elsewhere.Program), program.Id), window.Debugger.Output(elsewhere).ToString(), StringComparison.Ordinal);
+            Assert.DoesNotContain(DebugSession.EndedLeftRunning(Path.GetFileName(elsewhere.Program), program.Id).Shown, window.Debugger.Output(elsewhere).ToString(), StringComparison.Ordinal);
         }
         finally
         {
@@ -391,8 +395,8 @@ public sealed class DebugSessionsTests : IClassFixture<DebugSessionsTests.Pair>
     }
 
     /// <summary>A program started held for the debugger with DOTNET_MODIFIABLE_ASSEMBLIES=debug, as a container service's
-    /// debug start will start one, attached to with Hot Reload: an edit made while it is paused goes into it as it resumes,
-    /// and it runs the edited code to its end.</summary>
+    /// debug start will start one, attached to with Hot Reload: an edit made while it is paused shows on the flames as
+    /// waiting until applied, one made after goes into it as it resumes, and it runs the edited code to its end.</summary>
     private void An_attach_to_a_program_started_held_for_it_has_hot_reload_and_runs_an_edit_made_while_paused()
     {
         MainWindow window = pair.Open(Counter);
@@ -415,11 +419,27 @@ public sealed class DebugSessionsTests : IClassFixture<DebugSessionsTests.Pair>
             Assert.Null(Ui.Await(window.Debugger.AttachAsync(program.Id, "First", hotReload: true), "the debugger to attach"));
             Ui.WaitFor(() => window.Debugger.Session is { State: DebugState.Paused } && window.Debugger.Stop is not null, "the program to stop at the breakpoint");
             // What a program attached to writes goes where it always went, as its tab's console says.
-            Assert.Contains(DebugController.AttachedConsole, window.Debugger.Output(window.Debugger.Session).ToString(), StringComparison.Ordinal);
+            Assert.Contains(DebugController.AttachedConsole.English, window.Debugger.Output(window.Debugger.Session).ToString(), StringComparison.Ordinal);
             Assert.True(window.Debugger.HotReload is not null && window.Debugger.WhyNotApply() is null, $"Hot Reload was not offered for the attach: {window.Debugger.WhyNotApply()}");
 
             window.OpenFile(Counter);
-            Typing.Replace(window, "value + 1", "value + 2");
+            window.ShowToolWindow(ToolWindowIds.Debug);
+            Button toolbar = window.GetVisualDescendants().OfType<Button>().First(b => b.Name == "HotReloadButton");
+            Button debugging = window.DebugWindow.GetVisualDescendants().OfType<Button>().First(b => b.Name == AppActions.ApplyHotReloadChanges);
+            Assert.True(Waiting(toolbar) is null && Waiting(debugging) is null, $"Before any edit the flames say {Waiting(toolbar)} and {Waiting(debugging)}");
+            // An edit waiting for Hot Reload shows on both flames as a tab's dot, their tips saying how many files wait, until applied.
+            Typing.Replace(window, "value + 1", "value + 3");
+            const string waits = "Edits to 1 file wait to be applied";
+            Ui.WaitFor(() => Waiting(toolbar) == waits && Waiting(debugging) == waits,
+                () => $"the flames to show the edit waiting, where the toolbar's says {Waiting(toolbar) ?? "nothing"} and the Debug window's {Waiting(debugging) ?? "nothing"}");
+            Ui.Run(window, AppActions.ApplyHotReloadChanges);
+            Ui.WaitFor(() => window.Debugger.LastApplied?.Result == HotReloadResult.Applied && Waiting(toolbar) is null && Waiting(debugging) is null,
+                () => $"the edit applied and the flames' dots gone, where the apply came to {window.Debugger.LastApplied?.Said.English ?? "nothing"} and the flames say "
+                    + $"{Waiting(toolbar) ?? "nothing"} and {Waiting(debugging) ?? "nothing"}");
+            // The apply showed the stop again: the next edit is in Counter.cs once more.
+            window.OpenFile(Counter);
+            Typing.Replace(window, "value + 3", "value + 2");
+            Ui.WaitFor(() => Waiting(toolbar) == waits, () => $"the toolbar's flame to show the next edit waiting, where it says {Waiting(toolbar) ?? "nothing"}");
             window.Debugger.Breakpoints.Toggle(main, 3);
             Ui.Run(window, AppActions.Resume);
             Ui.WaitFor(() => !window.Debugger.IsDebugging, "the program to run on to its end");
@@ -437,6 +457,12 @@ public sealed class DebugSessionsTests : IClassFixture<DebugSessionsTests.Pair>
             }
         }
     }
+
+    /// <summary>What Apply Hot Reload Changes' flame says of edits waiting for it: the line under its tip's words while its dot
+    /// shows, else null.</summary>
+    private static string? Waiting(Button flame) =>
+        flame.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Any(dot => dot.IsEffectivelyVisible) && ToolTip.GetTip(flame) is string tip
+            ? tip[(tip.LastIndexOf('\n') + 1)..] : null;
 
     /// <summary>A program attached to whose code Hot Reload changed, which its runtime then lets no debugger go of: Close
     /// Solution and the window's close each ask first, saying leaving would stop it rather than leave it frozen, Cancel
@@ -476,7 +502,7 @@ public sealed class DebugSessionsTests : IClassFixture<DebugSessionsTests.Pair>
             Assert.Equal(PathNames.Canonical(pair.Folder), window.Folder);
             Assert.Equal(DebugState.Paused, first.State);
             Assert.True(DotnetProcesses.Runs(program), "Cancel ended First");
-            Assert.Equal(Refusals.CloseSolutionIsThePersons, window.Actions.RunForAgent(AppActions.CloseSolution));
+            Assert.Equal(Refusals.CloseSolutionIsThePersons.Shown, window.Actions.RunForAgent(AppActions.CloseSolution)?.English);
             Assert.Equal(PathNames.Canonical(pair.Folder), window.Folder);
             Assert.Empty(window.OwnedWindows.OfType<ChoiceDialog>());
 
@@ -635,7 +661,7 @@ public sealed class DebugSessionsTests : IClassFixture<DebugSessionsTests.Pair>
             // An attach to a process that is no more (the muxer's own answer, no SDK started) fails, ending the output it followed.
             using Process gone = ChildProcesses.Start(ChildProcesses.DotnetCommand(["--list-runtimes"]));
             gone.WaitForExit();
-            string? failed = Ui.Await(window.Debugger.AttachAsync(gone.Id, "Gone", place: Here(follow: true)), "the attach that cannot be done");
+            string? failed = Ui.Await(window.Debugger.AttachAsync(gone.Id, "Gone", place: Here(follow: true)), "the attach that cannot be done")?.English;
             Assert.NotNull(failed);
             int follower;
             lock (followers)
@@ -653,7 +679,7 @@ public sealed class DebugSessionsTests : IClassFixture<DebugSessionsTests.Pair>
             Ui.WaitFor(() => placed.State == DebugState.Running, "the program attached to in its place to run");
             OwnProcess.Of(placed.AdapterProcessId).Kill();
             Ui.WaitFor(() => placed.State == DebugState.Ended, "the session to end with its adapter");
-            Assert.Equal("Debugging Placed ended: here stopped", window.Debugger.SummaryOf(placed));
+            Assert.Equal("Debugging Placed ended: here stopped", window.Debugger.SummaryOf(placed)?.English);
             Assert.Null(placed.Failure);
         }
         finally
@@ -703,15 +729,26 @@ public sealed class DebugSessionsTests : IClassFixture<DebugSessionsTests.Pair>
 
     /// <summary>The Debug window's session tabs as drawn in its header: each one's name, whether it is the one chosen and
     /// greyed, its button and its ×.</summary>
-    private static List<(string Name, bool Chosen, bool Greyed, ToggleButton Button, Button Close)> Tabs(MainWindow window)
+    private static List<(string Name, string State, bool Chosen, bool Greyed, ToggleButton Button, Button Close)> Tabs(MainWindow window)
     {
         window.ShowToolWindow(ToolWindowIds.Debug);
         Ui.Settle();
         return [.. window.DebugWindow.HeaderTools.GetVisualDescendants().OfType<ToggleButton>().Select(button =>
         {
-            TextBlock name = button.GetVisualDescendants().OfType<TextBlock>().First();
-            return (name.Text ?? string.Empty, button.IsChecked == true, name.Classes.Contains(StyleClasses.Muted), button, button.GetVisualDescendants().OfType<Button>().First());
+            TextBlock[] words = [.. button.GetVisualDescendants().OfType<TextBlock>()];
+            return (words[0].Text ?? string.Empty, words[1].Text ?? string.Empty, button.IsChecked == true, words[0].Classes.Contains(StyleClasses.Muted), button,
+                button.GetVisualDescendants().OfType<Button>().First());
         })];
+    }
+
+    /// <summary>Waits for each program's tab to say where it stands after its name, in the tabs' order.</summary>
+    private static void TabsSay(MainWindow window, string[] states)
+    {
+        window.ShowToolWindow(ToolWindowIds.Debug);
+        string[] Said() => [.. window.DebugWindow.HeaderTools.GetVisualDescendants().OfType<ToggleButton>()
+            .Select(button => string.Join(" ", button.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text)))];
+        Ui.WaitFor(() => Said().Select(said => said[(said.IndexOf(' ', StringComparison.Ordinal) + 1)..]).SequenceEqual(states),
+            () => $"the Debug window's tabs to say {string.Join(", ", states)} after their names, where they say {string.Join(", ", Said())}");
     }
 
     /// <summary>The card shown with the pointer resting on a letter of some text of the editor's, the last card gone first: a
@@ -721,7 +758,7 @@ public sealed class DebugSessionsTests : IClassFixture<DebugSessionsTests.Pair>
         window.MouseMove(new Point(0, 0), Avalonia.Input.RawInputModifiers.None);
         Ui.WaitFor(() => window.Assist.HoverText is null, "the last card to go");
         int at = editor.Document.Snapshot.ToString().IndexOf(text, StringComparison.Ordinal) + letter;
-        window.MouseMove(editor.TranslatePoint(editor.PointOf(at) + new Point(1, editor.LineHeight / 2), window)!.Value, Avalonia.Input.RawInputModifiers.None);
+        Ui.RestOn(editor, at);
         Ui.WaitFor(() => window.Assist.HoverText is not null, $"the card on {text}");
         return window.Assist.HoverText!;
     }

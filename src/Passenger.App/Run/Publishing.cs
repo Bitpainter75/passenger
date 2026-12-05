@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -11,10 +13,14 @@ using Passenger.Workspace;
 
 namespace Passenger.App.Run;
 
+/// <summary>A project's properties as MSBuild evaluated them for a publish: the values asked for that have one, or why the
+/// project could not be evaluated (MSBuild's own words, or why its host could not ask).</summary>
+public sealed record PublishProperties(IReadOnlyDictionary<string, string> Values, Words? Problem);
+
 /// <summary>A publish profile of a project: its name, its .pubxml and, for one that publishes elsewhere than to a folder
-/// (Web Deploy, FTP, Azure: its WebPublishMethod), that method, which Passenger does not publish by yet; one whose method is
-/// Container publishes the project's image (<see cref="Container"/>).</summary>
-public sealed record PublishProfileFile(string Name, string Path, string? Remote, bool Container = false);
+/// (Web Deploy, FTP, Azure: its WebPublishMethod), that method, which Passenger does not publish by yet, or that the file does
+/// not read; one whose method is Container publishes the project's image (<see cref="Container"/>).</summary>
+public sealed record PublishProfileFile(string Name, string Path, Words? Remote, bool Container = false);
 
 /// <summary>What a publish makes: the app in a folder, its container image (the SDK's PublishContainer, into the engine on
 /// this machine or pushed to a registry), or an AppHost's files through Aspire's own publishers (Docker Compose's and the
@@ -144,7 +150,7 @@ public static partial class PublishProfiles
         string stem = container ? "ContainerProfile" : "FolderProfile";
         for (int number = 0; ; number++)
         {
-            string name = number == 0 ? stem : $"{stem}{number}";
+            string name = number == 0 ? stem : string.Create(CultureInfo.InvariantCulture, $"{stem}{number}");
             if (!existing.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
             {
                 return name;
@@ -155,37 +161,37 @@ public static partial class PublishProfiles
     /// <summary>Why a project is not offered to publish, as Publish… greys it: a test project, a library that does not ask to
     /// be published, one that says IsPublishable false, a Windows desktop app off Windows, or one not read yet or that did
     /// not evaluate; null when it is.</summary>
-    public static string? WhyNot(ProjectModel project)
+    public static Words? WhyNot(ProjectModel project)
     {
         string name = System.IO.Path.GetFileNameWithoutExtension(project.Path);
         if (!project.Exists)
         {
-            return $"{name} is not on disk";
+            return LaunchWords.PublishNotOnDisk(name);
         }
         if (project.Problem is { } problem)
         {
-            return $"{name} did not load: {problem}";
+            return LaunchWords.PublishDidNotLoad(name, problem);
         }
         if (!project.IsEvaluated)
         {
-            return $"{name} is still being read";
+            return LaunchWords.PublishStillRead(name);
         }
         if (project.IsTestProject)
         {
-            return $"{name} is a test project, which is run rather than published";
+            return LaunchWords.PublishTestProject(name);
         }
         string? publishable = project.Property(CarriedProperties.IsPublishable);
         if (string.Equals(publishable, "false", StringComparison.OrdinalIgnoreCase))
         {
-            return $"{name} sets IsPublishable to false";
+            return LaunchWords.PublishNotPublishable(name);
         }
         if (!project.IsRunnable && !string.Equals(project.OwnProperty(CarriedProperties.IsPublishable), "true", StringComparison.OrdinalIgnoreCase))
         {
-            return $"{name} is a library: set IsPublishable to true in it to publish it";
+            return LaunchWords.PublishLibrary(name);
         }
         if (project.WindowsOnly is [(_, string desktop), ..])
         {
-            return $"{name} is a {desktop} app, which Passenger publishes only on Windows";
+            return LaunchWords.PublishWindowsOnly(name, desktop);
         }
         return null;
     }
@@ -215,6 +221,7 @@ public static partial class PublishProfiles
         {
             string? remote = null;
             bool container = false;
+            bool unread = false;
             try
             {
                 IReadOnlyDictionary<string, string> raw = PubXml.Read(File.ReadAllText(path));
@@ -224,9 +231,9 @@ public static partial class PublishProfiles
             }
             catch (Exception error) when (error is XmlException or IOException or UnauthorizedAccessException)
             {
-                remote = "a file that does not read";
+                unread = true;
             }
-            found.Add(new PublishProfileFile(System.IO.Path.GetFileNameWithoutExtension(path), PathNames.Canonical(path), remote, container));
+            found.Add(new PublishProfileFile(System.IO.Path.GetFileNameWithoutExtension(path), PathNames.Canonical(path), unread ? LaunchWords.ProfileFileUnread : remote, container));
         }
         return found;
     }
@@ -261,16 +268,17 @@ public static partial class PublishProfiles
 
     /// <summary>The project evaluated with these global properties, as the project host's MSBuild sees it: the values asked
     /// for that have one, or why it could not be.</summary>
-    public static async Task<PropertiesAnswer> EvaluateAsync(string folder, string project, IReadOnlyDictionary<string, string> globals, CancellationToken cancel)
+    public static async Task<PublishProperties> EvaluateAsync(string folder, string project, IReadOnlyDictionary<string, string> globals, CancellationToken cancel)
     {
         try
         {
             ProjectHost host = await ProjectHosts.ForAsync(folder, cancel);
-            return await host.PropertiesAsync(project, globals, Names, cancel);
+            PropertiesAnswer answer = await host.PropertiesAsync(project, globals, Names, cancel);
+            return new PublishProperties(answer.Values, answer.Problem);
         }
         catch (ProjectHostFailed failed)
         {
-            return new PropertiesAnswer(new Dictionary<string, string>(), $"MSBuild could not read the project: {failed.Reason}");
+            return new PublishProperties(new Dictionary<string, string>(), LaunchWords.MSBuildUnread(failed.Why));
         }
     }
 
@@ -278,7 +286,7 @@ public static partial class PublishProfiles
     /// names none, as dotnet publish takes; a multi-targeted project's first framework when it names none), the folder it
     /// lands in, and a container profile's image and registry (the SDK's DefaultContainer one with no file of its own); or
     /// why it cannot be (no such profile, a project or profile that does not read).</summary>
-    public static async Task<(PublishRequest? Resolved, string? Problem)> ResolveAsync(string open, WorkspaceModel? workspace, ProjectModel project,
+    public static async Task<(PublishRequest? Resolved, Words? Problem)> ResolveAsync(string open, WorkspaceModel? workspace, ProjectModel project,
         PublishRequest request, CancellationToken cancel)
     {
         bool multi = project.TargetFrameworks.Count > 1;
@@ -291,10 +299,10 @@ public static partial class PublishProfiles
                 framework = PubXml.Read(File.ReadAllText(Path(project.Path, null, named))).GetValueOrDefault(MSBuildNames.TargetFramework);
             }
             framework = multi ? framework is { Length: > 0 } ? framework : project.TargetFrameworks[0] : null;
-            PropertiesAnswer read = await EvaluateAsync(open, project.Path, Globals(workspace, project, request.Profile, request.Configuration, framework), cancel);
+            PublishProperties read = await EvaluateAsync(open, project.Path, Globals(workspace, project, request.Profile, request.Configuration, framework), cancel);
             if (read.Problem is { } problem)
             {
-                return (null, $"{request.Name} could not be read: {problem}");
+                return (null, LaunchWords.PublishUnread(request.Name, problem));
             }
             string? configuration = request.Configuration;
             PublishKind kind = PublishKind.Folder;
@@ -314,7 +322,7 @@ public static partial class PublishProfiles
                 }
                 else
                 {
-                    return (null, $"{request.Name} has no publish profile {profile}: {file} is not there");
+                    return (null, LaunchWords.PublishProfileGone(request.Name, profile, file));
                 }
                 kind = string.Equals(raw.GetValueOrDefault(MSBuildNames.WebPublishMethod) ?? raw.GetValueOrDefault(MSBuildNames.PublishProtocol), ContainerMethod,
                     StringComparison.OrdinalIgnoreCase) ? PublishKind.Container : PublishKind.Folder;
@@ -339,7 +347,7 @@ public static partial class PublishProfiles
         }
         catch (Exception error) when (error is XmlException or IOException or UnauthorizedAccessException)
         {
-            return (null, $"{request.Name}'s publish profile {request.Profile} does not read: {error.Message}");
+            return (null, LaunchWords.PublishProfileUnread(request.Name, request.Profile ?? string.Empty, RefusedException.Of(error)));
         }
     }
 
@@ -414,7 +422,7 @@ public static class PubXml
     public static string Apply(string text, IReadOnlyList<(string Name, string? Value)> properties)
     {
         XDocument document = XDocument.Parse(text, LoadOptions.PreserveWhitespace);
-        XElement project = document.Root ?? throw new XmlException("The profile has no Project element");
+        XElement project = document.Root ?? throw new UnreachableException("The profile has no Project element");
         XNamespace space = project.Name.Namespace;
         XElement? group = Groups(document).FirstOrDefault();
         if (group is null)
@@ -531,28 +539,25 @@ public sealed class PublishMemory
     public string? OutputOf(string project) => outputs.GetValueOrDefault(project);
 
     /// <summary>An AppHost published to a folder: where Publish Again and its dialog publish it from now on.</summary>
-    public void PublishedTo(string project, string folder)
-    {
-        UiThread.Check();
-        outputs[project] = folder;
-        Last = project;
-        if (kept is not null)
-        {
-            PublishState now = kept.Value;
-            kept.Set(now with { Outputs = new Dictionary<string, string>(now.Outputs, StringComparer.Ordinal) { [project] = folder }, Last = project });
-        }
-    }
+    public void PublishedTo(string project, string folder) =>
+        Remember(outputs, project, folder, static state => state.Outputs, static (state, held) => state with { Outputs = held });
 
     /// <summary>A project published with a profile: what Publish Again publishes from now on.</summary>
-    public void Published(string project, string profile)
+    public void Published(string project, string profile) =>
+        Remember(profiles, project, profile, static state => state.Profiles, static (state, held) => state with { Profiles = held });
+
+    /// <summary>A project published: what it published with remembered in <paramref name="memory"/> and kept in the state's
+    /// own (<paramref name="keptIn"/>, written back through <paramref name="keep"/>), the project the last published.</summary>
+    private void Remember(Dictionary<string, string> memory, string project, string value,
+        Func<PublishState, Dictionary<string, string>> keptIn, Func<PublishState, Dictionary<string, string>, PublishState> keep)
     {
         UiThread.Check();
-        profiles[project] = profile;
+        memory[project] = value;
         Last = project;
         if (kept is not null)
         {
             PublishState now = kept.Value;
-            kept.Set(now with { Profiles = new Dictionary<string, string>(now.Profiles, StringComparer.Ordinal) { [project] = profile }, Last = project });
+            kept.Set(keep(now, new Dictionary<string, string>(keptIn(now), StringComparer.Ordinal) { [project] = value }) with { Last = project });
         }
     }
 }

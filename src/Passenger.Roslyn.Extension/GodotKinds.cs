@@ -24,7 +24,7 @@ public sealed class GodotKindStrings : IExtensionWorkspaceMessageHandler<GodotKi
 /// <c>/root/Name</c> names an autoload; a constant a <c>layerNumber</c> takes names a layer.</summary>
 internal static class GodotKinds
 {
-    private const string Root = "/root/";
+    private const string Root = Core.GodotNodePaths.Root;
 
     /// <summary>The prefix of the property an AnimationTree takes each of its tree's parameters by.</summary>
     internal const string Parameters = "parameters/";
@@ -209,7 +209,7 @@ internal static class GodotKinds
                     continue;
                 }
                 List<SyntaxToken> strings = [.. root.DescendantTokens().Where(t => t.IsKind(SyntaxKind.StringLiteralToken) && Exact(t)
-                    && (asked.Kind == GodotStringKind.Autoload ? AutoloadOf(t.ValueText) == asked.Name : t.ValueText == asked.Name))];
+                    && (asked.Kind == GodotStringKind.Autoload ? Core.GodotNodePaths.AutoloadOf(t.ValueText) == asked.Name : t.ValueText == asked.Name))];
                 if (strings.Count == 0 || await document.GetSemanticModelAsync(cancel).ConfigureAwait(false) is not { } model)
                 {
                     continue;
@@ -310,18 +310,6 @@ internal static class GodotKinds
             "Stylebox" => GodotStringKind.ThemeStyle,
             _ => null,
         };
-
-    /// <summary>The autoload a node path names by <c>/root/Name</c>; null for any other path.</summary>
-    internal static string? AutoloadOf(string path)
-    {
-        if (!path.StartsWith(Root, StringComparison.Ordinal))
-        {
-            return null;
-        }
-        int end = path.IndexOfAny(['/', ':'], Root.Length);
-        string name = end < 0 ? path[Root.Length..] : path[Root.Length..end];
-        return name.Length == 0 ? null : name;
-    }
 
     /// <summary>Whether a string literal is given to GodotSharp as a node path: a NodePath parameter's, or a NodePath made of it.</summary>
     private static bool IsNodePath(SyntaxToken token, SemanticModel model, CancellationToken cancel)
@@ -435,16 +423,7 @@ internal static class GodotKinds
         {
             return (null, held.Name);
         }
-        (string? Node, string? Export)? told = null;
-        foreach (IOperation given in Values(solution, held, model, cancel))
-        {
-            if (NodeOf(solution, given, model, depth - 1, cancel) is not { } one || told is { } before && before != one)
-            {
-                return null;
-            }
-            told = one;
-        }
-        return told;
+        return Agreed(Values(solution, held, model, cancel), given => NodeOf(solution, given, model, depth - 1, cancel));
     }
 
     /// <summary>The node property a material is read from, as the code tells it (<c>Material as ShaderMaterial</c>,
@@ -461,16 +440,23 @@ internal static class GodotKinds
         {
             return null;
         }
-        (string? Node, string? Export, string? Member)? told = null;
-        foreach (IOperation given in Values(solution, held, model, cancel))
+        return Agreed(Values(solution, held, model, cancel), given => MaterialOf(solution, given, model, depth - 1, cancel));
+    }
+
+    /// <summary>What every value a variable is given tells, where each tells the same; null where one tells nothing or
+    /// another thing.</summary>
+    private static T? Agreed<T>(IEnumerable<IOperation> values, Func<IOperation, T?> told) where T : struct
+    {
+        T? agreed = null;
+        foreach (IOperation given in values)
         {
-            if (MaterialOf(solution, given, model, depth - 1, cancel) is not { } one || told is { } before && before != one)
+            if (told(given) is not { } one || agreed is { } before && !EqualityComparer<T>.Default.Equals(before, one))
             {
                 return null;
             }
-            told = one;
+            agreed = one;
         }
-        return told;
+        return agreed;
     }
 
     /// <summary>A value read from a field or property of the code's (on its own class) or a local; null for any other.</summary>

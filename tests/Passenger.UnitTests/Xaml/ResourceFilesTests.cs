@@ -1,3 +1,4 @@
+using Passenger.Core;
 using Passenger.Xaml.Localization;
 
 namespace Passenger.UnitTests.Xaml;
@@ -108,8 +109,11 @@ public class ResourceFilesTests
         Assert.Equal(["fr: Strings.fr.xlf, untranslated"], set.Lacking("Greeting").Select(Said));
         Assert.Equal(["de: Strings.de.resx, missing"], set.Lacking("Bye").Select(Said));
         Assert.Equal(["de: Strings.de.resx, missing", "fr: Strings.fr.xlf, untranslated"], set.Lacking("Raw").Select(Said));
-        Assert.Equal(["neutral: none (Strings.resx)", "de: none (Strings.de.resx)", "fr: Au revoir (needs review)"], set.Languages("Bye"));
-        Assert.Equal("'Raw' is not translated to French yet (Strings.fr.xlf)", set.Lacking("Raw").Last().Message);
+        Assert.Equal(["neutral: none (Strings.resx)", "de: none (Strings.de.resx)", "fr: Au revoir (needs review)"], set.Languages("Bye").Select(l => l.English));
+        Assert.Equal("'Bye' (Resources, Strings):\nneutral: none (Strings.resx)\nde: none (Strings.de.resx)\nfr: Au revoir (needs review)", set.Card("Bye", "Resources").English);
+        Assert.Equal("'Raw' is not translated to French yet (Strings.fr.xlf)", set.Lacking("Raw").Last().Message.English);
+        string german = set.Lacking("Raw").Last().Message.In(UiLanguage.Of("de", UiLanguage.CarriedBy(typeof(ResourceFiles).Assembly))!);
+        Assert.True(german.Contains("Französisch", StringComparison.Ordinal), $"a German reader is told the language a file lacks in English: {german}");
     }
 
     private void A_key_written_into_a_resx_follows_its_last_entrys_layout_without_its_comment_and_is_refused_once_there()
@@ -196,6 +200,11 @@ public class ResourceFilesTests
         Assert.True(file.Entry("Cancel")!.Translated);
         Assert.Contains("<note>A button</note>", made, StringComparison.Ordinal);
         Assert.Null(ResourceFiles.WithTarget("<xliff />", "Cancel", "Annuler", "Cancel", null));
+
+        string reviewed = ResourceFiles.WithTarget("<xliff><file><body><trans-unit id=\"Hi\"><source>Hi</source>"
+            + "<target state=\"translated\" state-qualifier=\"leveraged-mt\">Salut</target></trans-unit></body></file></xliff>", "Hi", "Bonjour", "Hi", null)!;
+        Assert.True(reviewed.Contains("<target state=\"translated\">Bonjour</target>", StringComparison.Ordinal),
+            $"A translation a person wrote over a machine's stays marked as the machine's, so nobody can count it reviewed:\n{reviewed}");
     }
 
     private void A_unit_written_into_a_one_line_XLIFF_file_goes_inside_its_body_in_order_of_the_ids(string key, string[] ids)

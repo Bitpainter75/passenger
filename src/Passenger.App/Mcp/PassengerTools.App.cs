@@ -13,7 +13,7 @@ using Passenger.Inspector;
 
 namespace Passenger.App.Mcp;
 
-/// <summary>The Avalonia, WPF or MAUI app Passenger runs or debugs, as an agent tests it: its windows, pictures the app draws
+/// <summary>The Avalonia, WPF, WinUI, Windows Forms or MAUI app Passenger runs or debugs, as an agent tests it: its windows, pictures the app draws
 /// of them, its visual tree, clicks, typing, keys and scrolling given as a person's are, and its failed bindings, all
 /// through the Live Visual Tree's inspector (<see cref="LiveApp"/>), loaded into Passenger too for its own
 /// windows.</summary>
@@ -32,10 +32,8 @@ public sealed partial class PassengerTools
     private static readonly TimeSpan AppUiLimit = TimeSpan.FromSeconds(60);
 
     [McpServerTool(Name = McpTools.AppWindows, Title = "The app's windows", ReadOnly = true), Description(
-        "The windows of the app (an Avalonia 12 app Run or Debug started, a WPF one on Windows, a MAUI one on Android, a Godot game; one starting is waited for): " +
-        "each one's @N, type, title, size in units, pixels a unit, whether active and shown, and a popup's owner. Every app_ " +
-        "tool's app is run, debug, profile, a debugged program's or an AppHost service's name, or ide for Passenger's own windows, by default the one running; " +
-        "its window @N, type or \"title\", by default the first.")]
+        "The windows of the app (one starting is waited for): " +
+        "each one's @N, type, title, size in units, pixels a unit, whether active and shown, and a popup's owner.")]
     public Task<AppWindows> AppWindowsList(string? app = null, CancellationToken cancel = default) => OnApp(cancel, async () =>
     {
         if (await GameAsync(app, cancel) is { } game)
@@ -61,9 +59,10 @@ public sealed partial class PassengerTools
         int? x = null, int? y = null, int? width = null, int? height = null,
         CancellationToken cancel = default) => OnApp(cancel, async () =>
     {
-        if (await GameAsync(app, cancel) is { } game)
+        bool part = x is not null || y is not null || width is not null || height is not null;
+        if (await GameAnswerAsync(app, game => GamePictureAsync(game, control, part), play => ScenePictureAsync(play, control, part), cancel) is { } played)
         {
-            return await GamePictureAsync(game, control, x is not null || y is not null || width is not null || height is not null);
+            return played;
         }
         LiveApp live = await InspectedAsync(app, cancel);
         (List<AppNode> nodes, AppNode chosenWindow) = await TreeOf(live, window, cancel);
@@ -87,10 +86,7 @@ public sealed partial class PassengerTools
         "properties (IsEnabled, Grid.Row), their values ({Name=value}). A template's parts are left out (what they hold comes " +
         "up a level) unless templates is true, and what a hidden element holds is counted unless hidden is true. control " +
         "starts the tree at an element, depth levels deep; filter lists only the elements a query finds, each with where it " +
-        "is. Every window, unless one is named.\n" +
-        "Every app_ tool names an element (control, filter) by @N, an id shown here, or by a query: a type (or one it derives from), #name, .class and " +
-        "\"text\" it shows (Button#Save, \"Save\", TextBlock.title), steps joined by / for one inside another (#Panel/Button), " +
-        "[n] for the nth match; a template's part only by its #name or @N.")]
+        "is. Every window, unless one is named.")]
     public Task<string> AppTree(
         string? app = null,
         string? window = null,
@@ -103,18 +99,23 @@ public sealed partial class PassengerTools
         CancellationToken cancel = default) => OnApp(cancel, async () =>
     {
         GodotGame? game = await GameAsync(app, cancel);
-        LiveApp? live = game is null ? await InspectedAsync(app, cancel) : null;
+        Unity.UnityPlayMode? play = game is null ? UnityPlayOf(app) : null;
+        LiveApp? live = game is null && play is null ? await InspectedAsync(app, cancel) : null;
         AppTree tree;
         string? unplaced = null;
         if (game is not null)
         {
             (tree, unplaced, _) = await GameTreeAsync(game, properties ?? []);
         }
+        else if (play is not null)
+        {
+            tree = await play.TreeAsync();
+        }
         else
         {
             tree = await live!.AgentTreeAsync(properties ?? []);
         }
-        string name = game?.Name ?? live!.Name;
+        string name = game?.Name ?? play?.Name ?? live!.Name;
         List<AppNode> nodes = AppQuery.Flatten(tree);
         if (nodes.Count == 0)
         {
@@ -133,20 +134,20 @@ public sealed partial class PassengerTools
                 return $"Nothing in {name} matches {wanted}";
             }
             return string.Join('\n', found.Take(AppQuery.MostLines).Select(AppQuery.Where))
-                + (found.Count > AppQuery.MostLines ? $"\n... and {found.Count - AppQuery.MostLines} more" : string.Empty);
+                + (found.Count > AppQuery.MostLines ? string.Create(CultureInfo.InvariantCulture, $"\n... and {found.Count - AppQuery.MostLines} more") : string.Empty);
         }
         // A game's nodes without where they are drawn say why.
         return AppQuery.Write(roots, depth, templates, hidden) + (unplaced is null ? string.Empty : $"\n(Where its nodes are drawn is unknown: {unplaced})");
     });
 
     [McpServerTool(Name = McpTools.AppDetails, Title = "An element's properties and styles", ReadOnly = true), Description(
-        "One element (control) looked at closely, as the Live Visual Tree's details show it: its type, classes and " +
+        "One element (control) as the Live Visual Tree's details show it: its type, classes and " +
         "pseudo-classes, XAML place (or why none), templated parent and layout (bounds, desired size, margin, border, padding, " +
         "alignment); each property not at its default (every one with defaults) whose name contains properties, with its " +
         "value, type, source (Local, Style, Theme, Template, Inherited...) and what that is with its place; and every style that " +
         "could apply, whether it does and why not, and whether each setter wins, is overridden (by what) or is inactive. " +
         "breakpoint_set with control and property breaks when one changes. In a Godot game, members instead reads the members its " +
-        "scripts' code declares (private fields too) as the code's hints show them, in each node control finds (Enemy finds every node running Enemy's script).")]
+        "scripts' code declares (private fields too) as its hints show them, in each node control finds (Enemy: every node running Enemy's script).")]
     public Task<object> AppDetails(
         string control,
         string? app = null,
@@ -160,9 +161,13 @@ public sealed partial class PassengerTools
         {
             return members ? await GameMembersAsync(game, control, window) : await GameDetailsAsync(game, control, window, properties);
         }
+        if (!members && UnityPlayOf(app) is { } play)
+        {
+            return await SceneDetailsAsync(play, control, window, properties);
+        }
         if (members)
         {
-            throw new ArgumentException("members reads a Godot game's script members: in an Avalonia or WPF app, debug_evaluate reads an object's fields where it stops");
+            throw new ArgumentException("members reads a Godot game's script members: in an Avalonia, WPF, WinUI or Windows Forms app, debug_evaluate reads an object's fields where it stops");
         }
         LiveApp live = await InspectedAsync(app, cancel);
         (List<AppNode> nodes, AppNode chosenWindow) = await TreeOf(live, window, cancel);
@@ -180,18 +185,19 @@ public sealed partial class PassengerTools
             details.Classes,
             details.PseudoClasses,
             details.Source is { } source ? Placed(source) : null,
-            details.Source is null ? details.NoSource : null,
+            details.Source is null ? details.NoSource?.English : null,
             details.TemplatedParent,
             new AppLayout(Boxed(layout.Bounds), layout.InWindow is { } inWindow ? Boxed(inWindow) : null,
                 string.Create(CultureInfo.InvariantCulture, $"{layout.DesiredWidth:0.##}x{layout.DesiredHeight:0.##}"),
                 Sides(layout.Margin), layout.Border is { } border ? Sides(border) : null, layout.Padding is { } padding ? Sides(padding) : null,
                 $"{layout.HorizontalAlignment}, {layout.VerticalAlignment}"),
             [.. details.Properties
-                .Where(p => (defaults || p.Source != ValueSources.Default) && (typed.Length == 0 || p.Name.Contains(typed, StringComparison.OrdinalIgnoreCase)))
-                .Select(p => new AppProperty(p.Name, p.Value, p.Type, p.Source, p.Detail, p.Place is { } at ? Placed(at) : null,
+                .Where(p => (defaults || p.Source.Key != ValueSources.Default) && (typed.Length == 0 || p.Name.Contains(typed, StringComparison.OrdinalIgnoreCase)))
+                .Select(p => new AppProperty(p.Name, p.Value, p.Type, p.Source.English, p.Detail?.English, p.Place is { } at ? Placed(at) : null,
                     debugged is not null && breakpoints.FindProperty(debugged, details.Id, p.Name) is not null ? true : null))],
-            [.. details.Styles.Select(s => new AppStyle(s.Selector, s.Kind, s.Origin, s.Place is { } at ? Placed(at) : null, s.Applies, s.WhyNot,
-                [.. s.Setters.Select(setter => new AppSetter(setter.Property, setter.Value, setter.State, AppPlaces.OverriddenBy(setter), setter.Place is { } placed ? Placed(placed) : null))]))]);
+            [.. details.Styles.Select(s => new AppStyle(s.Selector, s.Kind.English, s.Origin.English, s.Place is { } at ? Placed(at) : null, s.Applies, s.WhyNot?.English,
+                [.. s.Setters.Select(setter => new AppSetter(setter.Property, setter.Value, setter.State, AppPlaces.OverriddenBy(setter)?.English,
+                    setter.Place is { } placed ? Placed(placed) : null))]))]);
 
         static string Boxed(Box box) => string.Create(CultureInfo.InvariantCulture, $"{box.X:0.##},{box.Y:0.##} {box.Width:0.##}x{box.Height:0.##}");
 
@@ -209,7 +215,7 @@ public sealed partial class PassengerTools
     [McpServerTool(Name = McpTools.AppClick, Title = "Click in the app", Destructive = true), Description(
         "Clicks as a mouse would (button left, right or middle; count 2 a double click), through the window's own input, " +
         "handlers, commands and focus all running: at control's centre (or x,y from its top left), or x,y in the window, " +
-        "neither bringing it forward nor moving the real pointer, modifiers held as app_key names them. One hidden, disabled, " +
+        "neither bringing it forward nor moving the real pointer, holding modifiers. One hidden, disabled, " +
         "out of view or covered is refused, saying which. Says what took the click, what it shows now and what has the focus.")]
     public Task<string> AppClick(
         string? app = null,
@@ -222,33 +228,19 @@ public sealed partial class PassengerTools
         IReadOnlyList<string>? modifiers = null,
         CancellationToken cancel = default) => OnApp(cancel, async () =>
     {
-        if (await GameAsync(app, cancel) is { } game)
-        {
-            return await GameClickAsync(game, control, x, y, window, button, count, modifiers);
-        }
-        (LiveApp live, AppNode? element, AppNode target) = await Target(app, control, window, needsPoint: true, x, y, cancel);
-        (InputDone? sent, string? paused) = await SendAsync(live, new InputAction(InputKinds.Click)
-        {
-            Window = target.Window.Id,
-            Element = element?.Element.Id,
-            X = x,
-            Y = y,
-            Button = button,
-            Count = count,
-            Modifiers = Modifiers(modifiers),
-        }, cancel);
-        string clicked = count switch
-        {
-            2 => "Double-clicked",
-            >= 3 => "Triple-clicked",
-            _ => button == "left" ? "Clicked" : $"{char.ToUpperInvariant(button[0])}{button[1..]}-clicked",
-        };
-        if (sent is not { } done)
-        {
-            return $"{clicked} {Named(element)}, and {paused}";
-        }
-        return $"{clicked} {Aimed(element, done)}{Took(element, done, "click")}{Said(done)}";
+        return await GameAnswerAsync(app, game => GameClickAsync(game, control, x, y, window, button, count, modifiers),
+                play => SceneClickAsync(play, control, x, y, window, button, count, modifiers, cancel), cancel)
+            ?? await SentAsync(app, control, window, new InputAction(InputKinds.Click) { Button = button, Count = count }, Clicked(button, count),
+                (element, done) => $"{Clicked(button, count)} {Aimed(element, done)}{Took(element, done, "click")}{Said(done)}", cancel, (x, y), modifiers);
     });
+
+    /// <summary>What a click of an app's control did, in words: "Clicked", "Double-clicked", "Right-clicked".</summary>
+    private static string Clicked(string button, int count) => count switch
+    {
+        2 => "Double-clicked",
+        >= 3 => "Triple-clicked",
+        _ => button == "left" ? "Clicked" : $"{char.ToUpperInvariant(button[0])}{button[1..]}-clicked",
+    };
 
     [McpServerTool(Name = McpTools.AppType, Title = "Type into the app", Destructive = true), Description(
         "Types text as a keyboard would, a key at a time (a newline Enter, a tab Tab): into control, given the focus first (a " +
@@ -268,25 +260,19 @@ public sealed partial class PassengerTools
         if (property is { Length: > 0 } named)
         {
             return game is not null ? await GameSetAsync(game, control, window, named, text)
-                : throw new ArgumentException("property sets a Godot game's node's property as it runs: an Avalonia or WPF app's control is typed into instead");
+                : UnityPlayOf(app) is { } play ? await SceneSetAsync(play, control, window, named, text)
+                : throw new ArgumentException("property sets a property of a game's node as it runs (a Godot game's, a Unity Editor's Play mode's): an Avalonia, WPF, WinUI or Windows Forms app's control is typed into instead");
         }
         if (game is not null)
         {
             return await GameTypeAsync(game, text, control, replace, window);
         }
-        (LiveApp live, AppNode? element, AppNode target) = await Target(app, control, window, needsPoint: false, null, null, cancel);
-        (InputDone? sent, string? paused) = await SendAsync(live, new InputAction(InputKinds.Type)
+        if (UnityPlayOf(app) is { } playing)
         {
-            Window = target.Window.Id,
-            Element = element?.Element.Id,
-            Text = text,
-            Replace = replace,
-        }, cancel);
-        if (sent is not { } done)
-        {
-            return $"Typed into {Named(element)}, and {paused}";
+            return await SceneTypeAsync(playing, text, control, replace, cancel);
         }
-        return $"Typed {Plural.Of(text.Length, "character")} into {done.TargetName ?? "the window, nothing having the focus"}{Said(done)}";
+        return await SentAsync(app, control, window, new InputAction(InputKinds.Type) { Text = text, Replace = replace }, "Typed into",
+            (_, done) => $"Typed {Plural.Of(text.Length, "character")} into {done.TargetName ?? "the window, nothing having the focus"}{Said(done)}", cancel);
     });
 
     [McpServerTool(Name = McpTools.AppKey, Title = "Press keys in the app", Destructive = true), Description(
@@ -302,28 +288,14 @@ public sealed partial class PassengerTools
         string? window = null,
         CancellationToken cancel = default) => OnApp(cancel, async () =>
     {
-        if (await GameAsync(app, cancel) is { } game)
-        {
-            return await GameKeyAsync(game, keys, control, window);
-        }
-        List<Pressed> chords = Chords(keys);
-        (LiveApp live, AppNode? element, AppNode target) = await Target(app, control, window, needsPoint: false, null, null, cancel);
-        (InputDone? sent, string? paused) = await SendAsync(live, new InputAction(InputKinds.Key)
-        {
-            Window = target.Window.Id,
-            Element = element?.Element.Id,
-            Keys = [.. chords.Select(c => c.Chord)],
-        }, cancel);
-        if (sent is not { } done)
-        {
-            return $"Pressed {keys.Trim()} in {Named(element)}, and {paused}";
-        }
-        return $"Pressed {keys.Trim()} in {done.TargetName ?? "the window, nothing having the focus"}{Said(done)}";
+        return await GameAnswerAsync(app, game => GameKeyAsync(game, keys, control, window), play => SceneKeyAsync(play, keys, control, cancel), cancel)
+            ?? await SentAsync(app, control, window, new InputAction(InputKinds.Key) { Keys = [.. Chords(keys).Select(c => c.Chord)] }, $"Pressed {keys.Trim()} in",
+                (_, done) => $"Pressed {keys.Trim()} in {done.TargetName ?? "the window, nothing having the focus"}{Said(done)}", cancel);
     });
 
     [McpServerTool(Name = McpTools.AppScroll, Title = "Scroll in the app", Destructive = true), Description(
         "Turns the mouse wheel over control's centre or at x,y in the window, as a person scrolls: dy notches down, dx right, " +
-        "negative up or left (3 down by default), modifiers held as app_key names them. Says where the scroll viewer under it " +
+        "negative up or left (3 down by default), holding modifiers. Says where the scroll viewer under it " +
         "is now.")]
     public Task<string> AppScroll(
         string? app = null,
@@ -338,29 +310,60 @@ public sealed partial class PassengerTools
     {
         double down = dy ?? (dx is null ? 3 : 0);
         double across = dx ?? 0;
+        return await GameAnswerAsync(app, game => GameScrollAsync(game, control, down, across, x, y, window, modifiers),
+                play => SceneScrollAsync(play, control, down, across, x, y, window, modifiers, cancel), cancel)
+            ?? await SentAsync(app, control, window, new InputAction(InputKinds.Scroll) { DeltaX = across, DeltaY = down }, "Scrolled over",
+                (element, done) => Scrolled(element, done, down, across, "scroll viewer"), cancel, (x, y), modifiers);
+    });
+
+    /// <summary>A tool's answer where the app is a game as it runs: a Godot game's through Passenger's helper in it
+    /// (<paramref name="godot"/>), a Unity Editor's Play mode's through its scene (<paramref name="unity"/>); null for any
+    /// other app, which its inspector answers.</summary>
+    private async Task<T?> GameAnswerAsync<T>(string? app, Func<GodotGame, Task<T>> godot, Func<Unity.UnityPlayMode, Task<T>> unity, CancellationToken cancel)
+        where T : class
+    {
         if (await GameAsync(app, cancel) is { } game)
         {
-            return await GameScrollAsync(game, control, down, across, x, y, window, modifiers);
+            return await godot(game);
         }
-        (LiveApp live, AppNode? element, AppNode target) = await Target(app, control, window, needsPoint: true, x, y, cancel);
-        (InputDone? sent, string? paused) = await SendAsync(live, new InputAction(InputKinds.Scroll)
+        return UnityPlayOf(app) is { } play ? await unity(play) : null;
+    }
+
+    /// <summary>An input sent to an app's control, or its window (<see cref="SendToAsync"/>): what it did, as
+    /// <paramref name="said"/> says it, else what <paramref name="did"/> to the element before the app paused, and why.</summary>
+    private async Task<string> SentAsync(string? app, string? control, string? window, InputAction action, string did, Func<AppNode?, InputDone, string> said,
+        CancellationToken cancel, (double? X, double? Y)? at = null, IReadOnlyList<string>? modifiers = null)
+    {
+        (AppNode? element, InputDone? sent, string? paused) = await SendToAsync(app, control, window, action, cancel, at, modifiers);
+        return sent is { } done ? said(element, done) : $"{did} {Named(element)}, and {paused}";
+    }
+
+    /// <summary>An input sent to an app's control, or its window, as <see cref="Target"/> finds it (at a point of it where
+    /// one is given, <paramref name="at"/>), <paramref name="action"/> given that window and element, the point and the
+    /// modifiers held through it: the element, and what the input did, else why it waits.</summary>
+    private async Task<(AppNode? Element, InputDone? Sent, string? Paused)> SendToAsync(string? app, string? control, string? window, InputAction action,
+        CancellationToken cancel, (double? X, double? Y)? at = null, IReadOnlyList<string>? modifiers = null)
+    {
+        (LiveApp live, AppNode? element, AppNode target) = await Target(app, control, window, needsPoint: at is not null, at?.X, at?.Y, cancel);
+        (InputDone? sent, string? paused) = await SendAsync(live, action with
         {
             Window = target.Window.Id,
             Element = element?.Element.Id,
-            X = x,
-            Y = y,
-            DeltaX = across,
-            DeltaY = down,
+            X = at?.X,
+            Y = at?.Y,
             Modifiers = Modifiers(modifiers),
         }, cancel);
-        if (sent is not { } done)
-        {
-            return $"Scrolled over {Named(element)}, and {paused}";
-        }
+        return (element, sent, paused);
+    }
+
+    /// <summary>A scroll's answer: how far it turned the wheel over what, and what it scrolled, else that no
+    /// <paramref name="scroller"/> (the toolkit's name) holds the place.</summary>
+    private static string Scrolled(AppNode? element, InputDone done, double down, double across, string scroller)
+    {
         string turned = Plural.Listed([.. ((string[])[Notches(down, "down", "up"), Notches(across, "right", "left")]).Where(n => n.Length > 0)]);
         string scrolled = $"Scrolled {turned} over {Aimed(element, done)}{Took(element, done, "wheel")}";
-        return done.Shows is { } where ? $"{scrolled}: {where}" : $"{scrolled}, which no scroll viewer holds";
-    });
+        return done.Shows is { } where ? $"{scrolled}: {where}" : $"{scrolled}, which no {scroller} holds";
+    }
 
     /// <summary>Wheel notches in words: "3 notches down", "1 notch left"; none for none.</summary>
     private static string Notches(double notches, string ahead, string back) => notches == 0
@@ -371,13 +374,13 @@ public sealed partial class PassengerTools
         "The failed bindings of the apps Run and Debug started last and an AppHost's services (or app's), each once: control, property, path, the " +
         "framework's message (with the nearest members when the source lacks the one named), XAML place and count. An ended " +
         "app's stay until the next of its kind starts; past an app's first 1000, a last entry of level Untold counts the rest.")]
-    public Task<IReadOnlyList<AppBindingError>> AppBindingErrors(string? app = null, CancellationToken cancel = default) => OnApp(cancel, () =>
+    public Task<IReadOnlyList<AppBindingError>> AppBindingErrors(string? app = null, CancellationToken cancel = default) => OnApp<IReadOnlyList<AppBindingError>>(cancel, async () =>
     {
         IEnumerable<LiveApp> apps = app switch
         {
             null => Session.InspectedApps,
-            "run" => [RunApp() ?? throw new InvalidOperationException("Run has started no Avalonia, WPF or MAUI app in this folder")],
-            "debug" => [DebugApp() ?? throw new InvalidOperationException("Debug has started no Avalonia, WPF or MAUI app in this folder")],
+            "run" => [RunApp() ?? throw new InvalidOperationException("Run has started no Avalonia, WPF, WinUI, Windows Forms or MAUI app in this folder")],
+            "debug" => [DebugApp() ?? throw new InvalidOperationException("Debug has started no Avalonia, WPF, WinUI, Windows Forms or MAUI app in this folder")],
             OwnWindows => [LiveApp.Own()],
             _ => [NamedApp(app)],
         };
@@ -385,21 +388,23 @@ public sealed partial class PassengerTools
         if (chosen.Count == 0)
         {
             throw new InvalidOperationException(Session.Game is { } game ? $"{game.Name} is a Godot game, which has no bindings: app_tree and app_details read its nodes"
-                : "No Avalonia, WPF or MAUI app has been run or debugged in this folder; run or debug_start one");
+                : "No Avalonia, WPF, WinUI, Windows Forms or MAUI app has been run or debugged in this folder; run or debug_start one");
         }
-        return Task.FromResult<IReadOnlyList<AppBindingError>>([.. chosen.SelectMany(live =>
+        Dictionary<string, Task<BindingErrors.FailureFile>> files = new(StringComparer.Ordinal);
+        List<AppBindingError> errors = [];
+        foreach (LiveApp live in chosen)
         {
             string which = Session.Inspecting.FirstOrDefault(a => a.App == live) is { } inspected ? AppName(inspected) : OwnWindows;
-            IEnumerable<AppBindingError> listed = live.Bindings.Select(failure =>
+            foreach (BindingFailure failure in live.Bindings)
             {
-                BindingProblem placed = Builds.Placed(live, failure);
-                Passenger.App.Run.Problem problem = placed.Problem;
-                return new AppBindingError(which, failure.Level, failure.Control, failure.Property, failure.Path, BindingErrors.Message(failure),
-                    problem.Path is { } file ? $"{Relative(file)}:{problem.Position.Line + 1}:{problem.Position.Column + 1}" : null, failure.Count, failure.Nearest);
-            });
-            return live.Untold.Bindings == 0 ? listed : listed.Concat(BindingErrors.Untold(live).Take(1).Select(untold =>
-                new AppBindingError(which, "Untold", string.Empty, string.Empty, string.Empty, $"{untold.Said}: {untold.Why}", null, live.Untold.Bindings, [])));
-        })]);
+                Passenger.App.Run.Problem problem = (await Builds.PlacedAsync(live, failure, files)).Problem;
+                errors.Add(new AppBindingError(which, failure.Level, failure.Control, failure.Property, failure.Path, BindingErrors.Message(failure).English,
+                    problem.Path is { } file ? string.Create(CultureInfo.InvariantCulture, $"{Relative(file)}:{problem.Position.Line + 1}:{problem.Position.Column + 1}") : null, failure.Count, failure.Nearest));
+            }
+            errors.AddRange(live.Untold.Bindings == 0 ? [] : BindingErrors.Untold(live).Take(1).Select(untold =>
+                new AppBindingError(which, "Untold", string.Empty, string.Empty, string.Empty, $"{untold.Said.English}: {untold.Why.English}", null, live.Untold.Bindings, [])));
+        }
+        return errors;
     });
 
     /// <summary>The app a tool acts on, once its UI is up: the one named, or the one running of those the folder inspects
@@ -412,10 +417,10 @@ public sealed partial class PassengerTools
             null => Running(),
             "run" => RunApp() ?? throw new InvalidOperationException(Runs(RunningKind.Run)
                 ? $"What Run started is not {Inspectable}, or Hot Reload runs it"
-                : "Run has started no Avalonia, WPF or MAUI app; run starts one"),
+                : "Run has started no Avalonia, WPF, WinUI, Windows Forms or MAUI app; run starts one"),
             "debug" => DebugApp() ?? throw new InvalidOperationException(Runs(RunningKind.Debug)
                 ? $"What is being debugged is not {Inspectable}"
-                : "Debug has started no Avalonia, WPF or MAUI app; debug_start starts one"),
+                : "Debug has started no Avalonia, WPF, WinUI, Windows Forms or MAUI app; debug_start starts one"),
             OwnWindows => LiveApp.Own(),
             _ => NamedApp(app),
         };
@@ -432,7 +437,7 @@ public sealed partial class PassengerTools
         {
             LiveAppState.Connected => chosen,
             LiveAppState.Waiting => throw new TimeoutException($"{chosen.Name} has not shown its UI in {Durations.Said(AppUiLimit)}"),
-            LiveAppState.Refused => throw new InvalidOperationException(chosen.Problem ?? $"{chosen.Name} cannot be inspected"),
+            LiveAppState.Refused => throw new InvalidOperationException(chosen.Problem?.English ?? $"{chosen.Name} cannot be inspected"),
             _ => throw new InvalidOperationException($"{chosen.Name} has ended"),
         };
     }
@@ -535,7 +540,7 @@ public sealed partial class PassengerTools
         IReadOnlyList<InspectedApp> apps = Session.Inspecting;
         if (apps.FirstOrDefault(a => a.App.State == LiveAppState.Refused) is { } refused)
         {
-            return refused.App.Problem ?? $"{refused.App.Name} cannot be inspected";
+            return refused.App.Problem?.English ?? $"{refused.App.Name} cannot be inspected";
         }
         IReadOnlyList<RunningProgram> running = Session.Running;
         if (running.Select(p => p.App).FirstOrDefault(a => a is { State: LiveAppState.Ended }) is { } launched)
@@ -546,9 +551,9 @@ public sealed partial class PassengerTools
         {
             return $"What is running is not {Inspectable}, or Hot Reload runs it";
         }
-        return apps.FirstOrDefault() is { } ended
-            ? Ended(ended.App)
-            : "No Avalonia, WPF or MAUI app or Godot game is running: run or debug_start one (Avalonia 12, WPF on Windows, MAUI on Android or an iOS simulator, a Godot 4 game in C# or GDScript), or name app ide for Passenger's own windows";
+        return (apps.FirstOrDefault() is { } ended
+            ? ended.Tab?.Session is { State: not DebugState.Ended } ? Refusals.InspectorGone(ended.App.Name) : ToAgent(Ended(ended.App))
+            : ToAgent("No Avalonia, WPF, WinUI, Windows Forms or MAUI app or Godot game is running: run or debug_start one (Avalonia 12, WPF, WinUI or Windows Forms on Windows, MAUI on Android, an iOS simulator or Mac Catalyst, a Godot 4 game in C# or GDScript), or name app ide for Passenger's own windows")).English;
 
         static string Ended(LiveApp app) => $"{app.Name} has ended: run or debug_start starts it again, or name app ide for Passenger's own windows";
     }
@@ -694,10 +699,17 @@ public sealed partial class PassengerTools
         }
         using CancellationTokenSource giveUp = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         Task<InputDone> sent = live.InputAsync(input, giveUp.Token);
-        await When(() => sent.IsCompleted || debugged.State == DebugState.Paused, LiveApp.AnswerLimit, cancel, Ends(sent), StateOf(debugged));
+        return await PausedByAsync(debugged, sent, giveUp, LiveApp.AnswerLimit, cancel) is { } paused ? (null, paused) : (await sent, null);
+    }
+
+    /// <summary>Where input <paramref name="sent"/> to a debugged program ran it into a breakpoint before its answer, that
+    /// answer given up on (<paramref name="giveUp"/>) and where it paused said; null where the answer came, or the program runs.</summary>
+    private async Task<string?> PausedByAsync(DebugSession debugged, Task sent, CancellationTokenSource giveUp, TimeSpan limit, CancellationToken cancel)
+    {
+        await When(() => sent.IsCompleted || debugged.State == DebugState.Paused, limit, cancel, Ends(sent), StateOf(debugged));
         if (sent.IsCompleted || debugged.State != DebugState.Paused)
         {
-            return (await sent, null);
+            return null;
         }
         giveUp.Cancel();
         try
@@ -711,8 +723,8 @@ public sealed partial class PassengerTools
         // Its stop chooses its tab, whose stop the debugger reads, in as long as the adapter takes to answer what it asks.
         await StopReadAsync(debugged, cancel);
         (string? reason, string? location) = await StoppedAtAsync(debugged);
-        return (null, $"that paused the program{(reason is { } why ? $" ({why})" : string.Empty)}{(location is { } at ? $" at {at}" : string.Empty)} before it was done: "
-            + "debug_state shows where, debug_continue lets it go on");
+        return $"that paused the program{(reason is { } why ? $" ({why})" : string.Empty)}{(location is { } at ? $" at {at}" : string.Empty)} before it was done: "
+            + "debug_state shows where, debug_continue lets it go on";
     }
 
     /// <summary>The element an input went to as the agent named it, or the window.</summary>

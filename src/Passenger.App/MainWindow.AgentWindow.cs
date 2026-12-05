@@ -1,4 +1,5 @@
 using Passenger.Agents;
+using Passenger.Core;
 using Passenger.App.Agents;
 using A = Passenger.App.AppActions;
 
@@ -28,7 +29,7 @@ public partial class MainWindow
 
     private void AddAgentWindow()
     {
-        Dock.Add(new Docking.ToolWindow(ToolWindowIds.Agent, "Agent", IconKeys.Agent, () =>
+        Dock.Add(new Docking.ToolWindow(ToolWindowIds.Agent, AgentWindowWords.Agent, IconKeys.Agent, () =>
         {
             AgentView view = agentView = new AgentView(agentChats, AgentChat, WhyNoAgent, AgentActionOf, action => Request(action), Browse, path => OpenFile(path), () => Folder);
             ActionButtons.ShowMarked(view, actions!);
@@ -48,7 +49,7 @@ public partial class MainWindow
                 Dock.ShowBehind(ToolWindowIds.Agent);
                 AgentWindow.Show(chat);
             };
-            actions!.Add(new IdeAction(AgentActionOf(chat), $"Agent: {chat.Program.Name}", "Agent", _ =>
+            actions!.Add(new IdeAction(AgentActionOf(chat), AgentWindowWords.AgentNamed(chat.Program.Name), AgentWindowWords.Agent, _ =>
             {
                 agentChosen = chat;
                 AgentWindow.Show(chat);
@@ -58,16 +59,16 @@ public partial class MainWindow
                 Words = [chat.Program.Command, "AI", "Chat", "Assistant"],
             });
         }
-        actions!.Add(new IdeAction(A.AgentSend, "Send to Agent", "Agent", _ => SendToAgent())
+        actions!.Add(new IdeAction(A.AgentSend, AgentWindowWords.SendToAgent, AgentWindowWords.Agent, _ => SendToAgent())
         {
             WhyNot = _ => WhyNoAgent(AgentChat) ?? (AgentChat.Transcript.Working ? Refusals.AgentWorks(AgentChat.Program.Name)
                 : string.IsNullOrWhiteSpace(agentView?.Written) ? Refusals.NoPrompt : null),
         });
-        actions.Add(new IdeAction(A.AgentStop, "Stop Agent", "Agent", _ => AgentChat.Stop())
+        actions.Add(new IdeAction(A.AgentStop, AgentWindowWords.StopAgent, AgentWindowWords.Agent, _ => AgentChat.Stop())
         {
             WhyNot = _ => AgentChat.Transcript.Working ? null : Refusals.AgentIdle(AgentChat.Program.Name),
         });
-        actions.Add(new IdeAction(A.AgentNew, "New Agent Conversation", "Agent", _ => IdeErrors.Observe(AgentChat.RenewAsync()))
+        actions.Add(new IdeAction(A.AgentNew, AgentWindowWords.NewAgentConversation, AgentWindowWords.Agent, _ => IdeErrors.Observe(AgentChat.RenewAsync()))
         {
             WhyNot = _ => AgentChat.Transcript.Entries.Count == 0 && !AgentChat.Runs ? Refusals.NoConversation(AgentChat.Program.Name) : null,
         });
@@ -75,7 +76,7 @@ public partial class MainWindow
     }
 
     /// <summary>Why the person cannot talk to an agent here, else null: no folder for it to work in, or no program of it.</summary>
-    private string? WhyNoAgent(AgentChat chat) =>
+    private Words? WhyNoAgent(AgentChat chat) =>
         Folder is null ? Refusals.NoFolder : chat.Found is null ? Refusals.AgentNotInstalled(chat.Program.Name, chat.Program.Command) : null;
 
     private void SendToAgent()

@@ -26,6 +26,9 @@ public static partial class UserTemporary
         return Path.GetTempPath();
     }
 
+    /// <summary>The variables a program takes its temporary folder from: on Windows TMP, else TEMP; elsewhere TMPDIR.</summary>
+    public static IReadOnlyList<string> Variables { get; } = OperatingSystem.IsWindows() ? ["TMP", "TEMP"] : ["TMPDIR"];
+
     /// <summary>A state folder's own folder in <see cref="Folder"/>, <c>passenger-HASH</c>, or <c>passenger-HASH-KIND</c>
     /// for a <paramref name="kind"/> of it; made by its caller.</summary>
     public static string Of(string state, string? kind = null)
@@ -69,7 +72,7 @@ public static partial class UserTemporary
         string id = Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
         string own = Own(Path.Combine(kept, id + suffix));
         string named = Path.Combine(kept, id);
-        ChildProcesses.AtIdeEnd($"{nameof(UserTemporary)} {kept}", $"rm -rf -- {Lifeline.Quoted(named)} {Lifeline.Quoted(named)}-*");
+        ChildProcesses.AtIdeEnd($"{nameof(UserTemporary)} {kept}", $"rm -rf -- {ShellKinds.QuotedAsSh(named)} {ShellKinds.QuotedAsSh(named)}-*");
         return own;
     }
 
@@ -117,13 +120,13 @@ public static partial class UserTemporary
             Directory.CreateDirectory(folder, Owner);
             if (new DirectoryInfo(folder).LinkTarget is not null)
             {
-                throw new IOException($"{folder} is a link, not a folder of the user's own");
+                throw new DiskRefusedException(LinkNotOwn(Words.Verbatim(folder)));
             }
             File.SetUnixFileMode(folder, Owner);
         }
         catch (UnauthorizedAccessException another)
         {
-            throw new IOException($"{folder} is another user's, or in one, not a folder of the user's own", another);
+            throw new DiskRefusedException(NotOwn(Words.Verbatim(folder)), another);
         }
         return folder;
     }

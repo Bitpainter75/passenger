@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Passenger.App.CSharp;
 using Passenger.Core;
 using Passenger.Text;
+using Passenger.Workspace;
 
 namespace Passenger.App.Containers;
 
@@ -65,14 +66,14 @@ public static partial class ComposeFixes
         }
         if (references.FirstOrDefault(r => r.Under == "depends_on") is { } depended && Remove(read, text, depended) is { } removal)
         {
-            fixes.Add(new EditorFix($"Remove {fault.Name} from depends_on", $"the file has no service {fault.Name}", removal, string.Empty));
+            fixes.Add(new EditorFix(ContainerWords.RemoveFromDependsOn(fault.Name), ContainerWords.NoServiceNamed(fault.Name), removal, string.Empty));
         }
         ComposeReference first = references[0];
         foreach (string near in Near(read, fault))
         {
-            fixes.Add(new EditorFix($"Change to {near}", $"a {fault.Kind} the file declares", first.Name, near));
+            fixes.Add(new EditorFix(ContainerWords.ChangeTo(near), ContainerWords.DeclaredKind(fault.Kind), first.Name, near));
         }
-        return [.. fixes.Select(f => f with { Again = now => For(now, fault).FirstOrDefault(again => again.Title == f.Title) })];
+        return [.. fixes.Select(f => f with { Again = now => For(now, fault).FirstOrDefault(again => again.Title.Equals(f.Title)) })];
     }
 
     /// <summary>Set a variable in a service's environment, as the file writes it there: a <c>NAME: "value"</c> after the
@@ -80,7 +81,7 @@ public static partial class ComposeFixes
     /// key; an empty flow collection (<c>{}</c>, <c>[]</c>) made the block it goes in. A value of null is the person's to
     /// fill in, the caret left where it goes. None where the text sets it already, has no such service, or writes its
     /// environment in a form Passenger cannot be sure of (a flow collection with entries); worked out again as it is chosen.</summary>
-    public static IReadOnlyList<EditorFix> SetVariable(TextSnapshot snapshot, string service, string variable, string? value, string detail)
+    public static IReadOnlyList<EditorFix> SetVariable(TextSnapshot snapshot, string service, string variable, string? value, Words detail)
     {
         string text = snapshot.ToString();
         ComposeText read = ComposeText.Of(text);
@@ -91,11 +92,11 @@ public static partial class ComposeFixes
         }
         string unit = new(' ', Indent(read, text));
         string br = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        string title = $"Set {variable} in {service}'s environment";
-        string mapped = $"{variable}: {DoubleQuoted(value ?? string.Empty)}";
+        Words title = ContainerWords.SetInEnvironment(Words.Verbatim(variable), Words.Verbatim(service));
+        string mapped = $"{variable}: {YamlScalars.DoubleQuoted(value ?? string.Empty)}";
         // An empty value's caret between its quotes, where the person types it.
         int mappedCaret = value is null ? mapped.Length - 1 : mapped.Length;
-        string listed = $"- {DoubleQuoted($"{variable}={value}")}";
+        string listed = $"- {YamlScalars.DoubleQuoted($"{variable}={value}")}";
         int listedCaret = value is null ? listed.Length - 1 : listed.Length;
         EditorFix? fix = null;
         if (read.At([.. path, "environment"]) is { } environment)
@@ -153,27 +154,6 @@ public static partial class ComposeFixes
             fix = new EditorFix(title, detail, new TextRange(at, 0), entry + br) { Caret = entry.Length - mapped.Length + mappedCaret };
         }
         return fix is null ? [] : [fix with { Again = now => SetVariable(now, service, variable, value, detail).FirstOrDefault() }];
-    }
-
-    /// <summary>A text as a double-quoted YAML scalar, which reads it whole whatever it holds (a <c> #</c>, a <c>: </c>, a
-    /// leading <c>*</c>): its backslashes, quotes and control characters escaped.</summary>
-    private static string DoubleQuoted(string text)
-    {
-        System.Text.StringBuilder quoted = new("\"");
-        foreach (char c in text)
-        {
-            quoted.Append(c switch
-            {
-                '\\' => "\\\\",
-                '"' => "\\\"",
-                '\n' => "\\n",
-                '\r' => "\\r",
-                '\t' => "\\t",
-                _ when char.IsControl(c) => $"\\x{(int)c:x2}",
-                _ => c.ToString(),
-            });
-        }
-        return quoted.Append('"').ToString();
     }
 
     /// <summary>What a key's line holds after it, its comment aside: a flow collection or scalar written there; null for none.</summary>
@@ -394,8 +374,9 @@ public static partial class ComposeFixes
         string br = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         string file = $"./{fault.Name}.txt";
         string body = fault.Kind is "secret" or "config" ? $"{br}{unit}{unit}file: {file}" : string.Empty;
-        string title = $"Declare {fault.Name} at the top level";
-        string detail = fault.Kind is "secret" or "config" ? $"under {fault.Key}, read from {file}" : $"under {fault.Key}";
+        Words title = ContainerWords.DeclareAtTopLevel(Words.Verbatim(fault.Name));
+        Words detail = fault.Kind is "secret" or "config" ? ContainerWords.UnderKeyReadFrom(Words.Verbatim(fault.Key), Words.Verbatim(file))
+            : ContainerWords.UnderKey(Words.Verbatim(fault.Key));
         if (read.At([fault.Key]) is not { } top)
         {
             string lead = text.Length == 0 || text.EndsWith('\n') ? string.Empty : br;

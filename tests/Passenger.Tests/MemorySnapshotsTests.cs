@@ -346,7 +346,7 @@ public sealed class MemorySnapshotsTests : IDisposable
         Assert.Equal("Static reference: Heap.Nodes", memory.PathRows[^1].Node.Text);
         Assert.True(compared.IsCompletedSuccessfully);
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"Snapshot #1, {first.Objects:N0} objects: {first.Phases}; snapshot #2, {second.Objects:N0} objects: {second.Phases}");
+        TestContext.Current.TestOutputHelper?.WriteLine($"Snapshot #1, {first.Objects:N0} objects: {first.Phases.Words.English}; snapshot #2, {second.Objects:N0} objects: {second.Phases.Words.English}");
         window.Profiling.Kill();
         window.Close();
     }
@@ -464,7 +464,7 @@ public sealed class MemorySnapshotsTests : IDisposable
         long size = long.Parse(System.Text.RegularExpressions.Regex.Match(Console(window), @"size (\d+)").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
 
         MemorySnapshot heap = Snapshot(window, 1);
-        Assert.True(heap.Lacks?.StartsWith("Read from the runtime's own GC heap dump", StringComparison.Ordinal) == true, $"The snapshot does not say it came from the heap dump: {heap.Lacks}");
+        Assert.True(heap.Lacks?.English.StartsWith("Read from the runtime's own GC heap dump", StringComparison.Ordinal) == true, $"The snapshot does not say it came from the heap dump: {heap.Lacks}");
         Assert.Contains("read from its runtime's GC heap dump", window.Status, StringComparison.Ordinal);
         MemoryView memory = window.ProfilerView.MemoryPage;
         HeapType hoarded = Assert.Single(memory.TypeRows, t => t.Name == "Hoarded");
@@ -541,7 +541,7 @@ public sealed class MemorySnapshotsTests : IDisposable
 
         const string Gone = "Snapshot #1's objects were let go as Snapshot #4 was taken: a run keeps those of its newest 3 snapshots";
         Assert.Equal([first, second, third, fourth], memory.Snapshots);
-        Assert.Equal([Gone, null, null, null], memory.SnapshotRows.Select(r => r.Gone));
+        Assert.Equal([Gone, null, null, null], memory.SnapshotRows.Select(r => r.Gone?.English));
         Assert.Single(memory.SnapshotList.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "objects let go" && t.IsEffectivelyVisible);
         Assert.Same(fourth, memory.Snapshot);
 
@@ -567,7 +567,7 @@ public sealed class MemorySnapshotsTests : IDisposable
         Focus(memory.SnapshotList, memory.SnapshotRows[2]);
         Ui.Press(window, "delete");
         Assert.Equal([first, second, fourth], memory.Snapshots);
-        Assert.Equal("Snapshot #3 was removed", third.Gone);
+        Assert.Equal("Snapshot #3 was removed", third.Gone?.English);
         Assert.Same(fourth, memory.Snapshot);
 
         Assert.Null(window.CloseSolution());
@@ -667,7 +667,7 @@ public sealed class MemorySnapshotsTests : IDisposable
         File.WriteAllText(Path.Combine(project, "Program.cs"), program);
         Restore.Run(project);
         MainWindow window = Ui.OpenFolder(project, width: 1400, height: 900, languageServer: false);
-        Task<string?> started = window.ProfileAsync();
+        Task<Words?> started = window.ProfileAsync();
         Ui.Launched(window, started, "the build and the start", TimeSpan.FromMinutes(3));
         if (sent is not null)
         {

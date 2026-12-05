@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
 using Microsoft.CodeAnalysis.Extensions;
 using Microsoft.CodeAnalysis.Formatting;
+using Passenger.Core;
 using Passenger.Workspace;
 using static Passenger.Roslyn.Extension.SyntaxReads;
 
@@ -26,7 +27,7 @@ internal static partial class GodotSource
         if (documents.Count == 0 || await documents[0].Project.GetCompilationAsync(cancel).ConfigureAwait(false) is not { } compilation
             || GodotSharp.ObjectIn(compilation) is not { } godotObject)
         {
-            return Changes.Refused($"{System.IO.Path.GetFileName(asked.Path)} is in no Godot project the C# language server has loaded");
+            return Changes.Refused(Wordings.NotInGodotProject(System.IO.Path.GetFileName(asked.Path)));
         }
         Engine engine = Engine.Of(godotObject.ContainingAssembly);
         if (asked.Kind == GodotFixKind.NodeType)
@@ -35,7 +36,7 @@ internal static partial class GodotSource
         }
         if (ScriptClass(compilation, asked.Script, cancel) is not { } type)
         {
-            return Changes.Refused($"No class of the code is the script {asked.Script}");
+            return Changes.Refused(Wordings.NoScriptClass(asked.Script));
         }
         // The class's part in the file asked of, else its first in a file of the code.
         foreach (SyntaxReference reference in type.DeclaringSyntaxReferences.OrderByDescending(r => SamePath(r.SyntaxTree.FilePath, asked.Path)))
@@ -48,7 +49,7 @@ internal static partial class GodotSource
                     : await ExportAsync(solution, holder, model, declaration, type, compilation, engine, asked, cancel).ConfigureAwait(false);
             }
         }
-        return Changes.Refused($"No file of the code declares {type.Name}");
+        return Changes.Refused(Wordings.NoFileDeclares(type.Name));
     }
 
     /// <summary>A handler of a signal added to a class, its parameters the signal's (less those the connection unbinds) and
@@ -58,13 +59,13 @@ internal static partial class GodotSource
     {
         if (!RefactoringChecks.IsName(asked.Name))
         {
-            return Changes.Refused($"'{asked.Name}' is not a name C# takes for a method");
+            return Changes.Refused(Wordings.NotAMethodNameInCSharp(asked.Name));
         }
         for (INamedTypeSymbol? at = type; at is not null && !engine.Owns(at); at = at.BaseType)
         {
             if (at.GetMembers(asked.Name).Length > 0)
             {
-                return Changes.Refused($"{type.Name} has a member {asked.Name} already");
+                return Changes.Refused(Wordings.MemberNamedAlready(type.Name, asked.Name));
             }
         }
         int position = declaration.OpenBraceToken.Span.End;
@@ -74,7 +75,7 @@ internal static partial class GodotSource
         {
             foreach (IParameterSymbol parameter in invoke.Parameters.Take(Math.Max(0, invoke.Parameters.Length - asked.Unbinds)))
             {
-                parameters.Add($"{parameter.Type.ToMinimalDisplayString(model, position)} {Unique(names, Written(parameter.Name))}");
+                parameters.Add($"{parameter.Type.ToMinimalDisplayString(model, position)} {Unique(names, CSharpNames.Written(parameter.Name))}");
             }
         }
         foreach (string bound in asked.Binds)
@@ -93,11 +94,11 @@ internal static partial class GodotSource
     {
         if (!RefactoringChecks.IsName(asked.Name))
         {
-            return Changes.Refused($"'{asked.Name}' is not a name C# takes for a property");
+            return Changes.Refused(Wordings.NotAPropertyNameInCSharp(asked.Name));
         }
         if (Property(engine, type, null, asked.Name) is not null)
         {
-            return Changes.Refused($"{type.Name} has a property {asked.Name} already");
+            return Changes.Refused(Wordings.PropertyNamedAlready(type.Name, asked.Name));
         }
         int position = declaration.OpenBraceToken.Span.End;
         string attribute = GodotSharp.Type(compilation, GodotSharp.Export) is { } export ? export.ToMinimalDisplayString(model, position) : $"{GodotSharp.Namespace}.{GodotSharp.Export}";
@@ -112,10 +113,9 @@ internal static partial class GodotSource
     /// its res://), and with it the type of a local the call declares by name.</summary>
     private static async Task<Refactored> NodeTypeAsync(Solution solution, Document document, Compilation compilation, Engine engine, GodotFixRequest asked, CancellationToken cancel)
     {
-        if (asked.At is not { } at || await document.GetSyntaxRootAsync(cancel).ConfigureAwait(false) is not { } root
-            || await document.GetSemanticModelAsync(cancel).ConfigureAwait(false) is not { } model)
+        if (asked.At is not { } at || await BoundAsync(document, cancel).ConfigureAwait(false) is not ({ } root, { } model))
         {
-            return Changes.Refused("The GetNode call was not found");
+            return Changes.Refused(Wordings.GetNodeNotFound);
         }
         int offset = await Changes.OffsetAsync(document, at, cancel).ConfigureAwait(false);
         InvocationExpressionSyntax? call = root.FindToken(offset).Parent?.AncestorsAndSelf().OfType<InvocationExpressionSyntax>()
@@ -128,11 +128,11 @@ internal static partial class GodotSource
         };
         if (generic is not { TypeArgumentList.Arguments: [{ } argument] })
         {
-            return Changes.Refused("The GetNode call no longer asks for a type there");
+            return Changes.Refused(Wordings.GetNodeUntyped);
         }
         if (TypeOf(compilation, engine, asked.Type, cancel) is not { } type)
         {
-            return Changes.Refused($"No type of the code is {asked.Type}");
+            return Changes.Refused(Wordings.NoTypeNamed(asked.Type ?? string.Empty));
         }
         ITypeSymbol? was = model.GetTypeInfo(argument, cancel).Type;
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancel).ConfigureAwait(false);
@@ -225,9 +225,6 @@ internal static partial class GodotSource
             _ => godot,
         });
     }
-
-    /// <summary>A name as C# writes it: a keyword's with its @.</summary>
-    private static string Written(string name) => SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
 
     /// <summary>A name not yet taken, numbered after the first.</summary>
     private static string Unique(HashSet<string> taken, string name)

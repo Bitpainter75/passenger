@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using Passenger.Core;
 
@@ -24,15 +25,13 @@ public static class RoslynServerFolder
 
     /// <summary>Where the server Passenger runs is: <see cref="Carried"/>, or the folder <see cref="ServerVariable"/> names;
     /// a value that is no full path is fatal as Passenger starts, as a malformed flag is.</summary>
+    [VerbatimWords("a stand-in variable's value refused as Passenger starts, read in English by the developer or test run that set it")]
     public static string ServerFrom => Environment.GetEnvironmentVariable(ServerVariable) switch
     {
         null or "" => Carried,
         { } named when Path.IsPathFullyQualified(named) => named,
         { } other => throw new FormatException($"{ServerVariable} is \"{other}\": it names a folder by its full path, or is unset"),
     };
-
-    /// <summary>The variable a program on macOS and Linux takes its temporary folder from.</summary>
-    public const string TemporaryVariable = "TMPDIR";
 
     /// <summary>The folder holding each server's temporary folder (<see cref="TemporaryOf"/>), where it writes what Go to
     /// Declaration opens of a library (MetadataAsSource): off Windows, a folder of the person's own for the state's cache
@@ -68,7 +67,7 @@ public static class RoslynServerFolder
         }
         try
         {
-            return UserTemporary.OfThisProcess(temporaries, $"-{Interlocked.Increment(ref temporariesMade)}");
+            return UserTemporary.OfThisProcess(temporaries, string.Create(CultureInfo.InvariantCulture, $"-{Interlocked.Increment(ref temporariesMade)}"));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -78,6 +77,21 @@ public static class RoslynServerFolder
     }
 
     private static int temporariesMade;
+
+    /// <summary>A server's start given its temporary folder (<see cref="TemporaryOf"/>, else the one it would take) as the disk
+    /// names it: the server holds the library code it writes there for Go to Declaration by the path it wrote it at, so the
+    /// editor's file there, opened by its canonical path, is that code's document, not one of its Miscellaneous Files (macOS's
+    /// temporary folder lies through the link /var, a Windows one may be named in short names). Whether it is its own.</summary>
+    public static bool GiveTemporary(ProcessStartInfo start, string? stateCache)
+    {
+        string? own = stateCache is null ? null : TemporaryOf(stateCache);
+        string named = PathNames.Canonical(own ?? Path.GetTempPath());
+        foreach (string variable in UserTemporary.Variables)
+        {
+            start.Environment[variable] = named;
+        }
+        return own is not null;
+    }
 
     /// <summary>The kind of a state's own temporary folder (<see cref="UserTemporary.Of"/>) that holds its servers'.</summary>
     public const string TemporariesKind = "roslyn";
@@ -122,7 +136,7 @@ public static class RoslynServerFolder
         }
         catch (Exception failed) when (failed is IOException or UnauthorizedAccessException)
         {
-            throw new IOException($"The C# language server could not be copied out of the app to {copy}: {failed.Message}", failed);
+            throw new DiskRefusedException(LspWords.ServerNotCopied(Words.Verbatim(copy), SystemFailures.Of(failed)), failed);
         }
         UsedCache cache = Copies(copies);
         cache.Touch(copy);
@@ -161,17 +175,7 @@ public static class RoslynServerFolder
     private static bool CanWrite(string carried)
     {
         string written = Path.Combine(carried, Written);
-        string folder = Directory.Exists(written) ? written : carried;
-        try
-        {
-            using FileStream probe = new(Path.Combine(folder, $".{Guid.NewGuid():N}{AtomicFile.Temporary}"), FileMode.CreateNew, FileAccess.Write,
-                FileShare.None, 1, FileOptions.DeleteOnClose);
-            return true;
-        }
-        catch (Exception refused) when (refused is UnauthorizedAccessException or IOException)
-        {
-            return false;
-        }
+        return AtomicFile.Unwritable(Directory.Exists(written) ? written : carried) is null;
     }
 
     /// <summary>The name of a build's copy: the server's version, and a hash of every file's path, length and time, so a
@@ -184,7 +188,7 @@ public static class RoslynServerFolder
         foreach (string file in Files(carried).Order(StringComparer.Ordinal))
         {
             FileInfo each = new(Path.Combine(carried, file));
-            listed.Append(file).Append('\0').Append(each.Length).Append('\0').Append(each.LastWriteTimeUtc.Ticks).Append('\n');
+            listed.Append(file).Append('\0').Append(each.Length.ToString(CultureInfo.InvariantCulture)).Append('\0').Append(each.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture)).Append('\n');
         }
         string hash = FileNames.Hash(listed.ToString(), 12);
         return $"{new string([.. version.Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' ? c : '-')])}-{hash}";

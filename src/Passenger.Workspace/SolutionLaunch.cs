@@ -61,42 +61,60 @@ public static class SolutionLaunch
         path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) || path.EndsWith(UserExtension, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The profiles of a solution, the team's file's then the person's, each with the problem of a file that does not
-    /// read; none for files not there. On any thread.</summary>
-    public static (IReadOnlyList<SolutionLaunchProfile> Profiles, IReadOnlyList<string> Problems) Read(string solution)
+    /// read; none for files not there. Each file kept by its stamp (<see cref="FileMemo{T}"/>), so a read again reads only a
+    /// file changed since. On any thread.</summary>
+    public static (IReadOnlyList<SolutionLaunchProfile> Profiles, IReadOnlyList<Words> Problems) Read(string solution)
     {
         List<SolutionLaunchProfile> profiles = [];
-        List<string> problems = [];
-        string folder = Path.GetDirectoryName(solution)!;
+        List<Words> problems = [];
         foreach ((string file, bool shared) in (ReadOnlySpan<(string, bool)>)[(SharedFile(solution), true), (UserFile(solution), false)])
         {
-            string text;
-            try
+            if (Files.Read(file, shared ? ReadShared : ReadPersons) is not { } read)
             {
-                if (!File.Exists(file))
-                {
-                    continue;
-                }
-                text = FileText.Load(file)?.Text ?? throw new IOException("it is not a text file");
-            }
-            catch (Exception unread) when (unread is IOException or UnauthorizedAccessException)
-            {
-                problems.Add($"{Path.GetFileName(file)} could not be read: {unread.Message}");
                 continue;
             }
-            (IReadOnlyList<SolutionLaunchProfile> read, string? problem) = Parse(text, folder, shared);
-            profiles.AddRange(read);
-            if (problem is not null)
+            profiles.AddRange(read.Profiles);
+            if (read.Problem is not null)
             {
-                problems.Add($"{Path.GetFileName(file)} {problem}");
+                problems.Add(read.Problem);
             }
         }
         return (profiles, problems);
     }
 
+    /// <summary>A file's profiles and why it does not read, as kept by its stamp.</summary>
+    private sealed record FileRead(IReadOnlyList<SolutionLaunchProfile> Profiles, Words? Problem);
+
+    private static readonly FileMemo<FileRead> Files = new();
+
+    private static FileRead ReadShared(string file) => ReadFile(file, shared: true);
+
+    private static FileRead ReadPersons(string file) => ReadFile(file, shared: false);
+
+    private static FileRead ReadFile(string file, bool shared)
+    {
+        string? text;
+        try
+        {
+            text = FileText.Load(file)?.Text;
+        }
+        catch (Exception unread) when (unread is IOException or UnauthorizedAccessException)
+        {
+            return new FileRead([], RunFileWords.FileUnread(Path.GetFileName(file), SystemFailures.Of(unread)));
+        }
+        if (text is null)
+        {
+            return new FileRead([], RunFileWords.FileNotText(Path.GetFileName(file)));
+        }
+        (IReadOnlyList<SolutionLaunchProfile> read, Words? problem) = Parse(text, Path.GetDirectoryName(file)!, shared, Path.GetFileName(file));
+        return new FileRead(read, problem);
+    }
+
     /// <summary>The profiles a file's text holds, its projects' paths read from the solution's <paramref name="folder"/>; with
     /// why where it does not read as an array of profiles. A profile without a name, or an item that is no object, is
-    /// passed over; a project's path is its <c>Path</c>, else the <c>Name</c> early files wrote in its place.</summary>
-    public static (IReadOnlyList<SolutionLaunchProfile> Profiles, string? Problem) Parse(string text, string folder, bool shared)
+    /// passed over; a project's path is its <c>Path</c>, else the <c>Name</c> early files wrote in its place. Why is said of the
+    /// file by its <paramref name="fileName"/>.</summary>
+    public static (IReadOnlyList<SolutionLaunchProfile> Profiles, Words? Problem) Parse(string text, string folder, bool shared, string fileName)
     {
         JsonNode? root;
         try
@@ -105,11 +123,11 @@ public static class SolutionLaunch
         }
         catch (JsonException unreadable)
         {
-            return ([], $"does not read as JSON: {unreadable.Message}");
+            return ([], RunFileWords.FileNotJson(fileName, SystemFailures.Of(unreadable)));
         }
         if (root is not JsonArray items)
         {
-            return ([], "does not hold a list of profiles");
+            return ([], RunFileWords.NoProfileList(fileName));
         }
         List<SolutionLaunchProfile> profiles = [];
         for (int i = 0; i < items.Count; i++)
@@ -145,8 +163,8 @@ public static class SolutionLaunch
     /// the solution's <paramref name="folder"/>: one read from it (its <see cref="SolutionLaunchProfile.Index"/>) unchanged kept,
     /// one changed written in its place, one gone taken out, one new put last, an item that is no profile kept, laid out as
     /// Visual Studio lays it out; written anew for those read in another order. Null with why for a text that is no list of
-    /// profiles, left for the person to mend.</summary>
-    public static (string? Text, string? Problem) Written(string? text, IReadOnlyList<SolutionLaunchProfile> profiles, string folder)
+    /// profiles, left for the person to mend, said of the file by its <paramref name="fileName"/>.</summary>
+    public static (string? Text, Words? Problem) Written(string? text, IReadOnlyList<SolutionLaunchProfile> profiles, string folder, string fileName)
     {
         List<JsonObject> values = [.. profiles.Select(p => ValueOf(p, folder))];
         string eol = text is not null && text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
@@ -154,64 +172,16 @@ public static class SolutionLaunch
         {
             return (JsonText.Laid(new JsonArray([.. values]), Unit, eol), null);
         }
-        JsonText.Node root;
-        try
+        if (!JsonText.TryRead(text, out JsonText.Node? root, out Words? unread))
         {
-            root = new JsonText.Reader(text).Document();
-        }
-        catch (FormatException unreadable)
-        {
-            return (null, $"does not read as JSON: {unreadable.Message}");
+            return (null, RunFileWords.FileNotJson(fileName, unread));
         }
         if (root.Kind != JsonText.Kind.Array)
         {
-            return (null, "does not hold a list of profiles");
+            return (null, RunFileWords.NoProfileList(fileName));
         }
-        Dictionary<int, JsonObject> byIndex = [];
-        List<int> read = [];
-        bool[] taken = new bool[profiles.Count];
-        for (int p = 0; p < profiles.Count; p++)
-        {
-            if (profiles[p] is { Read: not null, Index: >= 0 } was && was.Index < root.Items.Count && byIndex.TryAdd(was.Index, values[p]))
-            {
-                read.Add(was.Index);
-                taken[p] = true;
-            }
-        }
-        // A new profile goes after the last read: one before a profile read, or those read in another order, is another order.
-        bool inOrder = read.SequenceEqual(read.Order()) && taken.SkipWhile(t => t).All(t => !t);
-        if (!inOrder)
-        {
-            return (JsonText.Laid(new JsonArray([.. values]), JsonText.ItemUnit(text, root), eol), null);
-        }
-        string written = text;
-        string unit = JsonText.ItemUnit(written, root);
-        // From the last item to the first, each read again where it stands now: those before it are where they were.
-        for (int i = root.Items.Count - 1; i >= 0; i--)
-        {
-            JsonText.Node now = new JsonText.Reader(written).Document();
-            JsonText.Layout layout = new(written, unit);
-            JsonText.Node item = now.Items[i];
-            string itemText = written[item.Start..item.End];
-            if (!byIndex.TryGetValue(i, out JsonObject? value))
-            {
-                if (IsProfile(itemText))
-                {
-                    written = layout.Remove(now, i);
-                }
-            }
-            else if (!Holds(itemText, value))
-            {
-                written = layout.RewriteLaid(item, value);
-            }
-        }
-        for (int p = read.Count; p < profiles.Count; p++)
-        {
-            // Those read are the first, in order: the rest are new here.
-            JsonText.Node now = new JsonText.Reader(written).Document();
-            written = new JsonText.Layout(written, unit).AppendLaid(now, values[p]);
-        }
-        return (written, null);
+        (string? written, Words? problem) = JsonText.ItemsInPlace(text, [], [.. profiles.Select((p, i) => (p is { Read: not null } ? p.Index : -1, values[i]))], IsProfile, Holds);
+        return problem is null ? (written, null) : (null, RunFileWords.FileSays(fileName, problem));
     }
 
     /// <summary>A file of profiles following files and folders moved or renamed, as a save writes it: each project it names
@@ -219,7 +189,7 @@ public static class SolutionLaunch
     /// changed; a file that does not read as a list of profiles is left as it is.</summary>
     public static bool Move(string file, string before, string after, IReadOnlyList<(string From, string To)> moves)
     {
-        FileText read = FileText.Load(file) ?? throw new IOException($"{Path.GetFileName(file)} is not a text file");
+        FileText read = FileText.Load(file) ?? throw new NotTextFileException(file);
         if (Moved(read.Text, before, after, moves) is not { } text || text == read.Text)
         {
             return false;
@@ -234,17 +204,8 @@ public static class SolutionLaunch
     /// does not read as a list of profiles.</summary>
     public static string? Moved(string text, string before, string after, IReadOnlyList<(string From, string To)> moves)
     {
-        string Now(string path) => moves.FirstOrDefault(m => PathNames.Within(path, m.From)) is { From: not null } move ? PathNames.Moved(path, move.From, move.To) : path;
-        JsonText.Node root;
-        try
-        {
-            root = new JsonText.Reader(text).Document();
-        }
-        catch (FormatException)
-        {
-            return null;
-        }
-        if (root.Kind != JsonText.Kind.Array)
+        string Now(string path) => PathNames.AfterMoves(path, moves);
+        if (JsonText.Read(text) is not { Kind: JsonText.Kind.Array } root)
         {
             return null;
         }
@@ -270,11 +231,7 @@ public static class SolutionLaunch
                 changes.Add((value.Start, value.End, JsonSerializer.Serialize(relative, JsonText.Written)));
             }
         }
-        foreach ((int start, int end, string value) in changes.OrderByDescending(c => c.Start))
-        {
-            text = string.Concat(text.AsSpan(0, start), value, text.AsSpan(end));
-        }
-        return text;
+        return TextEdit.Applied(text, changes.Select(c => new TextEdit(c.Start, c.End - c.Start, c.Written)));
     }
 
     /// <summary>An object's member as Visual Studio's reader takes it, its letter case aside: the last of the name.</summary>

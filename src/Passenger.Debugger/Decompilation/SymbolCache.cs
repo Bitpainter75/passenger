@@ -6,10 +6,11 @@ using Passenger.Core;
 
 namespace Passenger.Debugger.Decompilation;
 
-/// <summary>Symbols decompiled for assemblies that ship none, kept in the folder the client names: a portable PDB per
-/// assembly version at <c>NAME/MVID/NAME.STAMP.pdb</c>, STAMP the decompiler's version and
-/// <see cref="PortablePdbWriter2"/>'s, either of which moves the lines. Written whole (<see cref="UsedCache"/>), so an
-/// adapter killed mid-write leaves no entry; one that does not load is deleted. Pruned as the adapter starts.</summary>
+/// <summary>Symbols of assemblies that ship none, kept in the folder the client names: a portable PDB per assembly version
+/// at <c>NAME/MVID/NAME.STAMP.pdb</c> where decompiled, STAMP the decompiler's version and <see cref="PortablePdbWriter2"/>'s,
+/// either of which moves the lines, or at <c>NAME/MVID/NAME.pdb</c> as a symbol server gave it, and beside them each symbol
+/// server's answer that it lacks that PDB (<see cref="Lacked"/>). Written whole (<see cref="UsedCache"/>), so an adapter
+/// killed mid-write leaves no entry; one that does not load is deleted. Pruned as the adapter starts.</summary>
 public sealed class SymbolCache
 {
     /// <summary>An entry unused this long is deleted: .NET's patches come monthly, each runtime's a new CoreLib, so the
@@ -19,6 +20,13 @@ public sealed class SymbolCache
     /// <summary>The most the entries may take, past which the least recently used go: CoreLib's, the largest a program
     /// loads, is about 5 MB, so a hundred of them, for libraries without symbols that are larger or many.</summary>
     public const long MostBytes = 512L << 20;
+
+    /// <summary>How long a symbol server's answer that it lacks a PDB is taken for its answer, the server not asked for it
+    /// again: one published later is had within the week.</summary>
+    public static readonly TimeSpan LackingFor = TimeSpan.FromDays(7);
+
+    /// <summary>The extension of the file that remembers a symbol server's answer that it lacks a PDB.</summary>
+    private const string Lacking = ".lacking";
 
     /// <summary>An entry used this recently is never deleted: another session may be reading it.</summary>
     private static readonly TimeSpan InUse = TimeSpan.FromDays(1);
@@ -49,7 +57,7 @@ public sealed class SymbolCache
     public SymbolCache(string folder, Action<string>? log = null)
     {
         this.log = log;
-        cache = new UsedCache(folder, UsedEntries.Files(3, ".pdb"), new UsedLimits(UnusedFor, InUse, MostBytes, Abandoned),
+        cache = new UsedCache(folder, UsedEntries.Files(3, ".pdb", Lacking), new UsedLimits(UnusedFor, InUse, MostBytes, Abandoned),
             log is null ? null : line => log($"Symbol cache: {line}"));
         // Not held: the cache's own chore, which the first write waits for.
         pruned = Core.BackgroundWork.Unheld(() =>
@@ -82,6 +90,99 @@ public sealed class SymbolCache
         // Pruned or held a moment ago, the load that follows says which.
         cache.Touch(pdb);
         return pdb;
+    }
+
+    /// <summary>Where an assembly version's PDB a symbol server gave is kept.</summary>
+    public string ServedPathOf(string name, Guid mvid) => Path.Combine(Folder, name, mvid.ToString("N"), $"{name}.pdb");
+
+    /// <summary>An assembly version's PDB a symbol server gave, marked as used now, or null when the cache has none.</summary>
+    public string? FindServed(string name, Guid mvid)
+    {
+        prunedGate.Wait();
+        string pdb = ServedPathOf(name, mvid);
+        if (!File.Exists(pdb))
+        {
+            return null;
+        }
+        cache.Touch(pdb);
+        return pdb;
+    }
+
+    /// <summary>Where the answer of <paramref name="server"/>, asked in turn with <paramref name="servers"/>, that it lacks an
+    /// assembly version's PDB is remembered: beside its entry, named by the PDB's key, the server and the list, so a change of
+    /// the list forgets it.</summary>
+    private string LackingPathOf(string name, Guid mvid, SymbolKey key, Uri server, IReadOnlyList<Uri> servers)
+    {
+        string asked = $"{key.Name}\n{key.Id:N}{key.Stamp:X8}\n{server.AbsoluteUri}\n{string.Join('\n', servers.Select(each => each.AbsoluteUri))}";
+        return Path.Combine(Folder, name, mvid.ToString("N"), $"{name}.{FileNames.Hash(asked, 16)}{Lacking}");
+    }
+
+    /// <summary>Whether <paramref name="server"/> said within <see cref="LackingFor"/> that it lacks an assembly version's PDB.</summary>
+    private bool Lacks(string name, Guid mvid, SymbolKey key, Uri server, IReadOnlyList<Uri> servers)
+    {
+        // A file never written reads as written in 1601; one written ahead of the clock, set back since, is asked again.
+        TimeSpan since = DateTime.UtcNow - File.GetLastWriteTimeUtc(LackingPathOf(name, mvid, key, server, servers));
+        return since >= TimeSpan.Zero && since < LackingFor;
+    }
+
+    /// <summary>Whether every symbol server of <paramref name="servers"/> said lately that it lacks an assembly version's
+    /// PDB, so none is asked for it.</summary>
+    public bool Lacked(IReadOnlyList<Uri> servers, SymbolKey key, string name, Guid mvid)
+    {
+        prunedGate.Wait();
+        return servers.All(server => Lacks(name, mvid, key, server, servers));
+    }
+
+    /// <summary>An assembly version's PDB asked of each symbol server in turn (<see cref="SymbolKey.FetchAsync"/>) but those
+    /// that said lately they lack it, kept once one gives the PDB the assembly names, each that says it lacks it remembered;
+    /// false when none gives it, or the session ended first (<paramref name="cancel"/>).</summary>
+    public async Task<bool> FetchAsync(IReadOnlyList<Uri> servers, SymbolKey key, string name, Guid mvid, CancellationToken cancel)
+    {
+        await pruned.ConfigureAwait(false);
+        List<Uri> asked = [];
+        foreach (Uri server in servers)
+        {
+            if (Lacks(name, mvid, key, server, servers))
+            {
+                log?.Invoke($"Symbol cache: symbol server {server} said lately it has no {key.Name} of {name}: not asked again");
+                continue;
+            }
+            asked.Add(server);
+        }
+        try
+        {
+            if (await key.FetchAsync(asked, said => log?.Invoke($"Symbol cache: {said}"), server => Remember(name, mvid, key, server, servers), cancel)
+                .ConfigureAwait(false) is not { } pdb)
+            {
+                return false;
+            }
+            cache.Write(ServedPathOf(name, mvid), pdb);
+            log?.Invoke($"Symbol cache: {key.Name} of {name} kept");
+            return true;
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            log?.Invoke($"Symbol cache: fetching {key.Name} of {name} was given up as the session ended");
+            return false;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            log?.Invoke($"Symbol cache: {key.Name} of {name} was fetched but not kept: {error.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>Keeps a symbol server's answer that it lacks an assembly version's PDB, so it is not asked again for a while.</summary>
+    private void Remember(string name, Guid mvid, SymbolKey key, Uri server, IReadOnlyList<Uri> servers)
+    {
+        try
+        {
+            cache.Write(LackingPathOf(name, mvid, key, server, servers), []);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            log?.Invoke($"Symbol cache: that {server} has no {key.Name} of {name} was not kept, so it is asked again: {error.Message}");
+        }
     }
 
     /// <summary>Deletes a PDB that did not load, so the next session asking makes it again rather than refusing it for good.</summary>

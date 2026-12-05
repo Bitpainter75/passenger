@@ -488,6 +488,13 @@ public sealed class EslintPrettierTests : IClassFixture<EslintPrettierTests.Proj
                 started.Add(start);
             }
         }
+        int NpmInstalls()
+        {
+            lock (started)
+            {
+                return started.Count(s => s.Command.Contains("npm-cli.js", StringComparison.Ordinal) && s.Command.EndsWith("install", StringComparison.Ordinal));
+            }
+        }
         MainWindow window = new() { Width = 1200, Height = 800, Autosaves = false };
         window.Show();
         ChildProcesses.Started += Heard;
@@ -511,6 +518,13 @@ public sealed class EslintPrettierTests : IClassFixture<EslintPrettierTests.Proj
             }
             Assert.Equal(canonical, PathNames.Canonical(npm.Folder));
             Assert.Equal("Run 'npm install'", window.EditorArea.ActiveGroup.BannerLink);
+
+            // The banner's link is Install Node Packages, which the action's own run (an agent's ide_action) starts alike.
+            Assert.Equal("Run 'npm install'", window.Actions[AppActions.InstallNodePackages]!.TitleWhere(window.Actions.Context()).Shown);
+            Assert.True(window.Perform(AppActions.InstallNodePackages), $"Install Node Packages was refused: {window.Status}");
+            Ui.WaitFor(() => NpmInstalls() == 2 && window.Actions.Work.Of(AppActions.InstallNodePackages) is null,
+                () => $"Install Node Packages run as an action to start npm install and end as the banner's link did ({NpmInstalls()} started)");
+            Assert.StartsWith("npm install failed in ", window.Status, StringComparison.Ordinal);
 
             // Manual configuration: the eslint package Settings names checks the files, the project having none of its own.
             File.WriteAllText(Path.Combine(folder, "eslint.config.js"), Project.Config);
@@ -824,10 +838,9 @@ public sealed class EslintPrettierTests : IClassFixture<EslintPrettierTests.Proj
             return window;
         }
 
-        /// <summary>A Yarn Plug'n'Play project written in a folder and laid out by the tests' own Yarn, offline: its every
-        /// package one of the tests' own, linked where it stands (Yarn's fallback giving each the others), its eslint
-        /// configuration, a script and one to format. Its empty lockfile is Yarn's to write, which Yarn refuses by default
-        /// where CI is set.</summary>
+        /// <summary>A Yarn Plug'n'Play project written in a folder and laid out by the tests' own Yarn (<see cref="InstalledByYarn"/>):
+        /// its every package one of the tests' own, linked where it stands (Yarn's fallback giving each the others), its eslint
+        /// configuration, a script and one to format.</summary>
         public static void LaidOutByYarn(string folder)
         {
             string packages = PathNames.Canonical(Path.Combine(AppContext.BaseDirectory, "node-packages", "node_modules"));
@@ -837,13 +850,20 @@ public sealed class EslintPrettierTests : IClassFixture<EslintPrettierTests.Proj
                 .Order(StringComparer.Ordinal);
             string links = string.Join(",\n", names.Select(n => $"    {System.Text.Json.JsonSerializer.Serialize(n)}: {System.Text.Json.JsonSerializer.Serialize("link:" + Path.Combine(packages, n).Replace('\\', '/'))}"));
             File.WriteAllText(Path.Combine(folder, "package.json"), $"{{\n  \"name\": \"pnp-shop\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {{\n{links}\n  }}\n}}\n");
-            File.WriteAllText(Path.Combine(folder, ".yarnrc.yml"), "nodeLinker: pnp\nenableNetwork: false\nenableTelemetry: false\nenableGlobalCache: false\n");
-            File.WriteAllText(Path.Combine(folder, "yarn.lock"), string.Empty);
             File.WriteAllText(Path.Combine(folder, "eslint.config.js"), Config);
             Directory.CreateDirectory(Path.Combine(folder, "src"));
             File.WriteAllText(Path.Combine(folder, "src", "app.js"), App);
             File.WriteAllText(Path.Combine(folder, "src", "format.js"), Format);
-            string yarn = Path.Combine(packages, "@yarnpkg", "cli-dist", "bin", "yarn.js");
+            InstalledByYarn(folder);
+        }
+
+        /// <summary>A folder's packages, as its package.json lists them, laid out by the tests' own Yarn as a Plug'n'Play project,
+        /// offline. Its empty lockfile is Yarn's to write, which Yarn refuses by default where CI is set.</summary>
+        public static void InstalledByYarn(string folder)
+        {
+            File.WriteAllText(Path.Combine(folder, ".yarnrc.yml"), "nodeLinker: pnp\nenableNetwork: false\nenableTelemetry: false\nenableGlobalCache: false\n");
+            File.WriteAllText(Path.Combine(folder, "yarn.lock"), string.Empty);
+            string yarn = Path.Combine(AppContext.BaseDirectory, "node-packages", "node_modules", "@yarnpkg", "cli-dist", "bin", "yarn.js");
             System.Diagnostics.ProcessStartInfo install = ChildProcesses.Command(Programs.Node()!, [yarn, "install", "--no-immutable"], folder,
                 [new("YARN_GLOBAL_FOLDER", Path.Combine(folder, ".yarn", "global")), new("YARN_ENABLE_NETWORK", "0")]);
             ChildResult laid = Ui.Await(Waiting.Apart(() => ChildProcesses.RunAsync(install, limit: TimeSpan.FromMinutes(2).Scaled())), "Yarn to lay the project out");
@@ -873,7 +893,7 @@ public sealed class EslintPrettierTests : IClassFixture<EslintPrettierTests.Proj
         private static async Task<string?> TooOldAsync()
         {
             NodeRuntime node = await NodeRuntime.FindAsync(null);
-            return node.Problem ?? node.TooOldFor(Path.Combine(AppContext.BaseDirectory, "node-packages", "node_modules", "eslint", "package.json"), "ESLint");
+            return (node.Problem ?? node.TooOldFor(Path.Combine(AppContext.BaseDirectory, "node-packages", "node_modules", "eslint", "package.json"), "ESLint"))?.English;
         }
 
         /// <summary>Skips a test where the tests' packages hold no build of a tool for this system (a folder under

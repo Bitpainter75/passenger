@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Xml;
 using System.Xml.Linq;
 using Passenger.Text;
@@ -65,15 +66,25 @@ internal sealed class XmlText
     /// indented as it is, a step further in when its line begins with what holds it.</summary>
     public void After(XElement element, string with)
     {
+        if (IndentAfter(element) is not { } indent)
+        {
+            Splice(Span(element).End, 0, with);
+            return;
+        }
+        Splice(Span(element).End, 0, NewLine + indent + with);
+    }
+
+    /// <summary>The indent <see cref="After"/> gives what it puts after an element on a line of its own; null where it puts
+    /// it on the element's line, more following it there.</summary>
+    public string? IndentAfter(XElement element)
+    {
         (int start, int end) = Span(element);
         int lineEnd = Text.IndexOfAny(['\r', '\n'], end);
         if (Text[end..(lineEnd < 0 ? Text.Length : lineEnd)].Trim().Length > 0)
         {
-            Splice(end, 0, with);
-            return;
+            return null;
         }
-        string indent = StartsLine(start) ? Indent(element) : TextNavigation.IndentBefore(Text, start) + Unit;
-        Splice(end, 0, NewLine + indent + with);
+        return StartsLine(start) ? Indent(element) : TextNavigation.IndentBefore(Text, start) + Unit;
     }
 
     /// <summary>Puts an element before another: on a line of its own indented as it is when it starts its line, else just
@@ -347,7 +358,7 @@ internal sealed class XmlText
     private void Parse()
     {
         root = XDocument.Parse(Text, LoadOptions.SetLineInfo | LoadOptions.PreserveWhitespace).Root
-            ?? throw new XmlException("The file has no root element");
+            ?? throw new UnreachableException("The file has no root element");
         lines = new LineStarts(Text);
     }
 
@@ -386,6 +397,7 @@ internal sealed class XmlText
         return from == 0 || Text[from - 1] == '\n' ? Text[from..start] : string.Empty;
     }
 
+    [VerbatimWords("words of an XML document that does not read, said in English as .NET's XML reader says its own beside them")]
     /// <summary>Where an element's text begins (its &lt;) and ends (after its end tag, or its /&gt;).</summary>
     private (int Start, int End) Span(XElement element)
     {
@@ -440,6 +452,7 @@ internal sealed class XmlText
         throw new XmlException($"The {element.Name.LocalName} element has no end");
     }
 
+    [VerbatimWords("words of an XML document that does not read, said in English as .NET's XML reader says its own beside them")]
     /// <summary>The position after a tag's &gt;, past what its quoted attribute values hold.</summary>
     private int TagEnd(int start)
     {

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using Passenger.Core;
@@ -23,8 +24,9 @@ public partial class ModuleMetadataReader
     internal readonly record struct CallSite(int Offset, CallKind Kind, int Token);
 
     /// <summary>A called method as its token names it: its name, its declaring type's (simple) name, and its parameters'
-    /// and return type's, as a C# reader writes them.</summary>
-    internal sealed record CalledMethod(string Name, string? DeclaringType, IReadOnlyList<string> Parameters, string ReturnType);
+    /// and return type's, as a C# reader writes them; and the type its code is written in, past the closures the compiler
+    /// keeps a lambda in (<see cref="IsClosure"/>).</summary>
+    internal sealed record CalledMethod(string Name, string? DeclaringType, IReadOnlyList<string> Parameters, string ReturnType, string? WrittenIn);
 
     /// <summary>The calls in [start, end) of a method's IL, in IL order: the order they run, within a statement. None for
     /// a module with no image (one emitted as the program runs).</summary>
@@ -70,7 +72,13 @@ public partial class ModuleMetadataReader
             {
                 MethodDefinition method = _peMetadataReader.GetMethodDefinition((MethodDefinitionHandle)handle);
                 MethodSignature<string> signature = method.DecodeSignature(CallLabelProvider.Instance, null);
-                return new CalledMethod(_peMetadataReader.GetString(method.Name), MetadataTypeNames.WithoutArity(GetTypeName(method.GetDeclaringType()).Name), signature.ParameterTypes, signature.ReturnType);
+                TypeDefinitionHandle written = method.GetDeclaringType();
+                while (IsClosure(_peMetadataReader, written) && _peMetadataReader.GetTypeDefinition(written).GetDeclaringType() is { IsNil: false } outer)
+                {
+                    written = outer;
+                }
+                return new CalledMethod(_peMetadataReader.GetString(method.Name), MetadataTypeNames.WithoutArity(GetTypeName(method.GetDeclaringType()).Name), signature.ParameterTypes,
+                    signature.ReturnType, MetadataTypeNames.WithoutArity(GetTypeName(written).Name));
             }
             case HandleKind.MemberReference:
             {
@@ -87,7 +95,7 @@ public partial class ModuleMetadataReader
                     HandleKind.TypeSpecification => _peMetadataReader.GetTypeSpecification((TypeSpecificationHandle)member.Parent).DecodeSignature(CallLabelProvider.Instance, null),
                     _ => null,
                 };
-                return new CalledMethod(_peMetadataReader.GetString(member.Name), declaring, signature.ParameterTypes, signature.ReturnType);
+                return new CalledMethod(_peMetadataReader.GetString(member.Name), declaring, signature.ParameterTypes, signature.ReturnType, declaring);
             }
             default:
                 return null;
@@ -133,8 +141,8 @@ public partial class ModuleMetadataReader
         public string GetByReferenceType(string elementType) => "ref " + elementType;
         public string GetFunctionPointerType(MethodSignature<string> signature) => "delegate*";
         public string GetGenericInstantiation(string genericType, ImmutableArray<string> typeArguments) => $"{genericType}<{string.Join(", ", typeArguments)}>";
-        public string GetGenericMethodParameter(object? genericContext, int index) => index == 0 ? "T" : $"T{index + 1}";
-        public string GetGenericTypeParameter(object? genericContext, int index) => index == 0 ? "T" : $"T{index + 1}";
+        public string GetGenericMethodParameter(object? genericContext, int index) => index == 0 ? "T" : string.Create(CultureInfo.InvariantCulture, $"T{index + 1}");
+        public string GetGenericTypeParameter(object? genericContext, int index) => index == 0 ? "T" : string.Create(CultureInfo.InvariantCulture, $"T{index + 1}");
         public string GetModifiedType(string modifier, string unmodifiedType, bool isRequired) => unmodifiedType;
         public string GetPinnedType(string elementType) => elementType;
         public string GetPointerType(string elementType) => elementType + "*";

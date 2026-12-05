@@ -16,6 +16,10 @@ public sealed record MSBuildQuestion(IReadOnlyList<string> Targets)
 
     public IReadOnlyDictionary<string, string> Given { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>Whether MSBuild says nothing but its errors and warnings: a run for its targets' work, whose words are read
+    /// only where it fails.</summary>
+    public bool Quiet { get; init; }
+
     /// <summary>MSBuild's switches asking for the answer.</summary>
     public IReadOnlyList<string> Asking =>
         [.. Properties.Select(p => $"-getProperty:{p}"), .. Items.Select(i => $"-getItem:{i}"), .. TargetResults.Select(t => $"-getTargetResult:{t}")];
@@ -31,14 +35,64 @@ public sealed record MSBuildQuestion(IReadOnlyList<string> Targets)
 /// is asked nothing (<see cref="WorkspaceTrust.Check"/>), whatever the window kept of its evaluation.</summary>
 public static class MSBuildQuestions
 {
+    private static int asked;
+
+    /// <summary>The last questions asked, by their number in the process's count, as <see cref="AskedSince"/> names them.</summary>
+    private static readonly Queue<(int Number, string Said)> lastAsked = new();
+
+    /// <summary>How many of the last questions <see cref="AskedSince"/> names.</summary>
+    private const int Named = 32;
+
+    /// <summary>How many questions the process has asked MSBuild: a test's count of those a window asks.</summary>
+    public static int Asked => Volatile.Read(ref asked);
+
+    /// <summary>The questions asked since the count was <paramref name="count"/>, of the last 32, each its project's file name,
+    /// its framework where one was given and its targets (else what it asked): what a test names of those it counted.</summary>
+    public static IReadOnlyList<string> AskedSince(int count)
+    {
+        lock (lastAsked)
+        {
+            return [.. lastAsked.Where(q => q.Number > count).Select(q => q.Said)];
+        }
+    }
+
+    /// <summary>One more question counted and named.</summary>
+    private static void Counted(string project, string? framework, IReadOnlyList<string> asking)
+    {
+        int number = Interlocked.Increment(ref asked);
+        string said = $"{Path.GetFileName(project)}{(framework is null ? string.Empty : $" ({framework})")}: {string.Join(' ', asking)}";
+        lock (lastAsked)
+        {
+            lastAsked.Enqueue((number, said));
+            if (lastAsked.Count > Named)
+            {
+                lastAsked.Dequeue();
+            }
+        }
+    }
+
     /// <summary>What MSBuild answers the question of the project, for <paramref name="framework"/> or the project as a
     /// whole.</summary>
     public static async Task<MSBuildAnswer> AskAsync(string project, string? framework, IReadOnlyDictionary<string, string> globals, MSBuildQuestion question,
         CancellationToken cancel)
     {
         WorkspaceTrust.Check(project);
+        Counted(project, framework, question.Targets.Count > 0 ? question.Targets : question.Asking);
         ChildResult said = await ChildProcesses.RunAsync(ChildProcesses.DotnetQuestion(Arguments(project, framework, globals, question), Path.GetDirectoryName(project)!),
             cancel: cancel);
+        return new MSBuildAnswer(said, question.Alone);
+    }
+
+    /// <summary>What MSBuild answers the question of a file-based program (a single-file AppHost), which only the .NET CLI's
+    /// build reads: the program built into <paramref name="output"/> with the switches given (its build configuration's), in
+    /// its folder; refused where the program is not trusted, as every question is.</summary>
+    public static async Task<MSBuildAnswer> AskOfProgramAsync(string program, string output, IReadOnlyList<string> switches, MSBuildQuestion question,
+        CancellationToken cancel)
+    {
+        WorkspaceTrust.Check(program);
+        Counted(program, null, question.Targets.Count > 0 ? question.Targets : question.Asking);
+        ChildResult said = await ChildProcesses.RunAsync(ChildProcesses.DotnetQuestion(["build", program, "--output", output, "--no-restore", "--nologo", .. switches, .. question.Asking],
+            Path.GetDirectoryName(program)!), cancel: cancel);
         return new MSBuildAnswer(said, question.Alone);
     }
 
@@ -62,7 +116,7 @@ public static class MSBuildQuestions
         {
             given[MSBuildNames.TargetFramework] = framework;
         }
-        return ["msbuild", project, "-nologo", .. question.Targets.Count > 0 ? [$"-target:{string.Join(';', question.Targets)}"] : Array.Empty<string>(),
+        return ["msbuild", project, "-nologo", .. question.Quiet ? ["-verbosity:quiet"] : Array.Empty<string>(), .. question.Targets.Count > 0 ? [$"-target:{string.Join(';', question.Targets)}"] : Array.Empty<string>(),
             .. question.Asking, .. given.Select(g => PropertySwitch.Of(g.Key, g.Value))];
     }
 }

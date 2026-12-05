@@ -1,0 +1,681 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Passenger.App.Containers;
+using Passenger.App.Tables;
+using Passenger.App.ToolWindows;
+using Passenger.App.Workspace;
+using Passenger.Core;
+using Passenger.Editor;
+
+namespace Passenger.App.Database;
+
+/// <summary>A table's or view's rows among the editors, read a page at a time, sorted and filtered on the server. Its cells
+/// written, rows added (in the empty row last) and rows deleted are held as changes not yet written, marked as a diff marks
+/// its lines, until Submit writes them in one transaction or Revert drops them; Undo and Redo step through them meanwhile.
+/// A row is found again by its primary key, so a table without one, or a connection marked read-only, takes no change.</summary>
+public sealed class DatabaseTableTab : IDatabaseTab
+{
+    private readonly DatabaseController owner;
+    private readonly ActionWork work;
+    private readonly DatabaseSource connection;
+    private readonly Action<string> request;
+    private readonly Func<Words, Words, Words, Task<bool>> ask;
+    private readonly Action<Words> tell;
+    private readonly Action<Words> refuse;
+    private (string Column, bool Descending)? sort;
+    private readonly CancellationTokenSource lifetime = new();
+    private CancellationTokenSource? operation;
+    private DatabaseSchema? schema;
+    private DatabaseRows? rows;
+    private PendingTable? shown;
+    private DatabaseFilter? filter;
+    private PendingEdits edits = PendingEdits.None;
+    private readonly Stack<PendingEdits> done = new();
+    private readonly Stack<PendingEdits> undone = new();
+    private int added;
+    private Words said = DatabaseWords.LoadingTable;
+    private CellGrid? grid;
+    private bool disposed;
+
+    /// <summary>The bar's filter as the person set it: its column, its comparison and its value; null before the tab is made.</summary>
+    private Func<DatabaseFilter?>? filterSet;
+
+    /// <summary>Empties the bar's filter's value.</summary>
+    private Action? filterCleared;
+
+    /// <param name="request">Runs one of the window's actions, as its button asks.</param>
+    /// <param name="ask">Asks the person a question (its title, words and the answer that goes on), true where they agree.</param>
+    /// <param name="tell">Says in the status bar what something it did of itself came to (changes reverted).</param>
+    /// <param name="refuse">Says why what the person asked of it was refused, as the window says every refusal.</param>
+    public DatabaseTableTab(DatabaseController owner, ActionWork work, DatabaseSource connection, string database, DatabaseTable table,
+        Action<string> request, Func<Words, Words, Words, Task<bool>> ask, Action<Words> tell, Action<Words> refuse)
+    {
+        this.tell = tell;
+        this.refuse = refuse;
+        this.owner = owner;
+        this.work = work;
+        this.connection = connection;
+        this.request = request;
+        this.ask = ask;
+        Database = database;
+        Table = table;
+        Document = OpenDocument.OfDatabase(this, connection.Folder, "table");
+        owner.Changed += OnOwnerChanged;
+    }
+
+    public OpenDocument Document { get; }
+
+    /// <summary>The connection it reads, by id.</summary>
+    public Guid Connection => connection.Id;
+    public DatabaseTable Table { get; }
+    public string Database { get; }
+    public string Title => Containers.ContainerSecrets.InSaid($"{Table.Name} · {Now.Name}");
+
+    public Words ShownAs => DatabaseWords.ShownAsTable;
+
+    /// <summary>The page last read.</summary>
+    public DatabaseRows? Rows => rows;
+
+    /// <summary>What its database said of the page last read beside its rows (a Redis key's type and time to live), which its
+    /// header line shows; null for nothing.</summary>
+    public Words? Header => rows?.About;
+
+    /// <summary>The page shown with the changes not yet written over it.</summary>
+    public PendingTable? Shown => shown;
+
+    /// <summary>The changes not yet written.</summary>
+    public PendingEdits Edits => edits;
+
+    /// <summary>Whether it shows a collection's documents rather than a table's rows.</summary>
+    public bool HoldsDocuments => DatabaseKinds.HoldsDocuments(connection.Kind);
+
+    /// <summary>What a row is, as its bar and menus name it (<see cref="DatabaseNouns"/>).</summary>
+    public string Noun => connection.Kind == DatabaseKind.DynamoDb ? DatabaseNouns.Item : HoldsDocuments ? DatabaseNouns.Document : DatabaseNouns.Row;
+
+    /// <summary>How many rows (a collection's documents) its changes change, delete and add, said in a line.</summary>
+    public Words EditsSaid => edits.Pending(Noun);
+
+    /// <summary>Whether a read or a write of it is under way.</summary>
+    public bool Reading => operation is not null;
+
+    /// <summary>What the tab's work last came to (what was read or written, or why not), which the status bar told, or
+    /// that it reads now.</summary>
+    public Words Said => operation is null ? said : DatabaseWords.ReadingTable;
+
+    /// <summary>What its rows come to, said over them: the page shown, then its changes not yet written; null before a page is read.</summary>
+    public Words? Summary => rows is not { } page ? null
+        : (page.More ? (Func<double, double, Words>)DatabaseWords.RowsShownMore : DatabaseWords.RowsShown)(page.Offset + (page.RowCount > 0 ? 1 : 0), page.Offset + page.RowCount)
+            is var read && edits.IsEmpty ? read : DatabaseWords.StatusWithChanges(read, EditsSaid);
+
+    /// <summary>The connection as it stands now, its mark too, opening the tab's database.</summary>
+    private DatabaseSource Now => (owner.Find(connection.Id) ?? connection).In(Database);
+
+    public bool Matches(DatabaseSource chosen, string database, DatabaseTable table) => connection.Id == chosen.Id && Database == database && Table == table;
+    private bool Valid => !disposed && owner.Find(connection.Id) is { } now && now.Kind == connection.Kind && now.ConnectionString == connection.ConnectionString;
+    private event EventHandler? Changed;
+
+    /// <summary>Why the table takes no change: its connection marked read-only, or no primary key to find a row again by.</summary>
+    public Words? WhyNotEdited => Now.Mark == DatabaseMark.ReadOnly ? Refusals.ReadOnlyConnection(Now.Name)
+        : !DatabaseKinds.EditsRows(Now.Kind) ? Refusals.NoRowEdits(DatabaseKinds.Title(Now.Kind))
+        : schema is not null && !schema.Columns.Any(c => c.Primary) ? Refusals.NoPrimaryKey(Table.ToString()) : null;
+
+    private Words? Busy => operation is not null || !Valid ? Refusals.DatabaseBusy : null;
+
+    public Words? WhyNotSubmit => Busy ?? (edits.IsEmpty ? Refusals.NoPendingChanges : WhyNotEdited);
+    public Words? WhyNotRevert => Busy ?? (edits.IsEmpty ? Refusals.NoPendingChanges : null);
+    public Words? WhyNotAddRow => Busy ?? WhyNotEdited ?? (schema is { RowsFixed: true } ? Refusals.RowsFixed : shown is null ? Refusals.DatabaseBusy : null);
+    public Words? WhyNotDeleteRows => Busy ?? WhyNotEdited ?? (schema is { RowsFixed: true } ? Refusals.RowsFixed : ChosenRows().Count == 0 ? Refusals.NoRowChosen : null);
+    /// <summary>Why a file's rows may not be imported into the table: its connection marked read-only, or its columns not read yet.</summary>
+    public Words? WhyNotImport => DatabaseController.WhyNotImport(Now) ?? (schema is null ? Refusals.DatabaseBusy : null);
+
+    /// <summary>The table's columns as last read, null until they are.</summary>
+    public DatabaseSchema? Schema => schema;
+
+    /// <summary>The connection as it stands now, opening the tab's database.</summary>
+    public DatabaseSource Source => Now;
+
+    public Words? WhyNotStep(bool redo) => Busy ?? ((redo ? undone : done).Count == 0 ? redo ? Refusals.NoPendingRedo : Refusals.NoPendingUndo : null);
+
+    private void OnOwnerChanged(object? sender, EventArgs e)
+    {
+        if (!Valid)
+        {
+            operation?.Cancel();
+            said = DatabaseWords.ConnectionChanged;
+        }
+        Follow();
+        Document.TitleChanged();
+    }
+
+    /// <summary>Why another page may not be read now: a document database's changes not written, which stand by the page's
+    /// own fields, as another page of its documents may hold others in another order.</summary>
+    private Words? WhyNotLeavePage => !edits.IsEmpty && DatabaseKinds.HoldsDocuments(Now.Kind) ? Refusals.DocumentChangesPending : null;
+
+    /// <summary>Why the rows may not be read again now (Read Again, a filter applied or cleared), each greying its action.</summary>
+    public Words? WhyNotRead => Busy ?? WhyNotLeavePage;
+
+    public Words? WhyNotPrevious => WhyNotRead ?? (rows?.Offset > 0 ? null : Refusals.NoPreviousPage);
+
+    public Words? WhyNotNext => WhyNotRead ?? (rows?.More == true ? null : Refusals.NoNextPage);
+
+    public Words? WhyNotStop => operation is null ? Refusals.DatabaseNotReading : null;
+
+    public Words? WhyNotFilter => WhyNotRead ?? (filterSet is null ? Refusals.DatabaseBusy : null);
+
+    /// <summary>The page shown read again, as filtered and sorted.</summary>
+    public void ReadAgain() => IdeErrors.Observe(LoadAsync(rows?.Offset ?? 0, filter));
+
+    public void PreviousPage() => IdeErrors.Observe(LoadAsync(Math.Max(0, (rows?.Offset ?? 0) - DatabaseClient.PageSize), filter));
+
+    public void NextPage() => IdeErrors.Observe(LoadAsync((rows?.Offset ?? 0) + DatabaseClient.PageSize, filter));
+
+    /// <summary>Stops the read or write under way.</summary>
+    public void Stop() => operation?.Cancel();
+
+    /// <summary>The first page read again through the bar's filter.</summary>
+    public void ApplyFilter()
+    {
+        if (filterSet?.Invoke() is { } set)
+        {
+            IdeErrors.Observe(LoadAsync(0, set));
+        }
+    }
+
+    /// <summary>The bar's filter emptied and the first page read again with none.</summary>
+    public void ClearFilter()
+    {
+        filterCleared?.Invoke();
+        IdeErrors.Observe(LoadAsync());
+    }
+
+    /// <summary>Reads a page of the table, filtered and sorted as asked; refused where its changes may not leave the page shown.</summary>
+    public Task LoadAsync(int offset = 0, DatabaseFilter? next = null)
+    {
+        if (WhyNotLeavePage is { } why)
+        {
+            Say(why);
+            return Task.CompletedTask;
+        }
+        return Read(offset, next);
+    }
+
+    private Task Read(int offset, DatabaseFilter? next) => RunAsync(AppActions.DatabaseOpenTable, DatabaseWords.ReadingTableNamed(Table.ToString()), async cancel =>
+    {
+        DatabaseSource source = Now;
+        DatabaseSchema read = schema ?? await BackgroundWork.Run(() => DatabaseClient.SchemaAsync(source, Table, cancel), cancel);
+        (string Column, bool Descending)? order = sort;
+        DatabaseRows page = await BackgroundWork.Run(() => DatabaseClient.PageAsync(source, read, offset, cancel, next, order), cancel);
+        cancel.ThrowIfCancellationRequested();
+        schema = read;
+        Show(page);
+        filter = next;
+        said = (page.More ? (Func<Words, double, double, Words>)DatabaseWords.TablePageMore : DatabaseWords.TablePage)(Table.ToString(), offset + (page.RowCount > 0 ? 1 : 0), offset + page.RowCount);
+    });
+
+    /// <summary>Reads the page shown again, as its filter and sort read it.</summary>
+    public Task ReadAgainAsync() => LoadAsync(rows?.Offset ?? 0, filter);
+
+    /// <summary>The rows an export of the tab writes, every one of its table's as its filter and sort read them; null until
+    /// its columns are read.</summary>
+    public ExportSource? Exported()
+    {
+        if (schema is not { } read)
+        {
+            return null;
+        }
+        DatabaseSource source = Now;
+        (string sql, List<(string Name, object? Value)> parameters) = DatabaseClient.Selecting(source, read, filter, sort);
+        Words? which = filter switch
+        {
+            null => null,
+            { Operator: DatabaseFilters.IsNull } => DatabaseWords.FilterIsNull(filter.Column),
+            { Operator: DatabaseFilters.IsNotNull } => DatabaseWords.FilterIsNotNull(filter.Column),
+            { Operator: DatabaseFilters.EqualTo } => DatabaseWords.FilterEquals(filter.Column, ContainerSecrets.InSaid(filter.Value)),
+            _ => DatabaseWords.FilterHolds(filter.Column, ContainerSecrets.InSaid(filter.Value)),
+        };
+        Words said = (which, sort) switch
+        {
+            (null, null) => DatabaseWords.ExportsTable(Table.ToString(), source.Named),
+            (null, { Descending: false } by) => DatabaseWords.ExportsTableSorted(Table.ToString(), by.Column, source.Named),
+            (null, { } by) => DatabaseWords.ExportsTableSortedDescending(Table.ToString(), by.Column, source.Named),
+            ({ } filtered, null) => DatabaseWords.ExportsFiltered(Table.ToString(), filtered, source.Named),
+            ({ } filtered, { Descending: false } by) => DatabaseWords.ExportsFilteredSorted(Table.ToString(), filtered, by.Column, source.Named),
+            ({ } filtered, { } by) => DatabaseWords.ExportsFilteredSortedDescending(Table.ToString(), filtered, by.Column, source.Named),
+        };
+        return new ExportSource(source, Table.ToString(), new InsertTarget(source.Kind, DatabaseClient.Full(source, Table)))
+        {
+            Sql = sql,
+            Parameters = parameters,
+            Said = said,
+        };
+    }
+
+    /// <summary>Writes the changes in one transaction, asking first on a connection marked production, then reads the page again.</summary>
+    public async Task SubmitAsync()
+    {
+        UiThread.Check();
+        if (WhyNotSubmit is { } why)
+        {
+            Say(why);
+            return;
+        }
+        DatabaseSource source = Now;
+        PendingEdits writing = edits;
+        if (source.Mark == DatabaseMark.Production && !await ask(DatabaseWords.SubmitToProduction,
+            DatabaseWords.SubmitToProductionAsked(source.Named, writing.Counted(Noun), Table.ToString()), DatabaseWords.Submit))
+        {
+            return;
+        }
+        DatabaseSchema read = schema!;
+        DatabaseRows page = rows!;
+        await RunAsync(AppActions.DatabaseSubmit, DatabaseWords.WritingTo(Table.ToString()), async cancel =>
+        {
+            if (!ReferenceEquals(writing, edits))
+            {
+                return;
+            }
+            try
+            {
+                await BackgroundWork.Run(() => DatabaseClient.SubmitAsync(source, read, page, writing, cancel), cancel);
+            }
+            catch (PartlyWritten partly)
+            {
+                // Those written are the database's now: the rest wait on the page as it was read, none written twice.
+                edits = partly.Left;
+                done.Clear();
+                undone.Clear();
+                said = DatabaseWords.PartlyWritten(partly.Why, writing.Besides(partly.Left, Noun), partly.Left.Pending(Noun));
+                Show(page);
+                return;
+            }
+            edits = PendingEdits.None;
+            done.Clear();
+            undone.Clear();
+            Words written = writing.Written(Noun);
+            said = DatabaseWords.Written(written);
+            (string Column, bool Descending)? order = sort;
+            try
+            {
+                Show(await BackgroundWork.Run(() => DatabaseClient.PageAsync(source, read, page.Offset, cancel, filter, order), cancel));
+            }
+            catch (Exception stopped) when (cancel.IsCancellationRequested && stopped is OperationCanceledException or System.Data.Common.DbException)
+            {
+                // Stop came once the changes were the database's: they stay said written, the page as it was read until read again.
+                said = DatabaseWords.WrittenNotReadAgain(written);
+                Show(page);
+            }
+        });
+    }
+
+    /// <summary>Drops the changes not yet written, as a step Undo takes back.</summary>
+    public void Revert()
+    {
+        if (WhyNotRevert is { } why)
+        {
+            Say(why);
+            return;
+        }
+        Edit(PendingEdits.None);
+        said = DatabaseWords.ChangesReverted;
+        tell(said);
+        Follow();
+    }
+
+    /// <summary>Drops the changes not yet written for good, as the tab closes without them.</summary>
+    public void Discard()
+    {
+        edits = PendingEdits.None;
+        done.Clear();
+        undone.Clear();
+        Follow();
+    }
+
+    /// <summary>Takes back the last change not yet written, or makes again the last taken back.</summary>
+    public void Step(bool redo)
+    {
+        if (WhyNotStep(redo) is { } why)
+        {
+            Say(why);
+            return;
+        }
+        (redo ? done : undone).Push(edits);
+        edits = (redo ? undone : done).Pop();
+        Follow();
+    }
+
+    /// <summary>Chooses the empty row's first cell that may be written and opens it for writing.</summary>
+    public void AddRow()
+    {
+        if (WhyNotAddRow is { } why || grid is null || shown is null)
+        {
+            Say(WhyNotAddRow ?? Refusals.DatabaseBusy);
+            return;
+        }
+        int row = shown.RowCount - 1;
+        int column = Enumerable.Range(0, shown.ColumnCount).FirstOrDefault(c => shown.IsEditable(row, c));
+        grid.Focus();
+        grid.Choose((row, column), (row, column));
+        grid.BeginWriting();
+    }
+
+    /// <summary>Deletes the rows chosen, as changes not yet written.</summary>
+    public void DeleteRows()
+    {
+        if (WhyNotDeleteRows is { } why)
+        {
+            Say(why);
+            return;
+        }
+        Delete(ChosenRows());
+    }
+
+    /// <summary>The rows chosen in the grid that a delete takes: rows read with a key and rows added.</summary>
+    private List<int> ChosenRows()
+    {
+        if (grid is null || shown is null || !ReferenceEquals(grid.Table, shown))
+        {
+            return [];
+        }
+        (int top, _, int bottom, _) = grid.Chosen;
+        return [.. Enumerable.Range(top, Math.Max(0, bottom - top + 1)).Where(r => r < shown.RowCount && !shown.IsNewRow(r) && (shown.AddedAt(r) is not null || shown.KeyOf(r) is not null))];
+    }
+
+    private void Delete(IReadOnlyList<int> chosen)
+    {
+        if (shown is null || chosen.Count == 0)
+        {
+            return;
+        }
+        PendingTable table = shown;
+        Edit(edits.Delete([.. chosen.Where(table.IsRead).Select(r => (table.KeyOf(r)!, table.Page.Rows[r]))],
+            [.. chosen.Select(table.AddedAt).OfType<AddedRow>().Select(a => a.Id)]));
+    }
+
+    private void Write(CellWrite write)
+    {
+        if (WhyNotEdited is { } refused)
+        {
+            Say(refused);
+            return;
+        }
+        if (write.Table is not PendingTable table || !ReferenceEquals(table, shown) || write.Rows is not [int row])
+        {
+            return;
+        }
+        // The box held the cell as shown, a secret in it masked: what the masks hid goes back where they still stand.
+        if (ContainerSecrets.Unmasked(table.Whole(row, write.Column), write.Text) is not { } unmasked)
+        {
+            Say(Refusals.MaskedPartChanged);
+            return;
+        }
+        string? text = unmasked == "NULL" ? null : unmasked;
+        if (table.IsNewRow(row))
+        {
+            Edit(edits.WriteAdded(++added, write.Column, text));
+        }
+        else if (table.AddedAt(row) is { } addedRow)
+        {
+            Edit(edits.WriteAdded(addedRow.Id, write.Column, text));
+        }
+        else if (table.KeyOf(row) is { } key)
+        {
+            object?[] read = table.Page.Rows[row];
+            // A field the document lacks is written whatever is written in it, NULL adding it as null.
+            Edit(edits.Write(key, read, write.Column, text, read[write.Column] is not AbsentField && text == (read[write.Column] is null ? null : table.Page.Text(row, write.Column))));
+        }
+    }
+
+    /// <summary>A change made, a step Undo takes back.</summary>
+    private void Edit(PendingEdits next)
+    {
+        if (next == edits)
+        {
+            return;
+        }
+        done.Push(edits);
+        undone.Clear();
+        edits = next;
+        Follow();
+    }
+
+    /// <summary>Says why what the person asked was refused, as the window says every refusal.</summary>
+    private void Say(Words why)
+    {
+        said = why;
+        refuse(why);
+        Follow();
+    }
+
+    /// <summary>A page read, shown with the changes over it.</summary>
+    private void Show(DatabaseRows page)
+    {
+        rows = page;
+        shown = new PendingTable(page, edits, editable: WhyNotEdited is null) { Noun = Noun };
+    }
+
+    private void Follow()
+    {
+        if (shown is not null)
+        {
+            shown.Edits = edits;
+            shown.Editable = WhyNotEdited is null;
+        }
+        Document.PendingChanged();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private async Task RunAsync(string action, Words stage, Func<CancellationToken, Task> run)
+    {
+        UiThread.Check();
+        if (!Valid || operation is not null || work.Begin(action, stage) is not { } started)
+        {
+            return;
+        }
+        using Working working = started;
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, working.Stopping);
+        operation = stop;
+        Follow();
+        try
+        {
+            await run(stop.Token);
+            working.Tell(true, said);
+        }
+        catch (OperationCanceledException)
+        {
+            said = DatabaseWords.TableOperationCancelled;
+            working.Tell(false, said);
+        }
+        catch (System.Data.Common.DbException) when (stop.IsCancellationRequested)
+        {
+            said = DatabaseWords.TableOperationCancelled;
+            working.Tell(false, said);
+        }
+        catch (Exception error) when (error is System.Data.Common.DbException or InvalidOperationException or ArgumentException or FormatException
+            or OverflowException or InvalidCastException or IOException or TimeoutException)
+        {
+            said = Words.Verbatim(Containers.ContainerSecrets.InSaid(error.Message, known: [connection.ConnectionString]));
+            IdeErrors.Write($"Database table operation failed: {said.English}");
+            working.Tell(false, said);
+        }
+        finally
+        {
+            operation = null;
+            Follow();
+        }
+    }
+
+    /// <summary>The tab's view: its rows' grid, filter, toolbar and summary, each button made and named on lines of its own,
+    /// alike only in shape, each a different action's, so kept apart.</summary>
+    public Control Make()
+    {
+        CellGrid cells = new() { Name = "DatabaseTabResults" };
+        grid = cells;
+        ToolDropDown columns = new() { Name = "DatabaseFilterColumn", [ShownWords.NameProperty] = DatabaseWords.FilterColumnName, [ShownWords.TipProperty] = DatabaseWords.FilterColumnName };
+        ComboBoxItem[] comparisons = [.. new[] { (DatabaseFilters.Contains, DatabaseWords.FilterContains), (DatabaseFilters.EqualTo, DatabaseWords.FilterEqualsChoice),
+            (DatabaseFilters.IsNull, DatabaseWords.FilterIsNullChoice), (DatabaseFilters.IsNotNull, DatabaseWords.FilterIsNotNullChoice) }
+            .Select(c => new ComboBoxItem { [ShownWords.ContentProperty] = c.Item2, Tag = c.Item1 })];
+        ToolDropDown comparison = new()
+        {
+            Name = "DatabaseFilterOperator", ItemsSource = comparisons,
+            [ShownWords.NameProperty] = DatabaseWords.FilterComparisonName, [ShownWords.TipProperty] = DatabaseWords.FilterComparisonName,
+        };
+        comparison.SelectedItem = comparisons.FirstOrDefault(c => Equals(c.Tag, filter?.Operator)) ?? comparisons[0];
+        TextBox value = SearchBox.Of(DatabaseWords.FilterValue, DatabaseWords.FilterValueName);
+        value.Name = "DatabaseFilterValue";
+        value.Text = filter?.Value ?? string.Empty;
+        TextBlock summary = MutedText.Summary();
+        summary.Name = "DatabaseTabSummary";
+        Banner marked = new() { Name = "DatabaseTabMark" };
+        TextBlock header = MutedText.Wrapped(string.Empty);
+        header.Name = "DatabaseTabHeader";
+        header.Margin = new Thickness(Gaps.Normal, Gaps.Tight);
+        Button apply = ToolButtons.Of(AppActions.DatabaseTableFilter, IconKeys.Filter, ActionTitles.DatabaseTableFilter, request);
+        apply.Name = "DatabaseApplyFilter";
+        Button clear = ToolButtons.Of(AppActions.DatabaseTableClearFilter, IconKeys.Close, ActionTitles.DatabaseTableClearFilter, request);
+        clear.Name = "DatabaseClearFilter";
+        Button refresh = ToolButtons.Of(AppActions.DatabaseTableReadAgain, IconKeys.Rerun, ActionTitles.DatabaseTableReadAgain, request);
+        refresh.Name = "DatabaseReadAgain";
+        Button previous = ToolButtons.Of(AppActions.DatabaseTablePreviousPage, IconKeys.ArrowUp, ActionTitles.DatabaseTablePreviousPage, request);
+        previous.Name = "DatabasePreviousPage";
+        Button next = ToolButtons.Of(AppActions.DatabaseTableNextPage, IconKeys.ArrowDown, ActionTitles.DatabaseTableNextPage, request);
+        next.Name = "DatabaseNextPage";
+        Button cancel = ToolButtons.Of(AppActions.DatabaseTableStop, IconKeys.Stop, ActionTitles.DatabaseTableStop, request);
+        cancel.Name = "DatabaseTableCancel";
+        Button add = ToolButtons.Of(AppActions.DatabaseAddRow, IconKeys.Add, ActionTitles.DatabaseAddNamedRow(Noun), request);
+        Button delete = ToolButtons.Of(AppActions.DatabaseDeleteRows, IconKeys.Clear, ActionTitles.DatabaseDeleteNamedRows(Noun), request);
+        Button submit = ToolButtons.Of(AppActions.DatabaseSubmit, IconKeys.Commit, ActionTitles.DatabaseSubmit, request);
+        Button revert = ToolButtons.Of(AppActions.DatabaseRevert, IconKeys.Rollback, ActionTitles.DatabaseRevert, request);
+        Button export = ToolButtons.Of(AppActions.DatabaseExport, IconKeys.Export, ActionTitles.DatabaseExport, request);
+        filterSet = () => columns.SelectedItem is string column && comparison.SelectedItem is ComboBoxItem { Tag: string op }
+            ? new DatabaseFilter(column, value.Text ?? string.Empty, op) : null;
+        filterCleared = () => value.Text = string.Empty;
+        value.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                request(AppActions.DatabaseTableFilter);
+                e.Handled = true;
+            }
+        };
+        cells.CellWritten += (_, write) => Write(write);
+        cells.RowsDeleted += (_, write) => Delete([.. write.Rows]);
+        cells.WriteRefused += (_, why) => Say(WhyNotEdited ?? why ?? Refusals.CellNotWritten);
+        cells.SortRequested += (_, wanted) =>
+        {
+            if (WhyNotLeavePage is { } why)
+            {
+                Say(why);
+                return;
+            }
+            sort = wanted is { } by && rows is { } read ? (read.Columns[by.Column], by.Descending) : null;
+            IdeErrors.Observe(LoadAsync(0, filter));
+        };
+        Button more = ToolButtons.Of(IconKeys.More, DatabaseWords.MoreTableActions);
+        more.Name = "DatabaseTableMore";
+        more.Click += (_, _) => MoreMenu().ShowAt(more);
+        // One row: the filter's fields narrow first, then the parts go whole from the last back, each still in More's menu.
+        columns[ShrinkingRow.LeastProperty] = 64;
+        value[ShrinkingRow.LeastProperty] = 80;
+        ShrinkingRow.SetKeepsWidth(comparison, true);
+        ShrinkingRow bar = new() { Name = "DatabaseTableBar", Margin = new Thickness(Gaps.Normal, Gaps.Hair), Spacing = Gaps.Small, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+        foreach (Control control in new Control[] { refresh, previous, next, cancel, export, ToolBars.Rule(), add, delete, submit, revert, ToolBars.Rule(), columns, comparison, value, apply, clear })
+        {
+            ShrinkingRow.SetGoesWhole(control, true);
+            bar.Children.Add(control);
+        }
+        bar.Children.Add(more);
+        Control body = cells;
+        if (DatabaseKinds.HoldsDocuments(connection.Kind))
+        {
+            // A collection's documents: the grid of their fields, and the chosen one whole beside it.
+            DocumentTree tree = new() { Name = "DatabaseTabDocument" };
+            void FollowChoice() => tree.Show(shown is { } now && now.IsRead(cells.Caret.Row) && cells.Caret.Row < now.Page.Documents.Length
+                ? now.Page.Documents[cells.Caret.Row] : null);
+            cells.CaretMoved += (_, _) => FollowChoice();
+            cells.TableChanged += (_, _) => FollowChoice();
+            body = new PaneSplit(cells, tree, "3*,1,2*");
+        }
+        DockPanel page = TablePage.Of(body, TablePage.Bar(bar), header, marked, summary);
+        EventHandler following = (_, _) => Paint();
+        page.AttachedToVisualTree += (_, _) =>
+        {
+            Changed += following;
+            Paint();
+        };
+        page.DetachedFromVisualTree += (_, _) => Changed -= following;
+        Paint();
+        return page;
+
+        // Every part of the bar as an item, so what a narrow bar lets go of is still a click away.
+        MenuFlyout MoreMenu()
+        {
+            MenuFlyout menu = new() { Placement = Avalonia.Controls.PlacementMode.BottomEdgeAlignedRight };
+            foreach (Control item in new Control[]
+            {
+                ListMenus.Keyed(ActionTitles.DatabaseTableReadAgain, AppActions.DatabaseTableReadAgain, () => request(AppActions.DatabaseTableReadAgain), WhyNotRead),
+                ListMenus.Keyed(ActionTitles.DatabaseTablePreviousPage, AppActions.DatabaseTablePreviousPage, () => request(AppActions.DatabaseTablePreviousPage), WhyNotPrevious),
+                ListMenus.Keyed(ActionTitles.DatabaseTableNextPage, AppActions.DatabaseTableNextPage, () => request(AppActions.DatabaseTableNextPage), WhyNotNext),
+                ListMenus.Keyed(ActionTitles.DatabaseTableStop, AppActions.DatabaseTableStop, () => request(AppActions.DatabaseTableStop), WhyNotStop),
+                ListMenus.Keyed(ActionTitles.DatabaseExport, AppActions.DatabaseExport, () => request(AppActions.DatabaseExport), schema is null ? Refusals.DatabaseBusy : null),
+                ListMenus.Keyed(ActionTitles.DatabaseImport, AppActions.DatabaseImport, () => request(AppActions.DatabaseImport), WhyNotImport),
+                new Separator(),
+                ListMenus.Keyed(ActionTitles.DatabaseAddNamedRow(Noun), AppActions.DatabaseAddRow, () => request(AppActions.DatabaseAddRow), WhyNotAddRow),
+                ListMenus.Keyed(ActionTitles.DatabaseDeleteNamedRows(Noun), AppActions.DatabaseDeleteRows, () => request(AppActions.DatabaseDeleteRows), WhyNotDeleteRows),
+                ListMenus.Keyed(ActionTitles.DatabaseSubmit, AppActions.DatabaseSubmit, () => request(AppActions.DatabaseSubmit), WhyNotSubmit),
+                ListMenus.Keyed(ActionTitles.DatabaseRevert, AppActions.DatabaseRevert, () => request(AppActions.DatabaseRevert), WhyNotRevert),
+                new Separator(),
+                ListMenus.Keyed(ActionTitles.DatabaseTableFilter, AppActions.DatabaseTableFilter, () => request(AppActions.DatabaseTableFilter), WhyNotFilter),
+                ListMenus.Keyed(ActionTitles.DatabaseTableClearFilter, AppActions.DatabaseTableClearFilter, () => request(AppActions.DatabaseTableClearFilter), WhyNotFilter),
+            })
+            {
+                menu.Items.Add(item);
+            }
+            return menu;
+        }
+
+        void Paint()
+        {
+            bool idle = operation is null && Valid;
+            string? chosen = columns.SelectedItem as string ?? filter?.Column;
+            columns.ItemsSource = schema?.Columns.Select(c => c.Name).ToArray() ?? [];
+            columns.SelectedItem = chosen is not null && schema?.Columns.Any(c => c.Name == chosen) == true ? chosen : schema?.Columns.FirstOrDefault()?.Name;
+            foreach (Control control in new Control[] { columns, comparison, value, cells })
+            {
+                control.IsEnabled = idle;
+            }
+            ToolButtons.Grey(refresh, WhyNotRead, ActionTips.Of(refresh));
+            ToolButtons.Grey(previous, WhyNotPrevious, ActionTips.Of(previous));
+            ToolButtons.Grey(next, WhyNotNext, ActionTips.Of(next));
+            ToolButtons.Grey(cancel, WhyNotStop, ActionTips.Of(cancel));
+            ToolButtons.Grey(apply, WhyNotFilter, ActionTips.Of(apply));
+            ToolButtons.Grey(clear, WhyNotFilter, ActionTips.Of(clear));
+            ToolButtons.Grey(add, WhyNotAddRow, ActionTips.Of(add));
+            ToolButtons.Grey(delete, Busy ?? WhyNotEdited, ActionTips.Of(delete));
+            ToolButtons.Grey(submit, WhyNotSubmit, ActionTips.Of(submit));
+            ToolButtons.Grey(revert, WhyNotRevert, ActionTips.Of(revert));
+            cells.Table = shown;
+            DatabaseSource now = Now;
+            marked.Say(now.Mark switch
+            {
+                DatabaseMark.Production => DatabaseWords.ProductionTable(now.Name),
+                DatabaseMark.ReadOnly => Refusals.ReadOnlyConnection(now.Name),
+                _ => null,
+            });
+            MutedText.Say(summary, Summary);
+            ShownWords.Set(header, TextBlock.TextProperty, Header is { } read ? Containers.ContainerSecrets.InSaid(read) : Words.Verbatim(string.Empty));
+            header.IsVisible = Header is not null;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (disposed)
+        {
+            return;
+        }
+        disposed = true;
+        lifetime.Cancel();
+        owner.Changed -= OnOwnerChanged;
+    }
+}

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using System.Runtime.CompilerServices;
+using Passenger.App.LiveTree;
 using Passenger.Core;
 using Passenger.Workspace;
 
@@ -65,10 +66,11 @@ public sealed record GodotRid(ulong Id)
     public override string ToString() => $"RID({Id})";
 }
 
-/// <summary>A signal of an object, by its name and the object's id.</summary>
+/// <summary>A signal of an object, by its name and the object's id, written as Godot writes a signal (its object, then
+/// <c>::</c> and its name), in no language's words.</summary>
 public sealed record GodotSignal(string Name, ulong Object)
 {
-    public override string ToString() => $"{Name} of <Object#{Object}>";
+    public override string ToString() => $"<Object#{Object}>::{Name}";
 }
 
 /// <summary>A Callable, which the encoding carries no part of.</summary>
@@ -104,8 +106,11 @@ public sealed record GodotDictionary(IReadOnlyList<KeyValuePair<object?, object?
         : $"{{ {string.Join(", ", Entries.Select(e => $"{GodotVariant.Shown(e.Key, quoted: true)}: {GodotVariant.Shown(e.Value, quoted: true)}"))} }}";
 }
 
-/// <summary>Why bytes are no Variant Godot wrote.</summary>
-public sealed class GodotVariantException(string message) : Exception(message);
+/// <summary>Why bytes are no Variant Godot wrote, or a value is none Godot reads.</summary>
+public sealed class GodotVariantException(Words why) : Exception(why.English), IWordedFailure
+{
+    public Words Why { get; } = why;
+}
 
 /// <summary>Godot's binary Variant encoding (its marshalls), read and written: a header of four bytes (the type in its low
 /// byte, flags above: 64-bit numbers, an object sent as its id, a typed container's element type) and then the value, little
@@ -132,7 +137,7 @@ public static class GodotVariant
     {
         int at = 0;
         object? value = Read(bytes, ref at, 0);
-        return at == bytes.Length ? value : throw new GodotVariantException($"{Numbers.Said(bytes.Length - at)} bytes follow the value");
+        return at == bytes.Length ? value : throw new GodotVariantException(GodotWording.VariantBytesFollow(bytes.Length - at));
     }
 
     /// <summary>The value at <paramref name="at"/>, which is moved past it.</summary>
@@ -140,7 +145,7 @@ public static class GodotVariant
     {
         if (depth > Deepest || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
-            throw new GodotVariantException("The value is nested too deep");
+            throw new GodotVariantException(GodotWording.VariantTooDeep);
         }
         uint header = UInt(bytes, ref at);
         bool wide = (header & Wide) != 0;
@@ -203,7 +208,7 @@ public static class GodotVariant
             case GodotType.PackedVector2Array or GodotType.PackedVector3Array or GodotType.PackedVector4Array or GodotType.PackedColorArray:
                 return PackedMath(bytes, ref at, type, wide);
             default:
-                throw new GodotVariantException($"Type {(int)type} is no Variant type");
+                throw new GodotVariantException(GodotWording.VariantNoType((int)type));
         }
     }
 
@@ -220,7 +225,7 @@ public static class GodotVariant
     {
         if (depth > Deepest || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
-            throw new GodotVariantException("The value is nested too deep");
+            throw new GodotVariantException(GodotWording.VariantTooDeep);
         }
         switch (value)
         {
@@ -357,7 +362,7 @@ public static class GodotVariant
                 }
                 break;
             default:
-                throw new GodotVariantException($"A {value.GetType().Name} has no Variant to write");
+                throw new GodotVariantException(GodotWording.VariantNotWritten(value.GetType().Name));
         }
     }
 
@@ -371,7 +376,7 @@ public static class GodotVariant
         {
             if (item.Type != each)
             {
-                throw new GodotVariantException($"A packed array of {each} cannot hold a {item.Type}");
+                throw new GodotVariantException(GodotWording.PackedCannotHold(Words.Named(each), Words.Named(item.Type)));
             }
             foreach (double value in item.Values)
             {
@@ -472,7 +477,7 @@ public static class GodotVariant
             case GodotType.Nil or GodotType.String or GodotType.StringName or GodotType.NodePath:
                 for (int n = 1; ; n++)
                 {
-                    string text = n == 1 ? "key" : $"key {n}";
+                    string text = n == 1 ? "key" : string.Create(CultureInfo.InvariantCulture, $"key {n}");
                     yield return type switch
                     {
                         GodotType.StringName => new GodotName(text),
@@ -598,7 +603,7 @@ public static class GodotVariant
         }
         if (names < 0 || subnames < 0 || (long)(names + subnames) * 4 > bytes.Length - at)
         {
-            throw new GodotVariantException("A node path names more parts than its bytes hold");
+            throw new GodotVariantException(GodotWording.PathPartsPastBytes);
         }
         List<string> parts = [];
         for (int i = 0; i < names + subnames; i++)
@@ -656,7 +661,7 @@ public static class GodotVariant
         int count = (int)(UInt(bytes, ref at) & 0x7FFFFFFF);
         if ((long)count * 8 > bytes.Length - at)
         {
-            throw new GodotVariantException("A dictionary counts more entries than its bytes hold");
+            throw new GodotVariantException(GodotWording.EntriesPastBytes);
         }
         List<KeyValuePair<object?, object?>> entries = [];
         for (int i = 0; i < count; i++)
@@ -672,7 +677,7 @@ public static class GodotVariant
         int count = (int)(UInt(bytes, ref at) & 0x7FFFFFFF);
         if ((long)count * 4 > bytes.Length - at)
         {
-            throw new GodotVariantException("An array counts more items than its bytes hold");
+            throw new GodotVariantException(GodotWording.ItemsPastBytes);
         }
         List<object?> items = new(count);
         for (int i = 0; i < count; i++)
@@ -734,7 +739,7 @@ public static class GodotVariant
     private static int Length(ReadOnlySpan<byte> bytes, ref int at, int size)
     {
         int count = (int)UInt(bytes, ref at);
-        return count < 0 || (long)count * size > bytes.Length - at ? throw new GodotVariantException("A count is more than the bytes hold") : count;
+        return count < 0 || (long)count * size > bytes.Length - at ? throw new GodotVariantException(GodotWording.CountPastBytes) : count;
     }
 
     private static string Text(ReadOnlySpan<byte> bytes, ref int at)
@@ -744,7 +749,7 @@ public static class GodotVariant
         at += length + Pad(length);
         if (at > bytes.Length)
         {
-            throw new GodotVariantException("A string's padding runs past the bytes");
+            throw new GodotVariantException(GodotWording.PaddingPastBytes);
         }
         return text;
     }
@@ -755,7 +760,7 @@ public static class GodotVariant
     {
         if (at + 4 > bytes.Length)
         {
-            throw new GodotVariantException("The value runs past the bytes");
+            throw new GodotVariantException(GodotWording.ValuePastBytes);
         }
         uint read = BinaryPrimitives.ReadUInt32LittleEndian(bytes[at..]);
         at += 4;
@@ -766,7 +771,7 @@ public static class GodotVariant
     {
         if (at + 8 > bytes.Length)
         {
-            throw new GodotVariantException("The value runs past the bytes");
+            throw new GodotVariantException(GodotWording.ValuePastBytes);
         }
         long read = BinaryPrimitives.ReadInt64LittleEndian(bytes[at..]);
         at += 8;
@@ -823,7 +828,7 @@ public static class GodotVariant
         GodotNodePath path => quoted ? "^" + CSharpLiterals.Quoted(path.ToString()) : path.ToString(),
         List<object?> items => $"[{string.Join(", ", items.Select(i => Shown(i, quoted: true)))}]",
         string[] strings => $"[{string.Join(", ", strings.Select(CSharpLiterals.Quoted))}]",
-        byte[] packed => $"[{Numbers.Said(packed.Length)} bytes]",
+        byte[] packed => $"[{packed.Length.ToString(CultureInfo.InvariantCulture)} B]",
         System.Array packed => $"[{string.Join(", ", packed.Cast<object?>().Select(i => Shown(i, quoted: true)))}]",
         GodotMath { Type: GodotType.Transform2D or GodotType.Basis or GodotType.Transform3D or GodotType.Aabb or GodotType.Plane or GodotType.Projection } math => Parts(math),
         _ => value.ToString() ?? string.Empty,
@@ -845,6 +850,7 @@ public static class GodotVariant
     /// <summary>A value of several vectors in its parts, as it is typed back: a 2D transform's x and y axes and origin, a
     /// basis's rows, a 3D transform's basis and origin, a box's position and size, a plane's normal and distance, a
     /// projection's columns.</summary>
+    [VerbatimWords("Godot's own members of the type, as its inspector and GDScript write them")]
     private static string Parts(GodotMath math)
     {
         IReadOnlyList<string> numbers = GodotText.Numbers(math);
@@ -865,7 +871,7 @@ public static class GodotVariant
     /// numbers of a vector, colour, rectangle, transform, basis, box, plane, quaternion or projection separated by commas,
     /// their parentheses and parts' names as <see cref="Shown"/> writes them or left out; null with why not for text the type
     /// does not read or a type text cannot give.</summary>
-    public static (object? Value, string? WhyNot) Parse(GodotType type, string text)
+    public static (object? Value, Words? WhyNot) Parse(GodotType type, string text)
     {
         string trimmed = text.Trim();
         switch (type)
@@ -878,62 +884,40 @@ public static class GodotVariant
                 return (new GodotNodePath([.. trimmed.Split(':')[0].Split('/', StringSplitOptions.RemoveEmptyEntries)], [.. trimmed.Split(':').Skip(1)],
                     trimmed.StartsWith('/')), null);
             case GodotType.Bool:
-                return bool.TryParse(trimmed, out bool flag) ? (flag, null) : (null, "true or false");
+                return bool.TryParse(trimmed, out bool flag) ? (flag, null) : (null, LiveTreeWords.TrueOrFalse);
             case GodotType.Int:
-                return long.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out long whole) ? (whole, null) : (null, "a whole number");
+                return long.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out long whole) ? (whole, null) : (null, LiveTreeWords.AWholeNumber);
             case GodotType.Float:
                 return trimmed switch
                 {
                     "inf" => (double.PositiveInfinity, null),
                     "-inf" or "inf_neg" => (double.NegativeInfinity, null),
                     "nan" => (double.NaN, null),
-                    _ => double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out double real) ? (real, null) : (null, "a number"),
+                    _ => double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out double real) ? (real, null) : (null, LiveTreeWords.ANumber),
                 };
         }
         int count = Count(type);
         if (count == 0)
         {
-            return (null, $"a {type} is not set from text");
+            return (null, GodotWording.NotSetFromText(Words.Named(type)));
         }
-        StringBuilder numbersOnly = new();
-        for (int i = 0; i < trimmed.Length; i++)
-        {
-            char c = trimmed[i];
-            if (char.IsAsciiLetter(c) && c is not ('e' or 'E') || c == '_')
-            {
-                // A part's name ("origin:") is passed over up to its colon; an exponent's e stays with its number.
-                int colon = trimmed.IndexOf(':', i);
-                i = colon < 0 ? i : colon;
-                continue;
-            }
-            if (c is not ('(' or ')'))
-            {
-                numbersOnly.Append(c);
-            }
-        }
-        string[] parts = numbersOnly.ToString().Split(',', StringSplitOptions.TrimEntries);
         bool integers = type is GodotType.Vector2I or GodotType.Rect2I or GodotType.Vector3I or GodotType.Vector4I;
-        List<double> numbers = [];
-        foreach (string part in parts)
+        if (TypedNumbers.Of(trimmed) is not { } numbers || (integers && numbers.Any(n => n != Math.Floor(n))))
         {
-            if (!double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) || (integers && number != Math.Floor(number)))
-            {
-                return (null, $"{Numbers.Said(count)} {(integers ? "whole numbers" : "numbers")} separated by commas");
-            }
-            numbers.Add(number);
+            return (null, LiveTreeWords.NumbersApart(count, integers ? "true" : "false"));
         }
         // A colour may leave out its alpha.
         if (type == GodotType.Color && numbers.Count == 3)
         {
             numbers.Add(1);
         }
-        return numbers.Count == count ? (new GodotMath(type, numbers), null) : (null, $"{Numbers.Said(count)} {(integers ? "whole numbers" : "numbers")} separated by commas");
+        return numbers.Count == count ? (new GodotMath(type, numbers), null) : (null, LiveTreeWords.NumbersApart(count, integers ? "true" : "false"));
     }
 
     /// <summary>The value of a type as a scene or Godot's variant text writes it (<c>Vector2(10, 20)</c>, <c>"text"</c>,
     /// <c>&amp;"name"</c>, <c>NodePath("Hud")</c>, <c>2.5</c>, <c>null</c>); null with why not for text of a type it does not
     /// read (an array, a dictionary, a resource).</summary>
-    public static (object? Value, string? WhyNot) OfScene(GodotType type, string text)
+    public static (object? Value, Words? WhyNot) OfScene(GodotType type, string text)
     {
         string trimmed = text.Trim();
         if (trimmed == "null" && type is GodotType.Nil or GodotType.Object)
@@ -943,14 +927,14 @@ public static class GodotVariant
         if (type is GodotType.String or GodotType.StringName or GodotType.NodePath)
         {
             string inner = type == GodotType.NodePath && trimmed.StartsWith("NodePath(", StringComparison.Ordinal) && trimmed.EndsWith(')') ? trimmed["NodePath(".Length..^1] : trimmed;
-            return Quoted(inner, variantText: true) is { } literal ? Parse(type, literal) : (null, "a quoted string");
+            return Quoted(inner, variantText: true) is { } literal ? Parse(type, literal) : (null, GodotWording.AQuotedString);
         }
         if (Count(type) > 0)
         {
             int open = trimmed.IndexOf('(');
-            return open > 0 && trimmed.EndsWith(')') && trimmed[..open] == TypeName(type) ? Parse(type, trimmed[(open + 1)..^1]) : (null, $"a {TypeName(type)}(…)");
+            return open > 0 && trimmed.EndsWith(')') && trimmed[..open] == TypeName(type) ? Parse(type, trimmed[(open + 1)..^1]) : (null, GodotWording.ATypeCall(TypeName(type)));
         }
-        return type is GodotType.Bool or GodotType.Int or GodotType.Float ? Parse(type, trimmed) : (null, $"a {TypeName(type)} is not read from text");
+        return type is GodotType.Bool or GodotType.Int or GodotType.Float ? Parse(type, trimmed) : (null, GodotWording.NotReadFromText(TypeName(type)));
     }
 
     /// <summary>The value a typed text gives a property of <paramref name="type"/>, read one way wherever a Godot value is
@@ -958,9 +942,9 @@ public static class GodotVariant
     /// ("…", &amp;"…", ^"…") as the literal it is; where that reads nothing, as GDScript in the paused frame
     /// <paramref name="script"/> reads in ("speed * 2", "Vector2.ZERO", "null"), which a running game has none of. WhyNot
     /// says what the type takes, and what GDScript said, where neither reads it.</summary>
-    public static async Task<(object? Value, string? WhyNot)> ReadAsync(GodotType type, string text, Func<string, Task<(object? Value, string? Error)>>? script)
+    public static async Task<(object? Value, Words? WhyNot)> ReadAsync(GodotType type, string text, Func<string, Task<(object? Value, string? Error)>>? script)
     {
-        (object? value, string? wanted) = type is GodotType.String or GodotType.StringName or GodotType.NodePath && Literal(text) is { } literal
+        (object? value, Words? wanted) = type is GodotType.String or GodotType.StringName or GodotType.NodePath && Literal(text) is { } literal
             ? Parse(type, literal)
             : Parse(type, text);
         if (wanted is null || script is null)
@@ -968,7 +952,7 @@ public static class GodotVariant
             return (value, wanted);
         }
         (object? read, string? error) = await script(text);
-        return error is null ? (read, null) : (null, $"{wanted}, or GDScript that reads as one ({error})");
+        return error is null ? (read, null) : (null, GodotWording.OrGdscript(wanted, Words.Verbatim(error)));
     }
 
     /// <summary>A value as typed text reads with no type to read it as: null, true or false, a whole or real number, a

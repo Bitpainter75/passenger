@@ -72,20 +72,20 @@ public sealed class BindingValuesTests : IClassFixture<RestoredFolders>, IDispos
         int broken = Line(Xaml, "x:Name=\"Broken\"");
         LineAnnotation failed = Assert.Single(editor.LineAnnotations, a => a.Line == broken);
         Assert.Equal(LineAnnotationLook.Error, failed.Look);
-        Assert.StartsWith("Text: binding failed at Nmae: ", failed.Text, StringComparison.Ordinal);
+        Assert.StartsWith("Text: binding failed at Nmae: ", failed.Text.English, StringComparison.Ordinal);
         int row = Line(Xaml, "<TextBlock Text=\"{Binding}\"");
         Assert.Equal("Text: made 3 times, choose one in the Live Visual Tree", Value(editor, row));
 
         string card = Hover(window, editor, "Customer.Name");
         Assert.Contains("TextBlock#Customer.Text = {string} \"Grace Hopper\"", card, StringComparison.Ordinal);
-        Assert.Contains("DataContext = {BindingValuesApp.MainViewModel}", card, StringComparison.Ordinal);
-        Assert.Contains("→ Customer = {BindingValuesApp.Customer}", card, StringComparison.Ordinal);
+        Assert.Contains("DataContext = {MainViewModel}", card, StringComparison.Ordinal);
+        Assert.Contains("→ Customer = {Customer}", card, StringComparison.Ordinal);
         Assert.Contains("→ Name = {string} \"Grace Hopper\"", card, StringComparison.Ordinal);
         card = Hover(window, editor, "Customer.Orders");
         Assert.Contains("→ Orders = {int} 3", card, StringComparison.Ordinal);
         // A compiled binding to one member of the DataContext, which Avalonia 12.2 makes a typed expression of.
         card = Hover(window, editor, "{CompiledBinding Title}");
-        Assert.Contains("DataContext = {BindingValuesApp.MainViewModel}\n→ Title = {string} \"Binding Values\"", card, StringComparison.Ordinal);
+        Assert.Contains("DataContext = {MainViewModel}\n→ Title = {string} \"Binding Values\"", card, StringComparison.Ordinal);
         card = Hover(window, editor, "Nmae");
         Assert.Contains("Binding failed at Nmae: Could not find a matching property accessor for 'Nmae'", card, StringComparison.Ordinal);
         Assert.Contains("TextBlock#Broken.Text = {string} null", card, StringComparison.Ordinal);
@@ -112,7 +112,7 @@ public sealed class BindingValuesTests : IClassFixture<RestoredFolders>, IDispos
         Ui.TypeToDebugged(window, "rename");
         Stopped(window, "the stop on the input thread");
         Assert.Null(window.OpenFile(Xaml));
-        Ui.WaitFor(() => editor.LineAnnotations.Any(a => a.Text == "binding values: shown at a stop on the app's UI thread, not this one"),
+        Ui.WaitFor(() => editor.LineAnnotations.Any(a => a.Text.English == "binding values: shown at a stop on the app's UI thread, not this one"),
             $"the file to say why it shows no values, not {string.Join(" | ", editor.LineAnnotations.Select(a => a.Text))}", TimeSpan.FromMinutes(1));
         card = Hover(window, editor, "Customer.Name");
         Assert.Contains("This stop is on another thread than the app's UI thread", card, StringComparison.Ordinal);
@@ -165,7 +165,7 @@ public sealed class BindingValuesTests : IClassFixture<RestoredFolders>, IDispos
 
     /// <summary>The binding values after a line (from zero), as the editor shows them; null for none.</summary>
     private static string? Value(CodeEditor editor, int line) =>
-        editor.LineAnnotations.Where(a => a.Line == line).Select(a => a.Text).FirstOrDefault();
+        editor.LineAnnotations.Where(a => a.Line == line).Select(a => a.Text.English).FirstOrDefault();
 
     /// <summary>The card shown with the pointer resting on some text of the editor's.</summary>
     private static string Hover(MainWindow window, CodeEditor editor, string text)
@@ -174,8 +174,7 @@ public sealed class BindingValuesTests : IClassFixture<RestoredFolders>, IDispos
         window.MouseMove(new Point(0, 0), RawInputModifiers.None);
         Ui.WaitFor(() => window.Assist.HoverText is null, "the last card to go");
         int at = editor.Document.Snapshot.ToString().IndexOf(text, StringComparison.Ordinal) + 1;
-        Point point = editor.TranslatePoint(editor.PointOf(at) + new Point(1, editor.LineHeight / 2), window)!.Value;
-        window.MouseMove(point, RawInputModifiers.None);
+        Ui.RestOn(editor, at);
         Ui.WaitFor(() => window.Assist.HoverText is not null, $"the card on {text}");
         return window.Assist.HoverText!;
     }

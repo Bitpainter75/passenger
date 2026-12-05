@@ -3,9 +3,9 @@ using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Vcs;
 
 namespace Passenger.App.Vcs;
@@ -30,25 +30,22 @@ public sealed partial class CloneDialog : IdeWindow
     public CloneDialog(string folder)
     {
         FormRows.Scope(this);
-        Title = "Clone Repository";
-        Width = DialogWidths.Form;
-        SizeToContent = SizeToContent.Height;
-        CanResize = false;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        this[ShownWords.TitleProperty] = VcsWords.CloneTitle;
+        DialogWidths.Fix(this, DialogWidths.Form);
 
-        url = new TextBox { PlaceholderText = "https://github.com/owner/repository.git" };
+        url = new TextBox { [ShownWords.PlaceholderTextProperty] = VcsWords.CloneUrlHint };
         parent = new TextBox { Text = folder };
-        url.TextChanged += (_, _) => ShowDestination();
-        parent.TextChanged += (_, _) => ShowDestination();
+        TypedText.Hear(url, ShowDestination);
+        TypedText.Hear(parent, ShowDestination);
         folderRow = BrowseRow.Of(parent, BrowseAsync);
         into = FormRows.Note(path: true);
         bar = new ProgressBar { IsIndeterminate = true, Minimum = 0, Maximum = 100 };
         progress = new TextBlock { Classes = { StyleClasses.Muted, StyleClasses.Caption }, TextTrimming = TextTrimming.CharacterEllipsis };
         working = new StackPanel { Spacing = Gaps.Small, IsVisible = false, Children = { bar, progress } };
-        problem = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        problem = new WrappingWords { IsVisible = false };
         problem.Classes.Add(StyleClasses.Error);
 
-        clone = DialogFooter.Default("Clone");
+        clone = DialogFooter.Default(VcsWords.CloneButton);
         clone.Click += (_, _) => IdeErrors.Observe(CloneAsync());
         Closing += (_, _) => cloning?.Cancel();
 
@@ -57,8 +54,8 @@ public sealed partial class CloneDialog : IdeWindow
             Spacing = FormRows.Between,
             Children =
             {
-                FormRows.Of("URL", url),
-                FormRows.Of("Directory", folderRow, [into]),
+                FormRows.Of(VcsWords.UrlLabel, url),
+                FormRows.Of(VcsWords.DirectoryLabel, folderRow, [into]),
             },
         };
 
@@ -134,7 +131,7 @@ public sealed partial class CloneDialog : IdeWindow
         using CancellationTokenSource cancel = new();
         cloning = cancel;
         Fail(null);
-        Busy(true, $"Cloning into {destination}…");
+        Busy(true, VcsWords.CloningInto(Words.Verbatim(destination)));
         try
         {
             GitResult result = await Git.CloneAsync(Url.Trim(), destination, UiThread.Marshal<string>(ShowProgress), cancel.Token,
@@ -146,7 +143,7 @@ public sealed partial class CloneDialog : IdeWindow
                 Close(Cloned);
                 return;
             }
-            Fail($"Could not clone: {Said(result)}");
+            Fail(VcsWords.CouldNotClone(Words.Verbatim(Said(result))));
         }
         catch (OperationCanceledException)
         {
@@ -156,7 +153,7 @@ public sealed partial class CloneDialog : IdeWindow
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // The folder to clone into could not be made.
-            Fail($"Could not clone: {error.Message}");
+            Fail(VcsWords.CouldNotClone(RefusedException.Of(error)));
         }
         finally
         {
@@ -188,7 +185,7 @@ public sealed partial class CloneDialog : IdeWindow
         {
             Question = null;
         }
-        return dialog.Answer is { Text: not null } answer ? answer : GitAnswer.No($"{question.Asks} was cancelled");
+        return dialog.Answer is { Text: not null } answer ? answer : GitAnswer.No(VcsWords.AskCancelled(question.Asks));
     }
 
     /// <summary>Cancel: stops a clone under way and removes what it made, and closes the dialog.</summary>
@@ -198,31 +195,31 @@ public sealed partial class CloneDialog : IdeWindow
         Close(null);
     }
 
-    private string? WhyNot()
+    private Words? WhyNot()
     {
         if (Url.Trim().Length == 0)
         {
-            return "A repository URL is needed";
+            return VcsWords.UrlNeeded;
         }
         if (Folder.Trim().Length == 0)
         {
-            return "A directory to clone into is needed";
+            return VcsWords.DirectoryNeeded;
         }
         if (Destination is not { } destination)
         {
-            return $"'{Url.Trim()}' names no repository to clone";
+            return VcsWords.NamesNoRepository(Words.Verbatim(Url.Trim()));
         }
         // Git on Windows says a missing folder "does not appear to be a git repository", which hides the plain reason.
         if (Path.IsPathFullyQualified(Url.Trim()) && !Directory.Exists(Url.Trim()) && !File.Exists(Url.Trim()))
         {
-            return $"{Url.Trim()} does not exist";
+            return VcsWords.DoesNotExist(Words.Verbatim(Url.Trim()));
         }
         if (File.Exists(destination))
         {
-            return $"{destination} is a file";
+            return VcsWords.IsAFile(Words.Verbatim(destination));
         }
         return Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any()
-            ? $"{destination} already exists and is not empty"
+            ? VcsWords.ExistsNotEmpty(Words.Verbatim(destination))
             : null;
     }
 
@@ -254,7 +251,7 @@ public sealed partial class CloneDialog : IdeWindow
         {
             return;
         }
-        progress.Text = line;
+        ShownWords.Set(progress, TextBlock.TextProperty, Words.Verbatim(line));
         if (Percent().Match(line) is { Success: true } percent)
         {
             bar.IsIndeterminate = false;
@@ -264,19 +261,19 @@ public sealed partial class CloneDialog : IdeWindow
 
     private void ShowDestination()
     {
-        into.Text = Destination is { } destination ? $"Clones into {destination}" : string.Empty;
+        into[ShownWords.TextProperty] = Destination is { } destination ? VcsWords.ClonesInto(Words.Verbatim(destination)) : Words.Verbatim(string.Empty);
     }
 
-    private void Fail(string? why)
+    private void Fail(Words? why)
     {
-        problem.Text = why;
+        problem[ShownWords.TextProperty] = why;
         problem.IsVisible = why is not null;
     }
 
-    private void Busy(bool busy, string? saying)
+    private void Busy(bool busy, Words? saying)
     {
         working.IsVisible = busy;
-        progress.Text = saying;
+        ShownWords.Set(progress, TextBlock.TextProperty, saying);
         bar.IsIndeterminate = true;
         url.IsEnabled = !busy;
         parent.IsEnabled = !busy;
@@ -325,8 +322,7 @@ public sealed partial class CloneDialog : IdeWindow
 
     private async Task BrowseAsync()
     {
-        IReadOnlyList<IStorageFolder> picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Directory to clone into" });
-        if (picked.Count == 1 && picked[0].TryGetLocalPath() is { } path)
+        if (await Pickers.FolderAsync(this, VcsWords.DirectoryToCloneInto) is { } path)
         {
             Folder = path;
         }

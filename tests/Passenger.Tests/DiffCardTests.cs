@@ -126,7 +126,7 @@ public sealed class DiffCardTests : IDisposable
 
         static void Landed(MainWindow window, string how) => Ui.WaitFor(
             () => window.EditorArea.Active is { Diff: null } file && file.Name == "Shop.cs" && window.EditorArea.CodeEditor.CaretPosition.Line == 3,
-            () => $"{how} to land at its declaration on Shop.cs's line 4, where {window.EditorArea.Active?.Title} is shown, its caret on line {window.EditorArea.CodeEditor.CaretPosition.Line + 1}");
+            () => $"{how} to land at its declaration on Shop.cs's line 4, where {window.EditorArea.Active?.Title} is shown, its caret on line {window.EditorArea.CodeEditor.CaretPosition.Line + 1}, saying {window.Status}");
     }
 
     /// <summary>The pointer brought to rest on some text in a side of the diff, as a person's mouse rests on it; gives the
@@ -135,8 +135,7 @@ public sealed class DiffCardTests : IDisposable
     {
         int at = side.Document.Snapshot.ToString().IndexOf(text, StringComparison.Ordinal) + 2;
         Assert.True(at >= 2, $"'{text}' is not in the diff's side");
-        TopLevel top = TopLevel.GetTopLevel(side)!;
-        top.MouseMove(side.TranslatePoint(side.PointOf(at) + new Vector(1, side.LineHeight / 2), top)!.Value, Avalonia.Input.RawInputModifiers.None);
+        Ui.RestOn(side, at);
         return side.Document.Snapshot.GetLineFromOffset(at);
     }
 

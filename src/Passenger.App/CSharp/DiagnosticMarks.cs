@@ -21,7 +21,8 @@ public interface IServerDocument
 internal static class DiagnosticMarks
 {
     /// <summary>What a diagnostic draws as: errors, warnings and information squiggled; code the
-    /// compiler calls unnecessary faded; the server's quieter hints left off the page.</summary>
+    /// compiler calls unnecessary faded, and a local it warns is never used faded beside its line; the server's quieter
+    /// hints left off the page.</summary>
     public static Marker? Marker(Diagnostic diagnostic, TextRange range)
     {
         bool unnecessary = diagnostic.Tags?.Contains(DiagnosticTag.Unnecessary) == true;
@@ -30,7 +31,10 @@ internal static class DiagnosticMarks
         {
             return null;
         }
-        return Editor.Marker.Coded(range, k, diagnostic.Code, diagnostic.Message);
+        Marker marker = Editor.Marker.Coded(range, k, diagnostic.Code, diagnostic.Message) with { Worded = diagnostic.Worded };
+        return k is not MarkerKind.Unnecessary && !diagnostic.CodeIsNumber && diagnostic.Code is { } code && RoslynNames.UnusedLocals.Contains(code)
+            ? marker with { Faded = true }
+            : marker;
     }
 
     /// <summary>What a severity draws as: errors, warnings and information squiggled, the server's quieter hints left off
@@ -52,16 +56,20 @@ internal static class DiagnosticMarks
 
     /// <summary>Each diagnostic's range in the text, as <see cref="Offsets(ServerLines, LspRange)"/> gives it, all placed in
     /// one pass over their lines however many there are.</summary>
-    public static TextRange[] Offsets(ServerLines lines, IReadOnlyList<Diagnostic> diagnostics)
+    public static TextRange[] Offsets(ServerLines lines, IReadOnlyList<Diagnostic> diagnostics) => Offsets(lines.OffsetsOf, diagnostics, static d => d.Range);
+
+    /// <summary>Each item's range in the text, as <paramref name="offsetsOf"/> places the ends of the server's ranges, all
+    /// placed in one pass over their lines however many there are.</summary>
+    public static TextRange[] Offsets<T>(Func<IReadOnlyList<LspPosition>, int[]> offsetsOf, IReadOnlyList<T> items, Func<T, LspRange> range)
     {
-        LspPosition[] ends = new LspPosition[diagnostics.Count * 2];
-        for (int i = 0; i < diagnostics.Count; i++)
+        LspPosition[] ends = new LspPosition[items.Count * 2];
+        for (int i = 0; i < items.Count; i++)
         {
-            ends[2 * i] = diagnostics[i].Range.Start;
-            ends[(2 * i) + 1] = diagnostics[i].Range.End;
+            ends[2 * i] = range(items[i]).Start;
+            ends[(2 * i) + 1] = range(items[i]).End;
         }
-        int[] offsets = lines.OffsetsOf(ends);
-        TextRange[] ranges = new TextRange[diagnostics.Count];
+        int[] offsets = offsetsOf(ends);
+        TextRange[] ranges = new TextRange[items.Count];
         for (int i = 0; i < ranges.Length; i++)
         {
             int start = offsets[2 * i];
@@ -89,6 +97,7 @@ internal static class DiagnosticMarks
                 CodeDescription = diagnostic.CodeDescription,
                 Source = diagnostic.Source,
                 Message = diagnostic.Message,
+                Worded = diagnostic.Worded,
                 Tags = diagnostic.Tags,
                 Data = diagnostic.Data,
             };

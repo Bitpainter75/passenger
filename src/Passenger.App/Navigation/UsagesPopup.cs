@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
@@ -12,21 +13,27 @@ using Passenger.Languages.CSharp;
 namespace Passenger.App.Navigation;
 
 /// <summary>Show Usages: a symbol's usages under the caret, its declaration first and those in generated code last, each
-/// its file and line with its line of code (the usage in bold) and what it does there, narrowed as a file's name or code
-/// is typed, with what the search went without above them; Up and Down move, Enter or a double-click goes to one, Escape
-/// leaves, and Open in Find Window (or Find Usages' keys) lists them in the Find window instead.</summary>
+/// its file and line (the file told apart from another of its name, <see cref="Workspace.NamesApart"/>) with its line of
+/// code (the usage in bold) and what it does there, narrowed as a file's name or code is typed, with what the search went
+/// without above them; Up and Down move, Enter or a double-click goes to one, Escape leaves, and Open in Find Window (or
+/// Find Usages' keys) lists them in the Find window instead.</summary>
 public sealed class UsagesPopup : SearchPopup<Usage>
 {
     private readonly IReadOnlyList<Usage> all;
     private readonly string? note;
 
-    public UsagesPopup(string title, IReadOnlyList<Usage> usages, string? note)
-        : base($"{title}  {Core.Plural.Of(usages.Count, "usage")}{(usages.Count(u => u.Generated) is > 0 and int made ? $", {Numbers.Said(made)} in generated code" : string.Empty)}",
-            "A file's name or code", PopupFrame.Wide)
+    /// <summary>What tells each usage's file apart from another of its name among them, by its path.</summary>
+    private readonly IReadOnlyDictionary<string, string> apart;
+
+    public UsagesPopup(Words title, IReadOnlyList<Usage> usages, string? note)
+        : base(usages.Count(u => u.Generated) is > 0 and int made ? NavigationWords.UsagesGenerated(title, usages.Count, made) : NavigationWords.Usages(title, usages.Count),
+            NavigationWords.UsagesPlaceholder, PopupFrame.Wide)
     {
         all = [.. usages.OrderBy(u => u.Generated).ThenBy(u => u.Kind == UsageKind.Declaration ? 0 : 1).ThenBy(u => u.Path, StringComparer.Ordinal).ThenBy(u => u.Line).ThenBy(u => u.Column)];
+        Dictionary<string, string> projects = all.DistinctBy(u => u.Path).ToDictionary(u => u.Path, u => u.Project, PathNames.Comparer);
+        apart = Workspace.NamesApart.OfEach(projects.Keys, path => projects.GetValueOrDefault(path));
         this.note = note;
-        FindWindow = new Button { Classes = { StyleClasses.Link, StyleClasses.Caption }, Content = "Open in Find Window", VerticalAlignment = VerticalAlignment.Center };
+        FindWindow = new Button { Classes = { StyleClasses.Link, StyleClasses.Caption }, [ShownWords.ContentProperty] = NavigationWords.OpenInFindWindow, VerticalAlignment = VerticalAlignment.Center };
         FindWindow.Click += (_, _) => FindWindowRequested?.Invoke(this, EventArgs.Empty);
         AddToHeading(FindWindow);
         QueryChanged();
@@ -42,7 +49,7 @@ public sealed class UsagesPopup : SearchPopup<Usage>
     {
         string typed = Query.Trim();
         Show([.. all.Where(u => typed.Length == 0 || Path.GetFileName(u.Path).Contains(typed, StringComparison.OrdinalIgnoreCase)
-            || u.LineText.Contains(typed, StringComparison.OrdinalIgnoreCase))], "No usages match");
+            || u.LineText.Contains(typed, StringComparison.OrdinalIgnoreCase))], NavigationWords.NoUsagesMatch);
         if (note is not null && Rows.Count > 0)
         {
             Say(note);
@@ -76,13 +83,21 @@ public sealed class UsagesPopup : SearchPopup<Usage>
         row.Children.Add(code);
         return row.Showing<Usage>(usage =>
         {
-            icon.Data = Explorer.FileIcons.ForFile(usage.Path);
-            icon.ForegroundKey = Explorer.FileIcons.TintForFile(usage.Path);
-            place.Text = $"{Path.GetFileName(usage.Path)}:{usage.Line + 1}";
-            kind.Text = !usage.Generated ? KindOf(usage.Kind) : KindOf(usage.Kind) is { Length: > 0 } does ? $"{does} in generated code" : "In generated code";
-            ToolTip.SetTip(row, usage.Path);
+            icon.DataKey = Explorer.FileIcons.FileKey(usage.Path);
+            icon.ForegroundKey = Explorer.FileIcons.FileBrushKey(usage.Path);
+            ShownWords.Set(place, TextBlock.TextProperty, Placed(usage));
+            ShownWords.Set(kind, TextBlock.TextProperty, !usage.Generated ? KindOf(usage.Kind) : KindOf(usage.Kind) is { IsEmpty: false } does ? NavigationWords.KindInGenerated(does) : NavigationWords.InGenerated);
+            ShownWords.Set(row, ToolTip.TipProperty, Words.Verbatim(usage.Path));
             code.Inlines = Code(usage);
         });
+    }
+
+    /// <summary>A usage's file and line ("Program.cs:4"), with what tells its file apart from another of its name among them
+    /// ("Program.cs:4 (Shop.Web)").</summary>
+    private Words Placed(Usage usage)
+    {
+        Words place = Words.Verbatim(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(usage.Path)}:{usage.Line + 1}"));
+        return apart.TryGetValue(usage.Path, out string? told) ? Editors.EditorWords.FileToldApart(place, Words.Verbatim(told)) : place;
     }
 
     /// <summary>A usage's line without its indent, the usage itself in bold.</summary>
@@ -102,13 +117,13 @@ public sealed class UsagesPopup : SearchPopup<Usage>
     }
 
     /// <summary>What a usage does where it is, in the Find window's words for its groups.</summary>
-    private static string KindOf(UsageKind kind) => kind switch
+    private static Words KindOf(UsageKind kind) => kind switch
     {
-        UsageKind.Declaration => "Declaration",
-        UsageKind.Write => "Write",
-        UsageKind.Read => "Read",
-        UsageKind.Invocation => "Invocation",
-        UsageKind.Import => "Import",
-        _ => string.Empty,
+        UsageKind.Declaration => SharedWords.UsageDeclaration,
+        UsageKind.Write => SharedWords.UsageWrite,
+        UsageKind.Read => SharedWords.UsageRead,
+        UsageKind.Invocation => SharedWords.UsageInvocation,
+        UsageKind.Import => SharedWords.UsageImport,
+        _ => Words.Verbatim(string.Empty),
     };
 }

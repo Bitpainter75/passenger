@@ -30,6 +30,9 @@ ICONS = [
     ("Run", "Play", "20_filled"),
     ("Debug", "Bug", "20_regular"),
     ("Search", "Search", "20_regular"),
+    # Back and Forward through the places left, on the title bar.
+    ("Back", "Arrow Left", "20_regular"),
+    ("Forward", "Arrow Right", "20_regular"),
     ("Terminal", "Window Console", "20_regular"),
     ("Problems", "Warning", "20_regular"),
     ("Notifications", "Alert", "20_regular"),
@@ -48,7 +51,7 @@ ICONS = [
     ("Rerun", "Arrow Clockwise", "20_regular"),
     ("Clear", "Delete", "20_regular"),
     ("Solution", "Grid", "20_regular"),
-    # A solution folder is the solution's, in no folder on disk: the folder filled, where a disk folder's is an outline.
+    # A solution folder is in no folder on disk: drawn in the folder look a disk folder is not (FileIcons.FolderLook).
     ("SolutionFolder", "Folder", "20_filled"),
     ("SolutionFolderOpen", "Folder Open", "20_filled"),
     ("Package", "Box Multiple", "20_regular"),
@@ -129,6 +132,12 @@ ICONS = [
     ("HotReload", "Fire", "20_regular"),
     # The Hierarchy window's stripe button: a type over the types it derives from or that derive from it.
     ("Hierarchy", "Diagram", "20_regular"),
+    # The Modules window's stripe button: the pieces a debugged program has loaded.
+    ("Modules", "Puzzle Piece", "20_regular"),
+    # The Compiled Code window's stripe button: the code a build made of the file shown.
+    ("CompiledCode", "Code", "20_regular"),
+    # The Syntax Tree window's stripe button: the file's code as its parser reads it, part within part.
+    ("SyntaxTree", "Braces", "20_regular"),
     # The Endpoints window's stripe button: the requests of the folder's .http files, sent over the web.
     ("Endpoints", "Globe", "20_regular"),
     # The Requests window's stripe button: what the running web apps are asked and answer.
@@ -139,7 +148,7 @@ ICONS = [
     ("Aspire", "Cube Tree", "20_regular"),
     # Attach to a service as it runs: the debugger plugged in, beside Detach's plug unplugged.
     ("Attach", "Plug Connected", "20_regular"),
-    # The Migrations window's stripe button: a database, whose migrations it lists and applies.
+    # The Database and Migrations windows: the database itself, and changes applied to it.
     ("Database", "Database", "20_regular"),
     # The Agent window, where the person talks to a coding agent, and its box's Send.
     ("Agent", "Bot", "20_regular"),
@@ -147,6 +156,19 @@ ICONS = [
     # The SQL Server window's stripe button: a server, whose databases it lists.
     ("SqlServer", "Server", "20_regular"),
     ("Table", "Table", "20_regular"),
+    ("Migrations", "Database Arrow Right", "20_regular"),
+    # The database explorer's rows: a schema, a table, a view, a column, a key, an index, a routine and a SQL console.
+    ("DatabaseSchema", "Organization", "20_regular"),
+    ("DatabaseTable", "Table", "20_regular"),
+    ("DatabaseView", "Table Search", "20_regular"),
+    ("DatabaseColumn", "Column", "20_regular"),
+    ("DatabaseKey", "Key", "20_regular"),
+    ("DatabaseIndex", "Arrow Sort", "20_regular"),
+    ("DatabaseRoutine", "Braces", "20_regular"),
+    ("SqlConsole", "Window Console", "20_regular"),
+    # A table's trigger (what fires as its rows change) and a statement's plan (the steps the database takes, as a tree).
+    ("DatabaseTrigger", "Flash", "20_regular"),
+    ("DatabasePlan", "Flowchart", "20_regular"),
     # A web project's web root (wwwroot) in the Explorer: the folder whose files are served on the web.
     ("WebRootFolder", "Folder Globe", "20_regular"),
     # A signed commit's mark in the Git log: a good signature, one unverified, a bad one and one expired.
@@ -158,6 +180,14 @@ ICONS = [
     ("Filter", "Filter", "20_regular"),
     # The Step Library window's stripe button: the shelf of steps a project's features may be written in.
     ("StepLibrary", "Library", "20_regular"),
+    # The Dependency Map window's stripe button: nodes joined by what each uses.
+    ("DependencyMap", "Flowchart", "20_regular"),
+    # The Coverage window's stripe button: the share of the code a run of tests ran.
+    ("Coverage", "Data Pie", "20_regular"),
+    # The Properties window's stripe button: the list of what is chosen in a design, each value to edit.
+    ("Properties", "Text Bullet List Square Edit", "20_regular"),
+    # What a window writes out to a file a person names for another tool (the Coverage window's Cobertura report).
+    ("Export", "Arrow Export Up", "20_regular"),
     # A project by what it builds, wherever a project is listed, where no window's icon says it.
     ("FunctionsApp", "Flash", "20_regular"),
     ("MauiApp", "Phone Laptop", "20_regular"),
@@ -177,6 +207,16 @@ ICONS = [
 COMPOSED = [
     # A project's Properties in the Explorer: Folder Globe's folder, cut round its badge, with Calendar Settings' gear.
     ("PropertiesFolder", ("Folder Globe", "20_regular"), ("Calendar Settings", "20_regular")),
+]
+
+# Resource key, then an icon (as above) drawn mirrored left to right: the twin of one going the other way.
+MIRRORED = []
+
+# Resource key, an icon (as above), and how far across its figures after its first are moved: its dot, where an arc lands.
+SHIFTED = [
+    # Step back debugging: Step Over's arc turned back, and its own, each landing on the moment it steps to, not over a call.
+    ("StepBack", ("Arrow Step Back", "20_regular"), -6),
+    ("StepForward", ("Arrow Step Over", "20_regular"), 6),
 ]
 
 # Resource key and the Codicon's name.
@@ -213,11 +253,18 @@ def main():
         if not shape or not badge or stem != badge_stem:
             sys.exit(f"icons: {key} has no shape of {folder} or no badge of {badged} at its size")
         lines.append(f'    <StreamGeometry x:Key="Icon.{key}">F1 {"".join(shape + badge)}</StreamGeometry>')
+    for key, (folder, stem) in MIRRORED:
+        lines.append(f'    <StreamGeometry x:Key="Icon.{key}">F1 {mirrored(f"{folder} {stem}", fetch(folder, stem, cache), stem)}</StreamGeometry>')
+    for key, (folder, stem), across in SHIFTED:
+        figures = parts(f"{folder} {stem}", fetch(folder, stem, cache))
+        if len(figures) < 2:
+            sys.exit(f"icons: {key}'s {folder} has no figure after its first to move")
+        lines.append(f'    <StreamGeometry x:Key="Icon.{key}">F1 {"".join([figures[0]] + [moved(f, across) for f in figures[1:]])}</StreamGeometry>')
     lines.append("</ResourceDictionary>")
     target = os.path.join(root, "src", "Passenger.App", "Theme", "Icons.axaml")
     with open(target, "w", encoding="utf-8") as out:
         out.write("\n".join(lines) + "\n")
-    print(f"icons: {len(ICONS) + len(CODICONS) + len(COMPOSED)} written to {os.path.relpath(target, root)}")
+    print(f"icons: {len(ICONS) + len(CODICONS) + len(COMPOSED) + len(MIRRORED) + len(SHIFTED)} written to {os.path.relpath(target, root)}")
 
 
 def path_of(named, svg):
@@ -237,6 +284,33 @@ def parts(named, svg):
     if re.search(r"[a-df-z]", data):
         sys.exit(f"icons: {named} has relative commands, whose figures cannot be taken apart")
     return [part for part in re.split(r"(?=M)", data) if part]
+
+
+def mirrored(named, svg, stem):
+    """An icon's path flipped left to right about its middle, each x taken from its size: one of absolute moves, lines and
+    curves alone, as an arc's sweep would turn too."""
+    data = path_of(named, svg)
+    if re.search(r"[^MLCHVZ\d\s.,-]", data):
+        sys.exit(f"icons: {named} has relative commands or arcs, which a mirror cannot take as they are")
+    size = int(stem.split("_")[0])
+    out = []
+    for command, numbers in re.findall(r"([MLCHVZ])([^MLCHVZ]*)", data):
+        values = [float(n) for n in re.findall(r"-?\d*\.?\d+(?:e-?\d+)?", numbers)]
+        flipped = [size - v if command == "H" or command != "V" and i % 2 == 0 else v for i, v in enumerate(values)]
+        out.append(command + " ".join(f"{v:.5f}".rstrip("0").rstrip(".") for v in flipped))
+    return "".join(out)
+
+
+def moved(part, across):
+    """A figure of absolute moves, lines and curves moved across by <across>, each x and H's value taken; nothing else."""
+    if re.search(r"[^MLCHVZ\d\s.,-]", part):
+        sys.exit("icons: a figure to move has relative commands or arcs")
+    out = []
+    for command, numbers in re.findall(r"([MLCHVZ])([^MLCHVZ]*)", part):
+        values = [float(n) for n in re.findall(r"-?\d*\.?\d+(?:e-?\d+)?", numbers)]
+        values = [v + across if command == "H" or command != "V" and i % 2 == 0 else v for i, v in enumerate(values)]
+        out.append(command + " ".join(f"{v:.5f}".rstrip("0").rstrip(".") for v in values))
+    return "".join(out)
 
 
 def in_badge(part, stem):

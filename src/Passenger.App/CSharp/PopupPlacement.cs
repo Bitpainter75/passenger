@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Lsp;
 
 namespace Passenger.App.CSharp;
@@ -32,6 +33,9 @@ internal sealed class PopupPlacement
     /// <summary>The open modal's window's presses, heard while it is open.</summary>
     private IDisposable? presses;
 
+    /// <summary>Cancelled as the open modal closes, however it closes; null with none open.</summary>
+    private CancellationTokenSource? modalOpen;
+
     public PopupPlacement(AssistContext context, Canvas layer)
     {
         this.context = context;
@@ -49,6 +53,10 @@ internal sealed class PopupPlacement
     /// <summary>The list of choices or the rename box open, null with none.</summary>
     public Control? Modal => modal;
 
+    /// <summary>What a modal's own questions are asked while: until it closes, however it closes, whichever layer it is
+    /// moved to meanwhile (<see cref="Place(Control, Point, bool)"/>); cancelled already for one not open.</summary>
+    public CancellationToken WhileOpen(Control popup) => modal == popup && modalOpen is { } open ? open.Token : new CancellationToken(canceled: true);
+
     /// <summary>What the open list of choices (fixes, refactorings, definitions) offers, by its words; empty with none open.</summary>
     public IReadOnlyList<string> Offered => layer.Children.OfType<ChoicePopup>().LastOrDefault()?.Titles ?? [];
 
@@ -56,7 +64,7 @@ internal sealed class PopupPlacement
     public IReadOnlyList<string> OfferedDetails => layer.Children.OfType<ChoicePopup>().LastOrDefault()?.Details ?? [];
 
     /// <summary>What the open list of choices is titled ("Select expression to parenthesize"); null with none open.</summary>
-    public string? OfferedTitle => layer.Children.OfType<ChoicePopup>().LastOrDefault()?.Title;
+    public string? OfferedTitle => layer.Children.OfType<ChoicePopup>().LastOrDefault()?.Title.Shown;
 
     /// <summary>A card or list that stays on the layer, hidden until it is shown, and goes with it to another window's; a
     /// card the person moved into goes at Escape there (<paramref name="escaped"/>, as Escape in the editor takes it), and
@@ -106,9 +114,9 @@ internal sealed class PopupPlacement
         {
             AutomationProperties.SetControlTypeOverride(popup, heard.Role);
         }
-        if (AutomationProperties.GetName(popup) != heard.Called)
+        if (ShownWords.Of(popup, AutomationProperties.NameProperty) != heard.Called)
         {
-            AutomationProperties.SetName(popup, heard.Called);
+            ShownWords.Set(popup, AutomationProperties.NameProperty, heard.Called);
         }
     }
 
@@ -117,8 +125,8 @@ internal sealed class PopupPlacement
     public void Tell(string words, Urgency urgency, object about) => Announcer.Of(TopLevel.GetTopLevel(layer))?.Tell(words, urgency, about);
 
     /// <summary>A list's choice as it is said: its words, its kind where it has one, and where it stands in the list.</summary>
-    public static string Chosen(string words, string? kind, int at, int count) =>
-        string.IsNullOrEmpty(kind) ? $"{words}, item {at + 1} of {Numbers.Said(count)}" : $"{words}, {kind}, item {at + 1} of {Numbers.Said(count)}";
+    public static Words Chosen(Words words, Words? kind, int at, int count) =>
+        kind is null || kind.IsEmpty ? AssistWords.ChosenItem(words, at + 1, count) : AssistWords.ChosenItemOfKind(words, kind, at + 1, count);
 
     /// <summary>Whether the modal last asked for was refused to an agent's action, answered as dismissed without showing.</summary>
     private bool refused;
@@ -140,18 +148,39 @@ internal sealed class PopupPlacement
 
     public void Place(Control popup, int offset, bool above) => Place(popup, Editor.PointOf(offset), above);
 
-    /// <summary>Puts a popup under the line at <paramref name="at"/> (its top), or over it when asked or when there is no
-    /// room below, kept inside the editor, below the bars over it (<see cref="HeldIn"/>). A card, a list of choices, Rename's
-    /// box or the colour picker (<see cref="IHeldToEditor"/>) is held to the editor's width (<see cref="Widest"/>); one that
-    /// fits neither under nor over its line goes where there is more room, lowered to it where it gives way in height
-    /// (<see cref="IGivesWayInHeight"/>), else moved in as far as it must to show whole, though it then hides some of the line.</summary>
+    /// <summary>Puts a popup under the line at <paramref name="at"/> (its top), or over it when asked or with no room below, inside the
+    /// editor, below the bars over it (<see cref="HeldIn"/>). A card, a list of choices, Rename's box or the colour picker (<see
+    /// cref="IHeldToEditor"/>) is held to the editor's width (<see cref="Widest"/>); one fitting neither under nor over its line goes where
+    /// there is more room, lowered to it where it gives way in height (<see cref="IGivesWayInHeight"/>), and where even lowered it cannot show
+    /// whole, over the tool windows around the editor (the window's <c>LineOverflow</c>); else moved in, hiding some of the line.</summary>
     public void Place(Control popup, Point at, bool above)
     {
-        if (cards.Contains(popup))
+        MainWindow? window = TopLevel.GetTopLevel(layer) as MainWindow;
+        if (cards.Contains(popup) || (window is not null && popup.Parent == window.LineOverflow))
         {
             OnLayer(popup);
         }
-        PlaceOn(popup, Editor, layer, at, above);
+        if (!PlaceOn(popup, Editor, layer, at, above) && popup is IGivesWayInHeight
+            && window?.LineOverflow is { } overflow && layer.TranslatePoint(default, overflow) is { } origin)
+        {
+            OnLayer(popup, overflow);
+            PlaceOn(popup, Editor, overflow, at, above, new Rect(origin.X, 0, layer.Bounds.Width, overflow.Bounds.Height));
+        }
+    }
+
+    /// <summary>Scrolls the active editor up so a popup about to be placed under the line starting at <paramref name="start"/>
+    /// fits there whole, the line rising at most to the editor's top, rather than standing over the code above it.</summary>
+    public void RoomUnder(Control popup, int start)
+    {
+        Passenger.Editor.CodeEditor editor = Editor;
+        (popup as IHeldToEditor)?.Within(Math.Max(0, HeldIn(editor, layer).Width - RightEdge));
+        (popup as IGivesWayInHeight)?.WithinHeight(double.PositiveInfinity);
+        double top = editor.PointOf(start).Y;
+        double lacking = top + editor.LineHeight + 2 + Measured(popup).Height - editor.Bounds.Height;
+        if (lacking > 0 && top > 0)
+        {
+            editor.ScrollTo(new Vector(editor.ScrollOffset.X, editor.ScrollOffset.Y + Math.Min(lacking, top)));
+        }
     }
 
     /// <summary>Puts a card under a line of an editor no group shows, a diff's side, as at the active editor's
@@ -176,14 +205,16 @@ internal sealed class PopupPlacement
         }
     }
 
-    private void PlaceOn(Control popup, Passenger.Editor.CodeEditor editor, Canvas onto, Point at, bool above)
+    /// <summary>Places a popup at a line on <paramref name="onto"/>, held to <paramref name="held"/> (the editor's rows by
+    /// default, <see cref="HeldIn"/>); whether it shows whole there, under or over the line.</summary>
+    private bool PlaceOn(Control popup, Passenger.Editor.CodeEditor editor, Canvas onto, Point at, bool above, Rect? held = null)
     {
         Heard(popup);
         at = editor.TranslatePoint(at, onto) ?? at;
-        (popup as IHeldToEditor)?.Within(Math.Max(0, onto.Bounds.Width - RightEdge));
+        Rect room = held ?? HeldIn(editor, onto);
+        (popup as IHeldToEditor)?.Within(Math.Max(0, room.Width - RightEdge));
         (popup as IGivesWayInHeight)?.WithinHeight(double.PositiveInfinity);
         Size size = Measured(popup);
-        Rect room = HeldIn(editor, onto);
         double lineHeight = editor.LineHeight;
         double below = at.Y + lineHeight + 2;
         double over = at.Y - size.Height - 2;
@@ -204,6 +235,7 @@ internal sealed class PopupPlacement
         Canvas.SetLeft(popup, x);
         Canvas.SetTop(popup, y);
         lines.AddOrUpdate(popup, new StrongBox<double>(at.Y));
+        return fitsOver || fitsUnder;
     }
 
     /// <summary>Where a popup placed at a line of an editor is held, in the coordinates of the layer it is placed on: across
@@ -316,19 +348,17 @@ internal sealed class PopupPlacement
         }
     }
 
-    public void ShowModal(ChoicePopup popup, int offset, string what, Func<Choice?, Task> done)
+    public void ShowModal(ChoicePopup popup, int offset, Words what, Func<Choice?, Task> done)
     {
-        if (Refused(what, () => done(null)))
+        if (!OpenedModal(popup, offset, above: false, what, done))
         {
             return;
         }
-        Open(popup, () => IdeErrors.Observe(Carried(what, () => done(null))));
-        Place(popup, offset, above: false);
         popup.Done += (_, choice) => IdeErrors.Observe(Carried(what, () => done(choice)));
         // Its choice is said as completion's is: by its title as it opens, and at once as the keys move it.
         if (popup.ChosenAt >= 0)
         {
-            Tell($"{popup.Title}, {ChoiceSaid(popup)}", Urgency.Polite, popup);
+            Tell($"{popup.Title.Shown}, {ChoiceSaid(popup)}", Urgency.Polite, popup);
         }
         popup.Moved += (_, _) =>
         {
@@ -340,22 +370,34 @@ internal sealed class PopupPlacement
     }
 
     private static string ChoiceSaid(ChoicePopup popup) =>
-        Chosen(popup.Titles[popup.ChosenAt], popup.Details[popup.ChosenAt], popup.ChosenAt, popup.Titles.Count);
+        Chosen(Words.Verbatim(popup.Titles[popup.ChosenAt]), Words.Verbatim(popup.Details[popup.ChosenAt]), popup.ChosenAt, popup.Titles.Count).Shown;
 
     public void ShowModal(RenameBox box, int offset, Func<string?, Task> done)
     {
-        if (Refused("Rename", () => done(null)))
+        Words renaming = ActionTitles.Rename.TrimmedEnd('…');
+        if (!OpenedModal(box, offset, above: true, renaming, done))
         {
             return;
         }
-        Open(box, () => IdeErrors.Observe(Carried("Rename", () => done(null))));
-        Place(box, offset, above: true);
-        box.Done += (_, name) => IdeErrors.Observe(Carried("Rename", () => done(name)));
+        box.Done += (_, name) => IdeErrors.Observe(Carried(renaming, () => done(name)));
+    }
+
+    /// <summary>A modal popup opened and placed at a line, its dismissal carried to <paramref name="done"/> as no answer;
+    /// false where it is refused (<see cref="Refused"/>), so no more is made of it.</summary>
+    private bool OpenedModal<T>(Control popup, int offset, bool above, Words what, Func<T?, Task> done) where T : class
+    {
+        if (Refused(what, () => done(null)))
+        {
+            return false;
+        }
+        Open(popup, () => IdeErrors.Observe(Carried(what, () => done(null))));
+        Place(popup, offset, above);
+        return true;
     }
 
     /// <summary>Whether a modal an agent's action asks for, which would take the person's keys, is refused
     /// (<see cref="AgentAsks.Refused"/>): answered at once as dismissed, as Escape answers it, any modal open left open.</summary>
-    private bool Refused(string what, Func<Task> dismissed)
+    private bool Refused(Words what, Func<Task> dismissed)
     {
         refused = AgentAsks.Refused();
         if (refused)
@@ -370,6 +412,7 @@ internal sealed class PopupPlacement
     {
         CloseModal();
         modal = popup;
+        modalOpen = new CancellationTokenSource();
         dismissed = dismiss;
         layer.Children.Add(popup);
         presses = TopLevel.GetTopLevel(layer)?.AddDisposableHandler(InputElement.PointerPressedEvent, OnPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -401,7 +444,7 @@ internal sealed class PopupPlacement
     /// <summary>What a modal's answer does (a fix chosen, a new name), carried out as background work. A failure of the
     /// server's, or an edit the disk refused, is said in the status bar, should the work not say it itself; anything else
     /// is the IDE's own bug, reported as an IDE error rather than lost in the event's handler.</summary>
-    public async Task Carried(string what, Func<Task> done, bool closeModal = true)
+    public async Task Carried(Words what, Func<Task> done, bool closeModal = true)
     {
         if (closeModal)
         {
@@ -418,7 +461,7 @@ internal sealed class PopupPlacement
         }
         catch (WorkspaceEditFailed failed)
         {
-            context.Say($"{what} failed: {failed.Message}");
+            context.Say(SharedWords.Failed(what, failed.Why));
         }
         catch (Exception error)
         {
@@ -431,7 +474,7 @@ internal sealed class PopupPlacement
         if (modal is not null)
         {
             bool keysElsewhere = KeysElsewhere(modal);
-            layer.Children.Remove(modal);
+            (modal.Parent as Panel)?.Children.Remove(modal);
             modal = null;
             if (!keysElsewhere)
             {
@@ -444,6 +487,9 @@ internal sealed class PopupPlacement
         Action? closed = modalClosed;
         modalClosed = null;
         closed?.Invoke();
+        CancellationTokenSource? asking = modalOpen;
+        modalOpen = null;
+        asking?.Cancel();
     }
 
     /// <summary>Whether an element of the modal's window other than the modal has the keys, which keep them as it closes;
@@ -459,7 +505,7 @@ internal interface IHeardPopup
 {
     AutomationControlType Role { get; }
 
-    string Called { get; }
+    Words Called { get; }
 }
 
 /// <summary>A popup placed at a line that is held to the editor (<see cref="PopupPlacement.Place(Control, Point, bool)"/>):

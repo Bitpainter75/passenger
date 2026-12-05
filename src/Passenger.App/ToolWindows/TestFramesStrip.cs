@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -103,8 +104,8 @@ public sealed class TestFramesStrip : Border
     private Button Thumbnail(string test, ShownFrame frame, List<ShownFrame> frames)
     {
         Control picture = frame.Picture is { } bitmap ? Outlined(new Image { Source = bitmap, Stretch = Stretch.Uniform, MaxHeight = ThumbnailHeight - 2, MaxWidth = ThumbnailWidth })
-            : Muted("The picture is gone");
-        string size = frame.Picture is { } known ? $"{known.PixelSize.Width} × {known.PixelSize.Height}" : string.Empty;
+            : Muted(ToolWindowWords.PictureGone);
+        string size = frame.Picture is { } known ? string.Create(CultureInfo.InvariantCulture, $"{known.PixelSize.Width} × {known.PixelSize.Height}") : string.Empty;
         Button thumbnail = new()
         {
             Classes = { StyleClasses.Frame },
@@ -117,11 +118,11 @@ public sealed class TestFramesStrip : Border
                 {
                     new Border { Height = ThumbnailHeight, Child = picture },
                     new TextBlock { Classes = { StyleClasses.Caption }, Text = frame.Name, MaxWidth = ThumbnailWidth, TextTrimming = TextTrimming.CharacterEllipsis },
-                    Muted(size),
+                    Muted(Words.Verbatim(size)),
                 },
             },
         };
-        ToolTip.SetTip(thumbnail, $"{frame.Name}\n{frame.Path}");
+        Passenger.Editor.ShownWords.Set(thumbnail, ToolTip.TipProperty, Words.Verbatim($"{frame.Name}\n{frame.Path}"));
         thumbnail.Click += (_, _) => Open(test, frames, frame);
         return thumbnail;
     }
@@ -154,7 +155,7 @@ public sealed class TestFramesStrip : Border
         return outline;
     }
 
-    private static TextBlock Muted(string text)
+    private static TextBlock Muted(Words text)
     {
         // A caption under a picture, smaller than the page's words.
         return MutedText.Caption(text);

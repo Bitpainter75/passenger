@@ -1,3 +1,4 @@
+using Passenger.Xaml.Features;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -33,8 +34,8 @@ public sealed record ResourceFile(string Path, string Culture, ResourceFormat Fo
 {
     public string Name => System.IO.Path.GetFileName(Path);
 
-    /// <summary>The language as a person reads it ("French", "French (Canada)"), or "the neutral language" for the neutral file.</summary>
-    public string Language => Culture.Length == 0 ? "the neutral language" : ResourceFiles.LanguageOf(Culture);
+    /// <summary>The language as a person reads it (<see cref="CultureNames"/>), or "the neutral language" for the neutral file.</summary>
+    public Words Language => Culture.Length == 0 ? LocalizationWords.NeutralLanguage : CultureNames.Words(Culture);
 
     /// <summary>A key's entry, as ResourceManager looks it up (its letter case counts); the first of two of one name.</summary>
     public ResourceEntry? Entry(string key) => Entries.FirstOrDefault(e => e.Name == key);
@@ -86,22 +87,28 @@ public sealed record ResourceSet(string BasePath, IReadOnlyList<ResourceFile> Fi
 
     /// <summary>What a key is in each language, the neutral file's first: its value, or that it has none, is not
     /// translated yet or wants review.</summary>
-    public IReadOnlyList<string> Languages(string key)
+    public IReadOnlyList<Words> Languages(string key)
     {
-        List<string> lines = [];
+        List<Words> lines = [];
         if (Neutral is { } neutral)
         {
-            lines.Add(neutral.Entry(key) is { } given ? $"neutral: {given.Value}" : $"neutral: none ({neutral.Name})");
+            lines.Add(neutral.Entry(key) is { } given ? LocalizationWords.NeutralValue(given.Value ?? string.Empty) : LocalizationWords.NeutralNone(neutral.Name));
         }
         foreach (string culture in Cultures)
         {
             (ResourceFile file, ResourceEntry? entry, bool translated) = In(culture, key);
-            lines.Add(translated ? $"{culture}: {entry!.Value}" + (entry.State is { } state && state.StartsWith("needs-review", StringComparison.Ordinal) ? " (needs review)" : string.Empty)
-                : entry is not null ? $"{culture}: not translated yet ({file.Name})"
-                : $"{culture}: none ({file.Name})");
+            lines.Add(translated ? entry!.State is { } state && state.StartsWith("needs-review", StringComparison.Ordinal)
+                    ? LocalizationWords.CultureValueToReview(culture, entry.Value!) : LocalizationWords.CultureValue(culture, entry.Value!)
+                : entry is not null ? LocalizationWords.CultureNotTranslated(culture, file.Name)
+                : LocalizationWords.CultureNone(culture, file.Name));
         }
         return lines;
     }
+
+    /// <summary>The hover card on a key read through <paramref name="type"/>: the key and the class (with the resource's
+    /// name where it is not the class's), then each language's line (<see cref="Languages"/>); C#'s and XAML's alike.</summary>
+    public Words Card(string key, string type) =>
+        Languages(key).Prepend(LocalizationWords.KeyCard(key, Name == type ? type : $"{type}, {Name}")).Aggregate(Clauses.Below);
 }
 
 /// <summary>A key a language of a resource lacks: the key, the resource's base path, the file to give it in, the culture,
@@ -109,7 +116,7 @@ public sealed record ResourceSet(string BasePath, IReadOnlyList<ResourceFile> Fi
 public sealed record ResourceGap(string Key, string BasePath, ResourceFile File, string Culture, bool Untranslated)
 {
     /// <summary>The words of a warning of it.</summary>
-    public string Message => Untranslated ? $"'{Key}' is not translated to {File.Language} yet ({File.Name})" : $"'{Key}' has no {File.Language} translation ({File.Name})";
+    public Words Message => Untranslated ? XamlDiagnosticWords.NotTranslatedYet(Key, File.Language, File.Name) : XamlDiagnosticWords.NoTranslation(Key, File.Language, File.Name);
 }
 
 /// <summary>A resource's files found and read: where a resource's files are by its base path (<see cref="Of"/>) or by the
@@ -258,19 +265,6 @@ public static class ResourceFiles
         return dot > 0 && stem[(dot + 1)..] is { Length: > 0 } last && KnownCultures.Value.Contains(last) ? last : string.Empty;
     }
 
-    /// <summary>A culture's language in English ("French", "Spanish (Mexico)"); its name where .NET has no data for it.</summary>
-    public static string LanguageOf(string culture)
-    {
-        try
-        {
-            return CultureInfo.GetCultureInfo(culture) is { EnglishName: { Length: > 0 } english } && !english.StartsWith("Unknown", StringComparison.Ordinal) ? english : culture;
-        }
-        catch (CultureNotFoundException)
-        {
-            return culture;
-        }
-    }
-
     private static ResourceFile? Load(string path, string culture, ResourceFormat format, Func<string, TextSnapshot?>? open)
     {
         if (open?.Invoke(path) is { } snapshot)
@@ -359,8 +353,8 @@ public static class ResourceFiles
             : text[..rootEnd] + newline + made + text[rootEnd..];
     }
 
-    /// <summary>An XLIFF file's text with a key's unit translated: its target filled in and its state made <c>translated</c>,
-    /// or, for a key it has no unit of, the unit XliffTasks would write for it (its id, the neutral text as its source, the
+    /// <summary>An XLIFF file's text with a key's unit translated: its target filled in, its state made <c>translated</c> and a
+    /// machine's mark on it (<c>state-qualifier</c>) taken off, as the words are now those written, or, for a key it has no unit of, the unit XliffTasks would write for it (its id, the neutral text as its source, the
     /// target, the .resx's comment or an empty note) put among the others in order of their ids, as XliffTasks keeps them;
     /// every other character kept. Null where the text has no <c>&lt;body&gt;</c> to hold a new unit.</summary>
     public static string? WithTarget(string text, string key, string value, string source, string? note)
@@ -377,10 +371,21 @@ public static class ResourceFiles
                 {
                     return text[..target.Start] + $"<target state=\"translated\">{written}</target>" + text[target.End..];
                 }
-                string filled = text[..target.Content.Start] + written + text[target.Content.End..];
-                return target.Attribute("state") is { HasValue: true } state
-                    ? filled[..state.ValueStart] + "translated" + filled[state.ValueEnd..]
-                    : filled[..target.NameEnd] + " state=\"translated\"" + filled[target.NameEnd..];
+                List<(int Start, int End, string With)> edits =
+                [
+                    (target.Content.Start, target.Content.End, written),
+                    target.Attribute("state") is { HasValue: true } state ? (state.ValueStart, state.ValueEnd, "translated") : (target.NameEnd, target.NameEnd, " state=\"translated\""),
+                ];
+                if (target.Attribute("state-qualifier") is { } qualifier)
+                {
+                    int from = qualifier.NameStart;
+                    while (from > 0 && char.IsWhiteSpace(text[from - 1]))
+                    {
+                        from--;
+                    }
+                    edits.Add((from, qualifier.HasValue ? Math.Min(qualifier.ValueEnd + 1, target.Content.Start) : qualifier.NameEnd, string.Empty));
+                }
+                return edits.OrderByDescending(e => e.Start).Aggregate(text, (wrote, edit) => wrote[..edit.Start] + edit.With + wrote[edit.End..]);
             }
             if (unit.Children.FirstOrDefault(c => c.Name == "source") is not { } given)
             {
@@ -482,10 +487,7 @@ public static class ResourceFiles
             {
                 return null;
             }
-            int lineStart = TextNavigation.LineStart(text, data.Start);
-            int lineEnd = TextNavigation.NextLineStart(text, data.End);
-            bool alone = text.AsSpan(lineStart, data.Start - lineStart).IsWhiteSpace() && text.AsSpan(data.End, lineEnd - data.End).IsWhiteSpace();
-            cuts.Add(alone ? (lineStart, lineEnd) : (data.Start, data.End));
+            cuts.Add(Cut(text, data.Start, data.End));
         }
         StringBuilder made = new(text);
         foreach ((int start, int end) in cuts.Distinct().OrderByDescending(c => c.Start))
@@ -494,6 +496,63 @@ public static class ResourceFiles
         }
         return made.ToString();
     }
+
+    /// <summary>A .resx's text with an element a designer wrote (<paramref name="kind"/> <c>data</c>, <c>metadata</c> or
+    /// <c>assembly</c>, named by its name or an assembly's alias) given as <paramref name="element"/>: in place of the one there,
+    /// else after the last of its kind, else where the designer's resource writer puts that kind (metadata first, an assembly
+    /// before the data that names it, data last); its lines broken as the file breaks them; every other character kept. Null
+    /// where the text has no <c>&lt;root&gt;</c>.</summary>
+    public static string? WithElement(string text, string kind, string name, string element)
+    {
+        if (XmlTree.Parse(text).Root is not { Name: "root" } root || !root.IsStartTagClosed || root.EndTagStart is not { } rootEnd)
+        {
+            return null;
+        }
+        string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        string written = element.ReplaceLineEndings(newline);
+        if (ElementNamed(root, kind, name) is { } held)
+        {
+            return text[..held.Start] + written + text[held.End..];
+        }
+        if (root.Children.LastOrDefault(c => c.Name == kind) is { } last)
+        {
+            return text[..last.End] + newline + IndentOf(text, last.Start, "  ") + written + text[last.End..];
+        }
+        string[] after = kind switch { "metadata" => ["assembly", "data"], "assembly" => ["data"], _ => [] };
+        if (root.Children.FirstOrDefault(c => after.Contains(c.Name)) is { } next)
+        {
+            return text[..next.Start] + written + newline + IndentOf(text, next.Start, "  ") + text[next.Start..];
+        }
+        int lineStart = TextNavigation.LineStart(text, rootEnd);
+        return text.AsSpan(lineStart, rootEnd - lineStart).IsWhiteSpace()
+            ? text[..lineStart] + "  " + written + newline + text[lineStart..]
+            : text[..rootEnd] + newline + "  " + written + newline + text[rootEnd..];
+    }
+
+    /// <summary>A .resx's text without an element a designer wrote, by its kind and name, taken away with its line where it has
+    /// the line to itself; the text as it is where it has none.</summary>
+    public static string WithoutElement(string text, string kind, string name)
+    {
+        if (XmlTree.Parse(text).Root is not { Name: "root" } root || ElementNamed(root, kind, name) is not { } held)
+        {
+            return text;
+        }
+        (int start, int end) = Cut(text, held.Start, held.End);
+        return text[..start] + text[end..];
+    }
+
+    /// <summary>What an element's removal cuts: its whole lines where it stands alone on them, else the element.</summary>
+    private static (int Start, int End) Cut(string text, int start, int end)
+    {
+        int lineStart = TextNavigation.LineStart(text, start);
+        int lineEnd = TextNavigation.NextLineStart(text, end);
+        bool alone = text.AsSpan(lineStart, start - lineStart).IsWhiteSpace() && text.AsSpan(end, lineEnd - end).IsWhiteSpace();
+        return alone ? (lineStart, lineEnd) : (start, end);
+    }
+
+    /// <summary>The root's element of a kind by its name, an assembly's by its alias.</summary>
+    private static XmlElement? ElementNamed(XmlElement root, string kind, string name) =>
+        root.Children.FirstOrDefault(c => c.Name == kind && c.Attribute(kind == "assembly" ? "alias" : "name")?.Value == name);
 
     /// <summary>The <c>&lt;data&gt;</c> of a string entry <see cref="Parse"/> read from this text, by where it starts and its name.</summary>
     private static XmlElement? DataOf(string text, ResourceEntry entry) =>

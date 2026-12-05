@@ -3,24 +3,26 @@ using Avalonia.Controls;
 using Avalonia.VisualTree;
 using Passenger.App.Vcs;
 using Passenger.App.Run;
+using Passenger.Core;
 
 namespace Passenger.App;
 
 /// <summary>Read as Text: what the thing with the keys says, opened as plain text in the one view a screen reader reads
 /// line by line (<see cref="PlainTextView"/>), Escape giving the keys back to where they were: in the terminal its last
 /// command and output, in a diff its changes, in the Tests window the chosen test's result, in Problems the chosen problem,
-/// in the status bar its last message, in the editor the problems on the caret's line and what the card at the caret says.</summary>
+/// in the status bar its last message, in the editor the problems on the caret's line, what the card at the caret says and
+/// what the editor draws after and over the line (a stop's values and run time, pinned values, code a stop won't run).</summary>
 public partial class MainWindow
 {
     /// <summary>A thing's text to read: what it is, how it is read, and what is said where it says nothing.</summary>
-    private sealed record Readable(string Title, Func<CancellationToken, Task<string>> Text, string None);
+    private sealed record Readable(Words Title, Func<CancellationToken, Task<string>> Text, Words None);
 
     private void AddReadAsText()
     {
-        actions!.Add(new IdeAction(AppActions.ReadAsText, "Read as Text", "View", context => IdeErrors.Observe(ReadAsTextAsync(context)))
+        actions!.Add(new IdeAction(AppActions.ReadAsText, ActionTitles.ReadAsText, ActionGroups.View, context => IdeErrors.Observe(ReadAsTextAsync(context)))
         {
             WhyNot = context => context.ByAgent ? Refusals.AsksThePerson
-                : Reading(context.Focused) is not null ? Refusals.ReadingAlready
+                : Reading(context.Focused) is not null ? Refusals.ReadingAlready(KeyWords.Of(Avalonia.Input.Key.Escape))
                 : ReadableAt(context) is null ? Refusals.NothingToRead
                 : null,
             Menus = [new MenuPlace("View", 1, 3)],
@@ -51,7 +53,7 @@ public partial class MainWindow
     }
 
     /// <summary>Text shown in the view to read, which has the keys until Escape or Close gives them back.</summary>
-    public PlainTextView ShowAsText(string title, string text)
+    public PlainTextView ShowAsText(Words title, string text)
     {
         UiThread.Check();
         PlainTextView view = new(title, text, () => popups.Close());
@@ -70,11 +72,11 @@ public partial class MainWindow
         Visual? focused = context.Focused as Visual;
         if (focused?.FindAncestorOfType<Terminal.TerminalView>(includeSelf: true) is { Session: { } session })
         {
-            return new("Terminal: last command and its output", _ => Task.FromResult(session.LastCommandText()), Refusals.NothingToRead);
+            return new(WindowWords.ReadTerminal, _ => Task.FromResult(session.LastCommandText()), Refusals.NothingToRead);
         }
         if (focused?.FindAncestorOfType<DiffView>(includeSelf: true) is { } diff)
         {
-            return new($"Changes: {diff.Subject}", _ => Task.FromResult(diff.ChangesAsText()), Refusals.NothingToRead);
+            return new(WindowWords.ReadChanges(diff.Subject), _ => Task.FromResult(diff.ChangesAsText()), Refusals.NothingToRead);
         }
         if (context.ToolWindow?.Id == ToolWindowIds.Tests || (focused is not null && Bottom.Tests.IsVisualAncestorOf(focused)))
         {
@@ -82,7 +84,7 @@ public partial class MainWindow
         }
         if (context.ToolWindow?.Id == ToolWindowIds.Problems)
         {
-            return Bottom.Problems.ChosenRow?.Problem is { } problem ? new($"Problem: {problem.Where}", _ => Task.FromResult(ProblemText(problem)), Refusals.NothingToRead) : null;
+            return Bottom.Problems.ChosenRow?.Problem is { } problem ? new(WindowWords.ReadProblem(problem.Where), _ => Task.FromResult(ProblemText(problem)), Refusals.NothingToRead) : null;
         }
         Border statusBar = StatusBarFrame;
         if (focused is not null && (focused == statusBar || statusBar.IsVisualAncestorOf(focused)))
@@ -92,9 +94,21 @@ public partial class MainWindow
         if (Editors.Active is { } file && (focused is null || focused == Editors.CodeEditor))
         {
             Passenger.Text.TextPosition caret = Editors.CodeEditor.CaretPosition;
-            return new($"{file.Title}, line {caret.Line + 1}, column {caret.Column + 1}", assist.WordsAtCaretAsync, Refusals.NothingAtCaret);
+            return new(WindowWords.ReadAtCaret(file.Title, Invariant(caret.Line + 1), Invariant(caret.Column + 1)),
+                async cancel => string.Join('\n', new[] { await assist.WordsAtCaretAsync(cancel), DrawnOn(file, caret.Line) }.Where(said => said.Length > 0)),
+                Refusals.NothingAtCaret);
         }
         return LastMessage();
+    }
+
+    /// <summary>What the editor draws on a line beside its text, a line of text each: the words after it (a stop's values and
+    /// run time, pinned values, a run's marks), then whether a stop's code ahead won't run it.</summary>
+    private static string DrawnOn(Workspace.OpenDocument file, int line)
+    {
+        Passenger.Text.LineSpan span = file.Text.Snapshot.GetLine(line);
+        IEnumerable<string> after = file.ShownAnnotations.Where(a => a.Line == line).Select(a => a.Text.Shown);
+        bool faded = file.Faded.Any(range => range.Start < span.End && range.End > span.Start);
+        return string.Join('\n', faded ? after.Append(WindowWords.ReadNotRun.Shown) : after);
     }
 
     /// <summary>A problem as text: its kind, code and message, then where it is, by line and column, and its project.</summary>
@@ -102,29 +116,33 @@ public partial class MainWindow
     {
         string kind = problem.Severity switch
         {
-            ProblemSeverity.Error => "Error",
-            ProblemSeverity.Warning => "Warning",
-            _ => "Note",
+            ProblemSeverity.Error => "error",
+            ProblemSeverity.Warning => "warning",
+            _ => "note",
         };
-        string where = problem.Path is { } path ? $"At line {problem.Position.Line + 1}, column {problem.Position.Column + 1} of {path}" : string.Empty;
-        string project = problem.Project is { } named ? $"In {named}" : string.Empty;
-        return string.Join('\n', new[] { $"{kind}{(problem.Code is { Length: > 0 } code ? $" {code}" : string.Empty)}: {problem.Message}", where, project }.Where(l => l.Length > 0));
+        Words first = problem.Code is { Length: > 0 } code ? WindowWords.ReadProblemCoded(kind, code, problem.Message) : WindowWords.ReadProblemKind(kind, problem.Message);
+        Words? where = problem.Path is { } path ? WindowWords.ReadProblemAt(Invariant(problem.Position.Line + 1), Invariant(problem.Position.Column + 1), path) : null;
+        Words? project = problem.Project is { } named ? WindowWords.ReadProblemIn(named) : null;
+        return string.Join('\n', new[] { first, where, project }.OfType<Words>().Select(l => l.Shown));
     }
+
+    /// <summary>A line's or column's number as the editor shows it, counted from one.</summary>
+    private static string Invariant(int number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The status bar's last message, with its kind where it is an error or a warning; null while it says nothing.</summary>
     private Readable? LastMessage()
     {
-        (string? text, ProblemSeverity? severity, _) = status.Said;
-        if (string.IsNullOrEmpty(text))
+        (Words? text, ProblemSeverity? severity, _) = status.Said;
+        if (text is null || text.Shown.Length == 0)
         {
             return null;
         }
-        string said = severity switch
+        string said = (severity switch
         {
-            ProblemSeverity.Error => $"Error: {text}",
-            ProblemSeverity.Warning => $"Warning: {text}",
+            ProblemSeverity.Error => WindowWords.ReadError(text),
+            ProblemSeverity.Warning => WindowWords.ReadWarning(text),
             _ => text,
-        };
-        return new("Last message", _ => Task.FromResult(said), Refusals.NothingToRead);
+        }).Shown;
+        return new(WindowWords.ReadLastMessage, _ => Task.FromResult(said), Refusals.NothingToRead);
     }
 }

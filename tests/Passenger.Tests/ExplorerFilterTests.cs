@@ -9,8 +9,9 @@ using Passenger.Core;
 namespace Passenger.Tests;
 
 /// <summary>The Explorer's filter: Find's keys give it the keys, its text narrows the tree to the files whose names hold
-/// it with their folders, in the Solution view and the Files view, Down takes the keys into the tree, and Escape empties it
-/// and gives the tree its keys back, the rows open again as they were.</summary>
+/// it with their folders, in the Solution view and the Files view, the Solution view's taking the files its projects hold
+/// from outside the folder, Down takes the keys into the tree, and Escape empties it and gives the tree its keys back, the
+/// rows open again as they were.</summary>
 [SameOnEverySystem]
 public sealed class ExplorerFilterTests : IDisposable
 {
@@ -32,14 +33,16 @@ public sealed class ExplorerFilterTests : IDisposable
 
     public void Dispose() => TestFolders.Delete(folder);
 
-    /// <summary>A filter shows the files named with their folders in either view, says where it names none, opens one
-    /// and gives the tree back on Escape, and one letter over twenty thousand files costs what it shows, as one flow,
-    /// each step the check one test made in an instance of its own.</summary>
+    /// <summary>A filter shows the files named with their folders in either view, says where it names none, opens one by
+    /// Enter, takes what is typed on the tree and gives the tree back on Escape, matches in the Solution view what a project
+    /// links in from outside the folder and a package's file where the project shows them, and one letter over twenty
+    /// thousand files costs what it shows, as one flow, each step the check one test made in an instance of its own.</summary>
     [AvaloniaFact]
     public void The_Explorers_filter_shows_the_files_named_and_gives_the_tree_back()
     {
         Flow.StepApart<ExplorerFilterTests>("a filter shows the files named with their folders opens one and escape gives back the tree as it was", t => t.A_filter_shows_the_files_named_with_their_folders_opens_one_and_escape_gives_back_the_tree_as_it_was());
         Flow.StepApart<ExplorerFilterTests>("the files view is filtered too and a filter naming no file says so", t => t.The_files_view_is_filtered_too_and_a_filter_naming_no_file_says_so());
+        Flow.StepApart<ExplorerFilterTests>("a file linked in from outside the folder and a packages file are matched where the solution view shows them", t => t.A_file_linked_in_from_outside_the_folder_and_a_packages_file_are_matched_where_the_solution_view_shows_them());
         Flow.StepApart<ExplorerFilterTests>("a one letter filter over twenty thousand files shows the first of them and costs the window what it shows", t => t.A_one_letter_filter_over_twenty_thousand_files_shows_the_first_of_them_and_costs_the_window_what_it_shows());
     }
 
@@ -66,8 +69,10 @@ public sealed class ExplorerFilterTests : IDisposable
         Ui.Press(window, "DOWN");
         Assert.True(explorer.Rows().IsKeyboardFocusWithin && explorer.Selected?.Name == "Order.cs",
             $"Down in the filter left {explorer.Selected?.Name} chosen and the keys with {window.FocusManager?.GetFocusedElement()?.GetType().Name}, where the tree takes them on the first file");
+        Ui.Click(Filter(window));
         Ui.Press(window, "ENTER");
-        Assert.Equal(At("Shop.App/Models/Order.cs"), window.EditorArea.Active?.Path);
+        Assert.True(window.EditorArea.Active?.Path == At("Shop.App/Models/Order.cs"),
+            $"Enter in the filter opened {window.EditorArea.Active?.Path}, where it does what Enter on the tree's first file does, opening Order.cs");
 
         Ui.Click(Filter(window));
         Ui.Press(window, "ESCAPE");
@@ -75,6 +80,14 @@ public sealed class ExplorerFilterTests : IDisposable
             $"Escape in the filter left \"{explorer.FilterText}\" in it and the keys with {window.FocusManager?.GetFocusedElement()?.GetType().Name}");
         Assert.Equal(before, Shown(explorer));
         Assert.Equal("Order.cs", explorer.Selected?.Name);
+
+        // Words typed on the tree go on in its filter, which takes the keys, and Escape gives them back.
+        window.KeyTextInput("line");
+        Ui.Settle();
+        Assert.True(explorer.FilterText == "line" && Filter(window).IsKeyboardFocusWithin && Shown(explorer).Any(r => r.Trim() == "OrderLine.cs") && !Shown(explorer).Any(r => r.Trim() == "Orders.cs"),
+            $"Typing on the tree left \"{explorer.FilterText}\" in the filter, the keys with {window.FocusManager?.GetFocusedElement()?.GetType().Name} and the rows {string.Join(", ", Shown(explorer))}");
+        Ui.Press(window, "ESCAPE");
+        Assert.True(explorer.FilterText.Length == 0 && explorer.Rows().IsKeyboardFocusWithin, $"Escape after typing on the tree left \"{explorer.FilterText}\" in the filter");
         window.Close();
     }
 
@@ -82,7 +95,7 @@ public sealed class ExplorerFilterTests : IDisposable
     {
         MainWindow window = Open();
         ExplorerView explorer = window.ExplorerView;
-        Ui.Click(window.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) is string tip && tip.StartsWith("Switch between the solution", StringComparison.Ordinal)));
+        Ui.Click(window.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) is string tip && tip.StartsWith("Switch Explorer View", StringComparison.Ordinal)));
         Assert.False(explorer.Tree.IsSolutionView, "The view switch left the Solution view shown");
         string root = Path.GetFileName(folder);
 
@@ -103,6 +116,52 @@ public sealed class ExplorerFilterTests : IDisposable
         Ui.Press(window, "ESCAPE");
         Assert.False(hint.IsEffectivelyVisible, "The hint that no file matches stayed once the filter was emptied");
         window.Close();
+    }
+
+    /// <summary>A file Shop.Core links in from a folder outside the open one, and a file of a NuGet package outside it that the
+    /// package's targets place in Shop.Core by a Link, are matched by the Solution view's filter as the folder's own files are,
+    /// each shown under the folders its Link makes in Shop.Core; the Files view, which shows the folder as it is on disk,
+    /// matches neither.</summary>
+    private void A_file_linked_in_from_outside_the_folder_and_a_packages_file_are_matched_where_the_solution_view_shows_them()
+    {
+        string outside = PathNames.Canonical(TestFolders.Create("explorer-filter-outside-"));
+        try
+        {
+            string book = Path.Combine(outside, "Ledger", "OrderBook.cs");
+            string rules = Path.Combine(outside, "packages", "kit", "1.0.0", "docs", "order-rules.md");
+            TestFolders.Write(outside, "Ledger/OrderBook.cs", "namespace Ledger;\n\npublic class OrderBook\n{\n}\n");
+            TestFolders.Write(outside, "packages/kit/1.0.0/.nupkg.metadata", "{ \"version\": 2 }\n");
+            TestFolders.Write(outside, "packages/kit/1.0.0/build/Kit.targets",
+                "<Project>\n  <ItemGroup>\n    <None Include=\"$(MSBuildThisFileDirectory)../docs/order-rules.md\" Link=\"Docs/order-rules.md\" />\n  </ItemGroup>\n</Project>\n");
+            TestFolders.Write(outside, "packages/kit/1.0.0/docs/order-rules.md", "# Kit's rules for orders\n");
+            TestFolders.Write(folder, "Shop.Core/Shop.Core.csproj", TestProjects.Library($"<NuGetPackageRoot>{Path.Combine(outside, "packages")}/</NuGetPackageRoot>")
+                .With($"  <ItemGroup>\n    <Compile Include=\"{book}\" Link=\"Ledger/OrderBook.cs\" />\n  </ItemGroup>\n  <Import Project=\"{Path.Combine(outside, "packages", "kit", "1.0.0", "build", "Kit.targets")}\" />\n"));
+            MainWindow window = Open();
+            ExplorerView explorer = window.ExplorerView;
+            Ui.WaitFor(() => window.Projects.Any(p => p.Name == "Shop.Core" && p.Evaluated?.Items.Any(i => i.Link == "Docs/order-rules.md") == true),
+                "MSBuild to evaluate Shop.Core with the order book it links in and the package's rules");
+
+            Ui.Click(Filter(window));
+            window.KeyTextInput("order");
+            Ui.Settle();
+            Assert.Equal(["Shop", "  Shop.App", "    Models", "      Order.cs", "      OrderLine.cs", "  Shop.Core", "    Catalog", "      Orders.cs",
+                "    Docs", "      order-rules.md", "    Ledger", "      OrderBook.cs"], Shown(explorer));
+            Assert.True(explorer.Tree.Rows.Any(r => r.Path == book) && explorer.Tree.Rows.Any(r => r.Path == rules),
+                $"The filter's rows stand for [{string.Join(", ", explorer.Tree.Rows.Where(r => r.IsFile).Select(r => r.Path))}], not the order book and the package's rules where they lie");
+            Ui.Press(window, "ESCAPE");
+
+            Ui.Click(window.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) is string tip && tip.StartsWith("Switch Explorer View", StringComparison.Ordinal)));
+            Ui.Click(Filter(window));
+            window.KeyTextInput("order");
+            Ui.Settle();
+            string root = Path.GetFileName(folder);
+            Assert.Equal([root, "  Shop.App", "    Models", "      Order.cs", "      OrderLine.cs", "  Shop.Core", "    Catalog", "      Orders.cs"], Shown(explorer));
+            window.Close();
+        }
+        finally
+        {
+            TestFolders.Delete(outside);
+        }
     }
 
     /// <summary>A one-letter filter over a large folder narrows the tree to its first few hundred files and says how many

@@ -60,10 +60,10 @@ public sealed class FolderWatchTests : IDisposable
     }
 
     /// <summary>Changes the platform's watcher lost (an error, an overflow, nothing heard, Git's watch failing) are
-    /// found again, as the watcher looks again or the window comes in front; Linux's way, a watch for each folder from
-    /// a pool with a limit, leaves build output, dependencies and Git's objects unwatched and says once how to raise
-    /// the limit when it runs out; and the system's watchers are shared and given back as windows come and
-    /// go.</summary>
+    /// found again, as the watcher looks again or the window comes in front, an open file's text read off the window's
+    /// thread; Linux's way, a watch for each folder from a pool with a limit, leaves build output, dependencies and Git's
+    /// objects unwatched and says once how to raise the limit when it runs out; and the system's watchers are shared and
+    /// given back as windows come and go.</summary>
     [AvaloniaFact]
     public void Changes_the_watcher_lost_are_found_and_linuxs_watches_stay_within_their_limit()
     {
@@ -71,6 +71,7 @@ public sealed class FolderWatchTests : IDisposable
         Flow.StepApart<FolderWatchTests>("changes an overflow lost are found by listing again the folders they changed", t => t.Changes_an_overflow_lost_are_found_by_listing_again_the_folders_they_changed(OperatingSystem.IsLinux()));
         Flow.StepApart<FolderWatchTests>("files made and deleted unheard are found once the watcher looks again", t => t.Files_made_and_deleted_unheard_are_found_once_the_watcher_looks_again(OperatingSystem.IsLinux()));
         Flow.StepApart<FolderWatchTests>("files made and deleted while the watcher heard nothing are found once the window comes in front", t => t.Files_made_and_deleted_while_the_watcher_heard_nothing_are_found_once_the_window_comes_in_front(OperatingSystem.IsLinux()));
+        Flow.StepApart<FolderWatchTests>("an open file written while the window was behind is taken as it comes back reading nothing on its thread", t => t.An_open_file_written_while_the_window_was_behind_is_taken_as_it_comes_back_reading_nothing_on_its_thread());
         Flow.StepApart<FolderWatchTests>("a branch switched while Git's watcher heard nothing is read once its watch fails", t => t.A_branch_switched_while_gits_watcher_heard_nothing_is_read_once_its_watch_fails(OperatingSystem.IsLinux()));
         Flow.StepApart<FolderWatchTests>("watching each folder as on Linux leaves build output dependencies and Git's objects unwatched and follows new folders", t => t.Watching_each_folder_as_on_Linux_leaves_build_output_dependencies_and_gits_objects_unwatched_and_follows_new_folders());
         Flow.StepApart<FolderWatchTests>("running out of inotify watches is one IDE error saying how to raise the limit", t => t.Running_out_of_inotify_watches_is_one_ide_error_saying_how_to_raise_the_limit());
@@ -82,28 +83,31 @@ public sealed class FolderWatchTests : IDisposable
 
     /// <summary>What macOS's watcher drops from a stream read late, or falls minutes behind on saying nothing, is
     /// found: as its word of the drop comes, and as the beat that goes on only while a window the person sees is in
-    /// front has the watchers look for themselves.</summary>
+    /// front has the watchers look for themselves; and a file it says made again, written soon after it was made, is
+    /// heard written.</summary>
     [AvaloniaFact]
-    public void What_macOSs_watcher_drops_or_falls_behind_on_is_found()
+    public void What_macOSs_watcher_drops_falls_behind_on_or_says_made_again_is_taken_as_it_happened()
     {
         Flow.StepApart<FolderWatchTests>("changes macOS drops from a stream read late are found as its word of the drop comes", t => t.Changes_macOS_drops_from_a_stream_read_late_are_found_as_its_word_of_the_drop_comes());
         Flow.StepApart<FolderWatchTests>("changes made while the system's watcher is behind are found as it lags", t => t.Changes_made_while_the_systems_watcher_is_behind_are_found_as_it_lags());
         Flow.StepApart<FolderWatchTests>("the system's watchers' beat goes on only while a window the person sees is in front", t => t.The_systems_watchers_beat_goes_on_only_while_a_window_the_person_sees_is_in_front());
+        Flow.StepApart<FolderWatchTests>("a file written soon after it was made is heard written and the language server told it changed", t => t.A_file_written_soon_after_it_was_made_is_heard_written_and_the_language_server_told_it_changed());
     }
 
     /// <summary>Projects and solutions written, moved in or out or changed on disk reach the Solution view, the run
-    /// configurations and the language server: a project added to the solution joins them, a changed .csproj has the
-    /// solution read again, a project and a program written or moved in with their folders are found and go with them,
-    /// and a folder's .sln and .slnx listing different projects give the Explorer and the language server the same
+    /// configurations and the language server: a project added to the solution joins them, a changed .proj has the project
+    /// importing it evaluated again, a project and a program written or moved in with their folders are found and go with
+    /// them, and a folder's .sln and .slnx listing different projects give the Explorer and the language server the same
     /// one.</summary>
     [AvaloniaFact]
     public void Projects_and_solutions_written_moved_or_changed_on_disk_reach_the_solution_view_the_run_configurations_and_the_language_server()
     {
         Flow.StepApart<FolderWatchTests>("a project added to the solution on disk joins the solution view and the run configurations", t => t.A_project_added_to_the_solution_on_disk_joins_the_solution_view_and_the_run_configurations());
-        Flow.StepApart<FolderWatchTests>("a .csproj changed elsewhere has the solution read again", t => t.A_proj_file_changed_elsewhere_has_the_solution_read_again());
+        Flow.StepApart<FolderWatchTests>("a .proj changed elsewhere has the project importing it evaluated again", t => t.A_proj_file_changed_elsewhere_has_the_project_importing_it_evaluated_again());
         Flow.StepApart<FolderWatchTests>("a project and a program written each with its folder are found with their run configurations", t => t.A_project_and_a_program_written_each_with_its_folder_are_found_with_their_run_configurations(false));
         Flow.StepApart<FolderWatchTests>("a project and a program moved in with their folders whole are found and gone with their folders", t => t.A_project_and_a_program_moved_in_with_their_folders_whole_are_found_and_gone_with_their_folders(false));
         Flow.StepApart<FolderWatchTests>("a folder's .sln and .slnx listing different projects give the explorer and the language server the same one", t => t.A_folders_sln_and_slnx_listing_different_projects_give_the_explorer_and_the_language_server_the_same_one());
+        Flow.StepApart<FolderWatchTests>("a solution written through a rename in a folder past Go to File's limit is read again", t => t.A_solution_written_through_a_rename_in_a_folder_past_go_to_files_limit_is_read_again());
     }
 
     private void Files_created_changed_and_deleted_elsewhere_reach_the_explorer_go_to_file_and_the_open_tabs()
@@ -158,7 +162,7 @@ public sealed class FolderWatchTests : IDisposable
         Passenger.App.ToolWindows.CommitView commit = window.CommitView;
         Avalonia.Controls.TextBlock branch = Avalonia.Controls.ControlExtensions.FindControl<Avalonia.Controls.TextBlock>(window, "BranchName")!;
         Ui.Settle();
-        Assert.True(window.Vcs.Repository is null && Said(commit) == Refusals.NoRepository,
+        Assert.True(window.Vcs.Repository is null && Said(commit) == Refusals.NoRepository.Shown,
             $"The folder of no repository opened with the Commit window saying '{Said(commit)}'");
         string Shown() => $"the branch widget says {branch.Text}, the Commit window lists [{string.Join(", ", Listed(commit))}] and says '{Said(commit)}'";
 
@@ -166,7 +170,7 @@ public sealed class FolderWatchTests : IDisposable
         Ui.WaitFor(() => branch.Text == "main" && Listed(commit).Contains("Shop.cs"), () => $"the repository git init made to be taken, where {Shown()}");
 
         TestFolders.Delete(Path.Combine(folder, ".git"));
-        Ui.WaitFor(() => window.Vcs.Repository is null && branch.Text == "Version control" && Listed(commit).Length == 0 && Said(commit) == Refusals.NoRepository,
+        Ui.WaitFor(() => window.Vcs.Repository is null && branch.Text == "Version control" && Listed(commit).Length == 0 && Said(commit) == Refusals.NoRepository.Shown,
             () => $"the repository whose .git was removed to be let go, where {Shown()}");
         window.Close();
 
@@ -782,6 +786,68 @@ public sealed class FolderWatchTests : IDisposable
         bool Listed(Passenger.Vcs.ChangeKind kind, string relative) => window.Vcs.Changes.Any(c => c.Kind == kind && PathNames.Same(c.Path, Path.Combine(folder, relative)));
     }
 
+    /// <summary>An open file another program wrote in place while the window was behind it, which moves no folder's stamp
+    /// and which the watcher never heard, is taken as the window comes back in front, nothing left unsaved; and coming back
+    /// costs the window's thread what it costs with a small file open where a large one is open too, as the open files are
+    /// read off it. Read there, every open file held the window as it came back, on Windows long enough for a click on the
+    /// taskbar to restore it to be refused.</summary>
+    private void An_open_file_written_while_the_window_was_behind_is_taken_as_it_comes_back_reading_nothing_on_its_thread()
+    {
+        const int Large = 2 * 1024 * 1024;
+        const string Filler = "a line of filler, the same on every line of the file\n";
+        string filler = string.Concat(Enumerable.Repeat(Filler, Large / Filler.Length + 1));
+        Write("Small.txt", "small\n");
+        Write("Large.txt", filler);
+        MainWindow window = Open(languageServer: false);
+        int activated = 0;
+        window.Activated += (_, _) => activated++;
+        try
+        {
+            window.OpenFile(Path.Combine(folder, "Small.txt"));
+            Ui.Settle();
+            long few = ComingBack();
+            window.OpenFile(Path.Combine(folder, "Large.txt"));
+            OpenDocument large = window.EditorArea.Active!;
+            window.OpenFile(Path.Combine(folder, "Small.txt"));
+            Ui.Settle();
+            long many = ComingBack();
+            TestContext.Current.TestOutputHelper?.WriteLine($"Coming back in front allocated {few:N0} bytes on the window's thread with Small.txt open, {many:N0} with Large.txt too");
+            Assert.True(many < few + Large,
+                $"Coming back in front with a 2 MB file open allocated {many / 1024} KB on the window's thread, with a small one alone {few / 1024} KB: the open files are read there, holding the window as it comes back");
+
+            window.Hide();
+            using (window.FolderWatcher!.Deaf())
+            {
+                File.WriteAllText(Path.Combine(folder, "Large.txt"), "written while behind\n" + filler);
+                window.Show();
+                window.Activate();
+                Ui.WaitFor(() => large.Text.Snapshot.ToString().StartsWith("written while behind\n", StringComparison.Ordinal),
+                    () => $"the open Large.txt, written in place while the window was behind and unheard, to take the disk's text as the window came back; it begins [{large.Text.Snapshot.GetLineText(0)}]");
+            }
+            Assert.False(large.IsModified, "Large.txt, taken from disk as the window came back, shows as unsaved");
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        // The least the window's thread allocated of three times it came back in front, from then until settled.
+        long ComingBack()
+        {
+            long least = long.MaxValue;
+            for (int i = 0; i < 3; i++)
+            {
+                int before = activated;
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                window.Activate();
+                Ui.Settle();
+                least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - start);
+                Assert.True(activated > before, "The window was not taken as coming in front");
+            }
+            return least;
+        }
+    }
+
     /// <summary>While macOS's watcher hands nothing over, as under a load of changes it falls minutes behind without a word,
     /// a commit made in a terminal, a file made in a new folder, one deleted, one made a folder of its name and an open one
     /// written in place are found without the window coming in front: the beat goes unheard, so the watchers look for
@@ -883,6 +949,55 @@ public sealed class FolderWatchTests : IDisposable
             window.Close();
             TestFolders.Delete(state);
         }
+    }
+
+    /// <summary>A file written again seconds after it was made, as an agent edits a file it has just made or a window opens on
+    /// files just made, while macOS's watcher still says each change of it made: it is heard written, never come, so no
+    /// folder's rows are shown anew for it and the language server is told it changed, not made again. One made before the
+    /// window opened, and one made, and heard come, after.</summary>
+    private void A_file_written_soon_after_it_was_made_is_heard_written_and_the_language_server_told_it_changed()
+    {
+        Assert.SkipUnless(FolderWatching.ReadsMacEvents, "Only macOS's watcher says a file made again as it is written soon after it was made");
+        Write("Shop.csproj", TestProjects.Library());
+        Restore.Run(Path.Combine(folder, "Shop.csproj"));
+        string before = Path.Combine(folder, "Before.cs");
+        string soon = Path.Combine(folder, "Soon.cs");
+        Write("Before.cs", "class Before { }\n");
+        MainWindow window = new() { Width = 1200, Height = 800 };
+        window.Show();
+        window.OpenFolder(folder);
+        List<FolderChanges> handed = [];
+        window.FolderWatcher!.Changed += (_, changes) => handed.Add(changes);
+        Ui.PumpUntil(() => window.FolderWatcher.Ready.IsCompleted, "the folder's watcher to have recorded what is in it");
+        Write("Before.cs", "class Before { int written; }\n");
+        Ui.PumpUntil(() => handed.Any(c => c.Paths.Contains(before)), "the folder's watcher to hear Before.cs written");
+        Ui.Settle();
+        Assert.True(handed.All(c => !c.ComeOrGone.Contains(before)),
+            "Before.cs, made just before the window opened and written as it did, was heard come, so its folder's rows were shown anew and the language server told it was made");
+        Assert.True(window.CSharpService?.IsReady == true, $"The language server did not load Shop: {window.CSharpService?.State.English}");
+
+        System.Collections.Concurrent.ConcurrentQueue<Passenger.Lsp.FileChangeType> told = new();
+        window.CSharpService!.Session!.Server.WatchedFiles.Sent += (_, events) =>
+        {
+            foreach (Passenger.Lsp.FileEvent change in events.Where(e => PathNames.Same(e.Path, soon)))
+            {
+                told.Enqueue(change.Change);
+            }
+        };
+        handed.Clear();
+        Write("Soon.cs", "class Soon { }\n");
+        Ui.PumpUntil(() => !told.IsEmpty && handed.Any(c => c.ComeOrGone.Contains(soon)), "Soon.cs made to be heard come and the language server told of it");
+        Ui.Settle();
+        int made = told.Count;
+        handed.Clear();
+        Write("Soon.cs", "class Soon { int written; }\n");
+        Ui.PumpUntil(() => told.Count > made && handed.Any(c => c.Paths.Contains(soon)), "Soon.cs written to be heard and the language server told of it");
+        Ui.Settle();
+        Assert.True(told.ToArray() is [Passenger.Lsp.FileChangeType.Created, .. var after] && after.All(c => c == Passenger.Lsp.FileChangeType.Changed),
+            $"Soon.cs made, then written moments later, was told the language server as [{string.Join(", ", told)}], where it was made, then changed: the server heard "
+            + "an edit of a file it holds as a file come anew");
+        Assert.True(handed.All(c => !c.ComeOrGone.Contains(soon)), "Soon.cs written moments after it was made and heard come was heard come again, so its folder's rows were shown anew");
+        window.Close();
     }
 
     /// <summary>A branch switched from outside while the watcher of Git's folder heard nothing is read once that watcher's
@@ -1047,8 +1162,8 @@ public sealed class FolderWatchTests : IDisposable
     }
 
     /// <summary>A .proj is a project file as a .csproj is, so one another program changes, here one the solution's project
-    /// imports, has the solution read again and its project evaluated anew.</summary>
-    private void A_proj_file_changed_elsewhere_has_the_solution_read_again()
+    /// imports, has its project evaluated anew.</summary>
+    private void A_proj_file_changed_elsewhere_has_the_project_importing_it_evaluated_again()
     {
         Write("Shared.proj", Shared("one"));
         Write("App/App.csproj", Project.With("  <Import Project=\"../Shared.proj\" />\n"));
@@ -1149,6 +1264,37 @@ public sealed class FolderWatchTests : IDisposable
         window.Close();
     }
 
+    /// <summary>A solution written through a rename, as an editor's safe save writes it, in a folder of more files than Go to
+    /// File holds, whose index walks the folder again whole for each file come: the solution, heard come, is still weighed
+    /// against what the folder's read found and read again, the project it now lists joining the Solution view and the run
+    /// configurations.</summary>
+    private void A_solution_written_through_a_rename_in_a_folder_past_go_to_files_limit_is_read_again()
+    {
+        Write("App/App.csproj", Project);
+        Write("Tool/Tool.csproj", Project);
+        Write("Shop.slnx", "<Solution>\n  <Project Path=\"App/App.csproj\" />\n</Solution>\n");
+        MainWindow window = Open(languageServer: false);
+        Assert.Equal(["App"], window.Configurations.Select(c => c.Name));
+        window.FileIndex.LimitTo(2);
+        Ui.WaitFor(() => !window.FileIndex.IsWalking && !window.FileIndex.IsWhole && window.FileIndex.Files.Contains("Shop.slnx"),
+            () => $"Go to File's index held at its limit with the solution among its files (it lists {string.Join(", ", window.FileIndex.Files)})");
+        string elsewhere = TestFolders.Create("elsewhere-");
+        try
+        {
+            string written = TestFolders.Write(elsewhere, "Shop.slnx", "<Solution>\n  <Project Path=\"App/App.csproj\" />\n  <Project Path=\"Tool/Tool.csproj\" />\n</Solution>\n");
+            File.Move(written, Path.Combine(folder, "Shop.slnx"), overwrite: true);
+            Ui.WaitFor(() => window.Configurations.Any(c => c.Name == "Tool") && window.Solution?.Projects.Count() == 2,
+                () => $"the solution written through a rename to be read again, Tool joining it; its projects are {string.Join(", ", window.Solution?.Projects.Select(p => p.Name) ?? [])} "
+                    + $"and its run configurations {string.Join(", ", window.Configurations.Select(c => c.Name))}");
+            Ui.WaitFor(() => window.ExplorerView.Tree.Rows.Any(r => r.Name == "Tool"), "Tool in the Solution view");
+        }
+        finally
+        {
+            window.Close();
+            TestFolders.Delete(elsewhere);
+        }
+    }
+
     /// <summary>Every look at the open folder's files walks it one way: Go to File lists each file once by its own name though
     /// links lead to it again, back up the tree or out of the folder, never build output or the system's own files; a folder
     /// with no solution takes its projects from those files but a hidden folder's (a tool's copy); and a folder another
@@ -1247,12 +1393,41 @@ public sealed class FolderWatchBytesTests
 {
     /// <summary>What a file made or deleted costs Go to File among twenty thousand against two thousand, and what a
     /// change under build output no watch matches costs, each held to the small case, counted on every thread as this
-    /// class runs alone.</summary>
+    /// class runs alone; and what the watcher's record keeps of names many folders list alike.</summary>
     [AvaloniaFact]
     public async Task What_a_file_change_and_a_childs_kill_cost_stays_the_same_as_the_folder_and_the_machine_grow()
     {
         Flow.StepApart<FolderWatchBytesTests>("a file made or deleted among twenty thousand costs Go to File what it does among two thousand", t => t.A_file_made_or_deleted_among_twenty_thousand_costs_go_to_file_what_it_does_among_two_thousand());
         Flow.StepApart<WatcherChurnTests>("a change under build output no registration matches costs no allocation", t => t.A_change_under_build_output_no_registration_matches_costs_no_allocation());
+        Flow.StepApart<FolderWatchBytesTests>("names a hundred folders list alike are recorded once", t => t.Names_a_hundred_folders_list_alike_are_recorded_once());
+    }
+
+    /// <summary>A hundred folders listing the same fifty names, as each project's build output lists its packages' files:
+    /// the record the watcher keeps of what is in them, for finding what a burst of changes lost, holds each name once and
+    /// a slot of its folder's for each entry, under 24 bytes an entry, where each folder's own set of its own copies took
+    /// about a hundred.</summary>
+    private void Names_a_hundred_folders_list_alike_are_recorded_once()
+    {
+        string root = PathNames.Canonical(TestFolders.Create("watch-alike-"));
+        try
+        {
+            TestFolders.WriteAll(root, Enumerable.Range(0, 100 * 50).Select(file => (Path.Combine($"Project{file / 50}", "Output", $"Package{file % 50}.Library.dll"), string.Empty)));
+            MainWindow window = new() { Width = 1200, Height = 800, StartsLanguageServer = false };
+            window.Show();
+            window.OpenFolder(root);
+            Ui.WaitFor(() => window.FileIndex.Count >= 5000 && !window.FileIndex.IsWalking && window.FolderWatcher!.RecordSize.Entries >= 5200,
+                () => $"the folder's 5,000 files indexed and recorded ({window.FileIndex.Count} indexed, {window.FolderWatcher?.RecordSize.Entries} entries recorded)");
+            Ui.Settle();
+            (long held, string most) = HeldBytes.Of(window.FolderWatcher!.RecordedNames, _ => false);
+            int entries = window.FolderWatcher.RecordSize.Entries;
+            window.Close();
+            Assert.True(held / entries < 24, $"The watcher's record of {entries:N0} entries, fifty names in a hundred folders alike, holds {held / 1024:N0} KB, "
+                + $"{held / entries:N0} bytes an entry ({most}): a name each folder lists is kept again for each, as a large solution's build output holds megabytes of");
+        }
+        finally
+        {
+            TestFolders.Delete(root);
+        }
     }
 
     /// <summary>A file made in the folder joins Go to File, and one deleted leaves it, without a walk of the folder: over

@@ -1,0 +1,761 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="RunTheseTests" xml:space="preserve">
+    <value>{tests, plural, one {Run This Test} other {Run These Tests}}</value>
+    <comment>An editor's menu over the tests that cover a line: runs them.</comment>
+  </data>
+  <data name="Stopped" xml:space="preserve">
+    <value>Tests stopped</value>
+    <comment>What the window says when Stop ends a run before its tests ran.</comment>
+  </data>
+  <data name="AlreadyRunning" xml:space="preserve">
+    <value>Tests are already running</value>
+    <comment>Why a run or a look for the tests cannot begin.</comment>
+  </data>
+  <data name="NotFoundBecause" xml:space="preserve">
+    <value>The tests could not be found: {problem}</value>
+    <comment>A look for the tests that failed, and the system's words why.</comment>
+  </data>
+  <data name="CouldNotRun" xml:space="preserve">
+    <value>The tests could not run: {problem}</value>
+    <comment>A run of tests that failed, and the system's words why.</comment>
+  </data>
+  <data name="FailedOnRun" xml:space="preserve">
+    <value>{test} failed on run {run, number}</value>
+    <comment>Run Until Failure's end: the test that failed and on which of its runs.</comment>
+  </data>
+  <data name="BrokeOff" xml:space="preserve">
+    <value>Run {run, number} broke off</value>
+    <comment>Run Until Failure's end: a run that broke off.</comment>
+  </data>
+  <data name="BrokeOffWhy" xml:space="preserve">
+    <value>Run {run, number} broke off: {why}</value>
+    <comment>Run Until Failure's end: a run that broke off, and the runner's words why.</comment>
+  </data>
+  <data name="StoppedAfter" xml:space="preserve">
+    <value>{runs, plural, one {Stopped after # run; none failed} other {Stopped after # runs; none failed}}</value>
+    <comment>Run Until Failure stopped by the person, none of its runs having failed.</comment>
+  </data>
+  <data name="RunNumbered" xml:space="preserve">
+    <value>Run {run, number}: {said}</value>
+    <comment>What one of Run Until Failure's runs says, with its number.</comment>
+  </data>
+  <data name="BuildingProjects" xml:space="preserve">
+    <value>Building the test projects…</value>
+    <comment>A run's first stage: its test projects built.</comment>
+  </data>
+  <data name="FindingTests" xml:space="preserve">
+    <value>Finding the tests…</value>
+    <comment>A run's stage: the tests looked for in what was built.</comment>
+  </data>
+  <data name="NoTestsToRun" xml:space="preserve">
+    <value>There are no tests to run</value>
+    <comment>A run of every test that found none.</comment>
+  </data>
+  <data name="NoTestsToRunWhy" xml:space="preserve">
+    <value>There are no tests to run: {why}</value>
+    <comment>A run of every test that found none, and why some projects' tests could not be found.</comment>
+  </data>
+  <data name="NoneOfTheseFound" xml:space="preserve">
+    <value>None of these tests was found in the test projects as built</value>
+    <comment>A run of chosen tests none of which the build has.</comment>
+  </data>
+  <data name="NoneOfTheseFoundWhy" xml:space="preserve">
+    <value>None of these tests was found in the test projects as built: {why}</value>
+    <comment>A run of chosen tests none of which the build has, and why some projects' tests could not be found.</comment>
+  </data>
+  <data name="CheckingEngine" xml:space="preserve">
+    <value>Checking the container engine for Testcontainers…</value>
+    <comment>A run's stage: the container engine asked before tests that use Testcontainers.</comment>
+  </data>
+  <data name="EngineProblem" xml:space="preserve">
+    <value>The tests were not run: they use Testcontainers, and {problem}</value>
+    <comment>A run refused as the container engine cannot serve; {problem}, why not.</comment>
+  </data>
+  <data name="RunningTests" xml:space="preserve">
+    <value>{tests, plural, one {Running # test} other {Running # tests}}</value>
+    <comment>A run under way, and how many tests it runs.</comment>
+  </data>
+  <data name="RunningTestsGoing" xml:space="preserve">
+    <value>{tests, plural, one {Running # test…} other {Running # tests…}}</value>
+    <comment>A run's stage: its tests running.</comment>
+  </data>
+  <data name="ReadingCoverage" xml:space="preserve">
+    <value>Reading the tests' coverage…</value>
+    <comment>A run's last stage: the coverage it measured read.</comment>
+  </data>
+  <data name="NoCoverage" xml:space="preserve">
+    <value>no coverage was measured</value>
+    <comment>What a run with coverage measured where it measured nothing, said after its tally and, begun with a capital, in the Coverage window.</comment>
+  </data>
+  <data name="CoverageRan" xml:space="preserve">
+    <value>{lines}, {branches} run</value>
+    <comment>What a run with coverage measured, said after its tally and, begun with a capital, in the Coverage window: the lines and the branches its tests ran ({lines} is 82% of lines (41 of 50), {branches} 75% of branches (3 of 4)).</comment>
+  </data>
+  <data name="CoverageRanNoBranches" xml:space="preserve">
+    <value>{lines} run, in code with no branches</value>
+    <comment>What a run with coverage measured of code with no branches (no if, switch or loop), said after its tally and, begun with a capital, in the Coverage window: the lines its tests ran ({lines} is 82% of lines (41 of 50)).</comment>
+  </data>
+  <data name="Lines" xml:space="preserve">
+    <value>{percent} of lines ({run, number} of {lines, number})</value>
+    <comment>Coverage of lines: the share run ({percent}, as 82%), the lines run and the lines measured.</comment>
+  </data>
+  <data name="Branches" xml:space="preserve">
+    <value>{percent} of branches ({taken, number} of {branches, number})</value>
+    <comment>Coverage of branches: the share taken ({percent}, as 75%), the branches taken and the branches measured.</comment>
+  </data>
+  <data name="NoBranches" xml:space="preserve">
+    <value>no branches</value>
+    <comment>Where code has no branches, in place of the share of branches taken.</comment>
+  </data>
+  <data name="Tally" xml:space="preserve">
+    <value>{skipped, plural, =0 {Tests passed: {passed, number}, failed: {failed, number} of {total, number} in {elapsed}} other {Tests passed: {passed, number}, failed: {failed, number}, skipped: # of {total, number} in {elapsed}}}</value>
+    <comment>A run's tally: how many tests passed, failed and were skipped, of how many, and how long it took.</comment>
+  </data>
+  <data name="TallyNotRun" xml:space="preserve">
+    <value>{skipped, plural, =0 {Tests passed: {passed, number}, failed: {failed, number}, not run: {notRun, number} of {total, number} in {elapsed}} other {Tests passed: {passed, number}, failed: {failed, number}, skipped: #, not run: {notRun, number} of {total, number} in {elapsed}}}</value>
+    <comment>A run's tally where tests it asked for gave no result: how many passed, failed, were skipped and were not run, of how many, and how long it took.</comment>
+  </data>
+  <data name="TallyStopped" xml:space="preserve">
+    <value>{tally}, stopped</value>
+    <comment>A run's tally where Stop ended it.</comment>
+  </data>
+  <data name="TallyBrokenOff" xml:space="preserve">
+    <value>{tally}, broken off</value>
+    <comment>A run's tally where it broke off.</comment>
+  </data>
+  <data name="TallyBrokenOffWhy" xml:space="preserve">
+    <value>{tally}, broken off: {why}</value>
+    <comment>A run's tally where it broke off, and the runner's words why.</comment>
+  </data>
+  <data name="NoTestRan" xml:space="preserve">
+    <value>No test ran: {why}</value>
+    <comment>A run that ended, neither stopped nor broken off, with no result for any test it was asked to run, in place of its tally; {why} says why, apart by semicolons: each test project that gave none (RanNone, RanNoneOf), and the explicit tests left out (ExplicitAsked).</comment>
+  </data>
+  <data name="RanNone" xml:space="preserve">
+    <value>{project} gave no result for {tests, plural, one {the test} other {any of the # tests}} asked of it</value>
+    <comment>Why a run said no test ran: a test project as built for a framework ({project}, as "Calc.Tests (net10.0)") whose test host was asked to run its tests and told no result for any.</comment>
+  </data>
+  <data name="RanNoneOf" xml:space="preserve">
+    <value>{project} gave no result for {tests, plural, one {# test} other {# tests}} of the {asked, number} asked of it</value>
+    <comment>Why a run's tally counts tests not run: a test project as built for a framework ({project}, as "Calc.Tests (net10.0)") that gave results for some of the {asked} tests asked of it and none for {tests} of them.</comment>
+  </data>
+  <data name="NoResultForIt" xml:space="preserve">
+    <value>{project} gave no result for this test</value>
+    <comment>Why a test in the Unit Tests window was not run: its test project as built for a framework ({project}, as "Calc.Tests (net10.0)") gave results for other tests asked of it and none for this one.</comment>
+  </data>
+  <data name="ExplicitAsked" xml:space="preserve">
+    <value>{tests, plural, one {{name} is explicit: it runs only when chosen by name} other {# tests are explicit: they run only when chosen by name}}</value>
+    <comment>Why a run's tally counts tests not run: tests their code marks explicit (xUnit's Explicit = true, NUnit's and TUnit's [Explicit]) that a run of a group they are in (a class, a project, every test) left out, as none was chosen itself (its row, the method at the caret, an agent's filter naming it); {name} is the one test's name.</comment>
+  </data>
+  <data name="ExplicitNotRun" xml:space="preserve">
+    <value>The test is explicit: it runs only when chosen by name</value>
+    <comment>Why a test in the Unit Tests window was not run: its code marks it explicit (xUnit's Explicit = true, NUnit's and TUnit's [Explicit]), and the run was of a group it is in (a class, a project, every test), where it was not chosen itself (its row, the method at the caret, an agent's filter naming it).</comment>
+  </data>
+  <data name="ExplicitOnlyAsked" xml:space="preserve">
+    <value>{tests, plural, one {{name} is not explicit: xUnit's explicit option of its project runs explicit tests alone} other {# tests are not explicit: xUnit's explicit option of their projects runs explicit tests alone}}</value>
+    <comment>Why a run's tally counts tests not run: tests their code does not mark explicit, of xUnit v3 projects whose own configuration sets xUnit's explicit option to only (its testconfig.json, or its run settings), so xUnit runs their explicit tests alone and these never; {name} is the one test's name. Keep "xUnit" and "explicit" as the option's name.</comment>
+  </data>
+  <data name="ExplicitOnlyNotRun" xml:space="preserve">
+    <value>The test is not explicit: xUnit's explicit option of its project runs explicit tests alone</value>
+    <comment>Why a test in the Unit Tests window was not run: its code does not mark it explicit, and its xUnit v3 project's own configuration sets xUnit's explicit option to only (its testconfig.json, or its run settings), so xUnit runs the project's explicit tests alone and this one never. Keep "xUnit" and "explicit" as the option's name.</comment>
+  </data>
+  <data name="StoppedBeforeIt" xml:space="preserve">
+    <value>The run was stopped before this test gave a result</value>
+    <comment>Why a test in the Unit Tests window was not run: Stop ended the run first.</comment>
+  </data>
+  <data name="BrokeOffBeforeIt" xml:space="preserve">
+    <value>The run broke off before this test gave a result</value>
+    <comment>Why a test in the Unit Tests window was not run: the run broke off first, as where its test host ended early.</comment>
+  </data>
+  <data name="BrokeOffBeforeItWhy" xml:space="preserve">
+    <value>The run broke off before this test gave a result: {why}</value>
+    <comment>Why a test in the Unit Tests window was not run: the run broke off first, and the runner's words why.</comment>
+  </data>
+  <data name="NoneFailed" xml:space="preserve">
+    <value>No test failed</value>
+    <comment>What Rerun Failed Tests says with no test failed.</comment>
+  </data>
+  <data name="OpenForTests" xml:space="preserve">
+    <value>Open a folder or solution to see its tests</value>
+    <comment>The Unit Tests window with no folder open.</comment>
+  </data>
+  <data name="LookingForTests" xml:space="preserve">
+    <value>Looking for tests…</value>
+    <comment>The Unit Tests window while it looks for the folder's tests.</comment>
+  </data>
+  <data name="NoTestProjectsYet" xml:space="preserve">
+    <value>No test projects: none references xUnit, NUnit or MSTest</value>
+    <comment>The Unit Tests window over a folder with no test project.</comment>
+  </data>
+  <data name="NoTestsYet" xml:space="preserve">
+    <value>No tests in the test projects yet</value>
+    <comment>The Unit Tests window over test projects with no test.</comment>
+  </data>
+  <data name="NoTestProjects" xml:space="preserve">
+    <value>There are no test projects: none references a test SDK or adapter</value>
+    <comment>A run or a look for the tests in a folder with no test project.</comment>
+  </data>
+  <data name="Found" xml:space="preserve">
+    <value>Found {tests, plural, one {# test} other {# tests}} in {projects, plural, one {# project} other {# projects}}</value>
+    <comment>The tests found, and in how many projects.</comment>
+  </data>
+  <data name="NoneOfSession" xml:space="preserve">
+    <value>None of this session's tests is found</value>
+    <comment>The Unit Tests window showing a session none of whose tests the build has.</comment>
+  </data>
+  <data name="NoneMatching" xml:space="preserve">
+    <value>No matching tests</value>
+    <comment>The Unit Tests window whose filters and search let no test through.</comment>
+  </data>
+  <data name="ProjectsChosen" xml:space="preserve">
+    <value>the projects chosen</value>
+    <comment>What a run of the projects chosen in the Explorer names them, said in "No tests were found in …".</comment>
+  </data>
+  <data name="NoneFoundIn" xml:space="preserve">
+    <value>No tests were found in {what}</value>
+    <comment>A run of the projects chosen in the Explorer that found no test ({what}, the project or folder chosen).</comment>
+  </data>
+  <data name="NoneFoundInWhy" xml:space="preserve">
+    <value>No tests were found in {what}: {why}</value>
+    <comment>A run of the projects chosen that found no test, and why some projects' tests could not be found.</comment>
+  </data>
+  <data name="ContinuousBuildingAll" xml:space="preserve">
+    <value>Testing continuously: building the tests in Passenger's own folder…</value>
+    <comment>A continuous testing round's first stage.</comment>
+  </data>
+  <data name="ContinuousWaits" xml:space="preserve">
+    <value>Continuous testing waits: {why}</value>
+    <comment>A continuous testing round put off for the person's own work ({why}, as "the tests are running").</comment>
+  </data>
+  <data name="ContinuousOn" xml:space="preserve">
+    <value>Continuous testing is on: a save runs the tests its changes reach</value>
+    <comment>Continuous Testing's toggle's tip while it is on and no round has run yet.</comment>
+  </data>
+  <data name="ContinuousStopped" xml:space="preserve">
+    <value>Continuous testing stopped</value>
+    <comment>A continuous testing round stopped.</comment>
+  </data>
+  <data name="ContinuousCouldNotRun" xml:space="preserve">
+    <value>Continuous testing could not run the tests: {problem}</value>
+    <comment>A continuous testing round that failed, and the system's words why.</comment>
+  </data>
+  <data name="ContinuousNoProjects" xml:space="preserve">
+    <value>Continuous testing found no test projects</value>
+    <comment>A continuous testing round in a folder with no test project.</comment>
+  </data>
+  <data name="ContinuousBuilding" xml:space="preserve">
+    <value>Testing continuously: building {project} in Passenger's own folder…</value>
+    <comment>A continuous testing round's stage: a test project built in Passenger's own folder.</comment>
+  </data>
+  <data name="ContinuousUnbuilt" xml:space="preserve">
+    <value>Continuous testing could not build {project}: {why}</value>
+    <comment>A continuous testing round whose build failed, and the build's errors or how it ended.</comment>
+  </data>
+  <data name="ContinuousFindingBuilt" xml:space="preserve">
+    <value>Testing continuously: finding what the build made…</value>
+    <comment>A continuous testing round's stage.</comment>
+  </data>
+  <data name="ContinuousInstrumenting" xml:space="preserve">
+    <value>Testing continuously: instrumenting {files} for {project}…</value>
+    <comment>A continuous testing round's stage: assemblies made to tell which lines their tests run.</comment>
+  </data>
+  <data name="ContinuousFinding" xml:space="preserve">
+    <value>Testing continuously: finding the tests…</value>
+    <comment>A continuous testing round's stage.</comment>
+  </data>
+  <data name="ContinuousNoneReached" xml:space="preserve">
+    <value>Testing continuously: no test runs what changed</value>
+    <comment>A continuous testing round with no test to run.</comment>
+  </data>
+  <data name="ContinuousRanOf" xml:space="preserve">
+    <value>Testing continuously: ran {done, number} of {tests, plural, one {# test} other {# tests}}…</value>
+    <comment>A continuous testing round's stage: how many of its tests have run.</comment>
+  </data>
+  <data name="ContinuousRan" xml:space="preserve">
+    <value>Testing continuously: {tally}</value>
+    <comment>What a continuous testing round came to: {tally} is a run's tally, as Tests passed: 5, failed: 1 of 6 in 339 ms.</comment>
+  </data>
+  <data name="TestsRunning" xml:space="preserve">
+    <value>the tests are running</value>
+    <comment>Why continuous testing waits, said after "Continuous testing waits:".</comment>
+  </data>
+  <data name="ProgramDebugged" xml:space="preserve">
+    <value>a program is debugged</value>
+    <comment>Why continuous testing waits, said after "Continuous testing waits:".</comment>
+  </data>
+  <data name="ProgramProfiled" xml:space="preserve">
+    <value>a program is profiled</value>
+    <comment>Why continuous testing waits, said after "Continuous testing waits:".</comment>
+  </data>
+  <data name="NoTestRunsLine" xml:space="preserve">
+    <value>No test runs line {line}</value>
+    <comment>A line's mark's menu where no test runs the line ({line}, its number).</comment>
+  </data>
+  <data name="LineRunBy" xml:space="preserve">
+    <value>Line {line}, run by {tests, plural, one {# test} other {# tests}}</value>
+    <comment>The heading of a line's mark's menu: the tests that run it.</comment>
+  </data>
+  <data name="ReachedTest" xml:space="preserve">
+    <value>{state, select, passed {{name} (passed)} failed {{name} (failed)} skipped {{name} (skipped)} other {{name} (not run)}}</value>
+    <comment>A test in a line's mark's menu, with how it last ended.</comment>
+  </data>
+  <data name="NoneInWindow" xml:space="preserve">
+    <value>None of these tests is in the Unit Tests window</value>
+    <comment>Why Run These Tests cannot run the tests a line's mark names.</comment>
+  </data>
+  <data name="RunNamed" xml:space="preserve">
+    <value>Run ''{name}''</value>
+    <comment>A test's run icon's menu item: runs that test, or every test of its class ({name}).</comment>
+  </data>
+  <data name="DebugNamed" xml:space="preserve">
+    <value>Debug ''{name}''</value>
+    <comment>A test's run icon's menu item: debugs that test, or every test of its class.</comment>
+  </data>
+  <data name="RunNamedUntilFailure" xml:space="preserve">
+    <value>Run ''{name}'' Until Failure</value>
+    <comment>A test's run icon's menu item: runs it again and again until it fails.</comment>
+  </data>
+  <data name="RunNamedWithCoverage" xml:space="preserve">
+    <value>Run ''{name}'' with Coverage</value>
+    <comment>A test's run icon's menu item: runs it measuring the lines it runs.</comment>
+  </data>
+  <data name="TestsProgram" xml:space="preserve">
+    <value>Tests</value>
+    <comment>The name of the program a debugged test run starts, as the debugger names it.</comment>
+  </data>
+  <data name="SessionOfSeveral" xml:space="preserve">
+    <value>{first} and {more, plural, one {# more} other {# more}}</value>
+    <comment>The name a new unit test session of several tests, classes or projects takes: {first} the first one's name, {more} how many more it holds.</comment>
+  </data>
+  <data name="SessionRenamed" xml:space="preserve">
+    <value>Unit test session renamed {name}</value>
+    <comment>The status bar once a unit test session is renamed; {name} its new name.</comment>
+  </data>
+  <data name="SessionMade" xml:space="preserve">
+    <value>New unit test session: {name}</value>
+    <comment>A new unit test session made of the tests chosen.</comment>
+  </data>
+  <data name="AppendedTo" xml:space="preserve">
+    <value>Appended to {name}</value>
+    <comment>The tests chosen added to the current unit test session.</comment>
+  </data>
+  <data name="HeldAlready" xml:space="preserve">
+    <value>{name} holds them already</value>
+    <comment>The tests chosen are in the current unit test session already.</comment>
+  </data>
+  <data name="SearchActions" xml:space="preserve">
+    <value>Search unit test actions</value>
+    <comment>The search field's placeholder in Unit Test Operations.</comment>
+  </data>
+  <data name="ContinuousBuiltNone" xml:space="preserve">
+    <value>Continuous testing built no test project in its own folder</value>
+    <comment>A continuous testing round whose builds left nothing to run.</comment>
+  </data>
+  <data name="CoverageExported" xml:space="preserve">
+    <value>Coverage exported to {path}</value>
+    <comment>Export Coverage done.</comment>
+  </data>
+  <data name="CoverageNotExported" xml:space="preserve">
+    <value>The coverage could not be exported: {why}</value>
+    <comment>Export Coverage failed, and why.</comment>
+  </data>
+  <data name="ExportCoverageCommand" xml:space="preserve">
+    <value>Export Coverage</value>
+    <comment>The name Undo and Local History give Export Coverage's writing of a Cobertura file.</comment>
+  </data>
+  <data name="GroupingHierarchy" xml:space="preserve">
+    <value>Test Hierarchy</value>
+    <comment>A grouping of the Tests window's Group By menu: no groups above the test classes.</comment>
+  </data>
+  <data name="GroupingStructure" xml:space="preserve">
+    <value>Project Structure</value>
+    <comment>A grouping of the Tests window's Group By menu: by project, then by folder.</comment>
+  </data>
+  <data name="GroupingProjects" xml:space="preserve">
+    <value>Projects</value>
+    <comment>A grouping of the Tests window's Group By menu: by project.</comment>
+  </data>
+  <data name="GroupingNamespaces" xml:space="preserve">
+    <value>Namespaces</value>
+    <comment>A grouping of the Tests window's Group By menu: by namespace.</comment>
+  </data>
+  <data name="GroupingProjectsNamespaces" xml:space="preserve">
+    <value>Projects and Namespaces</value>
+    <comment>A grouping of the Tests window's Group By menu: by project, then by namespace.</comment>
+  </data>
+  <data name="GroupingCategories" xml:space="preserve">
+    <value>Categories</value>
+    <comment>A grouping of the Tests window's Group By menu: by category.</comment>
+  </data>
+  <data name="GroupingProjectCategories" xml:space="preserve">
+    <value>Project and Categories</value>
+    <comment>A grouping of the Tests window's Group By menu: by project, then by category.</comment>
+  </data>
+  <data name="LevelTargetFramework" xml:space="preserve">
+    <value>Target Framework</value>
+    <comment>A level of the Tests window's Group By menu: tests grouped by the framework they run on.</comment>
+  </data>
+  <data name="LevelProject" xml:space="preserve">
+    <value>Project</value>
+    <comment>A level of the Tests window's Group By menu: tests grouped by project.</comment>
+  </data>
+  <data name="LevelFileSystem" xml:space="preserve">
+    <value>File System</value>
+    <comment>A level of the Tests window's Group By menu: tests grouped by folder.</comment>
+  </data>
+  <data name="LevelNamespace" xml:space="preserve">
+    <value>Namespace</value>
+    <comment>A level of the Tests window's Group By menu: tests grouped by namespace.</comment>
+  </data>
+  <data name="LevelCategory" xml:space="preserve">
+    <value>Category</value>
+    <comment>A level of the Tests window's Group By menu: tests grouped by category.</comment>
+  </data>
+  <data name="LevelDuration" xml:space="preserve">
+    <value>Duration</value>
+    <comment>A level of the Tests window's Group By menu: tests grouped by how long they take.</comment>
+  </data>
+  <data name="Uncategorized" xml:space="preserve">
+    <value>&lt;Uncategorized&gt;</value>
+    <comment>The group of the Tests window's Categories grouping holding the tests with no category.</comment>
+  </data>
+  <data name="GradeFast" xml:space="preserve">
+    <value>Fast (&lt;100 ms)</value>
+    <comment>A group of the Tests window's Duration grouping: the tests that ran in under 100 ms.</comment>
+  </data>
+  <data name="GradeMedium" xml:space="preserve">
+    <value>Medium (&gt;100 ms)</value>
+    <comment>A group of the Tests window's Duration grouping: the tests that ran for 100 ms to a second.</comment>
+  </data>
+  <data name="GradeSlow" xml:space="preserve">
+    <value>Slow (&gt;1 sec)</value>
+    <comment>A group of the Tests window's Duration grouping: the tests that ran for a second to 15 seconds.</comment>
+  </data>
+  <data name="GradeSlower" xml:space="preserve">
+    <value>Slower (&gt;15 sec)</value>
+    <comment>A group of the Tests window's Duration grouping: the tests that ran for 15 to 30 seconds.</comment>
+  </data>
+  <data name="GradeSlowest" xml:space="preserve">
+    <value>Slowest (&gt;30 sec)</value>
+    <comment>A group of the Tests window's Duration grouping: the tests that ran for over 30 seconds.</comment>
+  </data>
+  <data name="GradeNotRun" xml:space="preserve">
+    <value>Not Run</value>
+    <comment>A group of the Tests window's Duration grouping: the tests that have not run.</comment>
+  </data>
+  <data name="CoberturaReports" xml:space="preserve">
+    <value>Cobertura reports</value>
+    <comment>The kind of file Export Coverage as Cobertura's save panel offers.</comment>
+  </data>
+  <data name="ChangedSince" xml:space="preserve">
+    <value>The test's code has changed since it ran</value>
+    <comment>Over a test's results in the Unit Tests window's details, once its code changed after this session's run.</comment>
+  </data>
+  <data name="EarlierRun" xml:space="preserve">
+    <value>From an earlier run, at {at}</value>
+    <comment>Over a test's results kept from an earlier session's run, {at} when that run began.</comment>
+  </data>
+  <data name="EarlierRunChanged" xml:space="preserve">
+    <value>From an earlier run, at {at}; the test's code has changed since</value>
+    <comment>Over a test's results kept from an earlier session's run, {at} when that run began, its code changed since.</comment>
+  </data>
+  <data name="ResultState" xml:space="preserve">
+    <value>{state, select, Passed {Passed} Failed {Failed} Skipped {Skipped} Running {Running} other {Not run}}</value>
+    <comment>A test result's first line in the Unit Tests window's details: how it ended.</comment>
+  </data>
+  <data name="ResultNamedState" xml:space="preserve">
+    <value>{name}: {state, select, Passed {Passed} Failed {Failed} Skipped {Skipped} Running {Running} other {Not run}}</value>
+    <comment>A test case's result's first line in the Unit Tests window's details: its name, then how it ended.</comment>
+  </data>
+  <data name="ResultOutput" xml:space="preserve">
+    <value>Output:
+{output}</value>
+    <comment>A test result's output in the Unit Tests window's details, {output} what the test wrote.</comment>
+  </data>
+  <data name="ResultAttachments" xml:space="preserve">
+    <value>Attachments:
+{attachments}</value>
+    <comment>A test result's attachments in the Unit Tests window's details, a line each, its name and path.</comment>
+  </data>
+  <data name="ContinuousBrokeOff" xml:space="preserve">
+    <value>Continuous testing's run broke off: {why}</value>
+    <comment>The Build window's line where a round of continuous testing broke off: what its runner said, as written.</comment>
+  </data>
+  <data name="RunnerGaveNoReason" xml:space="preserve">
+    <value>the runner gave no reason</value>
+    <comment>Why a test assembly's tests could not be found, where its runner said nothing: a clause, after what could not be found.</comment>
+  </data>
+  <data name="GoDotTestNeverEnded" xml:space="preserve">
+    <value>The test never ended: Godot ended as it ran</value>
+    <comment>A GoDotTest test's result where Godot ended while it ran.</comment>
+  </data>
+  <data name="GoDotTestLifecycleFailed" xml:space="preserve">
+    <value>Its [{type}] method {method} failed</value>
+    <comment>A GoDotTest test's result where a method run around it failed: {type} is the method's attribute (Setup, Cleanup, SetupAll, CleanupAll), {method} its name.</comment>
+  </data>
+  <data name="GoDotTestLifecycleFailedSaying" xml:space="preserve">
+    <value>Its [{type}] method {method} failed: {why}</value>
+    <comment>A GoDotTest test's result where a method run around it failed: {type} is the method's attribute (Setup, Cleanup, SetupAll, CleanupAll), {method} its name, {why} what GoDotTest said, as written.</comment>
+  </data>
+  <data name="GutNoAssertions" xml:space="preserve">
+    <value>The test made no assertions</value>
+    <comment>A GUT test's result where it passed without asserting anything.</comment>
+  </data>
+  <data name="GutWroteNoResultsDebugged" xml:space="preserve">
+    <value>GUT wrote no results: its Godot ended before it told them (the Debug window has what it wrote)</value>
+    <comment>A debugged run of GUT's tests that wrote no results file.</comment>
+  </data>
+  <data name="GutWroteNoResults" xml:space="preserve">
+    <value>GUT wrote no results: {why}</value>
+    <comment>A run of GUT's tests that wrote no results file: {why} how its Godot ended.</comment>
+  </data>
+  <data name="GutResultsUnread" xml:space="preserve">
+    <value>GUT's results could not be read: {why}</value>
+    <comment>A run of GUT's tests whose results file could not be read: the system's reason, as it says it.</comment>
+  </data>
+  <data name="GoDotTestNoProject" xml:space="preserve">
+    <value>GoDotTest's tests cannot run: {project} is in no Godot project (no project.godot beside it or above)</value>
+    <comment>A run of GoDotTest's tests refused: {project} is the test project's path; project.godot is a file's name.</comment>
+  </data>
+  <data name="GoDotTestResultsUnread" xml:space="preserve">
+    <value>GoDotTest's results could not be read: {why}</value>
+    <comment>A run of GoDotTest's tests whose log could not be read: the system's reason, as it says it.</comment>
+  </data>
+  <data name="GoDotTestRanNone" xml:space="preserve">
+    <value>GoDotTest ran no test: {why}. The game runs its tests where its first scene's script calls GoTest.RunTests for {flag}</value>
+    <comment>A run of GoDotTest's tests that ran none: {why} how its Godot ended; GoTest.RunTests is a method's name and {flag} the command-line flag (--run-tests).</comment>
+  </data>
+  <data name="GoDotTestAlikeTogether" xml:space="preserve">
+    <value>GoDotTest names {classes} alike ({suite}), so it ran them together and told one result for {test}</value>
+    <comment>Why one GoDotTest result stands for several tests: {classes} lists the test classes of one name in different namespaces, {suite} that name, {test} the test it told.</comment>
+  </data>
+  <data name="GdUnit4NeedsGodot" xml:space="preserve">
+    <value>GdUnit4's tests that need Godot's engine cannot run: {why}</value>
+    <comment>The Build window's line before a run of a Godot project's C# tests where no Godot is found to run them: {why} why not.</comment>
+  </data>
+  <data name="FrameworkCannotRun" xml:space="preserve">
+    <value>{framework}'s tests cannot run: {why}</value>
+    <comment>A run of a Godot test framework's tests refused before Godot starts: {framework} is GUT or GoDotTest, {why} why not.</comment>
+  </data>
+  <data name="GodotEnded" xml:space="preserve">
+    <value>Godot ended</value>
+    <comment>How a debugged test run's Godot ended, in a sentence that names it.</comment>
+  </data>
+  <data name="GodotEndedWith" xml:space="preserve">
+    <value>Godot ended with {ending}</value>
+    <comment>How a test run's Godot ended, in a sentence that names it: {ending} its exit code and the first line it wrote.</comment>
+  </data>
+  <data name="RanBeside" xml:space="preserve">
+    <value>{framework} also ran {count, plural, one {{count, number} test} other {{count, number} tests}} no row shows, {failed, number} failed</value>
+    <comment>The Build window's line after a Godot test framework's run that ran tests the Unit Tests window does not list (one a script inherits): {framework} is GUT or GoDotTest.</comment>
+  </data>
+  <data name="BesideFailed" xml:space="preserve">
+    <value>  {test} failed</value>
+    <comment>A failed test of those a Godot test framework also ran, on its own line under the count, indented.</comment>
+  </data>
+  <data name="BesideFailedSaying" xml:space="preserve">
+    <value>  {test} failed: {why}</value>
+    <comment>A failed test of those a Godot test framework also ran, on its own line under the count, indented: {why} why, as its runner wrote it.</comment>
+  </data>
+  <data name="TestsNotDebugged" xml:space="preserve">
+    <value>{name} could not be debugged: {why}</value>
+    <comment>A debugged run of a device's tests that could not start under the debugger: {name} names the test app, {why} the debugger's reason, as it said it.</comment>
+  </data>
+  <data name="TestsNotStarted" xml:space="preserve">
+    <value>{assembly} ({framework}) could not start: {why}</value>
+    <comment>A run of a device's tests whose program could not start: {assembly} names the test assembly, {framework} its target framework, {why} the system's reason.</comment>
+  </data>
+  <data name="TestAppNotStarted" xml:space="preserve">
+    <value>{name} could not start: {why}</value>
+    <comment>A run of a device's tests whose test app could not start there: {name} names the test app, {why} why not.</comment>
+  </data>
+  <data name="InstrumentationFailed" xml:space="preserve">
+    <value>the instrumentation failed: {why}</value>
+    <comment>Why a device's test app's run did not finish as its instrumentation meant, after its assembly's name: its result names an error; {why} the error's first line, as written.</comment>
+  </data>
+  <data name="InstrumentedAppEnded" xml:space="preserve">
+    <value>its app ended as it ran: {why}</value>
+    <comment>Why a device's test app's run did not finish as its instrumentation meant, after its assembly's name: the system said the app crashed; {why} its first line, as written.</comment>
+  </data>
+  <data name="InstrumentationUnstarted" xml:space="preserve">
+    <value>the instrumentation could not start: {why}</value>
+    <comment>Why a device's test app's run did not finish as its instrumentation meant, after its assembly's name: the system refused to start it; {why} its first line, as written.</comment>
+  </data>
+  <data name="InstrumentationCutShort" xml:space="preserve">
+    <value>the instrumentation ended before it finished: its app may have crashed</value>
+    <comment>Why a device's test app's run did not finish as its instrumentation meant, after its assembly's name: it wrote no end.</comment>
+  </data>
+  <data name="InstrumentationCode" xml:space="preserve">
+    <value>the instrumentation finished with code {code}</value>
+    <comment>Why a device's test app's run did not finish as its instrumentation meant, after its assembly's name: it ended with a code other than a finished run's; {code} that code, as written.</comment>
+  </data>
+  <data name="AssemblyProblem" xml:space="preserve">
+    <value>{name}: {why}</value>
+    <comment>Why a test assembly's run on a device did not finish as meant: {name} the assembly's name, {why} why.</comment>
+  </data>
+  <data name="BrokenWhile" xml:space="preserve">
+    <value>while {tests} ran</value>
+    <comment>Why a VSTest run broke off, where nothing said why: the tests running then, by their full names, apart by commas.</comment>
+  </data>
+  <data name="BrokenBecauseWhile" xml:space="preserve">
+    <value>{why}, while {tests} ran</value>
+    <comment>Why a VSTest run broke off: {why} VSTest's own words or the last error it logged, {tests} the tests running then by their full names, apart by commas.</comment>
+  </data>
+  <data name="OutputLeftOut" xml:space="preserve">
+    <value>[{lines, plural, one {# earlier line} other {# earlier lines}} of output ({characters, number} characters) left out; the Unit Tests window shows them]
+{rest}</value>
+    <comment>A test's output cut to its last lines, as an agent's answer gives a failed test's: a note of what came before, then {rest}, the lines kept, as the test wrote them.</comment>
+  </data>
+  <data name="MoreLeftOut" xml:space="preserve">
+    <value>{text}
+[{count, number} more characters left out]</value>
+    <comment>A test's message or stack trace kept from an earlier session, cut to its first characters: the text as kept, then how many characters were left out.</comment>
+  </data>
+  <data name="EarlierLeftOut" xml:space="preserve">
+    <value>[{count, number} earlier characters left out]
+{text}</value>
+    <comment>A test's output kept from an earlier session, cut to its last characters: how many characters were left out before it, then the text as kept.</comment>
+  </data>
+  <data name="HostCouldNotStart" xml:space="preserve">
+    <value>{host} could not start: {why}</value>
+    <comment>A Testing Platform test host's program could not start, and why.</comment>
+  </data>
+  <data name="HostNotDebugged" xml:space="preserve">
+    <value>{host} could not be debugged: {why}</value>
+    <comment>A Testing Platform test host on a device could not be debugged, and why.</comment>
+  </data>
+  <data name="HostRefused" xml:space="preserve">
+    <value>{host} refused {method}: {why}</value>
+    <comment>A Testing Platform test host refused a request of its protocol, {method} the request's name, {why} the host's own words.</comment>
+  </data>
+  <data name="HostEndedUnanswered" xml:space="preserve">
+    <value>{host} ended before it answered {method}</value>
+    <comment>A Testing Platform test host ended before answering a request of its protocol, {method} the request's name.</comment>
+  </data>
+  <data name="HostFailedWithCode" xml:space="preserve">
+    <value>{why} ({code})</value>
+    <comment>Why a Testing Platform test host failed, then its exit code as the system writes it.</comment>
+  </data>
+  <data name="HostEndedUnconnected" xml:space="preserve">
+    <value>{host} ended before it connected</value>
+    <comment>A Testing Platform test host's program ended before it connected back to Passenger.</comment>
+  </data>
+  <data name="HostEndedWithCodeUnconnected" xml:space="preserve">
+    <value>{host} ended with {code} before it connected</value>
+    <comment>A Testing Platform test host's program ended before it connected back to Passenger, {code} its exit code as the system writes it.</comment>
+  </data>
+  <data name="HostUnconnected" xml:space="preserve">
+    <value>{host} had not connected after {while}</value>
+    <comment>A Testing Platform test host's program had not connected back to Passenger within the time it is given.</comment>
+  </data>
+  <data name="HostFailedSaying" xml:space="preserve">
+    <value>{why}:
+{said}</value>
+    <comment>Why a test host failed, then what its program wrote last, as written.</comment>
+  </data>
+  <data name="HostFailedSayingLine" xml:space="preserve">
+    <value>{why}: {said}</value>
+    <comment>Why a test host failed, then what its program wrote last as one line, as the Unit Tests window says an assembly whose tests were not found.</comment>
+  </data>
+  <data name="RanUnchosen" xml:space="preserve">
+    <value>{project}'s instrumentation runs all its tests at once, so it ran {count, plural, one {# test} other {# tests}} not chosen beside those chosen</value>
+    <comment>The Build console during a device test run: {project} the test project, {count} how many tests not chosen ran.</comment>
+  </data>
+  <data name="AssemblySays" xml:space="preserve">
+    <value>{name}: {said}</value>
+    <comment>The Build console during a device test run: why a test assembly's run went wrong, {name} the assembly, {said} why.</comment>
+  </data>
+  <data name="ResultsNotBrought" xml:space="preserve">
+    <value>The tests' results file could not be brought from the device, so their failures are told without their details: {said}</value>
+    <comment>The Build console during a device test run: {said} what adb said.</comment>
+  </data>
+  <data name="ResultsUnread" xml:space="preserve">
+    <value>The tests' results file {file} could not be read, so their failures are told without their details: {why}</value>
+    <comment>The Build console during a device test run: {file} the results file, {why} the system's words.</comment>
+  </data>
+  <data name="BuildsElsewhere" xml:space="preserve">
+    <value>{project} builds where its project names, not in Passenger's own folder, so it is not tested continuously</value>
+    <comment>The Build console as continuous testing starts: a test project whose build output its project file places, which continuous testing cannot build apart; {project} its name.</comment>
+  </data>
+  <data name="NotBuilt" xml:space="preserve">
+    <value>{project}: {file} ({framework}) has not been built</value>
+    <comment>The Build console before a test run: a test assembly not built yet; {project} its project, {file} the assembly's file, {framework} its target framework.</comment>
+  </data>
+  <data name="RunSettingsLeftOut" xml:space="preserve">
+    <value>The run settings {file} were left out: {why}</value>
+    <comment>The Build console before a test run: a .runsettings file that could not be read; {file} the file, {why} the system's words.</comment>
+  </data>
+  <data name="NotInstrumented" xml:space="preserve">
+    <value>{file}'s code could not be instrumented ({code})</value>
+    <comment>The Build console during a run that records which lines tests ran: an assembly ({file}) the instrumenter could not change; {code} its exit code.</comment>
+  </data>
+  <data name="HookUnreached" xml:space="preserve">
+    <value>The test host never reached Passenger's hook, so which lines its tests ran is not known</value>
+    <comment>The Build console after a run that records which lines tests ran: the test host never connected to Passenger.</comment>
+  </data>
+  <data name="VariableUnnamable" xml:space="preserve">
+    <value>The environment variable {name} cannot be given to the tests: VSTest names each in XML, which cannot hold that name</value>
+    <comment>The Build console before a VSTest run: an environment variable whose name XML cannot hold; {name} as written.</comment>
+  </data>
+  <data name="RunnerUnbuilt" xml:space="preserve">
+    <value>GdUnit4's {build} of its test runner into {assembly} failed, so Godot ran none of its tests that need the engine: {errors}.</value>
+    <comment>Why a test assembly's tests that need Godot's engine never ran: GdUnit4 could not build its test runner; {build} the build (dotnet build, or a build through Godot's editor), {assembly} the test assembly, {errors} the compiler's errors or what was said.</comment>
+  </data>
+  <data name="RunnerUnbuiltOnOlderBase" xml:space="preserve">
+    <value>GdUnit4's {build} of its test runner into {assembly} failed, so Godot ran none of its tests that need the engine: {errors}. This Godot's C# source generators cannot build a class whose base class an older Godot's built, as GdUnit4's test runner's is: these tests run on the Godot GdUnit4 was built for, or with a GdUnit4 built for this one.</value>
+    <comment>Why a test assembly's tests that need Godot's engine never ran, where the runner's base class was built by an older Godot; {build}, {assembly} and {errors} as in RunnerUnbuilt.</comment>
+  </data>
+  <data name="DotnetBuild" xml:space="preserve">
+    <value>dotnet build</value>
+    <comment>The build GdUnit4 runs first, named in RunnerUnbuilt: the command, as written in every language.</comment>
+  </data>
+  <data name="GodotEditorBuild" xml:space="preserve">
+    <value>build through Godot's editor</value>
+    <comment>The build GdUnit4 runs through Godot's headless editor, named in RunnerUnbuilt.</comment>
+  </data>
+  <data name="CoverageUnread" xml:space="preserve">
+    <value>The coverage report {file} could not be read: {why}</value>
+    <comment>The Build console after a run with coverage: a coverage report left out, {file} its name, {why} the system's or the JSON reader's words.</comment>
+  </data>
+  <data name="UnityTestsUnrun" xml:space="preserve">
+    <value>Unity's tests run in the Unity Editor, which no window here links to</value>
+    <comment>Why a run of a Unity project's tests ran nothing where no Passenger window can reach a Unity Editor (a test run of its own).</comment>
+  </data>
+  <data name="CodeNotInstrumented" xml:space="preserve">
+    <value>{project}'s code could not be instrumented</value>
+    <comment>Why tests could not be found or run, a sentence the Tests window says. {project} the project's name; instrumenting adds the coverage counters.</comment>
+  </data>
+  <data name="OutputsUnasked" xml:space="preserve">
+    <value>MSBuild could not say where the test projects build: {why}</value>
+    <comment>Why tests could not be found or run, a sentence the Tests window says. {why} why, a sentence or a list of them apart by semicolons.</comment>
+  </data>
+  <data name="HookGone" xml:space="preserve">
+    <value>The test host's hook ended before it answered</value>
+    <comment>Why tests could not be found or run, a sentence the Tests window says. </comment>
+  </data>
+  <data name="VsTestNoSdk" xml:space="preserve">
+    <value>VSTest cannot start: the folder's .NET SDK could not be named ({why})</value>
+    <comment>Why tests could not be found or run, a sentence the Tests window says. {why} why, a sentence.</comment>
+  </data>
+  <data name="VsTestMissing" xml:space="preserve">
+    <value>The SDK {sdk} has no vstest.console</value>
+    <comment>Why tests could not be found or run, a sentence the Tests window says. {sdk} the .NET SDK's version; vstest.console a program's name.</comment>
+  </data>
+  <data name="UnderOnePercent" xml:space="preserve">
+    <value>&lt;{percent}</value>
+    <comment>A share of code tests ran that is more than none but less than one percent: {percent} is one percent as the language writes it (1%).</comment>
+  </data>
+</root>

@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Passenger.App;
@@ -12,7 +13,7 @@ namespace Passenger.Tests;
 
 /// <summary>A Godot game's runtime errors kept after it ends: a game that pushes one error every frame and another once
 /// leaves both pinned at their lines once stopped, each with its count and its last words, a badge's press listing each
-/// time with its stack; the Run console shows each once, folded with its count, its other lines as written; and an edit of
+/// time with its stack in a card under its line, a screen reader's and the keys'; the Run console shows each once, folded with its count, its other lines as written; and an edit of
 /// a pinned line takes its pin off. Godot runs headless at twenty frames a second, as a game drawn to a screen runs about,
 /// where a headless one runs thousands, its user folders the run's; without a Godot 4 .NET build the test skips saying
 /// why. Its game runs and is stopped, so run alone.</summary>
@@ -86,7 +87,7 @@ public sealed class GodotPinsTests : IClassFixture<GodotPinsTests.Game>
             Assert.True(script.ErrorPins.Single(p => p.Line == once - 1) is { Count: 1, Last: "Only once" }, $"The one-time pin says {Pins(script)}");
             CodeEditor editor = window.EditorArea.CodeEditor;
             Assert.Equal(2, editor.Gutter!.Pins.Pins.Count);
-            Assert.Contains(script.ShownAnnotations, a => a.Line == every - 1 && a.Text == "Every frame");
+            Assert.Contains(script.ShownAnnotations, a => a.Line == every - 1 && a.Text.English == "Every frame");
 
             // The console shows each error once, the every-frame one with its count, the game's own lines as it wrote them.
             string console = Run(window);
@@ -98,21 +99,39 @@ public sealed class GodotPinsTests : IClassFixture<GodotPinsTests.Game>
             Assert.True(Occurrences(console, "frame 10\n") == 1 && Occurrences(console, "frame 30\n") == 1, $"The game's own lines were not kept as written: {Tail(window)}");
             Assert.True(fold.Entries.Count == 2, $"The console folds other than two entries:\n{entries}");
             int folded = console.Split('\n').ToList().FindIndex(l => l.StartsWith("ERROR: Every frame", StringComparison.Ordinal));
-            Assert.Contains(run.FoldNotes, n => n.Line == folded && n.Text.StartsWith($"×{Numbers.Said(fold.Entries[0].Count)} · last at ", StringComparison.Ordinal));
+            Assert.Contains(run.FoldNotes, n => n.Line == folded && n.Text.English.StartsWith($"×{Numbers.Said(fold.Entries[0].Count)} · last at ", StringComparison.Ordinal));
             Ui.Click(run.FoldFilter);
             Assert.True(run.Filtered?.Snapshot.ToString() is { } only && only.StartsWith("ERROR: Every frame\n", StringComparison.Ordinal)
                 && Occurrences(only, "ERROR: Only once") == 1 && !only.Contains("frame 10", StringComparison.Ordinal),
                 $"The filter shows {run.Filtered?.Snapshot}");
             Ui.Click(run.FoldFilter);
 
-            // The badge's press lists each time, newest first, with its stack: the newest a pin keeps, as fast a game may run.
+            // The badge's press lists each time (the newest a pin keeps) in a card under its line, heard, its times with the keys.
             Ui.Click(editor, editor.GutterColumnPoint(editor.Gutter!.Pins, every - 1));
-            Ui.WaitFor(() => window.PinPopup is not null, "the every-frame pin's occurrences");
-            GodotPinPopup popup = window.PinPopup!;
-            Assert.Equal(Math.Min(pinned.Count, GodotErrorPins.Kept), popup.Listed.Count);
-            Assert.Contains(popup.Frames, f => f.Contains($"Main.cs:{every}", StringComparison.Ordinal));
+            Ui.WaitFor(() => window.PinCard is { Times.IsKeyboardFocusWithin: true }, "the every-frame pin's card, its times with the keys");
+            GodotPinCard card = window.PinCard!;
+            Assert.Equal(Math.Min(pinned.Count, GodotErrorPins.Kept), card.Listed.Count);
+            Assert.Contains(card.Frames, f => f.Contains($"Main.cs:{every}", StringComparison.Ordinal));
+            Assert.True(Avalonia.Automation.AutomationProperties.GetControlTypeOverride(card) == Avalonia.Automation.Peers.AutomationControlType.Group
+                && Avalonia.Automation.AutomationProperties.GetName(card) == $"Errors at Main.cs:{every}",
+                $"A screen reader meets the pin's card as {Avalonia.Automation.AutomationProperties.GetControlTypeOverride(card)} '{Avalonia.Automation.AutomationProperties.GetName(card)}'");
+            double lineBottom = editor.PointOf(editor.Document.Snapshot.GetLineStart(every - 1)).Y + editor.LineHeight;
+            Assert.True(card.Parent == window.EditorArea.AssistLayer && card.TranslatePoint(default, editor) is { } top && top.Y >= lineBottom - 1,
+                $"The card is not under its line, as every card at a line is: it stands at {card.TranslatePoint(default, editor)} on {card.Parent}, the line ending at {lineBottom}");
             Ui.Press(window, "ESCAPE");
-            Ui.WaitFor(() => window.PinPopup is null, "the pin's popup to close");
+            Ui.WaitFor(() => window.PinCard is null && editor.IsKeyboardFocusWithin, "Escape to close the pin's card, the editor taking the keys back");
+
+            // Enter on a time takes its stack, at the game's own frame, and Enter there goes to that frame's line.
+            Ui.PlaceAfter(editor, "using Godot;");
+            Ui.Click(editor, editor.GutterColumnPoint(editor.Gutter!.Pins, every - 1));
+            Ui.WaitFor(() => window.PinCard is { Times.IsKeyboardFocusWithin: true }, "the every-frame pin's card again");
+            card = window.PinCard!;
+            Ui.Press(window, "ENTER");
+            Assert.True(card.Stack.IsKeyboardFocusWithin && card.Stack.SelectedItem is Passenger.App.ToolWindows.FrameRow { Frame.Source.Name: "Main.cs" },
+                $"Enter on a time left the keys {(card.Stack.IsKeyboardFocusWithin ? "in its stack" : "outside its stack")} at {(card.Stack.SelectedItem as Passenger.App.ToolWindows.FrameRow)?.Frame?.Name}");
+            Ui.Press(window, "ENTER");
+            Ui.WaitFor(() => window.PinCard is null && editor.CaretPosition.Line == every - 1,
+                () => $"Enter on the game's frame to close the card and go to line {every} (the caret on line {editor.CaretPosition.Line + 1})");
 
             // An edit of the every-frame line takes its pin off; the other stays.
             editor.Focus();

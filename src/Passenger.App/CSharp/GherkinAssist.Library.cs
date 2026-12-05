@@ -1,5 +1,6 @@
 using Passenger.App.Bdd;
 using Passenger.App.Workspace;
+using Passenger.Core;
 using Passenger.Lsp;
 using Passenger.Text;
 using Passenger.Workspace.Gherkin;
@@ -10,10 +11,10 @@ internal sealed partial class GherkinAssist
 {
     /// <summary>Why a step definition's phrase can't be written into the file the editor shows; null where it can.</summary>
     public string? WhyNotInsertStep() =>
-        context.Editors.Active is not { } shown ? Refusals.NoFile
+        (context.Editors.Active is not { } shown ? Refusals.NoFile
         : !IsFeature(shown) ? Refusals.NoFeature
         : context.Editor.IsReadOnly ? shown.ReadOnlyWhy
-        : null;
+        : null)?.Shown;
 
     /// <summary>Writes a step definition's phrase into the open feature at the caret as completion writes it, its first slot
     /// chosen to type over: after the keyword of a line holding one alone; as a step on an empty line; else as a step on a
@@ -100,11 +101,11 @@ internal sealed partial class GherkinAssist
         (string title, IReadOnlyList<LspLocation> places) = await UsesOfAsync(bdd, bindings);
         if (places.Count == 0)
         {
-            context.Say($"No feature's step is bound to {title}");
+            context.Say(AssistWords.NoStepBoundTo(Words.Verbatim(title)));
         }
         else
         {
-            context.ShowUsages($"Steps bound to {title}", places, null);
+            context.ShowUsages(AssistWords.StepsBoundTo(Words.Verbatim(title)), places, null);
         }
     }
 }

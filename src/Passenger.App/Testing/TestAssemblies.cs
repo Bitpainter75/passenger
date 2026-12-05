@@ -25,10 +25,11 @@ public sealed record TestAssembly(ProjectModel Project, string Framework, string
 /// (GetTargetFrameworks, GetTargetPath).</summary>
 public static class TestAssemblies
 {
-    /// <summary>The assemblies, built or not, the projects' in their order, as a build of each alone builds them; a project
+    /// <summary>The assemblies, built or not, the projects' in their order, as a build of each alone builds them, given
+    /// <paramref name="also"/> beside the properties their build is given (continuous testing's own output folder); a project
     /// MSBuild cannot evaluate is logged and left out.</summary>
     public static async Task<IReadOnlyList<TestAssembly>> ResolveAsync(IReadOnlyList<ProjectModel> projects, string folder, WorkspaceModel? workspace,
-        Action<string> log, CancellationToken cancel)
+        Action<Words> log, CancellationToken cancel, IReadOnlyDictionary<string, string>? also = null)
     {
         if (projects.Count == 0)
         {
@@ -41,10 +42,10 @@ public static class TestAssemblies
         }
         catch (ProjectHostFailed failed)
         {
-            throw new InvalidOperationException($"MSBuild could not say where the test projects build: {failed.Reason}", failed);
+            throw new RefusedException(TestingWords.OutputsUnasked(SystemFailures.Of(failed)), failed);
         }
         (IReadOnlyList<TestAssembly> Assemblies, string? Problem)[] each = await Task.WhenAll(projects.Select(p =>
-            OfAsync(host, p, ProjectModels.Properties(workspace, p), cancel)));
+            OfAsync(host, p, With(ProjectModels.Properties(workspace, p), also), cancel)));
         List<string> problems = [.. each.Select(e => e.Problem).OfType<string>()];
         foreach (string problem in problems)
         {
@@ -53,9 +54,18 @@ public static class TestAssemblies
         List<TestAssembly> found = [.. each.SelectMany(e => e.Assemblies)];
         if (found.Count == 0 && problems.Count > 0)
         {
-            throw new InvalidOperationException($"MSBuild could not say where the test projects build: {string.Join("; ", problems)}");
+            throw new RefusedException(TestingWords.OutputsUnasked(Words.Verbatim(string.Join("; ", problems))));
         }
         return found;
+    }
+
+    private static Dictionary<string, string> With(Dictionary<string, string> properties, IReadOnlyDictionary<string, string>? also)
+    {
+        foreach ((string name, string value) in also ?? new Dictionary<string, string>())
+        {
+            properties[name] = value;
+        }
+        return properties;
     }
 
     /// <summary>One project's assemblies, a framework's at a time in the order its TargetFrameworks gives them, or why MSBuild
@@ -121,7 +131,8 @@ public static class TestAssemblies
     }
 
     /// <summary>What a run settings file says; null, said, for one that cannot be read. A worker's: it reads the file.</summary>
-    public static XElement? ReadRunSettings(string file, Action<string>? log)
+    [VerbatimWords("words of an XML document that does not read, said in English as .NET's XML reader says its own beside them")]
+    public static XElement? ReadRunSettings(string file, Action<Words>? log)
     {
         try
         {
@@ -129,8 +140,34 @@ public static class TestAssemblies
         }
         catch (Exception unread) when (unread is IOException or UnauthorizedAccessException or XmlException)
         {
-            log?.Invoke($"The run settings {PathNames.Shown(file, null)} were left out: {unread.Message}");
+            log?.Invoke(TestingWords.RunSettingsLeftOut(Words.Verbatim(PathNames.Shown(file, null)), Words.Verbatim(unread.Message)));
             return null;
+        }
+    }
+
+    /// <summary>The explicit option an xUnit v3 project's tests run under, as xUnit reads the person's configuration of it
+    /// (<see cref="XunitExplicit"/>) for the runner that runs the assembly: a Testing Platform application's from its
+    /// testconfig.json beside its program, VSTest's from the project's run settings; off for another framework's project, or
+    /// where nothing says otherwise. A worker's: it reads files.</summary>
+    public static ExplicitTests ExplicitOf(TestAssembly assembly)
+    {
+        if (!assembly.Project.Packages.Any(p => p.Name.StartsWith("xunit.v3", StringComparison.OrdinalIgnoreCase)))
+        {
+            return ExplicitTests.Off;
+        }
+        if (!TestingPlatformRunner.IsApplication(assembly.Path))
+        {
+            return assembly.RunSettings is { } file && ReadRunSettings(file, null) is { } settings ? XunitExplicit.FromRunSettings(settings) : ExplicitTests.Off;
+        }
+        string configuration = System.IO.Path.ChangeExtension(assembly.Path, ".testconfig.json");
+        try
+        {
+            return File.Exists(configuration) ? XunitExplicit.FromConfiguration(File.ReadAllText(configuration)) : ExplicitTests.Off;
+        }
+        catch (Exception unread) when (unread is IOException or UnauthorizedAccessException)
+        {
+            // One that cannot be read cannot start the program either, which its run says.
+            return ExplicitTests.Off;
         }
     }
 

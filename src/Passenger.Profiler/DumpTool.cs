@@ -21,7 +21,7 @@ internal static class DumpTool
     private static readonly ConcurrentDictionary<string, bool> UnderWay = new(StringComparer.Ordinal);
 
     /// <summary>Null when Passenger can write the program's dump, with the createdump it runs (none on Windows); else why not.</summary>
-    public static (string? Tool, string? WhyNot) Find(int processId)
+    public static (string? Tool, Words? WhyNot) Find(int processId)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -29,14 +29,14 @@ internal static class DumpTool
         }
         if (OperatingSystem.IsLinux() && !CanTrace())
         {
-            return (null, "this system lets a program be read only by those that started it (ptrace_scope)");
+            return (null, ProfilerWords.DumpTraceScoped);
         }
         if (DotnetProcesses.RuntimeFolder(processId) is not { } folder)
         {
-            return (null, "the program's runtime was not found among what it has loaded");
+            return (null, ProfilerWords.DumpRuntimeUnfound);
         }
         string tool = Path.Combine(folder, "createdump");
-        return File.Exists(tool) ? (tool, null) : (null, $"its runtime has no createdump beside it, in {folder}");
+        return File.Exists(tool) ? (tool, null) : (null, ProfilerWords.DumpNoCreatedump(Words.Verbatim(folder)));
     }
 
     /// <summary>A new dump's path in the folder of dumps, under way until deleted (<see cref="DeleteAfterAsync"/>): named
@@ -80,7 +80,7 @@ internal static class DumpTool
 
     internal static string Named(string folder, int processId)
     {
-        string dump = Path.Combine(folder, $"{Prefix}{Environment.ProcessId}-{processId}-{Guid.NewGuid().ToString("N")[..8]}.dmp");
+        string dump = Path.Combine(folder, string.Create(CultureInfo.InvariantCulture, $"{Prefix}{Environment.ProcessId}-{processId}-{Guid.NewGuid().ToString("N")[..8]}.dmp"));
         UnderWay[dump] = true;
         return dump;
     }
@@ -103,7 +103,7 @@ internal static class DumpTool
             {
                 if (!OperatingSystem.IsWindows())
                 {
-                    throw new PlatformNotSupportedException("Only Windows' dumps are written without createdump");
+                    throw new ProfilerUnsupported(ProfilerWords.DumpsNeedCreatedump);
                 }
                 DotnetProcesses.WriteHeapDump(processId, dump);
                 return new ChildResult(0, string.Empty, string.Empty);
@@ -120,11 +120,11 @@ internal static class DumpTool
         }
         catch (System.ComponentModel.Win32Exception refused)
         {
-            throw new InvalidOperationException($"Windows wrote no dump of the program: {refused.Message}", refused);
+            throw new ProfilerFailure(ProfilerWords.NoDumpOfProgram("windows", SystemFailures.Of(refused)), refused);
         }
         if (!result.Succeeded)
         {
-            throw new InvalidOperationException($"createdump wrote no dump of the program: {result.Said}");
+            throw new ProfilerFailure(ProfilerWords.NoDumpOfProgram("createdump", Words.Verbatim(result.Said)));
         }
     }
 
@@ -219,5 +219,11 @@ internal static class DumpTool
 }
 
 /// <summary>Thrown before anything is written when only the program's runtime can write its heap's dump, which puts
-/// createdump's progress lines into the program's own output: taken again with that allowed, the snapshot goes on.</summary>
-public sealed class DumpIntoOutputException(string message) : InvalidOperationException(message);
+/// createdump's progress lines into the program's own output: taken again with that allowed, the snapshot goes on.
+/// <see cref="Reason"/> is why Passenger's own dump cannot be had, <see cref="Why"/> the whole sentence.</summary>
+public sealed class DumpIntoOutputException(Words reason) : InvalidOperationException(ProfilerWords.OnlyRuntimeDumps(reason).English), IWordedFailure
+{
+    public Words Reason { get; } = reason;
+
+    public Words Why => ProfilerWords.OnlyRuntimeDumps(Reason);
+}

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -96,9 +97,14 @@ public abstract partial class GameWindows : IDisposable
     {
     }
 
-    /// <summary>What the screen shows on a place of it, in its pixels, read from the screen alone, never asked of the window
-    /// there (a stopped game's answers nothing): the game's last picture as it stops. Null where the screen cannot be read so.</summary>
-    public virtual GamePicture? Picture(PixelRect place) => null;
+    /// <summary>A game's window's last picture as it stops, never asked of its game (a stopped game answers nothing): its own,
+    /// as the system composes it, whatever stands over it, else what the screen shows on its place, in the screen's pixels,
+    /// where no other window stands over it there. Null where neither can be read so, <paramref name="whyNone"/> saying why.</summary>
+    public virtual GamePicture? Picture(nint window, PixelRect place, out string? whyNone)
+    {
+        whyNone = "this system gives no picture of a game's window";
+        return null;
+    }
 
     /// <summary>A game's window let go of while its game was stopped (<see cref="Disown"/>) taken back once the game runs on:
     /// once its window answers, owned by the host again, its input kept apart from the host's, and in front of the host,
@@ -121,6 +127,7 @@ public abstract partial class GameWindows : IDisposable
 
     /// <summary>A game's window over Passenger's on Windows: a popup owned by the host's window, its input queue its own. Every
     /// place it reads or sets is in the screen's own pixels, as Godot's are (<see cref="Physical"/>).</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private sealed partial class Win32(nint host) : GameWindows(host)
     {
         /// <summary>DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2.</summary>
@@ -138,6 +145,9 @@ public abstract partial class GameWindows : IDisposable
         /// <summary>SMTO_ABORTIFHUNG: no wait for a window Windows already counts as not responding.</summary>
         private const uint AbortIfHung = 0x2;
 
+        /// <summary>Longest a window's own picture is waited for from the compositor, which gives one at its next frame.</summary>
+        private static readonly TimeSpan OwnPicture = TimeSpan.FromMilliseconds(500);
+
         /// <summary>SRCCOPY with CAPTUREBLT: the screen's pixels as shown, windows layered over them included.</summary>
         private const uint CopyFromScreen = 0x00CC0020 | 0x40000000;
 
@@ -147,6 +157,9 @@ public abstract partial class GameWindows : IDisposable
         /// <summary>GWL_EXSTYLE, and its WS_EX_TOPMOST: a window kept over all others.</summary>
         private const int ExtendedStyle = -20;
         private const nint Topmost = 0x8;
+
+        /// <summary>DWMWA_CLOAKED.</summary>
+        private const int CloakedAttribute = 14;
 
         /// <summary>ERROR_INVALID_WINDOW_HANDLE: the window is gone, its game with it.</summary>
         private const int InvalidWindow = 1400;
@@ -183,8 +196,8 @@ public abstract partial class GameWindows : IDisposable
             {
                 held.Free();
             }
-            Seen = seeking.Seen.Count == 0 ? $"no top-level window of process {processId}"
-                : $"process {processId}'s top-level windows: {string.Join("; ", seeking.Seen)} (the host is 0x{Host:X})";
+            Seen = seeking.Seen.Count == 0 ? string.Create(CultureInfo.InvariantCulture, $"no top-level window of process {processId}")
+                : string.Create(CultureInfo.InvariantCulture, $"process {processId}'s top-level windows: {string.Join("; ", seeking.Seen)} (the host is 0x{Host:X})");
             return seeking.Found;
         }
 
@@ -197,7 +210,7 @@ public abstract partial class GameWindows : IDisposable
                 return 1;
             }
             nint owner = GetWindow(window, Owner);
-            string place = GetWindowRect(window, out Rect at) != 0 ? $"{at.Right - at.Left}x{at.Bottom - at.Top} at {at.Left},{at.Top}" : "no place";
+            string place = GetWindowRect(window, out Rect at) != 0 ? string.Create(CultureInfo.InvariantCulture, $"{at.Right - at.Left}x{at.Bottom - at.Top} at {at.Left},{at.Top}") : "no place";
             seeking.Seen.Add($"0x{window:X} owned by 0x{owner:X}, {place}{(IsWindowVisible(window) != 0 ? ", shown" : ", hidden")}");
             if (owner == seeking.Host)
             {
@@ -214,7 +227,7 @@ public abstract partial class GameWindows : IDisposable
             using Physical pixels = new();
             if (SetWindowPos(window, 0, place.X, place.Y, place.Width, place.Height, NoZOrder | NoActivate | AsyncPosition) == 0)
             {
-                IdeLog.Write(IdeLog.Ide, $"Game window: Windows refused to hold 0x{window:X} at {place.Width}x{place.Height} at {place.X},{place.Y} (error {Marshal.GetLastPInvokeError()})");
+                IdeLog.Write(IdeLog.Ide, string.Create(CultureInfo.InvariantCulture, $"Game window: Windows refused to hold 0x{window:X} at {place.Width}x{place.Height} at {place.X},{place.Y} (error {Marshal.GetLastPInvokeError()})"));
             }
             if ((IsWindowVisible(window) != 0) != shown)
             {
@@ -227,7 +240,7 @@ public abstract partial class GameWindows : IDisposable
             SetOwner(window, 0);
             if (InFrontOf(Host, window) && SetWindowPos(Host, GetWindow(window, InFront), 0, 0, 0, 0, NoMove | NoSize | NoActivate) == 0)
             {
-                IdeLog.Write(IdeLog.Ide, $"Game window: Windows refused to put 0x{Host:X} in front of 0x{window:X} (error {Marshal.GetLastPInvokeError()})");
+                IdeLog.Write(IdeLog.Ide, string.Create(CultureInfo.InvariantCulture, $"Game window: Windows refused to put 0x{Host:X} in front of 0x{window:X} (error {Marshal.GetLastPInvokeError()})"));
             }
         }
 
@@ -244,7 +257,51 @@ public abstract partial class GameWindows : IDisposable
             return false;
         }
 
-        public override unsafe GamePicture? Picture(PixelRect place)
+        public override GamePicture? Picture(nint window, PixelRect place, out string? whyNone)
+        {
+            if (WindowPictures.Of(window, OwnPicture, out string? unread) is { } own)
+            {
+                whyNone = null;
+                return own;
+            }
+            // The screen shows what stands over the game's place, which is no picture of the game.
+            if (Over(window, place) is { Count: > 0 } over)
+            {
+                whyNone = $"{unread}, and the screen at its place shows {string.Join("; ", over)} over it";
+                return null;
+            }
+            GamePicture? screen = Screen(place);
+            whyNone = screen is null ? $"{unread}, and the screen at its place could not be read" : null;
+            return screen;
+        }
+
+        /// <summary>The windows shown in front of a game's that stand over a place of the screen, each by its class and title.</summary>
+        private static unsafe List<string> Over(nint game, PixelRect place)
+        {
+            using Physical pixels = new();
+            List<string> over = [];
+            char* name = stackalloc char[128];
+            char* title = stackalloc char[128];
+            for (nint front = GetWindow(game, InFront); front != 0; front = GetWindow(front, InFront))
+            {
+                if (IsWindowVisible(front) != 0 && IsIconic(front) == 0 && !Cloaked(front) && GetWindowRect(front, out Rect at) != 0
+                    && at.Left < place.X + place.Width && at.Right > place.X && at.Top < place.Y + place.Height && at.Bottom > place.Y)
+                {
+                    over.Add($"{new string(name, 0, GetClassNameW(front, name, 128))} \"{new string(title, 0, GetWindowTextW(front, title, 128))}\"");
+                }
+            }
+            return over;
+        }
+
+        /// <summary>Whether the compositor keeps a window from the screen though it counts as shown (one on another virtual desktop, a suspended app's).</summary>
+        private static unsafe bool Cloaked(nint window)
+        {
+            int cloaked = 0;
+            return DwmGetWindowAttribute(window, CloakedAttribute, &cloaked, sizeof(int)) >= 0 && cloaked != 0;
+        }
+
+        /// <summary>What the screen shows on a place of it, in its pixels, windows over the game's included.</summary>
+        private static unsafe GamePicture? Screen(PixelRect place)
         {
             if (place.Width <= 0 || place.Height <= 0)
             {
@@ -297,7 +354,7 @@ public abstract partial class GameWindows : IDisposable
             nint after = front != 0 && (GetWindowLongPtrW(front, ExtendedStyle) & Topmost) == 0 ? front : 0;
             if (front != window && SetWindowPos(window, after, 0, 0, 0, 0, NoMove | NoSize | NoActivate) == 0 && Marshal.GetLastPInvokeError() != InvalidWindow)
             {
-                IdeLog.Write(IdeLog.Ide, $"Game window: Windows refused to bring 0x{window:X} in front of 0x{Host:X} (error {Marshal.GetLastPInvokeError()})");
+                IdeLog.Write(IdeLog.Ide, string.Create(CultureInfo.InvariantCulture, $"Game window: Windows refused to bring 0x{window:X} in front of 0x{Host:X} (error {Marshal.GetLastPInvokeError()})"));
             }
             return true;
         }
@@ -307,7 +364,7 @@ public abstract partial class GameWindows : IDisposable
         {
             if (SetWindowLongPtrW(window, OwnerIndex, owner) == 0 && Marshal.GetLastPInvokeError() is var error and not (0 or InvalidWindow))
             {
-                IdeLog.Write(IdeLog.Ide, $"Game window: Windows refused 0x{window:X} the owner 0x{owner:X} (error {error})");
+                IdeLog.Write(IdeLog.Ide, string.Create(CultureInfo.InvariantCulture, $"Game window: Windows refused 0x{window:X} the owner 0x{owner:X} (error {error})"));
             }
         }
 
@@ -449,6 +506,18 @@ public abstract partial class GameWindows : IDisposable
 
         [LibraryImport(User32)]
         private static partial int GetWindowRect(nint window, out Rect rect);
+
+        [LibraryImport(User32)]
+        private static partial int IsIconic(nint window);
+
+        [LibraryImport(User32)]
+        private static unsafe partial int GetClassNameW(nint window, char* name, int length);
+
+        [LibraryImport(User32)]
+        private static unsafe partial int GetWindowTextW(nint window, char* title, int length);
+
+        [LibraryImport("dwmapi.dll")]
+        private static unsafe partial int DwmGetWindowAttribute(nint window, int attribute, void* value, int size);
     }
 
     /// <summary>A game's window over Passenger's under X11, through a display connection of its own (a window's id is the
@@ -477,8 +546,8 @@ public abstract partial class GameWindows : IDisposable
         {
             List<string> seen = [];
             nint found = Find(Xlib.DefaultRootWindow(display), processId, 0, seen);
-            Seen = seen.Count == 0 ? $"no window of process {processId} (by _NET_WM_PID)"
-                : $"process {processId}'s windows: {string.Join("; ", seen)} (the host is 0x{Host:X})";
+            Seen = seen.Count == 0 ? string.Create(CultureInfo.InvariantCulture, $"no window of process {processId} (by _NET_WM_PID)")
+                : string.Create(CultureInfo.InvariantCulture, $"process {processId}'s windows: {string.Join("; ", seen)} (the host is 0x{Host:X})");
             return found;
         }
 

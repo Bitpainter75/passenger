@@ -5,6 +5,7 @@
     <Project Path="src/Passenger.ContainerTools/Passenger.ContainerTools.csproj" />
     <Project Path="src/Passenger.Core/Passenger.Core.csproj" />
     <Project Path="src/Passenger.Agents/Passenger.Agents.csproj" />
+    <Project Path="src/Passenger.CoverageMap/Passenger.CoverageMap.csproj" />
     <Project Path="src/Passenger.Dap/Passenger.Dap.csproj" />
     <Project Path="src/Passenger.Sql/Passenger.Sql.csproj" />
     <Project Path="src/Passenger.DebugAdapter/Passenger.DebugAdapter.csproj" />
@@ -16,6 +17,8 @@
     <Project Path="src/Passenger.Host/Passenger.Host.csproj" />
     <Project Path="src/Passenger.Inspector/Passenger.Inspector.csproj" />
     <Project Path="src/Passenger.Inspector.Maui/Passenger.Inspector.Maui.csproj" />
+    <Project Path="src/Passenger.Inspector.WinForms/Passenger.Inspector.WinForms.csproj" />
+    <Project Path="src/Passenger.Inspector.WinUI/Passenger.Inspector.WinUI.csproj" />
     <Project Path="src/Passenger.Inspector.Wpf/Passenger.Inspector.Wpf.csproj" />
     <Project Path="src/Passenger.Languages/Passenger.Languages.csproj" />
     <Project Path="src/Passenger.Launcher/Passenger.Launcher.csproj" />
@@ -26,10 +29,13 @@
     <Project Path="src/Passenger.Roslyn.Extension/Passenger.Roslyn.Extension.csproj" />
     <Project Path="src/Passenger.Terminal/Passenger.Terminal.csproj" />
     <Project Path="src/Passenger.TestFrames/Passenger.TestFrames.csproj" />
+    <Project Path="src/Passenger.TestHits/Passenger.TestHits.csproj" />
+    <Project Path="src/Passenger.Unity.Analyzers/Passenger.Unity.Analyzers.csproj" />
     <Project Path="src/Passenger.UpdateHandlers/Passenger.UpdateHandlers.csproj" />
     <Project Path="src/Passenger.Text/Passenger.Text.csproj" />
     <Project Path="src/Passenger.Vcs/Passenger.Vcs.csproj" />
     <Project Path="src/Passenger.Workspace/Passenger.Workspace.csproj" />
+    <Project Path="src/Passenger.WinFormsDesigner/Passenger.WinFormsDesigner.csproj" />
     <Project Path="src/Passenger.WpfPreview/Passenger.WpfPreview.csproj" />
     <Project Path="src/Passenger.Xaml/Passenger.Xaml.csproj" />
   </Folder>
@@ -51,6 +57,7 @@
     <Project Path="tests/AspireGraphs/Functions/AspireGraphs.Functions.csproj" />
     <Project Path="tests/AspireGraphs/FunctionsHost/AspireGraphs.FunctionsHost.csproj" />
     <Project Path="tests/AspireGraphs/ServiceDefaults/AspireGraphs.ServiceDefaults.csproj" />
+    <Project Path="tests/AspireGraphs/TypeScriptAppHost/AspireGraphs.TypeScriptAppHost.csproj" />
   </Folder>
   <Folder Name="/tests/BlazorGraphs/">
     <Project Path="tests/BlazorGraphs/Wasm/BlazorGraphs.Wasm.csproj" />
@@ -85,12 +92,16 @@
     <Project Path="tests/Debuggees/AsyncEntryConsoleApp/AsyncEntryConsoleApp.csproj" />
     <Project Path="tests/Debuggees/AsyncTopLevelStatementsConsoleApp/AsyncTopLevelStatementsConsoleApp.csproj" />
     <Project Path="tests/Debuggees/DebuggableConsoleApp/DebuggableConsoleApp.csproj" />
+    <Project Path="tests/Debuggees/EdgeThread/EdgeThread.csproj" />
     <Project Path="tests/Debuggees/LinkedLibrary/LinkedLibrary.csproj" />
     <Project Path="tests/Debuggees/LoopingConsoleApp/LoopingConsoleApp.csproj" />
     <Project Path="tests/Debuggees/LoopingConsoleAppOptimized/LoopingConsoleAppOptimized.csproj" />
     <Project Path="tests/Debuggees/MinimalApiApp/MinimalApiApp.csproj" />
     <Project Path="tests/Debuggees/PassengerCases/PassengerCases.csproj" />
     <Project Path="tests/Debuggees/PassengerCasesProxies/PassengerCasesProxies.csproj" />
+    <Project Path="tests/Debuggees/RecordedEdges/Numbers/RecordedNumbers.csproj" />
+    <Project Path="tests/Debuggees/RecordedEdges/RecordedEdges.csproj" />
+    <Project Path="tests/Debuggees/RecordedEdges/Words/RecordedWords.csproj" />
     <Project Path="tests/Debuggees/ReadsInputConsoleApp/ReadsInputConsoleApp.csproj" />
     <Project Path="tests/Debuggees/ReadsInputConsoleAppNoCet/ReadsInputConsoleAppNoCet.csproj" />
     <Project Path="tests/Debuggees/RuntimeAsyncConsoleApp/RuntimeAsyncConsoleApp.csproj" />

@@ -9,6 +9,7 @@ using Passenger.App.ToolWindows;
 using Passenger.App.Vcs;
 using Passenger.App.Workspace;
 using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Text;
 using Passenger.Vcs;
 
@@ -17,7 +18,7 @@ namespace Passenger.App.History;
 /// <summary>What the window lends a history: its editors, whose document of a file the diff's right side is (borrowed
 /// when the file is not open, so a change put back there is the file's), the revert of files to versions, made under
 /// an activity's name, and how its diffs are made.</summary>
-public sealed record HistoryHost(EditorArea Editors, Func<IReadOnlyList<(string Path, string? Version)>, string, Task> Revert, DiffPanes Diffs);
+public sealed record HistoryHost(EditorArea Editors, Func<IReadOnlyList<(string Path, string? Version)>, Words, Task> Revert, DiffPanes Diffs);
 
 /// <summary>One of the Local History window's tabs: what a file or folder went through, newest first, each change set
 /// with its name and time and the labels among them, narrowed by content (a file's) or by file name (a folder's). A
@@ -65,16 +66,17 @@ public sealed class HistoryTab : DockPanel
         list.SelectionChanged += (_, _) => IdeErrors.Observe(ShowAsync());
         ListMenus.Attach(list, () => Selected is null ? [] :
         [
-            ListMenus.Item("Revert Selected and Later Changes", () => IdeErrors.Observe(RevertAsync())),
+            ListMenus.Item(HistoryWords.RevertSelectedAndLater, () => IdeErrors.Observe(RevertAsync())),
         ]);
         placeholder = new EmptyState();
-        diffPlaceholder = new EmptyState("Select activity to view changes");
+        diffPlaceholder = new EmptyState(HistoryWords.SelectActivity);
         diffHost.Content = diffPlaceholder;
 
-        filter = SearchBox.Of(isFolder ? "Search changes by file name" : "Search changes by content");
-        filter.TextChanged += (_, _) => IdeErrors.Observe(FilterAsync());
-        Button revert = ToolButtons.Of(IconKeys.Rollback, "Revert Selected and Later Changes", () => IdeErrors.Observe(RevertAsync()));
-        Border top = ToolBars.Top(new ToolFlow { Margin = new Thickness(Gaps.Normal, Gaps.Hair), Children = { filter, revert } });
+        filter = SearchBox.Of(isFolder ? HistoryWords.SearchByFileName : HistoryWords.SearchByContent);
+        TypedText.Hear(filter, () => IdeErrors.Observe(FilterAsync()));
+        Button revert = ToolButtons.Of(IconKeys.Rollback, HistoryWords.RevertSelectedAndLater, () => IdeErrors.Observe(RevertAsync()));
+        Border top = ToolBars.Top(ToolBars.Flow(filter, revert));
+        ListFilter.Over(filter, list);
 
         Control right = diffHost;
         if (isFolder)
@@ -86,13 +88,13 @@ public sealed class HistoryTab : DockPanel
             };
             ReusedRows.Use(fileList, FileRow);
             fileList.SelectionChanged += (_, _) => IdeErrors.Observe(ShowFileAsync());
-            ListMenus.Attach(fileList, () => fileList.SelectedItems?.Count > 0 ? [ListMenus.Item("Revert Selection", () => IdeErrors.Observe(RevertSelectionAsync()))] : []);
+            ListMenus.Attach(fileList, () => fileList.SelectedItems?.Count > 0 ? [ListMenus.Item(HistoryWords.RevertSelection, () => IdeErrors.Observe(RevertSelectionAsync()))] : []);
             Border fileBar = ToolBars.Top(new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(Gaps.Tight, 0),
-                Children = { ToolButtons.Of(IconKeys.Rollback, "Revert Selection", () => IdeErrors.Observe(RevertSelectionAsync())) },
+                Children = { ToolButtons.Of(IconKeys.Rollback, HistoryWords.RevertSelection, () => IdeErrors.Observe(RevertSelectionAsync())) },
             });
             Grid split = new() { RowDefinitions = new RowDefinitions("*,1,2*") };
             DockPanel changes = new() { Children = { fileBar, fileList } };
@@ -194,16 +196,13 @@ public sealed class HistoryTab : DockPanel
         {
             return Task.CompletedTask;
         }
-        string name = RevertName(row);
+        Words name = RevertName(row);
         return IsFolder ? host.Revert([.. files.Select(f => (f.Path, f.Then))], name) : host.Revert([(Path, row.Version)], name);
     }
 
     /// <summary>What Revert Selected and Later Changes names its activity: the row's label or time.</summary>
-    public static string RevertName(HistoryRow row)
-    {
-        string when = GitLogView.When(row.Time);
-        return row.Name is { } named ? $"Revert to '{named}' at {when}" : $"Revert to {when}";
-    }
+    public static Words RevertName(HistoryRow row) =>
+        row.Name is not null ? HistoryWords.RevertToNamed(row.Title, Moments.Words(row.Time, MomentParts.Recent)) : HistoryWords.RevertTo(Moments.Words(row.Time, MomentParts.Recent));
 
     /// <summary>Revert Selection: only the folder's files chosen, back as they were before the chosen row.</summary>
     public Task RevertSelectionAsync()
@@ -212,8 +211,8 @@ public sealed class HistoryTab : DockPanel
         {
             return Task.CompletedTask;
         }
-        string when = GitLogView.When(row.Time);
-        string name = row.Name is { } named ? $"Revert '{named}' at {when}" : $"Revert {when}";
+        Words when = Moments.Words(row.Time, MomentParts.Recent);
+        Words name = row.Name is not null ? HistoryWords.RevertNamed(row.Title, when) : HistoryWords.RevertAt(when);
         return host.Revert([.. chosen.OfType<HistoryDifference>().Select(f => (f.Path, f.Then))], name);
     }
 
@@ -235,7 +234,7 @@ public sealed class HistoryTab : DockPanel
         rows = kept;
         list.ItemsSource = rows;
         string name = System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(Path));
-        placeholder.Text = text.Length > 0 ? $"No matching activity in {name} detected" : $"No activity in {name} detected";
+        placeholder.Say(text.Length > 0 ? HistoryWords.NoMatchingActivity(Words.Verbatim(name)) : HistoryWords.NoActivity(Words.Verbatim(name)));
         placeholder.IsVisible = rows.Count == 0;
         HistoryRow? again = chosen is { } set ? rows.FirstOrDefault(r => r.Set == set) : null;
         list.SelectedItem = again ?? (rows.Count > 0 ? rows[0] : null);
@@ -255,7 +254,7 @@ public sealed class HistoryTab : DockPanel
             {
                 fileList.ItemsSource = files;
             }
-            ShowNothing("Select activity to view changes");
+            ShowNothing(HistoryWords.SelectActivity);
             return;
         }
         if (!IsFolder)
@@ -276,7 +275,7 @@ public sealed class HistoryTab : DockPanel
         fileList.ItemsSource = files;
         if (files.Count == 0)
         {
-            ShowNothing("No changes detected");
+            ShowNothing(HistoryWords.NoChanges);
             return;
         }
         fileList.SelectedItem = files.FirstOrDefault(f => chosen is not null && PathNames.Same(f.Path, chosen)) ?? files[0];
@@ -292,12 +291,13 @@ public sealed class HistoryTab : DockPanel
     }
 
     /// <summary>A row's version, as the diff's left side names it.</summary>
-    private static string Before(HistoryRow row) =>
-        $"{(row.IsLabel ? row.Title : $"Before {row.Title}")} · {GitLogView.When(row.Time)}";
+    private static Words Before(HistoryRow row) => row.IsLabel
+        ? HistoryWords.LabelVersion(row.Title, Moments.Words(row.Time, MomentParts.Recent))
+        : HistoryWords.VersionBefore(row.Title, Moments.Words(row.Time, MomentParts.Recent));
 
     /// <summary>A version of a file beside the file now: its document, borrowed when it is not open, so an arrow puts a
     /// change back in it; read-only and empty where the file is gone.</summary>
-    private async Task ShowDiffAsync(long set, string path, string? version, string title)
+    private async Task ShowDiffAsync(long set, string path, string? version, Words title)
     {
         if (shownDiff == (set, path, version) && Diff is not null)
         {
@@ -321,8 +321,8 @@ public sealed class HistoryTab : DockPanel
             lent?.Hold.Dispose();
             return;
         }
-        string right = document is not null ? "Current" : "File does not exist";
-        DiffView view = host.Diffs.ForFile(System.IO.Path.GetFileName(path), diff, mine, document, (version is null ? "File does not exist" : title, right), path, path,
+        Words right = document is not null ? HistoryWords.Current : HistoryWords.FileGone;
+        DiffView view = host.Diffs.ForFile(System.IO.Path.GetFileName(path), diff, mine, document, (version is null ? HistoryWords.FileGone : title, right), path, path,
             version is null ? MergeSide.Left : document is null ? MergeSide.Right : null);
         diffHost.Content = view;
         shownDiff = (set, path, version);
@@ -342,11 +342,11 @@ public sealed class HistoryTab : DockPanel
         }
     }
 
-    private void ShowNothing(string why)
+    private void ShowNothing(Words why)
     {
         shows++;
         shownDiff = null;
-        diffPlaceholder.Text = why;
+        diffPlaceholder.Say(why);
         diffHost.Content = diffPlaceholder;
         Forget();
     }
@@ -366,7 +366,7 @@ public sealed class HistoryTab : DockPanel
             borrowed = null;
             shownDiff = null;
             diffHost.Content = diffPlaceholder;
-            diffPlaceholder.Text = "File does not exist";
+            diffPlaceholder.Say(HistoryWords.FileGone);
         }
     }
 
@@ -389,11 +389,11 @@ public sealed class HistoryTab : DockPanel
         line.Children.Add(title);
         return line.Showing<HistoryRow>(row =>
         {
-            time.Text = GitLogView.When(row.Time);
+            ShownWords.Set(time, TextBlock.TextProperty, Moments.Words(row.Time, MomentParts.Recent));
             tag.IsVisible = row.IsLabel;
             tag.DataKey = row.IsLabel ? IconKeys.Label : null;
-            tag.ForegroundKey = !row.IsLabel ? null : row.System ? TokenKeys.TextMuted : TokenKeys.Accent;
-            title.Text = row.Title;
+            tag.ForegroundKey = row.IsLabel && row.System ? TokenKeys.TextMuted : null;
+            ShownWords.Set(title, TextBlock.TextProperty, row.Title);
             title.Classes.Set(StyleClasses.Strong, row.IsLabel);
         });
     }

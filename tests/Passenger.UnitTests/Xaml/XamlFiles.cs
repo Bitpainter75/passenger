@@ -36,10 +36,15 @@ internal static class XamlFiles
     public static XamlProject Project(XamlDialect dialect, params (string Name, string Text)[] sources) =>
         Project(dialect, new Dictionary<string, XamlFileSummary>(), sources);
 
+    /// <summary>The project of the dialect that <paramref name="inputs"/> say, referencing the projects <paramref name="referenced"/>
+    /// names, with no file read and no type of its own.</summary>
+    public static XamlProject Project(XamlDialect dialect, ProjectInputs inputs, params (string AssemblyName, string Folder)[] referenced) =>
+        new(inputs, new TypeSystem([], [], inputs.AssemblyName), dialect, new Dictionary<string, XamlFileSummary>(), [], new HashSet<string>(), referenced);
+
     private static XamlProject Project(XamlDialect dialect, IReadOnlyDictionary<string, XamlFileSummary> files, params (string Name, string Text)[] sources)
     {
         List<SourceTypes> read = [.. sources.Select(s => SourceTypes.Read(PathOf(s.Name), s.Text, "App", CSharpParseOptions.Default))];
-        TypeSystem types = new([], read, "App");
+        TypeSystem types = new([], read, "App", implied: dialect.FrameworkDefinitions(read.SelectMany(s => s.Types)));
         ProjectInputs inputs = new(PathOf("App.csproj"), "App", "net10.0", [], [], [.. sources.Select(s => PathOf(s.Name))], [], null, []);
         return new XamlProject(inputs, types, dialect, files, [], new HashSet<string>(), []);
     }

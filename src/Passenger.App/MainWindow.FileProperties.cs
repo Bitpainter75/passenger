@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Passenger.App.Workspace;
+using Passenger.Core;
 using Passenger.Text;
 using Passenger.Workspace;
 using A = Passenger.App.AppActions;
@@ -17,12 +18,12 @@ public partial class MainWindow
 {
     private void AddFileProperties()
     {
-        actions!.Add(new IdeAction(A.FileEncoding, "File Encoding", "IDE", _ => ShowEncodingMenu())
+        actions!.Add(new IdeAction(A.FileEncoding, ActionTitles.FileEncoding, ActionGroups.Ide, _ => ShowEncodingMenu())
         {
             WhyNot = Unchangeable,
             Menus = [new MenuPlace("File", 2, 0)],
         });
-        actions.Add(new IdeAction(A.FileIndentation, "File Indentation", "IDE", _ => ShowIndentMenu())
+        actions.Add(new IdeAction(A.FileIndentation, ActionTitles.FileIndentation, ActionGroups.Ide, _ => ShowIndentMenu())
         {
             WhyNot = Refusals.NeedsLines,
             Menus = [new MenuPlace("File", 2, 2)],
@@ -30,7 +31,7 @@ public partial class MainWindow
         });
         foreach ((string id, bool tabs) in (ReadOnlySpan<(string, bool)>)[(A.ConvertIndentationToTabs, true), (A.ConvertIndentationToSpaces, false)])
         {
-            actions.Add(new IdeAction(id, tabs ? "Convert Indentation to Tabs" : "Convert Indentation to Spaces", "IDE", context => ConvertIndentation(context.File!, tabs))
+            actions.Add(new IdeAction(id, tabs ? ActionTitles.ConvertIndentationToTabs : ActionTitles.ConvertIndentationToSpaces, ActionGroups.Ide, context => ConvertIndentation(context.File!, tabs))
             {
                 WhyNot = context => Refusals.NeedsLines(context) ?? context.File!.WhyNotConverted(tabs),
                 Words = [tabs ? "Tabify" : "Untabify"],
@@ -40,7 +41,7 @@ public partial class MainWindow
         {
             LineSeparator separator = LineSeparators.All[i];
             // The file's own is checked (MenuChoice), and choosing it again changes nothing.
-            actions.Add(new IdeAction(LineSeparatorAction(separator), separator.Title(), "Line Separators", context =>
+            actions.Add(new IdeAction(LineSeparatorAction(separator), LineSeparatorTitle(separator), ActionGroups.LineSeparators, context =>
             {
                 if (context.File!.Separator != separator)
                 {
@@ -56,10 +57,10 @@ public partial class MainWindow
         Editors.Opened += (_, document) =>
         {
             document.WriteFailed += (_, problem) => status.Text = problem;
-            // The widgets' tips say what the .editorconfig asks, read again on a change to it or a save.
+            // The widgets follow the file's encoding (saved as UTF-8, a BOM added on disk) and the .editorconfig their tips read.
             document.PropertyChanged += (_, e) =>
             {
-                if (e.PropertyName == nameof(OpenDocument.Conventions) && Editors.Active == document)
+                if (e.PropertyName is nameof(OpenDocument.EncodingName) or nameof(OpenDocument.Conventions) && Editors.Active == document)
                 {
                     status.ShowStorage(document);
                 }
@@ -74,8 +75,16 @@ public partial class MainWindow
         _ => A.LineSeparatorsLf,
     };
 
+    /// <summary>A line separator's item in the Line Separators menu, its break escaped: "LF - Unix and macOS (\n)".</summary>
+    private static Words LineSeparatorTitle(LineSeparator separator) => separator switch
+    {
+        LineSeparator.CRLF => ActionTitles.LineSeparatorsCrlf(separator.Escaped()),
+        LineSeparator.CR => ActionTitles.LineSeparatorsCr(separator.Escaped()),
+        _ => ActionTitles.LineSeparatorsLf(separator.Escaped()),
+    };
+
     /// <summary>Why the file's line separator and encoding cannot change: none is open, or it is read-only.</summary>
-    private static string? Unchangeable(ActionContext context) =>
+    private static Words? Unchangeable(ActionContext context) =>
         context.File is not { } file ? Refusals.NoFile : file.ReadOnlyWhy;
 
 
@@ -106,7 +115,7 @@ public partial class MainWindow
         List<Control> items = [.. Workspace.FileIndent.Offered(now).Select(offered => MenuChoice.Of(Workspace.FileIndent.NameOf(offered),
             chosen && offered.UseTabs == now.UseTabs && (offered.UseTabs || offered.Size == now.Size), () => ChooseIndent(document, offered)))];
         items.Add(new Separator());
-        items.Add(MenuChoice.Of($"Automatic: {document.Unchosen.Shown}", !chosen, () => ChooseIndent(document, null)));
+        items.Add(MenuChoice.Of(WindowWords.AutomaticIndent(document.Unchosen.Shown), !chosen, () => ChooseIndent(document, null)));
         ActionContext context = actions!.Context();
         items.Add(new Separator());
         items.Add(FlyoutEntry(new MenuEntry(A.ConvertIndentationToTabs), context));
@@ -120,10 +129,9 @@ public partial class MainWindow
     {
         string kind = tabs ? "tabs" : "spaces";
         (int lines, int inStrings) = document.ConvertIndentation(tabs);
-        string said = lines == 0
-            ? $"Every line of {document.Name} outside its strings already indents with {kind}"
-            : $"Converted the indentation of {Core.Plural.Of(lines, "line")} of {document.Name} to {kind}, {(tabs ? "a tab" : Core.Plural.Of(document.Indentation.Options.Size, "space"))} a level";
-        said = inStrings == 0 ? said : $"{said}; {Core.Plural.Of(inStrings, "line")} inside strings left as {Core.Plural.Agreeing(inStrings, "it is", "they are")}";
+        Words said = lines == 0 ? WindowWords.IndentationAlready(document.Name, kind)
+            : tabs ? WindowWords.IndentationToTabs(lines, document.Name) : WindowWords.IndentationToSpaces(lines, document.Name, document.Indentation.Options.Size);
+        said = inStrings == 0 ? said : Clauses.Then(said, WindowWords.LinesInStringsLeft(inStrings));
         status.Text = said;
         ActionWork.Tell(true, said);
     }
@@ -131,7 +139,7 @@ public partial class MainWindow
     private void ChooseIndent(OpenDocument document, IndentOptions? options)
     {
         document.ChosenIndent = options;
-        status.Text = $"{document.Name} indents with {document.Indentation.Name} now";
+        status.Text = WindowWords.IndentsWithNow(document.Name, document.Indentation.Name);
     }
 
     /// <summary>The encoding popup over the status bar's widget: the encodings it lists first, then More, the file's
@@ -146,7 +154,7 @@ public partial class MainWindow
         string current = document.EncodingName;
         MenuItem Item(FileEncoding encoding) => MenuChoice.Of(encoding.Name, encoding.Name == current,
             () => IdeErrors.Observe(ChooseEncodingAsync(document, encoding)));
-        List<Control> items = [.. FileEncoding.First.Select(Item), new Separator(), ToolWindows.ListMenus.Sub("More", FileEncoding.More.Select(Item))];
+        List<Control> items = [.. FileEncoding.First.Select(Item), new Separator(), ToolWindows.ListMenus.Sub(WindowWords.MoreEncodings, FileEncoding.More.Select(Item))];
         Open(new ContextMenu { ItemsSource = items }, EncodingButton);
     }
 
@@ -167,51 +175,47 @@ public partial class MainWindow
             if (EncodingChange.OnlyBom(document.Encoding, to))
             {
                 document.ConvertTo(to);
-                status.Text = $"{document.Name} was converted to {to.Name}";
+                status.Text = WindowWords.ConvertedTo(document.Name, to.Name);
                 return;
             }
             if (change is { Reload: Safety.Same, Convert: Safety.Same })
             {
                 document.TakeEncoding(to);
-                status.Text = $"{document.Name}'s encoding is {to.Name} now: its text and its bytes are the same in it";
+                status.Text = WindowWords.EncodingTaken(document.Name, to.Name);
                 return;
             }
-            string? answer = await Choose($"{document.Name}: Reload or Convert to {to.Name}",
-                $"The encoding you've chosen ('{to.Name}') may change the contents of '{document.Name}'. Do you want to\n"
-                + $"1. Reload the file from disk in the new encoding '{to.Name}' and overwrite editor contents or\n"
-                + "2. Convert the text and overwrite file in the new encoding?",
-                ["Reload", "Convert"], null);
-            if (answer == "Reload")
+            Words? answer = await new ChoiceDialog(WindowWords.ReloadOrConvertTitle(document.Name, to.Name), WindowWords.ReloadOrConvertAsked(to.Name, document.Name),
+                [WindowWords.ReloadAnswer, WindowWords.ConvertAnswer], null).ShowDialog<Words?>(this);
+            if (answer == WindowWords.ReloadAnswer)
             {
                 if (change.OtherBom)
                 {
-                    status.Text = $"File '{document.Name}' can't be reloaded in the '{to.Name}' encoding: it starts with the byte-order mark of another";
+                    status.Text = WindowWords.NotReloadedOtherBom(document.Name, to.Name);
                     return;
                 }
-                if (change.Reload == Safety.Unsafe && !await Confirm($"Incompatible Encoding: {to.Name}",
-                    $"File '{document.Name}' most likely isn't stored in the '{to.Name}' encoding.\n\nCurrent encoding: '{from}'", "Reload Anyway"))
+                if (change.Reload == Safety.Unsafe && !await ConfirmAsync(WindowWords.IncompatibleEncoding(to.Name), WindowWords.NotStoredIn(document.Name, to.Name, from),
+                    WindowWords.ReloadAnyway, null))
                 {
                     return;
                 }
                 document.ReloadIn(to);
-                status.Text = $"{document.Name} was reloaded in {to.Name}";
+                status.Text = WindowWords.ReloadedIn(document.Name, to.Name);
             }
-            else if (answer == "Convert")
+            else if (answer == WindowWords.ConvertAnswer)
             {
-                if (change.Convert == Safety.Unsafe && !await Confirm($"Incompatible Encoding: {to.Name}",
-                    $"Please do not convert to '{to.Name}'.\n\nEncoding '{to.Name}' does not support some characters from the text, '{change.Unheld}' the first of them: converting writes each as '?'.",
-                    "Convert Anyway"))
+                if (change.Convert == Safety.Unsafe && !await ConfirmAsync(WindowWords.IncompatibleEncoding(to.Name),
+                    WindowWords.DoNotConvert(to.Name, $"{change.Unheld}"), WindowWords.ConvertAnyway, null))
                 {
                     return;
                 }
                 document.ConvertTo(to);
-                status.Text = $"{document.Name} was converted to {to.Name}";
+                status.Text = WindowWords.ConvertedTo(document.Name, to.Name);
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // Nothing changed: the file could not be read again, or written.
-            status.Text = $"{document.Name} is still {from}: {error.Message}";
+            status.Text = WindowWords.StillEncoding(document.Name, from, RefusedException.Of(error));
         }
     }
 
@@ -230,14 +234,9 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            status.Text = $"{document.Name} could not be saved: {error.Message}";
+            status.Text = WindowWords.NotSaved(document.Name, RefusedException.Of(error));
             return;
         }
-        status.Text = $"Changed Line Separators from {from} to {to}";
+        status.Text = WindowWords.LineSeparatorsChanged(Words.Named(from), Words.Named(to));
     }
-
-    /// <summary>Asks which of several ways to go on (Reload or Convert), the answer the button's words or null for Cancel;
-    /// <paramref name="chosen"/> is the one Enter takes, null for Cancel.</summary>
-    private Task<string?> Choose(string title, string text, IReadOnlyList<string> choices, string? chosen) =>
-        new ChoiceDialog(title, text, choices, chosen).ShowDialog<string?>(this);
 }

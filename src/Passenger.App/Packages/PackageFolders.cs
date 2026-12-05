@@ -48,6 +48,10 @@ public static class PackageFolders
     /// 1.0.0"), or as its folders do where that cannot be read; null for a file of no package folder.</summary>
     public static string? PackageOf(string path) => Said(PackageFolder(path, orItself: false));
 
+    /// <summary>The folder of the package version a file (a canonical path) is part of, with that id's and version's folder
+    /// names; null for a file of no package folder.</summary>
+    public static (string Folder, string Id, string Version)? VersionOf(string path) => PackageFolder(path, orItself: false);
+
     /// <summary>The package a file made in a folder (a canonical path) would be part of, its version's own folder too, named as
     /// <see cref="PackageOf"/> names it; null for a folder of no package.</summary>
     public static string? PackageIn(string folder) => Said(PackageFolder(folder, orItself: true));

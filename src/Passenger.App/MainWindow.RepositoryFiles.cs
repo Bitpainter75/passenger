@@ -17,9 +17,9 @@ public partial class MainWindow
             (AppActions.NewGitIgnore, RepositoryFile.GitIgnore), (AppActions.NewGitAttributes, RepositoryFile.GitAttributes)])
         {
             string name = RepositoryFiles.NameOf(file);
-            Row(id, $"New {name} File", row => IdeErrors.Observe(AddRepositoryFileAsync(id, NewGoesIn(row)!, file)),
-                row => NewGoesIn(row) is { } into ? ExplorerNode.KeptOut(into) : $"Nothing new goes in {row.Name}",
-                row => NewGoesIn(row) is { } into && File.Exists(Path.Combine(into, name)) ? $"Open {name}" : $"{name} File");
+            Row(id, ActionTitles.NewRepositoryFile(name), row => IdeErrors.Observe(AddRepositoryFileAsync(id, NewGoesIn(row)!, file)),
+                row => NewGoesIn(row) is { } into ? row.KeptOutOf(into) : WindowWords.NothingNewGoesIn(row.Name),
+                row => NewGoesIn(row) is { } into && File.Exists(Path.Combine(into, name)) ? ActionTitles.OpenRepositoryFile(name) : ActionTitles.RepositoryFileInMenu(name));
         }
     }
 
@@ -33,19 +33,20 @@ public partial class MainWindow
         if (File.Exists(path))
         {
             OpenFile(path);
-            status.Text = $"{name} is already in {shown}: opened it";
+            status.Text = WindowWords.AlreadyInOpened(name, shown);
             return;
         }
-        using Working? work = actions!.Work.Begin(id, $"Making {name} in {shown}…", stoppable: false);
-        (string? text, string? why) = await RepositoryFiles.TextAsync(file, folder);
+        using Working? work = actions!.Work.Begin(id, WindowWords.MakingIn(name, shown), stoppable: false);
+        (string? text, Words? why) = await RepositoryFiles.TextAsync(file, folder);
         if (text is null)
         {
-            status.Text = $"{name} was not made: {why}";
-            work?.Tell(false, status.Text);
+            Words unmade = WindowWords.NotMadeWhy(name, why ?? Words.Verbatim(string.Empty));
+            status.Text = unmade;
+            work?.Tell(false, unmade);
             return;
         }
-        string said;
-        using (CommandHistory.Recording recording = Editors.Commands.Record($"New {name}"))
+        Words said;
+        using (CommandHistory.Recording recording = Editors.Commands.Record(WindowWords.NewRepositoryFileCommand(name)))
         {
             recording.Made(path);
             bool made = false;
@@ -56,20 +57,21 @@ public partial class MainWindow
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 recording.Unwritten(path);
-                status.Text = NotMade(name, error);
-                work?.Tell(false, status.Text);
+                Words unmade = NotMade(name, error);
+                status.Text = unmade;
+                work?.Tell(false, unmade);
                 return;
             }
-            string? unshared = null;
+            Words? unshared = null;
             if (!made)
             {
                 recording.Unwritten(path);
             }
             else
             {
-                unshared = IntoShared([PathNames.Canonical(path)], recording);
+                unshared = IntoShared([PathNames.Canonical(path)], recording) ?? KeepFolders([], [PathNames.Canonical(path)], [], recording);
             }
-            said = !made ? $"{name} came in {shown} meanwhile: opened it" : unshared ?? $"New {name} in {shown}";
+            said = !made ? WindowWords.CameMeanwhileOpened(name, shown) : unshared ?? WindowWords.NewFileIn(name, shown);
         }
         OpenFile(path);
         Explorer.Reveal(PathNames.Canonical(path));

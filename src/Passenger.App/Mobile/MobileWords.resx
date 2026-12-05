@@ -1,0 +1,351 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="LacksWorkloads" xml:space="preserve">
+    <value>the .NET {count, plural, one {workload} other {workloads}} {workloads}</value>
+    <comment>What mobile projects lack, in the banner's sentence: .NET workloads, {workloads} listing them by id.</comment>
+  </data>
+  <data name="LacksJdk" xml:space="preserve">
+    <value>a JDK (Java {java})</value>
+    <comment>What an Android project lacks, in the banner's sentence: a JDK of the Java version its workload asks.</comment>
+  </data>
+  <data name="LacksJdkOrLater" xml:space="preserve">
+    <value>a JDK (Java {java} or later)</value>
+    <comment>What an Android project lacks, in the banner's sentence: a JDK, its workload asking no version, so {java} or a later one.</comment>
+  </data>
+  <data name="LacksAndroidSdk" xml:space="preserve">
+    <value>the Android SDK</value>
+    <comment>What an Android project lacks, in the banner's sentence.</comment>
+  </data>
+  <data name="LacksAndroidPackages" xml:space="preserve">
+    <value>the Android SDK's {packages}</value>
+    <comment>What an Android project lacks, in the banner's sentence: the SDK's packages, as sdkmanager names them.</comment>
+  </data>
+  <data name="LacksXcode" xml:space="preserve">
+    <value>Xcode ({why})</value>
+    <comment>What an Apple project lacks, in the banner's sentence; {why} is the Apple workload's words.</comment>
+  </data>
+  <data name="XcodeUnchosen" xml:space="preserve">
+    <value>Xcode, which is in {found} but not chosen (sudo xcode-select -s {found})</value>
+    <comment>What an Apple project lacks, in the banner's sentence: an Xcode in Applications that none chose; {found} is its path.</comment>
+  </data>
+  <data name="XcodeIn" xml:space="preserve">
+    <value>Xcode, which is in {found}</value>
+    <comment>What an Apple project lacks, in the banner's sentence: an Xcode found, which DEVELOPER_DIR keeps from being used.</comment>
+  </data>
+  <data name="LacksSimulators" xml:space="preserve">
+    <value>the {runtimes} simulator {count, plural, one {runtime} other {runtimes}}, which Xcode installs ({place}, or {commands})</value>
+    <comment>What an Apple project lacks, in the banner's sentence: simulator runtimes (iOS 27.0), where Xcode installs them ({place}, Xcode | Settings | Components, Xcode's own words) and the commands that download them.</comment>
+  </data>
+  <data name="Needs" xml:space="preserve">
+    <value>{projects} {count, plural, one {needs} other {need}} {lacks}</value>
+    <comment>The banner's sentence of what mobile projects lack; {count} counts the projects, {lacks} lists what they lack.</comment>
+  </data>
+  <data name="JavaHomeNoJdk" xml:space="preserve">
+    <value>JAVA_HOME names {folder}, where the Android workload finds no JDK</value>
+    <comment>The banner's sentence where JAVA_HOME names a folder with no JDK the Android workload can use.</comment>
+  </data>
+  <data name="DeveloperDirNoXcode" xml:space="preserve">
+    <value>DEVELOPER_DIR names {folder}, where the Apple workloads find no Xcode</value>
+    <comment>The banner's sentence where DEVELOPER_DIR names a folder with no Xcode.</comment>
+  </data>
+  <data name="OnMono" xml:space="preserve">
+    <value>{project} targets {framework}, whose mobile apps run on Mono: Passenger builds, runs and debugs mobile apps from .NET {version}, on CoreCLR</value>
+    <comment>The banner's sentence of a project whose mobile framework runs its apps on Mono; {version} is the first .NET whose mobile apps run on CoreCLR.</comment>
+  </data>
+  <data name="AppleOnlyOnMac" xml:space="preserve">
+    <value>{projects} {count, plural, one {builds} other {build}} only on a Mac, with Xcode</value>
+    <comment>The banner's sentence, off a Mac, of projects whose every app is an Apple platform's.</comment>
+  </data>
+  <data name="AppleAppsOnlyOnMac" xml:space="preserve">
+    <value>{projects} {count, plural, one {builds} other {build}} for {platforms} only on a Mac, with Xcode</value>
+    <comment>The banner's sentence, off a Mac, of projects with Apple apps beside others; {platforms} lists those apps' platforms.</comment>
+  </data>
+  <data name="AndroidOnlyOn" xml:space="preserve">
+    <value>{projects} {count, plural, one {builds} other {build}} for Android only on {builders}: {why}</value>
+    <comment>Where projects with an Android app build, off such a machine; {builders} names where Android apps are built, {why} why not here.</comment>
+  </data>
+  <data name="AndroidBuilders" xml:space="preserve">
+    <value>Windows, a Mac or x64 Linux</value>
+    <comment>Where .NET's Android apps are built.</comment>
+  </data>
+  <data name="AndroidToolsX64" xml:space="preserve">
+    <value>.NET's Android build tools are x64 programs, which {host} does not run</value>
+    <comment>Why this machine ({host}, Linux on Arm64) builds no Android app.</comment>
+  </data>
+  <data name="LinuxOn" xml:space="preserve">
+    <value>Linux on {processor}</value>
+    <comment>This machine as a person names it where it builds no Android app; {processor} is its processor (Arm64).</comment>
+  </data>
+  <data name="Arm32" xml:space="preserve">
+    <value>32-bit Arm</value>
+    <comment>A 32-bit Arm processor, as the words naming a machine that builds no Android app say it.</comment>
+  </data>
+  <data name="X86" xml:space="preserve">
+    <value>32-bit x86</value>
+    <comment>A 32-bit x86 processor, as the words naming a machine that builds no Android app say it.</comment>
+  </data>
+  <data name="MovedOne" xml:space="preserve">
+    <value>{moved} in place of {framework}, whose {platform} apps run on Mono (Passenger builds, runs and debugs mobile apps from .NET {version}, on CoreCLR)</value>
+    <comment>A mobile head's edit: its framework moved to one whose apps run on CoreCLR; {version} is the first such .NET.</comment>
+  </data>
+  <data name="MovedMany" xml:space="preserve">
+    <value>{moved} in place of {frameworks}, whose mobile apps run on Mono (Passenger builds, runs and debugs mobile apps from .NET {version}, on CoreCLR)</value>
+    <comment>A mobile project's edit: its frameworks moved to those whose apps run on CoreCLR; {version} is the first such .NET.</comment>
+  </data>
+  <data name="Raised" xml:space="preserve">
+    <value>{platform} {least} at the least, the least .NET {version}'s {workload} workload builds for, in place of {was} in its project</value>
+    <comment>A mobile head's edit: its least platform version raised to the least its workload builds for.</comment>
+  </data>
+  <data name="RaisedWithManifest" xml:space="preserve">
+    <value>{platform} {least} at the least, the least .NET {version}'s {workload} workload builds for, in place of {was} in its project and {manifest}</value>
+    <comment>A mobile head's edit: its least platform version raised in its project and its Info.plist; {manifest} names the Info.plist.</comment>
+  </data>
+  <data name="ManifestCatalyst" xml:space="preserve">
+    <value>macOS {now} as {manifest}'s {key}, Mac Catalyst {building}'s, in place of {was}</value>
+    <comment>A Mac Catalyst head's edit of its Info.plist: the macOS its Mac Catalyst version runs on.</comment>
+  </data>
+  <data name="ManifestVersion" xml:space="preserve">
+    <value>{platform} {now} as {manifest}'s {key}, as its project says, in place of {was}</value>
+    <comment>An Apple head's edit of its Info.plist: the least version its project says.</comment>
+  </data>
+  <data name="SceneManifest" xml:space="preserve">
+    <value>a scene manifest ({key}) in {manifest}, which the {platform} {sdk} SDK asks of every app</value>
+    <comment>An Apple head's edit of its Info.plist: the scene manifest its SDK asks for, its app having a delegate of its own.</comment>
+  </data>
+  <data name="SceneManifestMaui" xml:space="preserve">
+    <value>a scene manifest ({key}) in {manifest}, which the {platform} {sdk} SDK asks of every app, naming a SceneDelegate of MAUI's MauiUISceneDelegate written beside it</value>
+    <comment>An Apple head's edit of its Info.plist: the scene manifest, and the scene delegate written for it.</comment>
+  </data>
+  <data name="SceneManifestNamed" xml:space="preserve">
+    <value>a scene manifest ({key}) in {manifest}, which the {platform} {sdk} SDK asks of every app, naming its SceneDelegate</value>
+    <comment>An Apple head's edit of its Info.plist: the scene manifest, naming the scene delegate the app has.</comment>
+  </data>
+  <data name="SceneManifestOwn" xml:space="preserve">
+    <value>a scene manifest ({key}) in {manifest}, which the {platform} {sdk} SDK asks of every app, and a scene delegate of the app's own ({guide})</value>
+    <comment>An Apple head's edit of its Info.plist: the scene manifest, and a scene delegate the app is to write; {guide} is Apple's guide.</comment>
+  </data>
+  <data name="EditsAnd" xml:space="preserve">
+    <value>{edits}; and {last}</value>
+    <comment>A mobile project's edits listed, the last after and.</comment>
+  </data>
+  <data name="HeadNeeds" xml:space="preserve">
+    <value>{name} needs {count, plural, one {an edit} other {edits}} to build and run here: {edits}</value>
+    <comment>The banner's sentence of a mobile project whose heads need edits to build here.</comment>
+  </data>
+  <data name="HeadNeedsByHand" xml:space="preserve">
+    <value>{name} needs {count, plural, one {an edit} other {edits}} to build and run here: {edits}. {byHand}</value>
+    <comment>The banner's sentence of a mobile project whose heads need edits to build here, and what is left to the person.</comment>
+  </data>
+  <data name="CatalystByHand" xml:space="preserve">
+    <value>Its {key} {held} is to be the macOS version of Mac Catalyst {building}</value>
+    <comment>What is left to the person of a Mac Catalyst head's edit: Passenger cannot map the version.</comment>
+  </data>
+  <data name="FrameworksElsewhere" xml:space="preserve">
+    <value>{first, select, yes {Its} other {its}} frameworks {frameworks} are set outside the project's own properties: set {moved} there</value>
+    <comment>What is left to the person of a mobile project's edit; {first} is yes where it begins the sentence.</comment>
+  </data>
+  <data name="MinimumElsewhere" xml:space="preserve">
+    <value>{first, select, yes {Its} other {its}} {platform} {property} {version} is set outside the project's own properties: set {least} there</value>
+    <comment>What is left to the person of a mobile head's edit; {first} is yes where it begins the sentence.</comment>
+  </data>
+  <data name="KeptWhole" xml:space="preserve">
+    <value>{name}'s Mac Catalyst Debug build keeps .NET's own assemblies whole ({setting}): delete its obj and bin folders before its next build, which fails on what a trimmed one left there</value>
+    <comment>What Keep .NET's Assemblies Whole in Debug did, and what to do before the next build.</comment>
+  </data>
+  <data name="IntoOwn" xml:space="preserve">
+    <value>into {own}, for you alone, as the .NET in {root} installs workloads for each user</value>
+    <comment>Where a workload install puts the workloads, in an offer or a question, where the .NET installs them for each user.</comment>
+  </data>
+  <data name="IntoDotnet" xml:space="preserve">
+    <value>into the .NET in {root}</value>
+    <comment>Where a workload install puts the workloads, in an offer or a question.</comment>
+  </data>
+  <data name="GetXcode" xml:space="preserve">
+    <value>Get Xcode</value>
+    <comment>The mobile banner's link to Xcode's page, where an Apple project needs it.</comment>
+  </data>
+  <data name="MakingMobileEdits" xml:space="preserve">
+    <value>Making the mobile edits</value>
+    <comment>What Make the Mobile Edits is doing.</comment>
+  </data>
+  <data name="MakeMobileEditsCommand" xml:space="preserve">
+    <value>Make the Mobile Edits of {names}</value>
+    <comment>The name Undo gives Make the Mobile Edits: the projects' names.</comment>
+  </data>
+  <data name="FileUnread" xml:space="preserve">
+    <value>{file} could not be read</value>
+    <comment>Why a mobile edit was not made: a file it writes could not be read.</comment>
+  </data>
+  <data name="MobileEditsNotMade" xml:space="preserve">
+    <value>The mobile edits of {names} were not made: {why}</value>
+    <comment>What Make the Mobile Edits came to when refused.</comment>
+  </data>
+  <data name="AskingNeedsAgain" xml:space="preserve">
+    <value>Asking what the projects need again</value>
+    <comment>What Make the Mobile Edits does once written: asks the projects' needs again.</comment>
+  </data>
+  <data name="MobileEditsMade" xml:space="preserve">
+    <value>The mobile edits of {names} are made</value>
+    <comment>What Make the Mobile Edits came to.</comment>
+  </data>
+  <data name="MobileEditsLeft" xml:space="preserve">
+    <value>The mobile edits were made, but {names} still {count, plural, one {needs} other {need}} what the banner says</value>
+    <comment>What Make the Mobile Edits came to where projects still lack what the banner says.</comment>
+  </data>
+  <data name="KeptSinceRead" xml:space="preserve">
+    <value>{names}, made since the edits were read, {count, plural, one {is kept as it was} other {are kept as they were}}</value>
+    <comment>After what Make the Mobile Edits came to: the SceneDelegate files the person made meanwhile, left as they are.</comment>
+  </data>
+  <data name="KeepingWhole" xml:space="preserve">
+    <value>Keeping .NET's assemblies whole in {name}'s Debug build</value>
+    <comment>What Keep .NET's Assemblies Whole in Debug is doing: the project's name.</comment>
+  </data>
+  <data name="KeepWholeCommand" xml:space="preserve">
+    <value>Keep .NET's Assemblies Whole in {name}'s Debug Build</value>
+    <comment>The name Undo gives Keep .NET's Assemblies Whole in Debug.</comment>
+  </data>
+  <data name="SetsLinkItself" xml:space="preserve">
+    <value>{name} sets {property} itself: set None there for its Mac Catalyst head's Debug build</value>
+    <comment>Why Keep .NET's Assemblies Whole in Debug changed nothing: the project sets MtouchLink (the property) itself.</comment>
+  </data>
+  <data name="DebugBuildLeft" xml:space="preserve">
+    <value>{name}'s Debug build was left as it was: {why}</value>
+    <comment>What Keep .NET's Assemblies Whole in Debug came to when refused.</comment>
+  </data>
+  <data name="AskingToInstallWorkloads" xml:space="preserve">
+    <value>Asking to install the .NET workloads</value>
+    <comment>What Install Workloads is doing while it asks the person.</comment>
+  </data>
+  <data name="InstallingWorkloads" xml:space="preserve">
+    <value>Installing the .NET {count, plural, one {workload} other {workloads}} {names}</value>
+    <comment>What Install Workloads is doing: the workloads' ids.</comment>
+  </data>
+  <data name="InstallWorkloadsTitle" xml:space="preserve">
+    <value>Install the .NET {count, plural, one {workload} other {workloads}} {names}?</value>
+    <comment>The title of Install Workloads' question.</comment>
+  </data>
+  <data name="InstallWorkloadsAsked" xml:space="preserve">
+    <value>Passenger runs {command}, which downloads them from NuGet and installs them {into}. {projects} then {count, plural, one {loads} other {load}} again.</value>
+    <comment>Install Workloads' question: the command it runs, where the workloads go (into the .NET at a folder, or the person's own folder), and the projects loaded again after.</comment>
+  </data>
+  <data name="InstallAnswer" xml:space="preserve">
+    <value>Install</value>
+    <comment>The button installing the .NET workloads asked about.</comment>
+  </data>
+  <data name="WorkloadsNotInstalled" xml:space="preserve">
+    <value>The .NET {count, plural, one {workload} other {workloads}} {names} {count, plural, one {was} other {were}} not installed</value>
+    <comment>What Install Workloads came to when the person declined.</comment>
+  </data>
+  <data name="InstallingWorkloadSet" xml:space="preserve">
+    <value>This .NET has no workload set installed: installing its newest first (dotnet workload update)</value>
+    <comment>What Install Workloads is doing on a .NET with no workload set.</comment>
+  </data>
+  <data name="WorkloadInstallStopped" xml:space="preserve">
+    <value>The install of the .NET {count, plural, one {workload} other {workloads}} {names} was stopped</value>
+    <comment>What Install Workloads came to when stopped.</comment>
+  </data>
+  <data name="WorkloadsNoRoom" xml:space="preserve">
+    <value>The .NET {count, plural, one {workload} other {workloads}} {names} could not be installed: its downloads found no room left in {folder}. Make room there and install again</value>
+    <comment>What Install Workloads came to when the downloads' folder filled.</comment>
+  </data>
+  <data name="WorkloadsNotInstalledWhy" xml:space="preserve">
+    <value>The .NET {count, plural, one {workload} other {workloads}} {names} could not be installed ({code}): {why}</value>
+    <comment>What Install Workloads came to when dotnet failed: its exit code said, and its first error or last line.</comment>
+  </data>
+  <data name="LoadingProjectsAgain" xml:space="preserve">
+    <value>Loading the projects again</value>
+    <comment>What an install does once done: loads the projects again.</comment>
+  </data>
+  <data name="WorkloadsStillLacked" xml:space="preserve">
+    <value>dotnet workload install ended, but the projects still lack {names}</value>
+    <comment>What Install Workloads came to where the projects still lack workloads.</comment>
+  </data>
+  <data name="WorkloadsInstalled" xml:space="preserve">
+    <value>The .NET {count, plural, one {workload} other {workloads}} {names} {count, plural, one {is} other {are}} installed: the projects loaded again</value>
+    <comment>What Install Workloads came to.</comment>
+  </data>
+  <data name="ReadingLicences" xml:space="preserve">
+    <value>Reading the Android SDK's licenses</value>
+    <comment>What Install Android SDK and Java is doing first.</comment>
+  </data>
+  <data name="AskingNeeds" xml:space="preserve">
+    <value>Asking what the mobile projects need</value>
+    <comment>What a mobile action says while it waits for what the folder's mobile projects need to be asked.</comment>
+  </data>
+  <data name="LicencesUnread" xml:space="preserve">
+    <value>Nothing was installed: Google's licenses of the Android SDK could not be read ({why})</value>
+    <comment>What Install Android SDK and Java came to when the licences could not be fetched.</comment>
+  </data>
+  <data name="OpenJdk" xml:space="preserve">
+    <value>Microsoft's build of OpenJDK {version} (GPL-2.0 with the Classpath Exception)</value>
+    <comment>What Install Android SDK and Java downloads: the JDK of the version the workload asks.</comment>
+  </data>
+  <data name="OpenJdkOrLater" xml:space="preserve">
+    <value>Microsoft's build of OpenJDK {version} or later (GPL-2.0 with the Classpath Exception)</value>
+    <comment>What Install Android SDK and Java downloads: the JDK of the version the workload asks, or later.</comment>
+  </data>
+  <data name="AndroidInstallAsked" xml:space="preserve">
+    <value>Passenger runs the .NET android workload's installer (InstallAndroidDependencies) on {project}, which downloads {what} and installs the Android SDK's part into {sdk}, for you alone. Installing them means you accept {licences}, Google's {count, plural, one {license} other {licenses}} of the Android SDK, below.</value>
+    <comment>Install Android SDK and Java's question, the licences shown under it.</comment>
+  </data>
+  <data name="AndroidInstallWithJdkAsked" xml:space="preserve">
+    <value>Passenger runs the .NET android workload's installer (InstallAndroidDependencies) on {project}, which downloads {what} and installs the Android SDK's part into {sdk} and the JDK into {jdk}, for you alone. Installing them means you accept {licences}, Google's {count, plural, one {license} other {licenses}} of the Android SDK, below.</value>
+    <comment>Install Android SDK and Java's question where it installs a JDK too, the licences shown under it.</comment>
+  </data>
+  <data name="AskingToAcceptLicences" xml:space="preserve">
+    <value>Asking to accept the Android SDK's licenses</value>
+    <comment>What Install Android SDK and Java is doing while it asks the person.</comment>
+  </data>
+  <data name="AcceptLicencesTitle" xml:space="preserve">
+    <value>Accept the Android SDK's Licenses?</value>
+    <comment>The title of Install Android SDK and Java's question.</comment>
+  </data>
+  <data name="LicencesDeclined" xml:space="preserve">
+    <value>The Android SDK's licenses were not accepted, so nothing was installed</value>
+    <comment>What Install Android SDK and Java came to when declined.</comment>
+  </data>
+  <data name="Installing" xml:space="preserve">
+    <value>Installing {what}</value>
+    <comment>What Install Android SDK and Java is doing.</comment>
+  </data>
+  <data name="AndroidInstallStopped" xml:space="preserve">
+    <value>The Android SDK's install was stopped</value>
+    <comment>What Install Android SDK and Java came to when stopped.</comment>
+  </data>
+  <data name="AndroidNotInstalled" xml:space="preserve">
+    <value>The Android SDK could not be installed ({code}): {why}</value>
+    <comment>What Install Android SDK and Java came to when the installer failed.</comment>
+  </data>
+  <data name="AndroidStillNeeds" xml:space="preserve">
+    <value>The Android workload's installer ended, but {project} still needs what the banner says</value>
+    <comment>What Install Android SDK and Java came to where the project still lacks something.</comment>
+  </data>
+  <data name="AndroidInstalled" xml:space="preserve">
+    <value>{what} {count, plural, one {is} other {are}} installed: the projects loaded again</value>
+    <comment>What Install Android SDK and Java came to.</comment>
+  </data>
+  <data name="AcceptAndInstall" xml:space="preserve">
+    <value>Accept and Install</value>
+    <comment>The button accepting the Android SDK's licences and installing.</comment>
+  </data>
+  <data name="Decline" xml:space="preserve">
+    <value>Decline</value>
+    <comment>The button declining the Android SDK's licences.</comment>
+  </data>
+  <data name="SaidNothing" xml:space="preserve">
+    <value>it said nothing</value>
+    <comment>Why an install failed where its program wrote nothing.</comment>
+  </data>
+</root>

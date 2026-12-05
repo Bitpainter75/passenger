@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.CodeAnalysis.CSharp;
@@ -16,7 +17,7 @@ internal sealed class TestsCache(string path)
 {
     /// <summary>The reading of tests the entries hold: raised whenever <see cref="TestsAtCaret"/> reads a file otherwise, or
     /// the entries are written otherwise.</summary>
-    public const int Schema = 2;
+    public const int Schema = 3;
 
     private const string Magic = "passenger-tests";
 
@@ -38,7 +39,7 @@ internal sealed class TestsCache(string path)
 
     /// <summary>Where the cache of a folder's tests lives under a state root.</summary>
     public static string PathFor(string root, string folder) =>
-        Path.Combine(root, "cache", "tests", Path.GetFileName(State.ProjectState.FolderOf(root, folder)) + ".bin");
+        State.StateStore.CacheIn(root, "tests", Path.GetFileName(State.ProjectState.FolderOf(root, folder)) + ".bin");
 
     /// <summary>A file's stamp from the bytes just read of it.</summary>
     public static Stamp StampOf(string file, ReadOnlySpan<byte> bytes)
@@ -157,6 +158,7 @@ internal sealed class TestsCache(string path)
     }
 
     /// <summary>A count the file gives, refused where no file of its length could hold that many.</summary>
+    [VerbatimWords("a cache Passenger keeps read wrongly, which the log names and Passenger makes again")]
     private static int Count(BinaryReader reader)
     {
         int count = reader.Read7BitEncodedInt();
@@ -164,12 +166,13 @@ internal sealed class TestsCache(string path)
     }
 
     /// <summary>The table of strings a file holds, and the reader taking each by its number.</summary>
+    [VerbatimWords("a cache Passenger keeps read wrongly, which the log names and Passenger makes again")]
     private sealed record Strings(BinaryReader Reader, string[] All)
     {
         public string Next()
         {
             int number = Reader.Read7BitEncodedInt();
-            return number >= 0 && number < All.Length ? All[number] : throw new InvalidDataException($"String {number} of {Numbers.Said(All.Length)} in the cache of tests");
+            return number >= 0 && number < All.Length ? All[number] : throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"String {number} of {Numbers.Said(All.Length)} in the cache of tests"));
         }
     }
 
@@ -198,7 +201,8 @@ internal sealed class TestsCache(string path)
             {
                 cases[c] = strings.Next();
             }
-            tests[i] = new DeclaredTest(type, method, line, traits, inherited) { Cases = cases, Code = reader.ReadUInt64() };
+            bool marked = reader.ReadBoolean();
+            tests[i] = new DeclaredTest(type, method, line, traits, inherited) { Cases = cases, Explicit = marked, Code = reader.ReadUInt64() };
         }
         HashSet<string> methods = Set(strings);
         return new FileTests(types, tests, methods) { Attributes = Set(strings) };
@@ -297,6 +301,7 @@ internal sealed class TestsCache(string path)
             {
                 writer.Write7BitEncodedInt(number(name));
             }
+            writer.Write(test.Explicit);
             writer.Write(test.Code);
         }
         WriteSet(writer, read.Methods, number);

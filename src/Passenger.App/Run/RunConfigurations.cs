@@ -6,11 +6,15 @@ using Passenger.Workspace;
 namespace Passenger.App.Run;
 
 /// <summary>A folder's run configurations: those its projects generate, each with the person's changes put over it, then
-/// its solution's multi-project launch profiles (read from the files beside it, <see cref="SolutionLaunch"/>, the files
-/// their store), then the person's own (kept with the folder's state, their projects relative to the folder there), and the
-/// one chosen in the toolbar, which Run, Debug and Profile launch. A UI-thread object of its <see cref="ProjectSession"/>.</summary>
+/// its runs of several parts the team keeps (its solution's multi-project launch profiles, read from the files beside it,
+/// <see cref="SolutionLaunch"/>, then the folder's <see cref="RunsFile"/>, the files their store), then the person's own
+/// (kept with the folder's state, their paths relative to the folder there), and the one chosen in the toolbar, which Run,
+/// Debug and Profile launch. A UI-thread object of its <see cref="ProjectSession"/>.</summary>
 public sealed class RunConfigurations(string? folder, Func<WorkspaceModel?>? workspace = null)
 {
+    /// <summary>Where Edit Configurations is in the menus, as a message sends a person to a configuration.</summary>
+    public static Words Place => MainMenu.PlaceOf("Run", ActionTitles.EditConfigurations);
+
     private List<RunConfiguration> own = [];
     private StateDocument<RunConfigurationsState>? kept;
 
@@ -25,6 +29,33 @@ public sealed class RunConfigurations(string? folder, Func<WorkspaceModel?>? wor
     /// stays chosen, rather than the first there was, which follows the projects as their evaluations land.</summary>
     private bool picked;
     private string? preferred;
+    private List<string> commands = [];
+
+    /// <summary>The command lines Run Anything ran in the folder, the latest first.</summary>
+    public IReadOnlyList<string> RecentCommands => commands;
+
+    /// <summary>A command line Run Anything ran, kept first to be offered again, the oldest past those kept let go of.</summary>
+    public void Ran(string command)
+    {
+        UiThread.Check();
+        commands.Remove(command);
+        commands.Insert(0, command);
+        if (commands.Count > RunConfigurationsState.RecentCommandsKept)
+        {
+            commands.RemoveRange(RunConfigurationsState.RecentCommandsKept, commands.Count - RunConfigurationsState.RecentCommandsKept);
+        }
+        Write();
+    }
+
+    /// <summary>A command line run before let go of, offered no more.</summary>
+    public void Forget(string command)
+    {
+        UiThread.Check();
+        if (commands.Remove(command))
+        {
+            Write();
+        }
+    }
 
     /// <summary>Every configuration: the generated ones, then the folder's own.</summary>
     public IReadOnlyList<RunConfiguration> All { get; private set; } = [];
@@ -35,8 +66,15 @@ public sealed class RunConfigurations(string? folder, Func<WorkspaceModel?>? wor
     /// <summary>The solution's multi-project launch profiles, the team's file's then the person's, as last read.</summary>
     public IReadOnlyList<RunConfiguration> Profiles { get; private set; } = [];
 
-    /// <summary>Why a file of the solution's launch profiles could not be read as it was last, each; none when each read.</summary>
-    public IReadOnlyList<string> ProfileProblems { get; private set; } = [];
+    /// <summary>The runs of several parts the folder's <see cref="RunsFile"/> holds, as last read.</summary>
+    public IReadOnlyList<RunConfiguration> FileRuns { get; private set; } = [];
+
+    /// <summary>Every run of several parts: the solution's launch profiles, the folder's file's, then the person's own.</summary>
+    public IReadOnlyList<RunConfiguration> Several => [.. Profiles, .. FileRuns, .. own.Where(c => c.IsMultiple)];
+
+    /// <summary>Why a file of the solution's launch profiles, or the folder's file of runs, could not be read as it was last,
+    /// each; none when each read.</summary>
+    public IReadOnlyList<Words> ProfileProblems { get; private set; } = [];
 
     /// <summary>The solution whose launch profiles are read beside it (a solution filter's own solution), or null with none open.</summary>
     public string? Solution => workspace?.Invoke()?.Solution?.Path;
@@ -68,8 +106,8 @@ public sealed class RunConfigurations(string? folder, Func<WorkspaceModel?>? wor
     /// <summary>The list or the one chosen changed, for the toolbar's widget.</summary>
     public event EventHandler? Changed;
 
-    /// <summary>Takes the folder's own, the changes to generated ones and the one chosen from the store, which keeps each
-    /// change from now; the one chosen before stays chosen when the store names none.</summary>
+    /// <summary>Takes the folder's own, the changes to generated ones, the one chosen and Run Anything's command lines from
+    /// the store, which keeps each change from now; the one chosen before stays chosen when the store names none.</summary>
     public void Keep(StateDocument<RunConfigurationsState> document, IReadOnlyList<ProjectModel> projects)
     {
         RunConfigurationsState read = document.Value;
@@ -77,6 +115,7 @@ public sealed class RunConfigurations(string? folder, Func<WorkspaceModel?>? wor
         edits = new(read.Edits.Where(e => e.Value is JsonObject).Select(e => KeyValuePair.Create(e.Key, ConfigurationEdit.Mapped((JsonObject)e.Value!, Full))),
             StringComparer.OrdinalIgnoreCase);
         kept = document;
+        commands = [.. read.RecentCommands];
         picked |= read.Selected is not null;
         preferred = read.Selected ?? preferred ?? Chosen?.Name;
         Configure(projects, preferred);
@@ -86,35 +125,122 @@ public sealed class RunConfigurations(string? folder, Func<WorkspaceModel?>? wor
     /// it is there.</summary>
     public void Configure(IReadOnlyList<ProjectModel> projects) => Configure(projects, picked ? preferred : null);
 
+    /// <summary>Makes the list again as a batch of evaluations lands: from the launch files as last read, asking the disk
+    /// nothing on the window's thread (<see cref="FileLook"/>), each file then asked again apart and the list made again
+    /// where any changed since.</summary>
+    public void ConfigureAsKept(IReadOnlyList<ProjectModel> projects) => Configure(projects, picked ? preferred : null, asKept: true);
+
     /// <summary>Why a configuration cannot launch here among the projects loaded now, as the toolbar's menu greys it; null
     /// when it can.</summary>
-    public string? WhyNotHere(RunConfiguration configuration) => configuration.WhyNotHere(projects);
+    public Words? WhyNotHere(RunConfiguration configuration) => configuration.WhyNotHere(projects);
 
-    private void Configure(IReadOnlyList<ProjectModel> projects, string? keep)
+    /// <summary>Makes the list from the launch files as they stand, each parsed again only once its stamp moved; <paramref
+    /// name="asKept"/>, as last read instead (<see cref="ConfigureAsKept"/>).</summary>
+    private void Configure(IReadOnlyList<ProjectModel> projects, string? keep, bool asKept = false)
     {
         this.projects = projects;
-        IReadOnlyList<RunConfiguration> generated = [.. RunConfiguration.Generate(projects, workspace?.Invoke(), SingleFileAppHosts, Packages).Select(Edited)];
-        (Profiles, ProfileProblems) = Solution is { } solution ? Read(solution, [.. generated.Select(g => g.Name), .. own.Select(o => o.Name)]) : ([], []);
-        All = [.. generated, .. Profiles, .. own];
+        FileLook? look = asKept ? FileLook.Begin() : null;
+        using (look)
+        {
+            IReadOnlyList<RunConfiguration> generated = [.. RunConfiguration.Generate(projects, workspace?.Invoke(), SingleFileAppHosts, Packages).Select(Edited)];
+            (Profiles, IReadOnlyList<Words> problems) = Solution is { } solution ? Read(solution, [.. generated.Select(g => g.Name), .. own.Select(o => o.Name)]) : ([], []);
+            (FileRuns, Words? fileProblem) = folder is not null ? ReadRuns(folder, [.. generated.Select(g => g.Name), .. Profiles.Select(p => p.Name), .. own.Select(o => o.Name)]) : ([], null);
+            ProfileProblems = fileProblem is null ? problems : [.. problems, fileProblem];
+            All = [.. generated, .. Profiles, .. FileRuns, .. own];
+        }
         // With none picked, an AppHost's before its services', which it runs as the person means.
         Chosen = All.FirstOrDefault(c => string.Equals(c.Name, keep, StringComparison.OrdinalIgnoreCase)) ?? All.FirstOrDefault(c => c.Aspire) ?? All.FirstOrDefault();
+        made++;
         Changed?.Invoke(this, EventArgs.Empty);
+        if (look is not null)
+        {
+            IdeErrors.Observe(LookAgainAsync(look, made));
+        }
+    }
+
+    /// <summary>How many times the list was made, so a look at what an earlier one read changes nothing once a later one is made.</summary>
+    private int made;
+
+    /// <summary>The launch files a list was made from asked again off the window's thread, and the list made again where any
+    /// changed since, the one chosen kept while it is there, unless a later one has been made meanwhile.</summary>
+    private async Task LookAgainAsync(FileLook look, int asOf)
+    {
+        if (await BackgroundWork.Run(look.Again) && asOf == made)
+        {
+            Configure(projects, picked ? preferred : Chosen?.Name, asKept: true);
+        }
     }
 
     /// <summary>A solution's launch profiles as configurations, each named as its file names it unless another configuration
     /// is (<paramref name="taken"/>), which its file's name for it stays; with the problems of files that do not read.</summary>
-    private static (IReadOnlyList<RunConfiguration> Profiles, IReadOnlyList<string> Problems) Read(string solution, IEnumerable<string> taken)
+    private static (IReadOnlyList<RunConfiguration> Profiles, IReadOnlyList<Words> Problems) Read(string solution, IEnumerable<string> taken)
     {
-        (IReadOnlyList<SolutionLaunchProfile> read, IReadOnlyList<string> problems) = SolutionLaunch.Read(solution);
+        (IReadOnlyList<SolutionLaunchProfile> read, IReadOnlyList<Words> problems) = SolutionLaunch.Read(solution);
+        return (Named(read.Select(OfProfile), taken), problems);
+    }
+
+    /// <summary>The folder's runs of several parts as configurations, each named as its file names it unless another
+    /// configuration is (<paramref name="taken"/>), which its file's name for it stays; with why the file does not read.</summary>
+    private static (IReadOnlyList<RunConfiguration> Runs, Words? Problem) ReadRuns(string folder, IEnumerable<string> taken)
+    {
+        (IReadOnlyList<RunsFileRun> read, Words? problem) = RunsFile.Read(folder);
+        return (Named(read.Select(OfRun), taken), problem);
+    }
+
+    /// <summary>Configurations read from a file, each named as the file names it unless another configuration is
+    /// (<paramref name="taken"/>) or one read before it, which the file's name for it stays.</summary>
+    private static IReadOnlyList<RunConfiguration> Named(IEnumerable<RunConfiguration> read, IEnumerable<string> taken)
+    {
         HashSet<string> names = new(taken, StringComparer.OrdinalIgnoreCase);
-        List<RunConfiguration> profiles = [];
-        foreach (SolutionLaunchProfile profile in read)
+        List<RunConfiguration> named = [];
+        foreach (RunConfiguration configuration in read)
         {
-            string name = RunConfiguration.UniqueName(profile.Name, names);
+            string name = RunConfiguration.UniqueName(configuration.Name, names);
             names.Add(name);
-            profiles.Add(OfProfile(profile) with { Name = name });
+            named.Add(configuration with { Name = name });
         }
-        return (profiles, problems);
+        return named;
+    }
+
+    /// <summary>A run of the folder's file as the configuration that starts its parts.</summary>
+    public static RunConfiguration OfRun(RunsFileRun run) => new()
+    {
+        Name = run.Name,
+        Kind = RunKind.Projects,
+        Starts = [.. run.Parts],
+        Shared = true,
+        RunRead = run,
+    };
+
+    /// <summary>A run of several parts as the folder's file is to hold it: under its file's name for it unless renamed since
+    /// it was read (<paramref name="shown"/>, the name it was listed by then), and its place in the file where it was read
+    /// from it.</summary>
+    public static RunsFileRun ToRun(RunConfiguration configuration, string? shown) => new(
+        configuration.RunRead is { } read && configuration.Name == shown ? read.Name : configuration.Name, [.. configuration.Starts])
+    {
+        Read = configuration.RunRead?.Read,
+        Index = configuration.RunRead?.Index ?? -1,
+    };
+
+    /// <summary>The name a part goes by (<see cref="RunsFile.NameOf"/>), a script's or install's package by its own name.</summary>
+    public string NameOf(RunPart part) => RunsFile.NameOf(part, manifest => Packages.FirstOrDefault(p => PathNames.Same(p.Manifest, manifest))?.Name);
+
+    /// <summary>A part as an agent is told it: a .NET project by its file's name, its action and launch profile ("Api Start in
+    /// https"), any other by its name and kind, then the wait it makes for the parts after it.</summary>
+    public string Said(RunPart part)
+    {
+        string what = part.Kind == RunPartKind.Project
+            ? $"{(part.Name.Length > 0 ? part.Name : Path.GetFileNameWithoutExtension(part.Project))} {part.Action?.ToString() ?? "(unknown action)"}{(part.LaunchProfile.Length > 0 ? $" in {part.LaunchProfile}" : string.Empty)}"
+            : $"{NameOf(part)} ({RunPartsTable.KindWords(part.Kind).English}{(part.Action == ProjectLaunchAction.None ? ", None" : string.Empty)})";
+        string ready = part.Ready switch
+        {
+            ReadyWhen.Exited => ", next once it ends with 0",
+            ReadyWhen.Line => $", next once a line matches {part.ReadyText}",
+            ReadyWhen.Listening => part.ReadyText.Length > 0 ? $", next once {part.ReadyText} listens" : ", next once its host has started",
+            ReadyWhen.Healthy => ", next once its services are up",
+            _ => string.Empty,
+        };
+        return part.Unread is { } unread ? $"{what}: {unread}" : what + ready;
     }
 
     /// <summary>A launch profile as the configuration that starts its projects.</summary>
@@ -123,7 +249,7 @@ public sealed class RunConfigurations(string? folder, Func<WorkspaceModel?>? wor
         Name = profile.Name,
         Kind = RunKind.Projects,
         LaunchProfile = profile.Name,
-        Starts = [.. profile.Projects.Select(p => new ProjectStart(p.Project, p.Action, p.DebugTarget ?? string.Empty) { Launch = p })],
+        Starts = [.. profile.Projects.Select(p => new RunPart(p.Project, p.Action, p.DebugTarget ?? string.Empty) { Launch = p })],
         Shared = profile.Shared,
         Launch = profile,
     };
@@ -144,25 +270,25 @@ public sealed class RunConfigurations(string? folder, Func<WorkspaceModel?>? wor
         Index = configuration.Launch is { } was && was.Shared == configuration.Shared ? was.Index : -1,
     };
 
-    /// <summary>The configuration a multi-project configuration starts one of its projects as: its launch profile's (the
+    /// <summary>The configuration a run of several parts starts one of its .NET projects as: its launch profile's (the
     /// person's changes to it put over it), or for none named the first of the project's own that runs here, as dotnet run
     /// takes its first; null with why where there is none.</summary>
-    public (RunConfiguration? Configuration, string? WhyNot) ProjectOf(ProjectStart start)
+    public (RunConfiguration? Configuration, Words? WhyNot) ProjectOf(RunPart start)
     {
         string name = Path.GetFileNameWithoutExtension(start.Project);
         if (projects.FirstOrDefault(p => p.Exists && PathNames.Same(p.Path, start.Project)) is not { } project)
         {
-            return (null, $"{name} is not loaded");
+            return (null, LaunchWords.PartProjectNotLoaded(name));
         }
         List<RunConfiguration> made = [.. All.Where(c => c is { Generated: true, Kind: RunKind.Project, GodotEditor: false } && PathNames.Same(c.Project, project.Path))];
         if (start.LaunchProfile.Length == 0)
         {
             return made.FirstOrDefault(c => c.Unsupported is null) is { } first ? (first, null)
-                : (null, LaunchProfile.Runs(project) ? $"none of {name}'s launch profiles runs here" : $"{name} is no executable project");
+                : (null, LaunchProfile.Runs(project) ? LaunchWords.NoProfileRunsHere(name) : LaunchWords.NotExecutableProject(name));
         }
         if (made.FirstOrDefault(c => c.LaunchProfile == start.LaunchProfile) is { } named)
         {
-            return named.Unsupported is { } unsupported ? (null, $"its launch profile {start.LaunchProfile} cannot run here: {unsupported}") : (named, null);
+            return named.Unsupported is { } unsupported ? (null, LaunchWords.ProfileCannotRunHere(start.LaunchProfile, unsupported)) : (named, null);
         }
         LaunchProfile? profile = LaunchProfile.Read(project).FirstOrDefault(p => p.Name == start.LaunchProfile);
         if (profile is { Unsupported: null, RunsInContainer: false })
@@ -171,9 +297,8 @@ public sealed class RunConfigurations(string? folder, Func<WorkspaceModel?>? wor
             return (RunConfiguration.From(project, profile) with { Name = RunConfiguration.NameOf(project, profile.Name), Generated = true }, null);
         }
         return profile is not null
-            ? (null, profile.RunsInContainer ? $"its launch profile {start.LaunchProfile} runs a container, which a configuration of its own runs"
-                : $"its launch profile {start.LaunchProfile} cannot run here: {profile.Unsupported}")
-            : (null, $"{name}'s {LaunchProfile.SettingsName(project.Path)} has no launch profile named {start.LaunchProfile}");
+            ? (null, profile.RunsInContainer ? LaunchWords.ProfileRunsContainer(start.LaunchProfile) : LaunchWords.ProfileCannotRunHere(start.LaunchProfile, profile.Unsupported!))
+            : (null, LaunchWords.NoProfileNamed(name, LaunchProfile.SettingsName(project.Path), start.LaunchProfile));
     }
 
     /// <summary>A generated configuration with the person's changes to it put over what its source makes.</summary>
@@ -223,7 +348,8 @@ public sealed class RunConfigurations(string? folder, Func<WorkspaceModel?>? wor
     public void Set(IReadOnlyList<RunConfiguration> mine, IReadOnlyList<RunConfiguration> generated, string? chosen, IReadOnlyList<ProjectModel> projects)
     {
         UiThread.Check();
-        own = [.. mine.Select(c => c with { Generated = false, Unsupported = null, Origin = null, Source = null })];
+        // The person's own runs of several parts are written with the team's (SetOwnRuns).
+        own = [.. mine.Where(c => !c.IsMultiple).Select(c => c with { Generated = false, Unsupported = null, Origin = null, Source = null }), .. own.Where(c => c.IsMultiple)];
         foreach (RunConfiguration each in generated)
         {
             Change(each.Name, each.Source is { } source ? ConfigurationEdit.Between(source, each) : null);
@@ -231,6 +357,16 @@ public sealed class RunConfigurations(string? folder, Func<WorkspaceModel?>? wor
         picked |= chosen is not null;
         preferred = chosen ?? preferred ?? Chosen?.Name;
         Configure(projects, preferred);
+        Write();
+    }
+
+    /// <summary>Takes the person's own runs of several parts, those neither Visual Studio's <c>.slnLaunch.user</c> nor the
+    /// folder's file keeps, as Edit Configurations writes the runs; kept with the folder's state.</summary>
+    public void SetOwnRuns(IReadOnlyList<RunConfiguration> runs)
+    {
+        UiThread.Check();
+        own = [.. own.Where(c => !c.IsMultiple), .. runs.Select(c => c with { Generated = false, Unsupported = null, Origin = null, Source = null, Launch = null, RunRead = null, Shared = false })];
+        Configure(projects, picked ? preferred : null);
         Write();
     }
 
@@ -354,6 +490,7 @@ public sealed class RunConfigurations(string? folder, Func<WorkspaceModel?>? wor
         Configurations = [.. own.Select(ForStore)],
         Edits = new(edits.Select(e => KeyValuePair.Create(e.Key, (JsonNode?)ConfigurationEdit.Mapped(e.Value, Relative))), StringComparer.OrdinalIgnoreCase),
         Selected = preferred ?? Chosen?.Name,
+        RecentCommands = [.. commands],
     });
 
     /// <summary>A configuration as the store keeps it: its project and every file it names (compose files, env files, a
@@ -367,6 +504,7 @@ public sealed class RunConfigurations(string? folder, Func<WorkspaceModel?>? wor
         Dockerfile = Relative(configuration.Dockerfile),
         Context = Relative(configuration.Context),
         ServiceProjects = configuration.ServiceProjects.ToDictionary(p => p.Key, p => Relative(p.Value)),
+        Starts = [.. configuration.Starts.Select(s => s with { Project = Relative(s.Project), Folder = Relative(s.Folder), ComposeFiles = [.. s.ComposeFiles.Select(Relative)] })],
     };
 
     private RunConfiguration FromStore(RunConfiguration configuration) => folder is null ? configuration : configuration with
@@ -378,6 +516,7 @@ public sealed class RunConfigurations(string? folder, Func<WorkspaceModel?>? wor
         Dockerfile = Full(configuration.Dockerfile),
         Context = Full(configuration.Context),
         ServiceProjects = configuration.ServiceProjects.ToDictionary(p => p.Key, p => Full(p.Value)),
+        Starts = [.. configuration.Starts.Select(s => s with { Project = Full(s.Project), Folder = Full(s.Folder), ComposeFiles = [.. s.ComposeFiles.Select(Full)] })],
     };
 
     private string Relative(string path) => folder is not null && path.Length > 0 && PathNames.Relative(path, folder) is { } relative ? relative : path;

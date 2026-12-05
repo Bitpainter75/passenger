@@ -1,5 +1,7 @@
 using Avalonia.Media;
 using Passenger.App.Workspace;
+using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Lsp;
 using Passenger.Text;
 
@@ -20,6 +22,16 @@ internal abstract class LanguageAssist
     /// <summary>Opens completion or Parameter Info for what was just typed in the file shown, as its language has it.</summary>
     public virtual bool Typed(string text) => false;
 
+    /// <summary>Whether the language writes more once a key has typed <paramref name="typed"/> at the one caret of the file
+    /// shown, asked before it is typed (<see cref="Passenger.Editor.CodeEditor.FormatsTyped"/>).</summary>
+    public virtual bool FormatsTyped(string typed) => false;
+
+    /// <summary>Enter that opened no block at the one caret of the file shown, where the language writes what goes on from it,
+    /// joined to Enter's step of Undo (<see cref="Passenger.Editor.CodeEditor.LineBroken"/>).</summary>
+    public virtual void FormatLineBreak()
+    {
+    }
+
     /// <summary>The completion list at the caret.</summary>
     public virtual Task<bool> CompleteAsync(string? trigger, bool incomplete) => Passed;
 
@@ -29,14 +41,49 @@ internal abstract class LanguageAssist
     {
     }
 
+    /// <summary>A chosen item's words written over the stretch it completes, from <paramref name="start"/> to
+    /// <paramref name="end"/>, the caret after them.</summary>
+    protected static void WriteOver(AssistContext context, string written, int start, int end) =>
+        context.Editor.ApplyEdits([new TextEdit(start, Math.Max(0, end - start), written)], SelectionSet.Single(start + written.Length));
+
+    /// <summary>A chosen item written over what it replaces, a snippet expanded there (<see cref="WriteOver(AssistContext, string, int, int)"/>,
+    /// the caret after it also where nothing had been typed), and the list asked for again where the item says so.</summary>
+    protected static void WriteOver(AssistContext context, CodeCompletion completion, TextRange replaced, string insert, bool snippet, bool reopen)
+    {
+        if (snippet)
+        {
+            context.Editor.InsertSnippet(replaced, Snippet.FromProtocol(insert));
+        }
+        else
+        {
+            WriteOver(context, insert, replaced.Start, replaced.End);
+        }
+        if (reopen)
+        {
+            IdeErrors.Observe(completion.Start(null));
+        }
+    }
+
+    /// <summary>The list opened where a key typed one of the language's own triggers (<paramref name="trigger"/>) or a name's
+    /// first character at the caret; the last character typed.</summary>
+    protected static char OpenOnName(AssistContext context, CodeCompletion completion, string text, bool trigger)
+    {
+        char last = text[^1];
+        if (trigger || context.StartsName(last, context.Caret))
+        {
+            IdeErrors.Observe(completion.Start(null));
+        }
+        return last;
+    }
+
     /// <summary>What the card beside the list says of one of the language's own items; null for none.</summary>
-    public virtual string? Describe(CompletionItem item) => null;
+    public virtual Words? Describe(CompletionItem item) => null;
 
     /// <summary>The card beside the list of one of the language's own items, added to <paramref name="card"/>: its words
     /// (<see cref="Describe(CompletionItem)"/>) unless the language says more; false for none.</summary>
     public virtual bool Describe(CompletionItem item, IHoverCard card)
     {
-        if (Describe(item) is not { Length: > 0 } words)
+        if (Describe(item) is not { IsEmpty: false } words)
         {
             return false;
         }
@@ -103,12 +150,18 @@ internal abstract class LanguageAssist
 /// <summary>The languages' own answers, asked in one order by every command: an address written in a comment or a string, an .http file's routes, an
 /// .editorconfig's keys, a .gitattributes' attributes, a .gitignore's paths, an MSBuild file's,
 /// XAML's, a compose file's, a settings file's configuration, a page's stylesheets' classes, a GDScript's own reading
-/// while Godot's server has not started, a web language's, a Godot shader's, a Godot scene's, a .feature file's (and a C# step
-/// definition's steps), then C#'s, Razor's and any file left; the first that answers is the command's.</summary>
+/// while Godot's server has not started, an AppHost of another language's resource names, a web language's, a Godot shader's, a Godot scene's, a .feature file's (and a C# step
+/// definition's steps), a SQL file's, then C#'s, Razor's and any file left; the first that answers is the command's.</summary>
 internal sealed class LanguageAssists(LinkAssist links, HttpAssist http, EditorConfigAssist editorConfig, GitAttributesAssist gitAttributes, GitIgnoreAssist gitIgnore, MSBuildAssist msbuild, XamlAssist xaml, ComposeAssist compose, SettingsAssist settings,
-    CssClassAssist classes, GDScriptAssist gdscript, WebAssist web, GodotShaderAssist shaders, GodotAssist godot, GherkinAssist gherkin, CSharpAssist csharp)
+    CssClassAssist classes, GDScriptAssist gdscript, AppHostAssist appHosts, WebAssist web, GodotShaderAssist shaders, GodotAssist godot, GherkinAssist gherkin, SqlAssist sql,
+    CSharpAssist csharp)
 {
-    private readonly IReadOnlyList<LanguageAssist> ladder = [links, http, editorConfig, gitAttributes, gitIgnore, msbuild, xaml, compose, settings, classes, gdscript, web, shaders, godot, gherkin, csharp];
+    private readonly IReadOnlyList<LanguageAssist> ladder = [links, http, editorConfig, gitAttributes, gitIgnore, msbuild, xaml, compose, settings, classes, gdscript, appHosts, web, shaders,
+        godot, gherkin, sql, csharp];
+
+    public AppHostAssist AppHosts => appHosts;
+
+    public SqlAssist Sql => sql;
 
     public GherkinAssist Gherkin => gherkin;
 
@@ -137,6 +190,18 @@ internal sealed class LanguageAssists(LinkAssist links, HttpAssist http, EditorC
     public WebAssist Web => web;
 
     public CSharpAssist CSharp => csharp;
+
+    /// <summary>Whether any language writes more once a key has typed this at the one caret (<see cref="LanguageAssist.FormatsTyped"/>).</summary>
+    public bool FormatsTyped(string typed) => ladder.Any(language => language.FormatsTyped(typed));
+
+    /// <summary>Each language's writing after Enter that opened no block (<see cref="LanguageAssist.FormatLineBreak"/>).</summary>
+    public void FormatLineBreak()
+    {
+        foreach (LanguageAssist language in ladder)
+        {
+            language.FormatLineBreak();
+        }
+    }
 
     public void Typed(string text)
     {
@@ -261,11 +326,12 @@ internal sealed class LanguageAssists(LinkAssist links, HttpAssist http, EditorC
 /// <summary>What a hover card is given, part by part: the window's card shows each, an agent reads them as text.</summary>
 internal interface IHoverCard
 {
-    /// <summary>Code, as written, coloured as its language is in the editor; plain for none.</summary>
-    void AddCode(string code, Languages.Language? language = null);
+    /// <summary>Code, as written, coloured as its language is in the editor; plain for none. Words in it are the person's
+    /// language on the window's card and English on an agent's.</summary>
+    void AddCode(Words code, Languages.Language? language = null);
 
-    /// <summary>Words.</summary>
-    void AddText(string text);
+    /// <summary>Words, the person's language on the window's card and English on an agent's.</summary>
+    void AddText(Words text);
 
     /// <summary>What a language server says of a place.</summary>
     void AddHover(Hover hover, bool csharp = false);
@@ -288,25 +354,29 @@ internal enum PreviewKind
 }
 
 /// <summary>A file a path in the code names, as its card previews it: the file, the name the code gives it, what it is,
-/// its words (the name, what it is, a scene's top nodes), and a scene's top nodes, its root's first, as its words name each.</summary>
-internal sealed record FilePreview(string File, string Named, PreviewKind Kind, string Words, IReadOnlyList<string> Nodes);
+/// its words (the name, what it is, a scene's top nodes), and a scene's top nodes, its root's first, as its words name each,
+/// with how many more it holds.</summary>
+internal sealed record FilePreview(string File, string Named, PreviewKind Kind, Words Words, IReadOnlyList<Words> Nodes)
+{
+    public int More { get; init; }
+}
 
 /// <summary>Where Go to Declaration goes, the window's and an agent's alike: its places as a language server names them,
 /// each with the words its choice shows (<see cref="Names"/>, none for one shown by its line of code); else a page that
 /// declares it (an image's registry page), or the words for there being none.</summary>
-internal sealed record Declared(IReadOnlyList<LspLocation> Places, string None)
+internal sealed record Declared(IReadOnlyList<LspLocation> Places, Words None)
 {
     /// <summary>The words each place's choice shows, in order; null where each is shown by its line of code.</summary>
-    public IReadOnlyList<string?>? Names { get; init; }
+    public IReadOnlyList<Words?>? Names { get; init; }
 
     /// <summary>What the places to choose from are called.</summary>
-    public string Title { get; init; } = "Declarations";
+    public Words Title { get; init; } = AssistWords.Declarations;
 
     /// <summary>A page that declares it in place of a file, which <see cref="None"/> names.</summary>
     public Uri? Page { get; init; }
 
     /// <summary>What to tell the person of places that are not quite what was asked for; null where they are.</summary>
-    public string? Note { get; init; }
+    public Words? Note { get; init; }
 
     /// <summary>Places in the editor's lines, as a language server names them (<see cref="ServerPlaces.ServerPositionOf"/>).</summary>
     public static IReadOnlyList<LspLocation> Served(IEnumerable<(string Path, TextPosition Position)> places, Func<string, TextSnapshot?> texts) =>

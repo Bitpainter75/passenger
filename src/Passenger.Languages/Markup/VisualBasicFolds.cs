@@ -27,7 +27,7 @@ internal static class VisualBasicFolds
     private const int Get = 11;
     private const int Region = 100;
 
-    private static readonly string[] Placeholders = [.. Blocks.Select(block => "...End " + block)];
+    private static readonly string[] Placeholders = [.. Blocks.Select(block => FoldPlaceholder.BeforeEnd("End " + block))];
 
     private struct Opened
     {
@@ -89,7 +89,7 @@ internal static class VisualBasicFolds
             if (ended != Run.None && runLast > runFirst)
             {
                 FoldKind kind = ended == Run.Imports ? FoldKind.Imports : ended == Run.DocComment ? FoldKind.DocComment : FoldKind.FileHeader;
-                found.Add(new FoldRegion(text.GetLine(runFirst).End, text.GetLine(runLast).End, "...", Kind: kind));
+                found.Add(new FoldRegion(text.GetLine(runFirst).End, text.GetLine(runLast).End, FoldPlaceholder.Hidden, Kind: kind));
             }
         }
 
@@ -113,7 +113,7 @@ internal static class VisualBasicFolds
                 if (line.Line > stack[k].Line)
                 {
                     FoldKind kind = block == Region ? FoldKind.Region : block >= Sub ? FoldKind.Body : FoldKind.Code;
-                    found.Add(new FoldRegion(stack[k].LineEnd, line.End, block == Region ? "..." : Placeholders[block], Kind: kind));
+                    found.Add(new FoldRegion(stack[k].LineEnd, line.End, block == Region ? FoldPlaceholder.Hidden : Placeholders[block], Kind: kind));
                 }
                 depth = k;
                 return;

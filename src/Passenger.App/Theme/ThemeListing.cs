@@ -1,3 +1,4 @@
+using Passenger.App.Theme;
 using Passenger.Core;
 
 namespace Passenger.App;
@@ -107,29 +108,27 @@ public static class ThemeListing
         await LookKeptAsync(keeping);
         List<(ThemeSource Source, bool Code, string Name, VsCodeBase Base)> bases = [.. keeping.SelectMany(source => ((bool[])[false, true])
             .SelectMany(code => Kept(source, code).Where(file => file.Base is { Id: not null }).Select(file => (source, code, file.Name, file.Base!))))];
-        string?[] refused = await BackgroundWork.Run(async () =>
+        List<(ThemeSource Source, string Name, VsCodeBase IconTheme)> iconSets = [.. keeping.SelectMany(source => Kept(source, false)
+            .SelectMany(file => file.IconThemes.Where(i => i.Id is not null).Select(i => (source, file.Name, i))))];
+        Words?[] refused = await BackgroundWork.Run(async () =>
         {
-            List<string?> said = [];
+            List<Words?> said = [];
             // A base pinned to its version is taken again only where another is kept; the rest take Open VSX's newest.
             foreach ((ThemeSource source, bool code, string name, VsCodeBase wanted) in bases)
             {
-                string? kept = VsCodeBases.KeptVersion(source, code, name);
-                if (wanted.Version is { } pinned && kept == pinned)
-                {
-                    continue;
-                }
-                (OpenVsxEntry? newest, string? missing) = await OpenVsx.ExtensionAsync(wanted.Id!, wanted.Version, CancellationToken.None);
-                if (newest is null || newest.Version == kept)
-                {
-                    said.AddRange(newest is null ? [$"{name}'s VS Code theme could not be refreshed: {missing}"] : []);
-                    continue;
-                }
-                (VsCodeTaken? taken, string? why) = await VsCodeBases.FetchAsync(wanted with { Version = newest.Version }, CancellationToken.None);
-                said.Add(taken is null ? why : KeptThemes.KeepBase(source, code, name, taken.Files));
+                said.AddRange(await RefreshedAsync(wanted, VsCodeBases.KeptVersion(source, code, name), missing => ThemeWords.BaseNotRefreshed(name, missing),
+                    VsCodeBases.FetchAsync, taken => KeptThemes.KeepBase(source, code, name, taken.Files)));
+            }
+            // Each icon set's kept version is read before any is taken anew: a dark and a light theme of one extension share it.
+            foreach ((ThemeSource source, string name, VsCodeBase wanted, string? kept) in iconSets.Select(i =>
+                (i.Source, i.Name, i.IconTheme, VsCodeIconSets.KeptVersion(i.IconTheme, path => KeptThemes.Beside(i.Source, false, i.Name, path)))).ToList())
+            {
+                said.AddRange(await RefreshedAsync(wanted, kept, missing => ThemeWords.IconThemeNotRefreshed(name, missing),
+                    VsCodeIconSets.FetchAsync, taken => KeptThemes.KeepUnder(source, false, name, VsCodeIconSets.KeptUnder(wanted), taken.Files)));
             }
             foreach ((ListedTheme listed, string name, byte[] bytes) in held)
             {
-                (Dictionary<string, byte[]> images, string? unseen) = await ThemeSourceReads.ImagesAsync(listed, listed.Source.Reached, CancellationToken.None);
+                (Dictionary<string, byte[]> images, Words? unseen) = await ThemeSourceReads.ImagesAsync(listed, listed.Source.Reached, CancellationToken.None);
                 bool changed = unseen is null && (KeptThemes.Bytes(listed.Source, listed.Code, name) is not { } kept || !kept.AsSpan().SequenceEqual(bytes)
                     || images.Any(i => KeptThemes.Beside(listed.Source, listed.Code, name, i.Key) is not { } beside || !beside.AsSpan().SequenceEqual(i.Value)));
                 if (unseen is not null || changed)
@@ -139,9 +138,9 @@ public static class ThemeListing
             }
             return said.ToArray();
         });
-        foreach (string why in refused.OfType<string>())
+        foreach (Words why in refused.OfType<Words>())
         {
-            IdeErrors.Write($"Themes: {why}");
+            IdeErrors.Write($"Themes: {why.English}");
         }
         Themes.Reload();
         await LookKeptAsync(keeping);
@@ -162,12 +161,12 @@ public static class ThemeListing
     /// <summary>A theme or scheme named by its source and name made ready to wear, as choosing it in Settings does: one carried
     /// or kept as it is, another found in its source's listing (read again where the last read lacks it) and kept; why not,
     /// naming what the source lists, where it is no source Passenger reads, lists none of that name or cannot be read.</summary>
-    public static async Task<string?> TakeAsync(SourcedTheme theme, bool code)
+    public static async Task<Words?> TakeAsync(SourcedTheme theme, bool code)
     {
-        string kind = code ? "code colour scheme" : "theme";
+        string kind = code ? "scheme" : "theme";
         if (theme.From is not { } source)
         {
-            return $"{theme.Source} names no folder, repository or address a {kind} comes from";
+            return ThemeWords.NoSourceNamed(theme.Source, kind);
         }
         if (source == ThemeSource.BuiltIn ? BuiltInThemes.Bytes(code, theme.Name) is not null : KeptThemes.Holds(source, code, theme.Name))
         {
@@ -179,7 +178,7 @@ public static class ThemeListing
             SourceRead read = Read(source) is { } last && Find(last) is not null ? last : await ReadAsync(source);
             if (read.Refused is { } refused)
             {
-                return $"{source.Shown} could not be read: {refused}";
+                return ThemeWords.Unread(source.Shown, refused);
             }
             if (Find(read) is { } found)
             {
@@ -194,19 +193,21 @@ public static class ThemeListing
                 : Kept(source, code).Select(f => f.Name);
         }
         string[] listed = [.. names.OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
-        return $"{source.Shown} lists no {kind} named {theme.Name}" + (listed.Length == 0 ? string.Empty : $"; it lists {Plural.Listed(listed)}");
+        return listed.Length == 0 ? ThemeWords.SourceListsNone(source.Shown, kind, theme.Name)
+            : ThemeWords.SourceListsOthers(source.Shown, kind, theme.Name, Plural.Listed(Words.Names(listed)));
 
         ListedTheme? Find(SourceRead read) => read.Listed.FirstOrDefault(l => l.Code == code && l.Read.Read?.Name == theme.Name && l.Bytes is not null);
     }
 
     /// <summary>A theme or scheme a source listed, kept from what was read of it with its pictures and its VS Code base, so
     /// it is worn at once, and what is kept from the source looked at again; why not where they cannot be had.</summary>
-    public static async Task<string?> KeepAsync(ListedTheme listed, string name)
+    public static async Task<Words?> KeepAsync(ListedTheme listed, string name)
     {
-        string? why = await BackgroundWork.Run(async () =>
+        Words? why = await BackgroundWork.Run(async () =>
         {
-            (Dictionary<string, byte[]> images, string? unseen) = await ThemeSourceReads.ImagesAsync(listed, listed.Source.Reached, CancellationToken.None);
-            return unseen ?? (listed.Read.Read is { } file ? await VsCodeBases.KeepAsync(listed.Source, listed.Code, name, file, CancellationToken.None) : null)
+            (Dictionary<string, byte[]> images, Words? unseen) = await ThemeSourceReads.ImagesAsync(listed, listed.Source.Reached, CancellationToken.None);
+            return unseen ?? (listed.Read.Read is { } file ? await VsCodeBases.KeepAsync(listed.Source, listed.Code, name, file, CancellationToken.None)
+                ?? await VsCodeIconSets.KeepAsync(listed.Source, listed.Code, name, file, CancellationToken.None) : null)
                 ?? KeptThemes.Keep(listed.Source, listed.Code, name, listed.Bytes!, images);
         });
         await LookKeptAsync([listed.Source]);
@@ -232,6 +233,25 @@ public static class ThemeListing
             keptLook = LookKeptAgainAsync();
         }
         return keptLook;
+    }
+
+    /// <summary>A theme's part by its extension's id taken anew where Open VSX's newest is not the version kept, but never
+    /// where it is pinned to the one kept: what keeping it said (or why it could not be fetched), why Open VSX could not be
+    /// asked in <paramref name="unrefreshed"/>'s words, or nothing where nothing changed.</summary>
+    private static async Task<Words?[]> RefreshedAsync<T>(VsCodeBase wanted, string? kept, Func<Words, Words> unrefreshed,
+        Func<VsCodeBase, CancellationToken, Task<(T? Taken, Words? Why)>> fetch, Func<T, Words?> keep) where T : class
+    {
+        if (wanted.Version is { } pinned && kept == pinned)
+        {
+            return [];
+        }
+        (OpenVsxEntry? newest, Words? missing) = await OpenVsx.ExtensionAsync(wanted.Id!, wanted.Version, CancellationToken.None);
+        if (newest is null || newest.Version == kept)
+        {
+            return newest is null ? [unrefreshed(missing ?? Words.Verbatim(string.Empty))] : [];
+        }
+        (T? taken, Words? why) = await fetch(wanted with { Version = newest.Version }, CancellationToken.None);
+        return [taken is null ? why : keep(taken)];
     }
 
     private static async Task LookKeptAgainAsync()

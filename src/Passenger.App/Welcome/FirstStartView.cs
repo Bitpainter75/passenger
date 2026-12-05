@@ -11,37 +11,54 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Passenger.App.Settings;
 using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.Welcome;
 
 /// <summary>The first start's question, laid over the window before anything else: the theme, chosen from large pictures of
-/// Passenger in each (its own and every theme it carries), then dark or light, chosen from pictures of the theme just chosen
-/// in each, or the system's by a small choice under them. A click or Enter chooses, put in force at once through
-/// <c>change</c>, so the page itself is drawn in it; the arrow keys move between the choices, Back returns to the themes,
-/// and Escape or Keep the Defaults ends it keeping what is in force. Every key is the page's while it shows, so nothing of
-/// the IDE under it runs.</summary>
+/// Passenger in each (its own and every theme it carries); dark or light, chosen from pictures of the theme just chosen in
+/// each, or the system's by a small choice under them; then the keymap, from a tile of each Settings offers showing its own
+/// keys for a few actions, Vim mode over it a small choice under them. A click or Enter chooses, put in force at once through
+/// <c>change</c>, so the page is drawn in it; the arrow keys move between the choices, Back returns to the question before,
+/// and Escape or Keep the Defaults ends it keeping what is in force. Every key is the page's while it shows. Both questions
+/// of pictures lay their cards out one way and at one size, as large as the window holds them (<see cref="CardFit"/>).</summary>
 public sealed class FirstStartView : UserControl, IOwnKeys
 {
     /// <summary>The gap between two tiles.</summary>
     private const double Gap = Gaps.Page;
 
+    /// <summary>Dark and Light, the second question's cards.</summary>
+    private const int Variants = 2;
+
 
     private readonly Func<AppSettings> now;
     private readonly Action<Func<AppSettings, AppSettings>> change;
+    private readonly Func<string, Words> titleOf;
     private readonly Dictionary<string, Bitmap> pictures = [];
     private readonly TextBlock title = new() { Classes = { StyleClasses.WelcomeTitle } };
-    private readonly TextBlock about = new() { Classes = { StyleClasses.WelcomeSubtitle }, TextWrapping = TextWrapping.Wrap };
-    private readonly Grid tiles = new();
+    private readonly TextBlock about = new WrappingWords { Classes = { StyleClasses.WelcomeSubtitle } };
+    private readonly CardRows tiles = new();
+    private readonly StackPanel page;
     private readonly Button system;
     private readonly PathIcon systemChosen = new() { Classes = { StyleClasses.FirstStartCheck } };
     private readonly TextBlock systemWords = new() { VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button back = new() { Classes = { StyleClasses.Link, StyleClasses.FirstStartQuiet }, Content = "Back" };
-    private readonly Button keep = new() { Classes = { StyleClasses.Link, StyleClasses.FirstStartQuiet }, Content = "Keep the Defaults" };
+    private readonly Button vim;
+    private readonly PathIcon vimChosen = new() { Classes = { StyleClasses.FirstStartCheck } };
+    private readonly Button back = new() { Classes = { StyleClasses.Link, StyleClasses.FirstStartQuiet }, [ShownWords.ContentProperty] = WelcomeWords.Back };
+    private readonly Button keep = new() { [ShownWords.ContentProperty] = WelcomeWords.KeepDefaults };
 
-    public FirstStartView(Func<AppSettings> now, Action<Func<AppSettings, AppSettings>> change)
+    /// <summary>A theme's card's shape, from the theme's question's cards, kept for the questions after it.</summary>
+    private CardShape? shape;
+
+    /// <summary>The picture cards' fit to the view, every picture question's.</summary>
+    private CardRowsFit fit;
+
+    /// <param name="titleOf">An action's title, as the window's actions name it.</param>
+    public FirstStartView(Func<AppSettings> now, Action<Func<AppSettings, AppSettings>> change, Func<string, Words> titleOf)
     {
         this.now = now;
         this.change = change;
+        this.titleOf = titleOf;
         Classes.Add(StyleClasses.FirstStart);
         Focusable = true;
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
@@ -50,8 +67,10 @@ public sealed class FirstStartView : UserControl, IOwnKeys
         Image mark = new() { Classes = { StyleClasses.WelcomeMark }, Source = new Bitmap(AssetLoader.Open(new Uri("avares://Passenger/Assets/passenger.png"))) };
         RenderOptions.SetBitmapInterpolationMode(mark, BitmapInterpolationMode.HighQuality);
         Grid hero = new() { Classes = { StyleClasses.WelcomeHero }, ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        // Both at the hero's top, so the heading stands still whether a question's words take one line or two.
+        mark.VerticalAlignment = VerticalAlignment.Top;
         hero.Children.Add(mark);
-        hero.Children.Add(new StackPanel { [Grid.ColumnProperty] = 1, VerticalAlignment = VerticalAlignment.Center, Children = { title, about } });
+        hero.Children.Add(new StackPanel { [Grid.ColumnProperty] = 1, VerticalAlignment = VerticalAlignment.Top, Children = { title, about } });
 
         systemChosen.Bind(PathIcon.DataProperty, systemChosen.GetResourceObservable(IconKeys.Check));
         system = new Button
@@ -60,18 +79,27 @@ public sealed class FirstStartView : UserControl, IOwnKeys
             Content = new StackPanel { Classes = { StyleClasses.FirstStartCaption }, Children = { systemChosen, systemWords } },
         };
         system.Click += (_, _) => ChooseVariant(ThemeChoice.System);
-        back.Click += (_, _) => Show(Screen.Theme);
+        vimChosen.Bind(PathIcon.DataProperty, vimChosen.GetResourceObservable(IconKeys.Check));
+        vim = new Button
+        {
+            Classes = { StyleClasses.FirstStartSystem },
+            Content = new StackPanel { Classes = { StyleClasses.FirstStartCaption }, Children = { vimChosen, new TextBlock { [ShownWords.TextProperty] = WelcomeWords.VimOverKeys, VerticalAlignment = VerticalAlignment.Center } } },
+        };
+        vim.Click += (_, _) => ToggleVim();
+        back.Click += (_, _) => Show(Shown == Screen.Keymap ? Screen.DarkOrLight : Screen.Theme);
         keep.Click += (_, _) => End();
         DockPanel foot = new() { Classes = { StyleClasses.FirstStartFoot } };
-        DockPanel.SetDock(keep, Dock.Right);
-        foot.Children.Add(keep);
+        // A dialog's footer button, at the foot's right as a dialog's answers stand.
+        StackPanel keeping = DialogFooter.Listed(keep);
+        DockPanel.SetDock(keeping, Dock.Right);
+        foot.Children.Add(keeping);
+        back.VerticalAlignment = VerticalAlignment.Center;
         foot.Children.Add(back);
 
-        StackPanel page = new() { Classes = { StyleClasses.FirstStartPage }, Children = { hero, tiles, system, foot } };
-        // As tall as the view at least, so the page stands in its middle; on a shorter view it scrolls.
-        Panel middle = new() { Children = { page } };
+        page = new StackPanel { Classes = { StyleClasses.FirstStartPage }, Children = { hero, tiles, system, vim, foot } };
+        HeldTop middle = new(FitTo) { Child = page };
         ScrollViewer scroller = new() { Content = middle };
-        scroller.SizeChanged += (_, e) => middle.MinHeight = e.NewSize.Height;
+        scroller.SizeChanged += (_, e) => middle.Resize(e.NewSize);
         Content = scroller;
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         ActualThemeVariantChanged += (_, _) =>
@@ -104,16 +132,62 @@ public sealed class FirstStartView : UserControl, IOwnKeys
         Show(Screen.Theme);
     }
 
-    /// <summary>The page's two questions.</summary>
+    /// <summary>The page in the middle of the view, as tall as the view at least, its cards fitted to the view and its top
+    /// held where the first question shown at the view's size put it, so the heading stands still from one question to the
+    /// next; a page taller than the view starts at its top and scrolls.</summary>
+    private sealed class HeldTop(Action<Size> fit) : Decorator
+    {
+        private Size view;
+        private double? top;
+        private bool fitted;
+
+        /// <summary>The view's size changed: the cards are fitted again and the page's top found again from the question
+        /// shown.</summary>
+        public void Resize(Size size)
+        {
+            view = size;
+            top = null;
+            fitted = false;
+            InvalidateMeasure();
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            if (Child is not { } page)
+            {
+                return default;
+            }
+            if (!fitted && view.Width > 0)
+            {
+                fitted = true;
+                fit(view);
+            }
+            page.Measure(availableSize.WithHeight(double.PositiveInfinity));
+            double held = top ??= Math.Max(0, (view.Height - page.DesiredSize.Height) / 2);
+            return new Size(page.DesiredSize.Width, Math.Max(view.Height, held + page.DesiredSize.Height));
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            Child?.Arrange(new Rect(0, top ?? 0, finalSize.Width, Child.DesiredSize.Height));
+            return finalSize;
+        }
+    }
+
+    /// <summary>The page's three questions.</summary>
     public enum Screen
     {
         Theme,
         DarkOrLight,
+        Keymap,
     }
+
+    /// <summary>The actions whose keys a keymap's tile shows.</summary>
+    private static readonly string[] KeysShown = [AppActions.FindAction, AppActions.GoToFile, AppActions.SaveAll];
 
     /// <summary>A theme offered: Passenger's own (<see cref="Theme"/> null) or one it carries, its name and what it is like
     /// in a few words.</summary>
-    public sealed record Look(SourcedTheme? Theme, string Name, string Words)
+    public sealed record Look(SourcedTheme? Theme, string Name, Words Words)
     {
         /// <summary>Its picture in dark or light, among the app's resources.</summary>
         public Uri Picture(bool dark) => new($"avares://Passenger/Assets/FirstStart/{FirstStartPictures.FileOf(Name, dark)}");
@@ -125,29 +199,36 @@ public sealed class FirstStartView : UserControl, IOwnKeys
     /// <summary>The question shown.</summary>
     public Screen Shown { get; private set; }
 
-    /// <summary>The tiles shown, in their order: the themes', or Dark and Light.</summary>
+    /// <summary>The tiles shown, in their order: the themes', Dark and Light, or the keymaps'.</summary>
     public IReadOnlyList<Button> Tiles => [.. tiles.Children.OfType<Button>()];
 
     /// <summary>The small choice under Dark and Light to follow the system's dark or light.</summary>
     public Button SystemChoice => system;
 
-    /// <summary>The way back from dark or light to the themes.</summary>
+    /// <summary>The small choice under the keymaps to turn Vim mode on or off over the one chosen.</summary>
+    public Button VimChoice => vim;
+
+    /// <summary>The way back to the question before.</summary>
     public Button Back => back;
 
-    /// <summary>The page ended, by a choice of dark or light, Escape or Keep the Defaults.</summary>
+    /// <summary>Keep the Defaults, a footer's button, which ends the page keeping what is in force.</summary>
+    public Button KeepDefaults => keep;
+
+    /// <summary>The page ended, by a choice of keymap, Escape or Keep the Defaults.</summary>
     public event EventHandler? Ended;
 
     public bool TakesKey(KeyEventArgs e) => true;
 
-    /// <summary>Passenger's own theme and every theme it carries whose pictures it carries too.</summary>
+    /// <summary>Passenger's own theme and every theme it carries whose pictures it carries too, each described in the
+    /// language in force where its file describes it so, by the words before its description's first colon.</summary>
     private static IEnumerable<Look> Carried()
     {
-        yield return new Look(null, "Passenger", "Roomy and rounded, in deep blues");
+        yield return new Look(null, "Passenger", WelcomeWords.PassengerLook);
         foreach (ListedTheme listed in BuiltInThemes.Listed(ThemeResources.Kinds).Listed)
         {
             if (!listed.Code && listed.Read.Read is { } theme && listed.Named is { } named)
             {
-                Look look = new(named, theme.Name, theme.Description.Split(':')[0].Trim());
+                Look look = new(named, theme.Name, Words.Verbatim(theme.DescribedIn(UiLanguage.InForce).Split(':', '：')[0].Trim()));
                 if (AssetLoader.Exists(look.Picture(dark: true)) && AssetLoader.Exists(look.Picture(dark: false)))
                 {
                     yield return look;
@@ -174,11 +255,25 @@ public sealed class FirstStartView : UserControl, IOwnKeys
         Show(Screen.DarkOrLight);
     }
 
-    /// <summary>Dark, light or the system's chosen: put in force and kept, which ends the page.</summary>
+    /// <summary>Dark, light or the system's chosen: put in force and kept, then the keymap asked.</summary>
     public void ChooseVariant(ThemeChoice choice)
     {
         change(settings => settings with { Theme = choice });
+        Show(Screen.Keymap);
+    }
+
+    /// <summary>A keymap chosen: put in force and kept, Vim mode as the small choice left it, which ends the page.</summary>
+    public void ChooseKeymap(Passenger.Editor.KeymapPreset keymap)
+    {
+        change(settings => settings with { Keymap = keymap });
         End();
+    }
+
+    /// <summary>Vim mode turned on or off over the keymaps, in force at once, the keys staying on the choice.</summary>
+    public void ToggleVim()
+    {
+        change(settings => settings with { VimMode = !settings.VimMode });
+        Fill();
     }
 
     /// <summary>The page ends, keeping what is in force.</summary>
@@ -190,72 +285,249 @@ public sealed class FirstStartView : UserControl, IOwnKeys
         AppSettings settings = now();
         bool dark = ActualThemeVariant == ThemeVariant.Dark;
         tiles.Children.Clear();
-        tiles.ColumnDefinitions.Clear();
+        Apply();
         if (Shown == Screen.Theme)
         {
-            title.Text = "Welcome to Passenger";
-            about.Text = Themes.InHighContrast
-                ? $"Your system asks for high contrast, so {ThemeSource.HighContrast} shows while it does. Choose the theme for when it no longer asks, "
-                    + $"then dark or light. {SettingsDialog.PlaceOfPage(SettingsDialog.Appearance)} changes either at any time."
-                : $"Choose a theme to begin, then dark or light. {SettingsDialog.PlaceOfPage(SettingsDialog.Appearance)} changes either at any time.";
+            ShownWords.Set(title, TextBlock.TextProperty, WelcomeWords.WelcomeTitle);
+            Words place = SettingsDialog.PlaceOf(SettingsDialog.Appearance);
+            ShownWords.Set(about, TextBlock.TextProperty, Themes.InHighContrast ? WelcomeWords.ChooseThemeContrast(Words.Verbatim(ThemeSource.HighContrast), place) : WelcomeWords.ChooseTheme(place));
             foreach (Look look in Looks)
             {
-                Add(Tile(look.Name, look.Words, look.Picture(dark), look.Theme == settings.Look, () => ChooseLook(look)));
+                Add(Tile(Words.Verbatim(look.Name), look.Words, look.Picture(dark), look.Theme == settings.Look, () => ChooseLook(look)));
             }
+        }
+        else if (Shown == Screen.DarkOrLight)
+        {
+            Look look = Looks.FirstOrDefault(l => l.Theme == settings.Look) ?? Looks[0];
+            ShownWords.Set(title, TextBlock.TextProperty, WelcomeWords.DarkOrLight);
+            ShownWords.Set(about, TextBlock.TextProperty, WelcomeWords.ComesInBoth(Words.Verbatim(look.Name), SettingsDialog.PlaceOf(SettingsDialog.Appearance)));
+            Add(Tile(WelcomeWords.Dark, null, look.Picture(dark: true), settings.Theme == ThemeChoice.Dark, () => ChooseVariant(ThemeChoice.Dark)));
+            Add(Tile(WelcomeWords.Light, null, look.Picture(dark: false), settings.Theme == ThemeChoice.Light, () => ChooseVariant(ThemeChoice.Light)));
         }
         else
         {
-            Look look = Looks.FirstOrDefault(l => l.Theme == settings.Look) ?? Looks[0];
-            title.Text = "Dark or light";
-            about.Text = $"{look.Name} comes in both. {SettingsDialog.PlaceOfPage(SettingsDialog.Appearance)} changes it at any time.";
-            Add(Tile("Dark", null, look.Picture(dark: true), settings.Theme == ThemeChoice.Dark, () => ChooseVariant(ThemeChoice.Dark)));
-            Add(Tile("Light", null, look.Picture(dark: false), settings.Theme == ThemeChoice.Light, () => ChooseVariant(ThemeChoice.Light)));
+            ShownWords.Set(title, TextBlock.TextProperty, WelcomeWords.YourKeys);
+            ShownWords.Set(about, TextBlock.TextProperty, WelcomeWords.ChooseKeys(SettingsDialog.PlaceOf(SettingsDialog.KeymapPage),
+                SettingsDialog.PlaceOf(SettingsDialog.TypingPage)));
+            foreach (Passenger.Editor.KeymapPreset keymap in SettingsDialog.KeymapChoices)
+            {
+                Add(Tile(KnownAs(keymap), PresetWords(keymap), null, settings.Keymap == keymap, () => ChooseKeymap(keymap), KeysOf(settings with { Keymap = keymap })));
+            }
         }
         system.IsVisible = Shown == Screen.DarkOrLight;
-        systemWords.Text = SystemWords();
+        ShownWords.Set(systemWords, TextBlock.TextProperty, SystemWords());
         systemChosen.IsVisible = settings.Theme == ThemeChoice.System;
         system.Classes.Set(StyleClasses.Chosen, systemChosen.IsVisible);
-        back.IsVisible = Shown == Screen.DarkOrLight;
+        vim.IsVisible = Shown == Screen.Keymap;
+        vimChosen.IsVisible = settings.VimMode;
+        vim.Classes.Set(StyleClasses.Chosen, settings.VimMode);
+        back.IsVisible = Shown != Screen.Theme;
     }
 
-    private void Add(Button tile)
+    /// <summary>A keymap's name as people know it, whatever the system.</summary>
+    private static Words KnownAs(Passenger.Editor.KeymapPreset keymap) => Words.Verbatim(keymap switch
     {
-        if (tiles.ColumnDefinitions.Count > 0)
+        Passenger.Editor.KeymapPreset.VSCode => "VS Code",
+        Passenger.Editor.KeymapPreset.IntelliJ => "IntelliJ IDEA",
+        Passenger.Editor.KeymapPreset.Emacs => "Emacs",
+        _ => "Visual Studio",
+    });
+
+    /// <summary>Which of a keymap's own it is on this system, where they differ: Visual Studio for Mac's on the Mac.</summary>
+    private static Words PresetWords(Passenger.Editor.KeymapPreset keymap) => (keymap, OperatingSystem.IsMacOS()) switch
+    {
+        (Passenger.Editor.KeymapPreset.VisualStudio, true) => WelcomeWords.VisualStudioMacKeys,
+        (Passenger.Editor.KeymapPreset.VisualStudio, false) => WelcomeWords.VisualStudioKeys,
+        (Passenger.Editor.KeymapPreset.VSCode, true) => WelcomeWords.VsCodeMacKeys,
+        (Passenger.Editor.KeymapPreset.VSCode, false) => WelcomeWords.VsCodeKeys,
+        (Passenger.Editor.KeymapPreset.IntelliJ, true) => WelcomeWords.IntelliJMacKeys,
+        (Passenger.Editor.KeymapPreset.IntelliJ, false) => WelcomeWords.IntelliJKeys,
+        _ => WelcomeWords.EmacsKeys,
+    };
+
+    /// <summary>A keymap's own keys for <see cref="KeysShown"/>, each action's name over its first shortcut in a box as the
+    /// Keymap page shows it.</summary>
+    private StackPanel KeysOf(AppSettings with)
+    {
+        Passenger.Editor.Keymap keymap = AppActions.Keymap(with);
+        StackPanel keys = new() { Margin = new Thickness(Gaps.Normal), Spacing = Gaps.Small };
+        foreach (string action in KeysShown)
         {
-            tiles.ColumnDefinitions.Add(new ColumnDefinition(Gap, GridUnitType.Pixel));
+            StackPanel one = new() { Children = { new WrappingWords { Classes = { StyleClasses.FirstStartWords }, [ShownWords.TextProperty] = titleOf(action) } } };
+            if (KeyWords.Of(keymap, action) is { } first)
+            {
+                Border box = SettingsDialog.KeyBox(first);
+                box.HorizontalAlignment = HorizontalAlignment.Left;
+                one.Children.Add(box);
+            }
+            keys.Children.Add(one);
         }
-        tiles.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
-        Grid.SetColumn(tile, tiles.ColumnDefinitions.Count - 1);
-        tiles.Children.Add(tile);
+        return keys;
     }
 
-    /// <summary>A choice's tile: its picture, its name and a few words, marked when it is the one in force.</summary>
-    private Button Tile(string name, string? words, Uri picture, bool chosen, Action choose)
+    private void Add(Button tile) => tiles.Children.Add(tile);
+
+    /// <summary>The cards fitted to the view: the most across and the widest card that keep the theme's question and dark
+    /// or light's whole in it, the page a full row of them wide on every question, so its heading stands still. Measured
+    /// twice, the words above taking the page's width the first fit gave.</summary>
+    private void FitTo(Size view)
     {
-        // Never wider than its pixels keep sharp.
-        Image image = new() { Source = Picture(picture), Stretch = Stretch.Uniform, MaxWidth = FirstStartPictures.Widest };
-        RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.HighQuality);
-        Border frame = new() { Classes = { StyleClasses.FirstStartPicture }, Child = image };
+        Thickness margin = page.Margin;
+        double roomWidth = Math.Max(0, view.Width - margin.Left - margin.Right);
+        double roomHeight = Math.Max(0, view.Height - margin.Top - margin.Bottom);
+        // The small choice under dark or light's cards takes its place on that question alone.
+        double small = system.MinHeight + system.Margin.Top + system.Margin.Bottom;
+        double width = roomWidth;
+        for (int round = 0; round < 2; round++)
+        {
+            if (Shown == Screen.Theme)
+            {
+                shape = ShapeOf(Math.Min(fit.Across > 0 ? fit.Width : roomWidth / Math.Max(1, Looks.Count), FirstStartPictures.Widest));
+            }
+            if (shape is not { } known)
+            {
+                return;
+            }
+            page.Width = width;
+            page.Measure(new Size(view.Width, double.PositiveInfinity));
+            double others = page.DesiredSize.Height - margin.Top - margin.Bottom - tiles.DesiredSize.Height - (Small?.DesiredSize.Height ?? 0);
+            fit = CardFit.Of([(Looks.Count, others), (Variants, others + small)], roomWidth, roomHeight, Gap, known,
+                FirstStartPictures.Widest + known.Inset, FirstStartPictures.Least + known.Inset);
+            width = fit.RowWidth(Gap);
+        }
+        page.Width = width;
+        Apply();
+        // The page measured itself with the cards as they were; their new fit reaches it only through its own measure.
+        page.InvalidateMeasure();
+    }
+
+    /// <summary>A theme's card's shape, the tallest of the theme's question's cards measured at a width.</summary>
+    private CardShape? ShapeOf(double width)
+    {
+        CardShape? found = null;
+        foreach (Button tile in Tiles)
+        {
+            tile.Measure(new Size(width, double.PositiveInfinity));
+            if (tile.GetVisualDescendants().OfType<Image>().FirstOrDefault() is { DesiredSize: { Width: > 0 } drawn })
+            {
+                CardShape one = new(drawn.Height / drawn.Width, width - drawn.Width, tile.DesiredSize.Height - drawn.Height);
+                found = found is { } tallest && tallest.Chrome >= one.Chrome ? tallest : one;
+            }
+        }
+        return found;
+    }
+
+    /// <summary>The question's tiles laid as the view's fit says: a picture question's cards at the fit, a keymap's tiles
+    /// across the page's width.</summary>
+    private void Apply() => tiles.Fit = Shown == Screen.Keymap ? default : fit;
+
+    /// <summary>A question's tiles in rows of <see cref="Fit"/>'s across, each as wide as it says, every row centered in a
+    /// full row's width and as tall as its tallest tile, rows a gap apart; with none fitted, every tile in one row across
+    /// the width given.</summary>
+    private sealed class CardRows : Panel
+    {
+        private CardRowsFit fit;
+
+        public CardRowsFit Fit
+        {
+            get => fit;
+            set
+            {
+                fit = value;
+                InvalidateMeasure();
+            }
+        }
+
+        /// <summary>The tile in the row a number of rows from a tile's, nearest it across, or null where there is none.</summary>
+        public Control? Beside(Control tile, int rows)
+        {
+            Control[] shown = [.. Children];
+            int across = In(Bounds.Width).Across;
+            int at = Array.IndexOf(shown, tile);
+            int row = (at / across) + rows;
+            if (at < 0 || row < 0 || row * across >= shown.Length)
+            {
+                return null;
+            }
+            double middle = tile.Bounds.Center.X;
+            return shown.Skip(row * across).Take(across).MinBy(t => Math.Abs(t.Bounds.Center.X - middle));
+        }
+
+        private CardRowsFit In(double width)
+        {
+            int count = Math.Max(1, Children.Count);
+            return fit.Across > 0 ? fit : new CardRowsFit(count, Math.Max(0, (width - ((count - 1) * Gap)) / count));
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            CardRowsFit laid = In(availableSize.Width);
+            double height = -Gap;
+            foreach (Control[] row in Children.Chunk(laid.Across))
+            {
+                double tallest = 0;
+                foreach (Control tile in row)
+                {
+                    tile.Measure(new Size(laid.Width, double.PositiveInfinity));
+                    tallest = Math.Max(tallest, tile.DesiredSize.Height);
+                }
+                height += Gap + tallest;
+            }
+            return new Size(laid.RowWidth(Gap), Math.Max(0, height));
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            CardRowsFit laid = In(finalSize.Width);
+            double y = 0;
+            foreach (Control[] row in Children.Chunk(laid.Across))
+            {
+                double tallest = row.Max(t => t.DesiredSize.Height);
+                double x = (finalSize.Width - new CardRowsFit(row.Length, laid.Width).RowWidth(Gap)) / 2;
+                foreach (Control tile in row)
+                {
+                    tile.Arrange(new Rect(x, y, laid.Width, tallest));
+                    x += laid.Width + Gap;
+                }
+                y += tallest + Gap;
+            }
+            return finalSize;
+        }
+    }
+
+    /// <summary>A choice's tile: its picture (or what stands in it, a keymap's keys), its name and a few words, marked when
+    /// it is the one in force.</summary>
+    private Button Tile(Words name, Words? words, Uri? picture, bool chosen, Action choose, Control? drawn = null)
+    {
+        Border frame = new() { Classes = { StyleClasses.FirstStartPicture }, Child = drawn };
+        if (picture is not null)
+        {
+            // Never wider than its pixels keep sharp.
+            Image image = new() { Source = Picture(picture), Stretch = Stretch.Uniform, MaxWidth = FirstStartPictures.Widest };
+            RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.HighQuality);
+            frame.Child = image;
+        }
         PathIcon check = new() { Classes = { StyleClasses.FirstStartCheck }, IsVisible = chosen };
         check.Bind(PathIcon.DataProperty, check.GetResourceObservable(IconKeys.Check));
-        TextBlock named = new() { Classes = { StyleClasses.FirstStartName }, Text = name };
-        TextBlock said = new() { Classes = { StyleClasses.FirstStartWords }, Text = words, IsVisible = words is not null, TextWrapping = TextWrapping.Wrap };
+        // The name wraps beside the tick where a narrow tile has no room for it on one line.
+        TextBlock named = new WrappingWords { Classes = { StyleClasses.FirstStartName }, [ShownWords.TextProperty] = name, [Grid.ColumnProperty] = 1 };
+        TextBlock said = new WrappingWords { Classes = { StyleClasses.FirstStartWords }, [ShownWords.TextProperty] = words, IsVisible = words is not null };
         Button tile = new()
         {
             Classes = { StyleClasses.FirstStartTile },
             Content = new StackPanel
             {
-                Children = { frame, new StackPanel { Classes = { StyleClasses.FirstStartCaption }, Children = { check, named } }, said },
+                Children = { frame, new Grid { Classes = { StyleClasses.FirstStartCaption }, ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { check, named } }, said },
             },
         };
         tile.Classes.Set(StyleClasses.Chosen, chosen);
-        AutomationProperties.SetName(tile, name);
+        ShownWords.Set(tile, AutomationProperties.NameProperty, name);
         tile.Click += (_, _) => choose();
         return tile;
     }
 
     /// <summary>The small choice's words: to follow the system, saying which it is now where the system says.</summary>
-    private static string SystemWords()
+    private static Words SystemWords()
     {
         string? shown = Application.Current?.PlatformSettings?.GetColorValues().ThemeVariant switch
         {
@@ -263,7 +535,7 @@ public sealed class FirstStartView : UserControl, IOwnKeys
             Avalonia.Platform.PlatformThemeVariant.Light => "light",
             _ => null,
         };
-        return shown is null ? "Follow the system" : $"Follow the system ({shown} now)";
+        return shown is null ? WelcomeWords.FollowSystem : WelcomeWords.FollowSystemNow(shown);
     }
 
     /// <summary>A picture the app carries, read once while the page shows.</summary>
@@ -290,8 +562,12 @@ public sealed class FirstStartView : UserControl, IOwnKeys
         (chosen ?? Tiles.FirstOrDefault() ?? (Control)this).Focus();
     }
 
-    /// <summary>Left and Right move between the tiles, Down to the system's choice under them and Up back; Escape ends the
-    /// page keeping what is in force. Enter and Space are the focused button's own.</summary>
+    /// <summary>The small choice under the tiles of the question shown: the system's, Vim mode's, or none.</summary>
+    private Button? Small => system.IsVisible ? system : vim.IsVisible ? vim : null;
+
+    /// <summary>Left and Right move between the tiles, Up and Down between their rows, Down from the last row to the small
+    /// choice under them and Up back; Escape ends the page keeping what is in force. Enter and Space are the focused
+    /// button's own.</summary>
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.KeyModifiers != KeyModifiers.None)
@@ -312,10 +588,13 @@ public sealed class FirstStartView : UserControl, IOwnKeys
             case Key.Left or Key.Right or Key.Up when at < 0:
                 (shown.FirstOrDefault(t => t.Classes.Contains(StyleClasses.Chosen)) ?? shown[0]).Focus(NavigationMethod.Directional);
                 break;
-            case Key.Down when at >= 0 && system.IsVisible:
-                system.Focus(NavigationMethod.Directional);
+            case Key.Up or Key.Down when at >= 0 && tiles.Beside(shown[at], e.Key == Key.Down ? 1 : -1) is { } beside:
+                beside.Focus(NavigationMethod.Directional);
                 break;
-            case Key.Down when at < 0 && focused != system:
+            case Key.Down when at >= 0 && Small is { } small:
+                small.Focus(NavigationMethod.Directional);
+                break;
+            case Key.Down when at < 0 && focused != Small:
                 shown[0].Focus(NavigationMethod.Directional);
                 break;
             default:

@@ -7,21 +7,25 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
+using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.Docking;
 
 /// <summary>One place's window: its header (title, its own action's button, a tree's Expand All and Collapse All, Move
-/// to and Hide in a menu, a hide button) over its content. The header drags the window elsewhere. In a narrow one, what
-/// follows the title gives way, then goes whole, then the title gives way down to a few letters, then the buttons go
-/// whole, Close and Hide first (Options holds both), then the window's own: nothing is cut or drawn over another
-/// (<see cref="ToolbarRow"/>), and the place is never narrower than that (<see cref="LeastWidth"/>).</summary>
+/// to and Hide in a menu, a hide button) over its content. The header drags the window elsewhere. In a narrow one, it
+/// gives way as it is read, from its end back: what follows the title narrows first (a view switch's words, its tabs
+/// going behind Hidden Tabs but the open one, <see cref="ToolWindows.ToolTabs.Row"/>); then Close and Hide go, Options holding
+/// both, before the title gives a letter; then the title narrows down to a few letters, then what follows it goes whole,
+/// then the window's own buttons go: nothing is cut or drawn over another (<see cref="ToolbarRow"/>), and the place is
+/// never narrower than that (<see cref="LeastWidth"/>).</summary>
 internal sealed class ToolPane : DockPanel
 {
     private readonly DockHost host;
     private readonly TextBlock title = new() { Classes = { StyleClasses.ToolTitle }, VerticalAlignment = VerticalAlignment.Center };
     private readonly ContentControl body = new();
-    // What the window puts after its title (its tabs, the Explorer's view switch) narrows before the title does, down to
-    // its own least, then goes whole.
+    // What the window puts after its title (its tabs, the Explorer's view switch) narrows before the title does, down to its
+    // own least (a switch's few letters, the open tab and Hidden Tabs), then goes whole once the title is at its least.
     private readonly ContentControl tools = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(Gaps.Normal, 0, 0, 0), [ShrinkingRow.GoesWholeProperty] = true };
     private readonly Border header;
     private readonly ToolbarRow headerRow;
@@ -61,28 +65,31 @@ internal sealed class ToolPane : DockPanel
     /// <summary>The window's own action's button (<see cref="ToolWindow.HeaderAction"/>), made as the pane shows it.</summary>
     private Button? own;
 
-    public ToolPane(DockHost host)
+    /// <param name="beside">At a foot of the bottom area, the tabs of the place beside it while that shows none, which then
+    /// stand at its foot's end toward that place rather than in a row of the frame's edge of their own.</param>
+    public ToolPane(DockHost host, HiddenPlace? beside = null)
     {
         this.host = host;
-        expandAll = ToolButtons.Of(AppActions.ExpandAll, IconKeys.ExpandAll, "Expand All", Ask);
-        collapseAll = ToolButtons.Of(AppActions.CollapseAll, IconKeys.CollapseAll, "Collapse All", Ask);
-        Button options = HeaderButton(IconKeys.More, "Options");
-        hide = HeaderButton(IconKeys.Minimize, "Hide");
+        Beside = beside;
+        expandAll = ToolButtons.Of(AppActions.ExpandAll, IconKeys.ExpandAll, DockingWords.ExpandAll, Ask);
+        collapseAll = ToolButtons.Of(AppActions.CollapseAll, IconKeys.CollapseAll, DockingWords.CollapseAll, Ask);
+        Button options = HeaderButton(IconKeys.More, DockingWords.Options);
+        hide = HeaderButton(IconKeys.Minimize, DockingWords.Hide);
         hideGlyph = (PathIcon)hide.Content!;
         pinGlyph = Pin(standing: true);
-        close = HeaderButton(IconKeys.Close, "Close");
-        dock = HeaderButton(IconKeys.Pin, "Dock");
+        close = HeaderButton(IconKeys.Close, DockingWords.Close);
+        dock = HeaderButton(IconKeys.Pin, DockingWords.Dock);
         dock.Content = Pin(standing: false);
         dock.IsVisible = false;
         dock.Click += (_, _) =>
         {
             if (Window is { } window)
             {
-                host.Show(window.Id);
+                host.DockIn(window);
             }
         };
         close.Name = AppActions.CloseToolWindow;
-        ActionTips.Set(close, AppActions.CloseToolWindow, "Close");
+        ActionTips.Set(close, AppActions.CloseToolWindow, DockingWords.Close);
         close.IsVisible = false;
         close.Click += (_, _) =>
         {
@@ -92,7 +99,7 @@ internal sealed class ToolPane : DockPanel
             }
         };
         hide.Name = AppActions.HideToolWindow;
-        ActionTips.Set(hide, AppActions.HideToolWindow, "Hide");
+        ActionTips.Set(hide, AppActions.HideToolWindow, DockingWords.Hide);
         // Read before the open menu's light dismiss closes it, which then passes the press on to Options.
         options.AddHandler(PointerPressedEvent, (_, _) => pressedOpen = optionsMenu is { IsOpen: true }, RoutingStrategies.Tunnel, handledEventsToo: true);
         options.AddHandler(PointerReleasedEvent, (_, _) => pressedOpen = false, handledEventsToo: true);
@@ -103,19 +110,13 @@ internal sealed class ToolPane : DockPanel
                 pressedOpen = false;
                 return;
             }
-            MenuFlyout menu = OptionsMenu();
-            // Down from the ⋮ and inside the pane, where Fluent's default centres it on the button.
-            menu.Placement = PlacementMode.BottomEdgeAlignedRight;
-            // A click elsewhere that closes it does what it does there too: another window's Options opens its menu.
-            menu.OverlayDismissEventPassThrough = true;
-            host.OpenOptions = menu;
-            optionsMenu = menu;
-            menu.Closed += (_, _) =>
+            if (Window is not { } window)
             {
-                host.OpenOptions = host.OpenOptions == menu ? null : host.OpenOptions;
-                optionsMenu = optionsMenu == menu ? null : optionsMenu;
-            };
-            menu.ShowAt(options);
+                return;
+            }
+            MenuFlyout menu = host.ShowOptions(window, options, atPointer: false);
+            optionsMenu = menu;
+            menu.Closed += (_, _) => optionsMenu = optionsMenu == menu ? null : optionsMenu;
         };
         hide.Click += (_, _) =>
         {
@@ -124,13 +125,17 @@ internal sealed class ToolPane : DockPanel
                 host.Hide(window.Id);
             }
         };
-        foreach (Button going in (Button[])[expandAll, collapseAll, dock, hide, close])
+        foreach (Button going in (Button[])[expandAll, collapseAll])
         {
             ShrinkingRow.SetGoesWhole(going, true);
         }
-        // Whole while what follows it can go, then down to a few letters and its ellipsis before a button goes.
+        // Options holds each, so each goes before the title gives a letter.
+        foreach (Button held in (Button[])[dock, hide, close])
+        {
+            ShrinkingRow.SetHeldElsewhere(held, true);
+        }
+        // Down to a few letters and its ellipsis before what follows it goes, so a longer language keeps every tool.
         title[ShrinkingRow.LeastProperty] = 32;
-        ShrinkingRow.SetGivesWayLast(title, true);
         buttons = new ShrinkingRow
         {
             [DockProperty] = Dock.Right,
@@ -144,8 +149,9 @@ internal sealed class ToolPane : DockPanel
         {
             Classes = { StyleClasses.ToolHeader },
             [DockProperty] = Dock.Top,
-            Child = headerRow,
         };
+        // Marked while the window has the keys (Shell.axaml).
+        ChosenMark.Hold(header, headerRow);
         header.PointerPressed += (_, e) =>
         {
             if (Window is not { } window || (e.Source is Visual source && source.FindAncestorOfType<Button>(includeSelf: true) is not null))
@@ -154,7 +160,7 @@ internal sealed class ToolPane : DockPanel
             }
             if (e.ClickCount == 2 && Peeking)
             {
-                host.Show(window.Id);
+                host.DockIn(window);
                 e.Handled = true;
             }
             else if (e.ClickCount == 2 && Floating is null)
@@ -174,7 +180,7 @@ internal sealed class ToolPane : DockPanel
         header.PointerMoved += (_, e) => host.Drag.Continue(e);
         header.PointerReleased += (_, e) => host.Drag.End(e);
         Children.Add(header);
-        hiddenTabs = ToolButtons.Of(IconKeys.ChevronDown, "Hidden Tool Windows", ShowHiddenTabs);
+        hiddenTabs = ToolButtons.Of(IconKeys.ChevronDown, DockingWords.HiddenToolWindows, ShowHiddenTabs);
         // Unlike a toolbar's button, it takes the keys: it lists windows to go to, as the tabs beside it do.
         hiddenTabs.Focusable = true;
         hiddenTabs.VerticalAlignment = VerticalAlignment.Center;
@@ -185,9 +191,32 @@ internal sealed class ToolPane : DockPanel
             Classes = { StyleClasses.TabStrip, StyleClasses.ToolTabStrip },
             [DockProperty] = Dock.Bottom,
             IsVisible = false,
-            Child = tabRow,
+            // The bottom area's right place's tabs stand at its foot's end, its left place's from its start.
+            Child = beside is null ? tabRow : beside.Place == ToolAnchor.BottomRight ? new TwoPlaces(tabRow, beside.Row, down: false)
+                : new TwoPlaces(beside.Row, tabRow, down: false) { SecondAtEnd = false },
         };
         tabStrip.Styles.Add(TurnedOver(tabStrip));
+        // A band of the frame under the tabs parts them from the window below.
+        Border band = new() { Classes = { StyleClasses.ToolFootBand }, [DockProperty] = Dock.Bottom };
+        band.Bind(IsVisibleProperty, tabStrip.GetObservable(IsVisibleProperty));
+        Children.Add(band);
+        // A right click on a tab opens its window's Options; beside the tabs it lists the side's closed windows.
+        tabStrip.AddHandler(ContextRequestedEvent, (_, e) =>
+        {
+            if (Window is not { } window)
+            {
+                return;
+            }
+            e.Handled = true;
+            if (WindowTabs.TabAt(e.Source) is { Tag: string id } tab)
+            {
+                host.ShowOptions(host[id], tab, e.TryGetPosition(tab, out Point _));
+            }
+            else
+            {
+                host.ListClosed(tabStrip, window.Anchor);
+            }
+        });
         Children.Add(tabStrip);
         Children.Add(new Panel { Children = { body, new ThemeBackdrop(BackgroundPlaces.ToolWindows) } });
         Classes.Add(StyleClasses.ToolPane);
@@ -216,9 +245,13 @@ internal sealed class ToolPane : DockPanel
     /// <summary>The window of its own it stands in, floating or windowed, if any: its header then moves that window.</summary>
     public Window? Floating { get; init; }
 
-    /// <summary>The least its place may be, where its header holds Options and its title's few letters, every other part
-    /// gone whole: known once it has been laid out.</summary>
-    public double LeastWidth => headerRow.LeastWidth + header.Padding.Left + header.Padding.Right;
+    /// <summary>The least its header holds, Options and its title's few letters, every other part gone whole: known once it
+    /// has been laid out.</summary>
+    public double HeaderLeast => headerRow.LeastWidth + header.Padding.Left + header.Padding.Right;
+
+    /// <summary>The least its place may be: its header's (<see cref="HeaderLeast"/>) and its view's own where it wants one
+    /// (<see cref="IWantsWidth"/>), the view's kept only where the frame has the room (<see cref="DockHost"/>).</summary>
+    public double LeastWidth => Math.Max(HeaderLeast, body.Content is IWantsWidth view ? view.WidthWanted : 0);
 
     /// <summary>Its <see cref="LeastWidth"/> as it was last told.</summary>
     private double toldLeast;
@@ -237,6 +270,12 @@ internal sealed class ToolPane : DockPanel
         }
         return measured;
     }
+
+    /// <summary>Its view wants another width: measured again, its <see cref="LeastWidth"/> is told.</summary>
+    private void OnWidthWanted(object? sender, EventArgs e) => InvalidateMeasure();
+
+    /// <summary>What it takes above and below its window's view (its header, its tabs), as last laid out.</summary>
+    public double Around => body.Content is Control shown && shown.Bounds.Height > 0 ? Math.Max(0, Bounds.Height - shown.Bounds.Height) : 0;
 
     public ToolWindow? Window { get; private set; }
 
@@ -259,6 +298,22 @@ internal sealed class ToolPane : DockPanel
         }
     }
 
+    /// <summary>The window it shows in that window's editor tab, while that shows it (<see cref="ToolMode.Editor"/>): its
+    /// header offers Dock, as its Options menu does, which puts the window in its place; the tab's × closes it.</summary>
+    public ToolWindow? InEditor
+    {
+        get;
+        init
+        {
+            field = value;
+            dock.IsVisible = value is not null;
+            hide.IsVisible = value is null;
+            // A tab's view comes and goes with its group's frame, taking the window's view each time it shows.
+            AttachedToVisualTree += (_, _) => Show(value);
+            DetachedFromVisualTree += (_, _) => Show(null);
+        }
+    }
+
     /// <summary>Whether its Hide is Auto Hide, under titled tabs: the pin standing up, which sends the place's windows to
     /// the window's edge as Hide does; else Hide's own glyph.</summary>
     public bool AutoHides
@@ -269,7 +324,7 @@ internal sealed class ToolPane : DockPanel
             if (value != AutoHides)
             {
                 hide.Content = value ? pinGlyph : hideGlyph;
-                ActionTips.Set(hide, AppActions.HideToolWindow, value ? "Auto Hide" : "Hide");
+                ActionTips.Set(hide, AppActions.HideToolWindow, value ? DockingWords.AutoHide : DockingWords.Hide);
             }
         }
     }
@@ -292,6 +347,10 @@ internal sealed class ToolPane : DockPanel
         {
             Window.PropertyChanged -= OnWindowChanged;
         }
+        if (body.Content is IWantsWidth was)
+        {
+            was.WidthWantedChanged -= OnWidthWanted;
+        }
         Window = window;
         body.Content = null;
         tools.Content = null;
@@ -304,12 +363,16 @@ internal sealed class ToolPane : DockPanel
                 old.Content = null;
             }
             body.Content = window.Content;
-            title.Text = window.Title;
+            if (window.Content is IWantsWidth wants)
+            {
+                wants.WidthWantedChanged += OnWidthWanted;
+            }
+            ShownWords.Set(title, TextBlock.TextProperty, window.Title);
             if (window.HeaderTools?.Parent is ContentControl holder)
             {
                 holder.Content = null;
             }
-            tools.Content = window.HeaderTools;
+            tools.Content = ToolWindows.ToolTabs.InHeader(window.HeaderTools);
         }
         tools.IsVisible = tools.Content is not null;
         if (own is not null)
@@ -328,14 +391,17 @@ internal sealed class ToolPane : DockPanel
         IsVisible = window is not null;
     }
 
-    /// <summary>Titled tabs along its foot for the windows docked in its place, in their order, the one shown joined to it;
-    /// none while fewer than two dock there. A tab opens its window as a click on its stripe icon does, and drags it; each
-    /// takes the keys by Tab, Enter or Space opening its window, and is a button of its name to a screen reader.</summary>
-    public void ShowTabs(IReadOnlyList<ToolWindow> docked)
+    /// <summary>Titled tabs along its foot for the windows of its place, in their order, the one shown joined to it, those
+    /// standing among the editors or floating too, those in sight as its place keeps them (<paramref name="sight"/>); none
+    /// while fewer than two are of it. A tab opens its window as a click on its stripe icon does (in the place, or where it
+    /// stands), and drags it; each takes the keys by Tab, Enter or Space opening its window, and is a button of its name to
+    /// a screen reader.</summary>
+    public void ShowTabs(IReadOnlyList<ToolWindow> docked, TabsInSight sight)
     {
         bool shown = docked.Count > 1;
-        tabStrip.IsVisible = shown;
-        tabRow.Hold(shown ? [.. docked.Select(TabOf)] : []);
+        tabRow.IsVisible = shown;
+        tabStrip.IsVisible = shown || Beside is { HasTabs: true };
+        tabRow.Hold(shown ? [.. docked.Select(w => (w, (Control)TabOf(w)))] : [], sight);
         foreach ((ToolWindow window, Border tab) in tabs)
         {
             tab.Classes.Set(StyleClasses.Active, window == Window);
@@ -344,15 +410,20 @@ internal sealed class ToolPane : DockPanel
         tabRow.Kept = Window is { } open && tabs.TryGetValue(open, out Border? shownTab) ? shownTab : null;
     }
 
+    /// <summary>The tabs of the place beside it in the bottom area, named at its foot's end while that place shows none
+    /// (<see cref="DockHost"/> fills them before its own); null for a side's place.</summary>
+    public HiddenPlace? Beside { get; }
+
     /// <summary>The theme's tab turned over for a place's foot: the room and the corners it keeps at its top taken to its
-    /// foot, so a tab that rises from the editor below it hangs here from the window above it.</summary>
+    /// foot, and none at its top, so a tab that rises from the editor below it hangs here from the window above it, the
+    /// open one joined to it.</summary>
     private static Style TurnedOver(Border strip)
     {
         Style tab = new(x => x.OfType<Border>().Class(StyleClasses.Tab));
         tab.Setters.Add(new Setter(MarginProperty, strip.GetResourceObservable(TokenKeys.TabMargin,
-            margin => margin is Thickness given ? new Thickness(given.Left, given.Bottom, given.Right, given.Top) : margin).ToBinding()));
+            margin => margin is Thickness given ? new Thickness(given.Left, 0, given.Right, given.Top) : margin).ToBinding()));
         tab.Setters.Add(new Setter(Border.CornerRadiusProperty, strip.GetResourceObservable(TokenKeys.TabRadius,
-            radius => radius is CornerRadius given ? new CornerRadius(given.BottomLeft, given.BottomRight, given.TopRight, given.TopLeft) : radius).ToBinding()));
+            radius => radius is CornerRadius given ? new CornerRadius(0, 0, given.TopRight, given.TopLeft) : radius).ToBinding()));
         return tab;
     }
 
@@ -361,48 +432,16 @@ internal sealed class ToolPane : DockPanel
         [.. tabRow.Tabs.Where(tabRow.IsGone).Select(tab => tabs.First(t => t.Value == tab).Key)];
 
     /// <summary>The menu of the tabs out of sight, each opening its window as its tab would.</summary>
-    private void ShowHiddenTabs()
-    {
-        ContextMenu menu = new() { Placement = PlacementMode.TopEdgeAlignedRight };
-        foreach (ToolWindow window in HiddenTabs)
-        {
-            string id = window.Id;
-            menu.Items.Add(ToolWindows.ListMenus.Item(window.Title, () => host.Show(id), icon: window.Icon));
-        }
-        host.HiddenTabsMenu = menu;
-        menu.Closed += (_, _) => host.HiddenTabsMenu = host.HiddenTabsMenu == menu ? null : host.HiddenTabsMenu;
-        menu.Open(hiddenTabs);
-    }
+    private void ShowHiddenTabs() => host.ListHidden(hiddenTabs, HiddenTabs, window => host.Show(window.Id), PlacementMode.TopEdgeAlignedRight);
 
-    /// <summary>A window's tab, made the first time: its icon and its title as it is now.</summary>
+    /// <summary>A window's tab, made the first time.</summary>
     private Border TabOf(ToolWindow window)
     {
         if (tabs.TryGetValue(window, out Border? made))
         {
             return made;
         }
-        RowIcon icon = new() { DataKey = window.Icon };
-        TextBlock name = new() { Classes = { StyleClasses.TabName }, Text = window.Title, VerticalAlignment = VerticalAlignment.Center };
-        Border tab = new() { Classes = { StyleClasses.Tab }, Tag = window.Id, Focusable = true };
-        ChosenMark.Hold(tab, new StackPanel { Orientation = Orientation.Horizontal, Spacing = Gaps.Small, VerticalAlignment = VerticalAlignment.Center, Children = { icon, name } });
-        Avalonia.Automation.AutomationProperties.SetName(tab, window.Title);
-        Avalonia.Automation.AutomationProperties.SetControlTypeOverride(tab, Avalonia.Automation.Peers.AutomationControlType.Button);
-        tab.KeyDown += (_, e) =>
-        {
-            if (e.Key is Key.Enter or Key.Space && e.KeyModifiers == KeyModifiers.None)
-            {
-                host.Show(window.Id);
-                e.Handled = true;
-            }
-        };
-        // Tool windows live as long as the dock, as their tabs do.
-        window.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(ToolWindow.Title))
-            {
-                name.Text = window.Title;
-            }
-        };
+        Border tab = WindowTabs.Of(window, down: false, () => host.Show(window.Id));
         tab.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(tab).Properties.IsLeftButtonPressed)
@@ -435,72 +474,21 @@ internal sealed class ToolPane : DockPanel
     {
         if (e.PropertyName == nameof(ToolWindow.Title) && Window is { } window)
         {
-            title.Text = window.Title;
+            ShownWords.Set(title, TextBlock.TextProperty, window.Title);
         }
     }
 
-    private MenuFlyout OptionsMenu()
-    {
-        MenuFlyout menu = new();
-        // Where the window stands and how it is shown are each one value among several, the one in force ticked.
-        MenuItem move = ToolWindows.ListMenus.Sub("Move to", Enum.GetValues<ToolAnchor>().Select(anchor => MenuChoice.Of(ToolWindow.Name(anchor), Window?.Anchor == anchor, () =>
-        {
-            if (Window is { } window)
-            {
-                host.Move(window, anchor);
-            }
-        })));
-        MenuItem mode = ToolWindows.ListMenus.Sub("View Mode", new[] { (ToolMode.Docked, "Dock"), (ToolMode.Floating, "Float"), (ToolMode.Windowed, "Window"), (ToolMode.Editor, "Editor Tab") }
-            .Select(each => MenuChoice.Of(each.Item2, Window?.Mode == each.Item1, () =>
-            {
-                if (Window is { } window)
-                {
-                    host.SetMode(window, each.Item1);
-                }
-            })));
-        MenuItem maximize = ToolWindows.ListMenus.Item(host.IsMaximized ? "Restore Size" : "Maximize", () => host.ToggleMaximize(Window), Floating is null && !Peeking ? null : Refusals.Unmaximized);
-        MenuItem hide = ToolWindows.ListMenus.Item("Hide", () =>
-        {
-            if (Window is { } window)
-            {
-                host.Hide(window.Id);
-            }
-        });
-        if (Window?.Options?.Invoke() is { Count: > 0 } own)
-        {
-            foreach (Control item in own)
-            {
-                menu.Items.Add(item);
-            }
-            menu.Items.Add(new Separator());
-        }
-        menu.Items.Add(mode);
-        menu.Items.Add(move);
-        menu.Items.Add(maximize);
-        menu.Items.Add(new Separator());
-        if (Peeking)
-        {
-            menu.Items.Add(ToolWindows.ListMenus.Item("Dock", () =>
-            {
-                if (Window is { } window)
-                {
-                    host.Show(window.Id);
-                }
-            }));
-        }
-        menu.Items.Add(hide);
-        if (Closes)
-        {
-            menu.Items.Add(ToolWindows.ListMenus.Item("Close", () =>
-            {
-                if (Window is { } window)
-                {
-                    host.Close(window.Id);
-                }
-            }));
-        }
-        return menu;
-    }
+    private static Button HeaderButton(string icon, Words tip) => ToolButtons.Glyph(icon, tip);
+}
 
-    private static Button HeaderButton(string icon, string tip) => ToolButtons.Glyph(icon, tip);
+/// <summary>A tool window's view that would stand no narrower than a width of its own (the Properties window's widest
+/// name): its place keeps that width where the frame has the room beside the editors and the other side, and lays the view
+/// out narrower where it has not, never past the window's edge (<see cref="ToolPane.LeastWidth"/>).</summary>
+public interface IWantsWidth
+{
+    /// <summary>The width it would stand no narrower than; 0 for none.</summary>
+    double WidthWanted { get; }
+
+    /// <summary>It wants another width now.</summary>
+    event EventHandler? WidthWantedChanged;
 }

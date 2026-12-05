@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App;
 
@@ -44,14 +46,23 @@ public static class PopupFrame
     /// <summary>An option of a popup beside its field (Match case, Show edited only, Also rename files): a check box at the
     /// caption's step, as tall as its words; it leaves the keys with the field unless it <paramref name="takesKeys"/>
     /// (one that turns its own field on, as File mask does).</summary>
-    public static CheckBox Option(string words, bool on, bool takesKeys = false) => new()
+    public static CheckBox Option(Words words, bool on, bool takesKeys = false) => new()
     {
         Classes = { StyleClasses.Caption },
-        Content = words,
+        [ShownWords.ContentProperty] = words,
         IsChecked = on,
         Focusable = takesKeys,
         MinHeight = 0,
         VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+    };
+
+    /// <summary>What a card scrolls as it gives way in height (<see cref="CSharp.IGivesWayInHeight"/>): upright alone, its
+    /// words wrapping clear of its bar while that shows (Shell.axaml's <c>ScrollViewer.clearOfBar</c>), never under it.</summary>
+    public static ScrollViewer Scrolled(Control? content = null) => new()
+    {
+        Content = content,
+        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+        Classes = { StyleClasses.ClearOfBar },
     };
 
     /// <summary>A popup as it shows, in the frame: itself where it is a frame or holds one as its content, else in a frame

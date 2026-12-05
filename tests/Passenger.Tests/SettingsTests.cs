@@ -14,6 +14,7 @@ using Passenger.App.Run;
 using Passenger.App.Settings;
 using Passenger.App.State;
 using Passenger.App.Workspace;
+using Passenger.Core;
 using Passenger.Editor;
 
 namespace Passenger.Tests;
@@ -34,8 +35,10 @@ public sealed class SettingsTests : IDisposable
         Flow.StepApart<SettingsTests>("preview overlays other windows and external changes without undoing them on close", t => t.Preview_overlays_other_windows_and_external_changes_without_undoing_them_on_close());
         Flow.StepApart<SettingsTests>("soft wrap and the terminals size and cursor show as changed in settings and go back as it closes unapplied", t => t.Soft_wrap_and_the_terminals_size_and_cursor_show_as_changed_in_settings_and_go_back_as_it_closes_unapplied());
         Flow.StepApart<SettingsTests>("a change reaches every editor and the next window opens on it", t => t.A_change_reaches_every_editor_and_the_next_window_opens_on_it());
-        Flow.StepApart<SettingsTests>("the font size actions and the zoom wheel change the editor's font and the next window opens on it", t => t.The_font_size_actions_and_the_zoom_wheel_change_the_editors_font_and_the_next_window_opens_on_it());
+        Flow.StepApart<SettingsTests>("the font size actions and the zoom wheel change the editor's font the consoles follow it until given their own and the next window opens on both", t => t.The_font_size_actions_and_the_zoom_wheel_change_the_editors_font_the_consoles_follow_it_until_given_their_own_and_the_next_window_opens_on_both());
         Flow.StepApart<SettingsTests>("terminal preferences apply to the view and are kept for the next window", t => t.Terminal_preferences_apply_to_the_view_and_are_kept_for_the_next_window());
+        Flow.StepApart<SettingsTests>("the language chosen is in force at once and the words shown follow it in place", t => t.The_language_chosen_is_in_force_at_once_and_the_words_shown_follow_it_in_place());
+        Flow.StepApart<SettingsTests>("a tool windows and a dialogs drop-downs say their choices in the language put in force closed and open", t => t.A_tool_windows_and_a_dialogs_drop_downs_say_their_choices_in_the_language_put_in_force_closed_and_open());
     }
 
     /// <summary>A monospaced font installed beside the carried one is the code font everywhere once chosen, a
@@ -56,7 +59,7 @@ public sealed class SettingsTests : IDisposable
     {
         Flow.StepApart<SettingsTests>("display scale applies to open windows and popups and is kept", t => t.Display_scale_applies_to_open_windows_and_popups_and_is_kept());
         Flow.StepApart<SettingsTests>("a display scale is chosen from a list that closes and every window holds its layout and its screen at each", t => t.A_display_scale_is_chosen_from_a_list_that_closes_and_every_window_holds_its_layout_and_its_screen_at_each());
-        Flow.StepApart<SettingsTests>("display scale outside its range still opens usable settings (0, 1)", t => t.Display_scale_outside_its_range_still_opens_usable_settings(0, 1));
+        Flow.StepApart<SettingsTests>("display scale outside its range still opens usable settings (0, 0.75)", t => t.Display_scale_outside_its_range_still_opens_usable_settings(0, Declared.LeastDisplayScale));
         Flow.StepApart<SettingsTests>("display scale outside its range still opens usable settings (10, 3)", t => t.Display_scale_outside_its_range_still_opens_usable_settings(10, 3));
         Flow.StepApart<SettingsTests>("old terminal settings and an unavailable font keep a usable default", t => t.Old_terminal_settings_and_an_unavailable_font_keep_a_usable_default());
     }
@@ -77,15 +80,16 @@ public sealed class SettingsTests : IDisposable
     }
 
     /// <summary>Every page of Settings at its least width and smallest size cuts no word and runs no row under its
-    /// scroll bar, its font lists draw every family they offer, and a search keeps what it matches, as one flow, each step
-    /// in an instance of its own.</summary>
+    /// scroll bar, a page's name too long for the tree ends in an ellipsis, its font lists draw every family they offer,
+    /// and a search keeps what it matches, as one flow, each step in an instance of its own.</summary>
     [AvaloniaFact]
     public void Every_Settings_page_is_whole_at_its_smallest_and_found_by_a_search()
     {
         Flow.StepApart<SettingsTests>("every page at the least width cuts no word and lays nothing over anything", t => t.Every_page_at_the_least_width_cuts_no_word_and_lays_nothing_over_anything());
+        Flow.StepApart<SettingsTests>("every page in the pseudo locale at the smallest width cuts no word its name in the tree whole or ending in an ellipsis with its whole words in its tip", t => t.Every_page_in_the_pseudo_locale_at_the_smallest_width_cuts_no_word_its_name_in_the_tree_whole_or_ending_in_an_ellipsis_with_its_whole_words_in_its_tip());
         Flow.StepApart<SettingsTests>("no row of any page runs under its scroll bar at the dialogs smallest size or its own", t => t.No_row_of_any_page_runs_under_its_scroll_bar_at_the_dialogs_smallest_size_or_its_own());
         Flow.StepApart<SettingsTests>("every family the font lists offer draws as its row comes into view", t => t.Every_family_the_font_lists_offer_draws_as_its_row_comes_into_view());
-        Flow.StepApart<SettingsTests>("a search keeps the pages and options it matches", t => t.A_search_keeps_the_pages_and_options_it_matches());
+        Flow.StepApart<SettingsTests>("the pages stand in a tree the keys and the pointer open, a page of no rows of its own listing those under it with what each is for, and a search keeps the pages and options it matches under the pages above them, each row made as its page first shows it", t => t.The_pages_stand_in_a_tree_and_a_search_keeps_the_pages_and_options_it_matches_under_the_pages_above_them());
     }
 
     /// <summary>Every family the code's and the window's font lists offer draws as its row comes into view, each list opened
@@ -126,6 +130,187 @@ public sealed class SettingsTests : IDisposable
         }
     }
 
+    /// <summary>Settings' Language row lists each language by its own name, heard and searched in the language in force too,
+    /// greyed only where no face draws it, its closed box reading its choice in the language then in force; a language put in
+    /// force says again in place every word the dialog and MainWindow.axaml show through ShownWords, a page not shown as it
+    /// shows again, never a closed window's, a shortcut's keys named as that language's keyboards name them; and English
+    /// chosen, or the system's languages followed (the test run's en-US), each in force as it is applied.</summary>
+    private void The_language_chosen_is_in_force_at_once_and_the_words_shown_follow_it_in_place()
+    {
+        // A closed window's fields, still held, which a language change must leave as they are (#2436).
+        MainWindow closed = Open();
+        TextBox[] closedFields = [.. closed.GetVisualDescendants().OfType<TextBox>().Where(f => ShownWords.Of(f, TextBox.PlaceholderTextProperty) is not null)];
+        Assert.True(closedFields.Length > 0, "The window shows no field whose placeholder ShownWords says");
+        string?[] closedPlaceholders = [.. closedFields.Select(f => f.PlaceholderText)];
+        closed.Close();
+        Ui.Settle();
+        MainWindow window = Open();
+        window.KeepSettings();
+        SettingsDialog dialog = window.ShowSettings();
+        try
+        {
+            dialog.Page = SettingsDialog.GeneralPage;
+            Ui.Settle();
+            ComboBox languages = Editor<ComboBox>(dialog, "Language");
+            ComboBoxItem[] choices = [.. languages.Items.Cast<ComboBoxItem>()];
+            string?[] offered = Choices(languages);
+            // A language no installed face draws (Chinese or Punjabi on a Linux without their fonts) is named in the language in force instead.
+            string Listed(string value, string own, string english) =>
+                ScriptFonts.Lacking(UiLanguage.Of(value, LanguageSetting.Carried)!) is null ? own : english;
+            string[] named = ["Deutsch", "Português (Brasil)", Listed("zh-Hans", "简体中文", "Simplified Chinese"), Listed("pa", "ਪੰਜਾਬੀ", "Punjabi")];
+            Assert.True(offered is ["System (English)", "English", ..] && offered.Length == 2 + LanguageSetting.Carried.Count && named.All(offered.Contains)
+                && !offered.Any(o => o?.Contains('—', StringComparison.Ordinal) == true),
+                $"The Language row offers [{string.Join(", ", offered)}], where System and English come first and each carried language is named in itself alone "
+                + $"({string.Join(", ", named)}), as a person looking for their own reads it");
+            // A screen reader hears, and a long list's search finds, each language in the language in force too.
+            ComboBoxItem german = choices[LanguageSetting.Values.ToList().IndexOf("de")];
+            string?[] heard = [.. ((string[])["en", "de", "zh-Hans"]).Select(v => Avalonia.Automation.AutomationProperties.GetName(choices[LanguageSetting.Values.ToList().IndexOf(v)]))];
+            Assert.True(heard.SequenceEqual(["English", "Deutsch — German", "简体中文 — Simplified Chinese"]) && DropDownSearch.Finds(german, "German") && DropDownSearch.Finds(german, "deutsch"),
+                $"A screen reader hears English, German and Simplified Chinese as [{string.Join(", ", heard)}], and a search for German or Deutsch finds German's row: "
+                + $"{DropDownSearch.Finds(german, "German")}, {DropDownSearch.Finds(german, "deutsch")}");
+            // The person's own choices in the row: French, then the system's again, each in force at once, the page's other choices following.
+            ComboBox closing = Editor<ComboBox>(dialog, Declared.ConfirmBeforeClosing.Row!.Label.English);
+            string? closingInEnglish = Chosen(closing);
+            languages.SelectedIndex = LanguageSetting.Values.ToList().IndexOf("fr");
+            Ui.Settle();
+            Assert.True(UiLanguage.InForce.Tag == "fr" && Chosen(languages) == "Français" && DropDownSearch.Finds(german, "Allemand")
+                && Avalonia.Automation.AutomationProperties.GetName(german) == "Deutsch — Allemand",
+                $"French chosen puts {UiLanguage.InForce.Tag} in force, the row reads \"{Chosen(languages)}\", and German's row is heard as "
+                + $"\"{Avalonia.Automation.AutomationProperties.GetName(german)}\", where a French search for Allemand finds it");
+            Assert.True(Chosen(closing) is { } closingInFrench && closingInFrench != closingInEnglish && closingInFrench == Choices(closing)[closing.SelectedIndex],
+                $"Confirm before closing reads \"{Chosen(closing)}\" closed and \"{Choices(closing)[closing.SelectedIndex]}\" in its list once French is in force, "
+                + $"where it read \"{closingInEnglish}\" in English: its choices are not said again as the language changes");
+            languages.SelectedIndex = 0;
+            Ui.Settle();
+            Assert.True(UiLanguage.InForce.Tag == "en-US" && Chosen(languages) == "System (English)" && Choices(languages)[0] == "System (English)" && Chosen(closing) == closingInEnglish,
+                $"The system's language chosen again from French puts {UiLanguage.InForce.Tag} in force, and the closed row reads \"{Chosen(languages)}\" "
+                + $"where its list reads \"{Choices(languages)[0]}\", Confirm before closing \"{Chosen(closing)}\": a choice's words, said as it was chosen, "
+                + "are not said again as the language changes");
+            // macOS and Windows draw every carried language; a Linux greys one no installed face draws, its tip saying why.
+            string[] greyed = [.. choices.Zip(LanguageSetting.Values).Where(c => c.First.IsEnabled != (LanguageSetting.WhyNot(c.Second) is null)
+                || ToolTip.GetTip(c.First) as string != LanguageSetting.WhyNot(c.Second)?.Shown || (!OperatingSystem.IsLinux() && !c.First.IsEnabled)).Select(c => c.Second ?? "System")];
+            Assert.True(greyed.Length == 0, $"The Language row greys [{string.Join(", ", greyed)}] otherwise than an installed face draws them, or without saying why");
+            // A number box writes its number as the language in force writes numbers, as its note does ("10,000 at first").
+            dialog.Page = SettingsDialog.DebuggerPage;
+            Ui.Settle();
+            TextBox calls = Editor<NumericUpDown>(dialog, "Calls recorded per method").GetVisualDescendants().OfType<TextBox>().First();
+            Assert.True(calls.Text == "10,000", $"Calls recorded per method's box reads \"{calls.Text}\" in English, where its note says 10,000");
+            UiLanguage.Put(LanguageSetting.InForce("de"));
+            Ui.Settle();
+            Assert.True(calls.Text == "10.000", $"Calls recorded per method's box reads \"{calls.Text}\" once German is in force, where German writes 10.000");
+            // A shortcut names its keys as German keyboards do (#2650), and a row shown says them again in place as the language changes.
+            dialog.Page = SettingsDialog.KeymapPage;
+            Ui.Settle();
+            string? keysInGerman = dialog.ShortcutsShown(AppActions.Complete).FirstOrDefault();
+            UiLanguage.Put(UiLanguage.English);
+            Ui.Settle();
+            string? keysInEnglish = dialog.ShortcutsShown(AppActions.Complete).FirstOrDefault();
+            UiLanguage.Put(LanguageSetting.InForce("de"));
+            Ui.Settle();
+            string completeInGerman = OperatingSystem.IsMacOS() ? "⌃Leertaste" : "Strg+Leertaste";
+            Assert.True(keysInGerman == completeInGerman && keysInEnglish == (OperatingSystem.IsMacOS() ? "⌃Space" : "Ctrl+Space")
+                && dialog.ShortcutsShown(AppActions.Complete).FirstOrDefault() == completeInGerman,
+                $"Settings' Keymap page shows Complete Code's first keys as {keysInGerman} in German, {keysInEnglish} once English is put in force and "
+                + $"{dialog.ShortcutsShown(AppActions.Complete).FirstOrDefault()} in German again, where a German keyboard names them {completeInGerman}");
+            dialog.Page = SettingsDialog.GeneralPage;
+            Ui.Settle();
+            string?[] inGerman = [.. ((string[])["en", "de", "fr"]).Select(v => Avalonia.Automation.AutomationProperties.GetName(choices[LanguageSetting.Values.ToList().IndexOf(v)]))];
+            Assert.True(inGerman.SequenceEqual(["English — Englisch", "Deutsch", "Français — Französisch"]) && Choices(languages)[2] == "Deutsch",
+                $"In German a screen reader hears English, German and French in the Language row as [{string.Join(", ", inGerman)}], not in themselves and in German, "
+                + "German's own once");
+            // What the system shows of Passenger outside its words: Windows' file types and, from the next start, macOS's panels.
+            (string Extension, string Name)[] types = [.. Installation.FileTypeNames(LanguageSetting.InForce("de"))];
+            (string Extension, string Name)[] english = [.. Installation.FileTypeNames(UiLanguage.English)];
+            Assert.True(types.Length == 4 && types.Zip(english).All(t => t.First.Name.Length > 0 && t.First.Name != t.Second.Name),
+                $"Windows names the file types Passenger registers [{string.Join(", ", types)}] in German, as [{string.Join(", ", english)}] in English: a German Explorer reads them in English");
+            string note = Declared.DisplayLanguage.Row!.Note!.Shown;
+            Assert.True(note.Contains("Passenger", StringComparison.Ordinal) && OperatingSystem.IsMacOS() == note.Contains("macOS", StringComparison.Ordinal),
+                $"The Language row's note reads \"{note}\", where on macOS alone it says the system's own panels take a language at the next start");
+            if (OperatingSystem.IsMacOS())
+            {
+                AppKitLanguage.Follow(LanguageSetting.InForce("de"));
+                string? followed = AppKitLanguage.First();
+                AppKitLanguage.Follow(null);
+                Assert.True(followed == "de" && AppKitLanguage.First() != "de",
+                    $"AppKit read {followed ?? "no language"} first once German was chosen, then {AppKitLanguage.First()} once the system's were again, so its Open and Save panels stay in the system's language");
+            }
+            UiLanguage.Put(LanguageSetting.InForce(null));
+            TextBlock label = dialog.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "Language");
+            Button minimize = window.FindControl<Button>("MinimizeButton")!;
+
+            UiLanguage.Put(UiLanguage.Of(UiLanguage.PseudoTag, LanguageSetting.Carried)!);
+            Ui.Settle();
+            Assert.True(label.Text?.StartsWith("[Ļåñĝûåĝé", StringComparison.Ordinal) == true && label.Text.EndsWith(']'),
+                $"The Language row's label reads \"{label.Text}\" under the pseudo-locale: words given through ShownWords are not said again as the language changes");
+            Assert.True(ToolTip.GetTip(minimize) is string tip && tip == WindowWords.Minimize.Shown && tip != "Minimize" && Avalonia.Automation.AutomationProperties.GetName(minimize) == tip,
+                $"The window's Minimize reads \"{ToolTip.GetTip(minimize)}\" under the pseudo-locale: words MainWindow.axaml gives through ShownWords are not said again as the language changes");
+            Assert.True(closedFields.Select(f => f.PlaceholderText).SequenceEqual(closedPlaceholders),
+                $"A closed window's fields read [{string.Join(", ", closedFields.Select(f => f.PlaceholderText))}] once the language changed: its controls were set again");
+            // The row out of the dialog while another page shows, so its words are said as the page shows again.
+            dialog.Page = SettingsDialog.EditorPage;
+            Ui.Settle();
+            Assert.False(label.IsAttachedToVisualTree(), "The General page's rows stay in the dialog while the Editor page shows");
+            UiLanguage.Put(UiLanguage.English);
+            Ui.Settle();
+            dialog.Page = SettingsDialog.GeneralPage;
+            Ui.Settle();
+            Assert.True(label.Text == "Language", $"The Language row's label reads \"{label.Text}\" as its page shows again once English is in force");
+            Assert.True(ToolTip.GetTip(minimize) as string == "Minimize", $"The window's Minimize reads \"{ToolTip.GetTip(minimize)}\" once English is in force");
+            // Words given to a property the control lacks would be seen by nobody: refused at once, as an empty state's text is its own.
+            Assert.Throws<InvalidOperationException>(() => ShownWords.Set(new Passenger.App.ToolWindows.EmptyState(), TextBlock.TextProperty, Words.Verbatim("unseen")));
+
+            dialog.Change(s => s with { DisplayLanguage = LanguageSetting.English });
+            dialog.Apply();
+            Assert.True(UiLanguage.InForce is { IsEnglish: true, Tag: LanguageSetting.English } && window.Settings.DisplayLanguage == LanguageSetting.English,
+                $"English chosen puts {UiLanguage.InForce.Tag} in force and keeps {window.Settings.DisplayLanguage ?? "System"}");
+            dialog.Change(s => s with { DisplayLanguage = null });
+            dialog.Apply();
+            Assert.True(UiLanguage.InForce is { IsEnglish: true, Tag: "en-US" },
+                $"System puts {UiLanguage.InForce.Tag} in force, where the system's languages (the test run's stand-in) are en-US alone");
+        }
+        finally
+        {
+            dialog.Close();
+            window.Close();
+            UiLanguage.Put(LanguageSetting.InForce(null));
+        }
+    }
+
+    /// <summary>A drop-down of words in a tool window (the Endpoints window's environment) and in a dialog (New Tag's Then)
+    /// say their choices in the language put in force while both are shown, the chosen one in the closed box as in its
+    /// list, and again as the language goes back (#2641).</summary>
+    private void A_tool_windows_and_a_dialogs_drop_downs_say_their_choices_in_the_language_put_in_force_closed_and_open()
+    {
+        File.WriteAllText(Path.Combine(folder, "shop.http"), "GET https://shop.invalid/items\n");
+        TestGit.Init(folder);
+        MainWindow window = Open();
+        try
+        {
+            window.ShowToolWindow(ToolWindowIds.Endpoints);
+            ComboBox environments = window.Endpoints.GetVisualDescendants().OfType<ToolDropDown>().Single();
+            Ui.WaitFor(() => environments.ItemCount == 1 && environments.SelectedIndex == 0, "the Endpoints window's environments read");
+            Assert.True(window.Perform(AppActions.NewTag), window.Status);
+            Ui.WaitFor(() => window.TagWindow is { IsVisible: true }, "the New Tag dialog");
+            ComboBox then = DialogButtonsTests.Check(window.TagWindow!).PushBox;
+            (Words Words, ComboBox Box)[] shown = [(Passenger.App.Endpoints.EndpointWords.NoEnvironment, environments), (Passenger.App.Vcs.VcsWords.KeepInRepository, then)];
+            foreach (string? tag in (string?[])["fr", null])
+            {
+                UiLanguage.Put(LanguageSetting.InForce(tag));
+                Ui.Settle();
+                string[] read = [.. shown.Where(s => Chosen(s.Box) != s.Words.Shown || Choices(s.Box)[0] != s.Words.Shown).Select(s => $"\"{Chosen(s.Box)}\" closed and \"{Choices(s.Box)[0]}\" open")];
+                Assert.True(read.Length == 0 && (tag is null) == (shown[0].Words.Shown == shown[0].Words.English),
+                    $"With {UiLanguage.InForce.Tag} in force, the Endpoints window's environment and New Tag's Then read {string.Join(" and ", read)}, "
+                    + $"where each reads \"{string.Join("\" and \"", shown.Select(s => s.Words.Shown))}\": a drop-down's choice keeps the words it was filled with as the language changes");
+            }
+        }
+        finally
+        {
+            window.TagWindow?.Close();
+            window.Close();
+            UiLanguage.Put(LanguageSetting.InForce(null));
+        }
+    }
+
     private void Visual_edits_preview_without_saving_and_cancel_restores_the_last_apply()
     {
         MainWindow window = Open();
@@ -146,11 +331,16 @@ public sealed class SettingsTests : IDisposable
             Ui.Settle();
             Editor<NumericUpDown>(dialog, "Font size").Value = 19;
             Ui.Click(Editor<CheckBox>(dialog, "Show line numbers"));
-            dialog.Change(s => s with { CloseTags = false, TerminalFontSize = 21, SolutionWideAnalysis = true });
+            dialog.Page = SettingsDialog.AnalysisPage;
+            Ui.Settle();
+            Assert.True(dialog.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains("takes more processor time and memory", StringComparison.Ordinal) == true && t.IsEffectivelyVisible),
+                "Solution-wide analysis's row does not say what it costs");
+            bool analysed = window.Settings.SolutionWideAnalysis;
+            dialog.Change(s => s with { CloseTags = false, TerminalFontSize = 21, SolutionWideAnalysis = !analysed });
             Assert.All(window.EditorArea.Groups, g => Assert.Equal(19, g.Editor.FontSize));
             Assert.False(window.EditorArea.CodeEditor.ShowLineNumbers);
             Assert.True(window.EditorArea.CodeEditor.ClosesTags);
-            Assert.False(window.Settings.SolutionWideAnalysis);
+            Assert.Equal(analysed, window.Settings.SolutionWideAnalysis);
             Assert.Equal(15, window.Settings.EditorFontSize);
             store.Settings.Flush();
             Assert.Equal(saved, File.ReadAllText(file));
@@ -363,10 +553,11 @@ public sealed class SettingsTests : IDisposable
         static double Scale(Control control) => control.TransformToVisual(TopLevel.GetTopLevel(control)!)!.Value.M11;
     }
 
-    /// <summary>A display scale is chosen from a list of sizes that closes as the pointer chooses one, so the size the
-    /// window then takes moves nothing the pointer is on, each choice landing where a spin box's arrows moved out from under
-    /// it; at each the main window holds its layout's smallest width and height (640 by 500 units of content however large
-    /// they are drawn), and the Settings dialog, grown with its content, stays on its screen by the windows' one rule.</summary>
+    /// <summary>A display scale is chosen from a list that closes as the pointer chooses one, so the size the window then
+    /// takes moves nothing the pointer is on; the list goes down to 75%, where the smallest words still read. At each the
+    /// list's popup and the dialog take the scale, the main window holds its layout's least (640 by 500 units of content
+    /// however large they are drawn), and Settings stays on its screen by the windows' one rule; at 75% and 150% Settings,
+    /// and Live Templates' Availability opened at that scale, hold their content's least as at 100%.</summary>
     private void A_display_scale_is_chosen_from_a_list_that_closes_and_every_window_holds_its_layout_and_its_screen_at_each()
     {
         string file = Path.Combine(folder, "Scaled.cs");
@@ -378,33 +569,75 @@ public sealed class SettingsTests : IDisposable
             SettingsDialog dialog = window.ShowSettings();
             dialog.Page = SettingsDialog.Appearance;
             Ui.Settle();
+            Assert.Equal(["75%", "80%", "90%", "100%", "125%", "150%", "175%", "200%", "250%", "300%"], (string[])Editor<ComboBox>(dialog, "Display scale").ItemsSource!);
+            string least = SettingsWords.DisplayScaleLeast(Numbers.Percent(Declared.LeastDisplayScale * 100, 0)).English;
+            Assert.True(dialog.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains($"It {least}.", StringComparison.Ordinal) == true),
+                $"Settings' note under Display scale does not say it {least}");
+            Assert.Equal($"Display scale 50% ({SettingsDialog.PlaceOfPage(SettingsDialog.Appearance)}) {least}",
+                Declared.DisplayScale.Refused(window.Settings, window.Settings with { DisplayScale = 0.5 }));
             Avalonia.Platform.Screen screen = dialog.Screens.ScreenFromWindow(dialog) ?? dialog.Screens.Primary!;
             Size area = screen.WorkingArea.Size.ToSize(screen.Scaling);
-            foreach ((double size, string chosen) in new[] { (1.25, "125%"), (1.5, "150%"), (2.0, "200%"), (3.0, "300%") })
+            // Each dialog's least at 100%, where its content and its window are one size.
+            Size settingsLeast = new(dialog.MinWidth, dialog.MinHeight);
+            AvailabilityDialog availability = Availability();
+            Size availabilityLeast = new(availability.MinWidth, availability.MinHeight);
+            availability.Close();
+            dialog.Page = SettingsDialog.Appearance;
+            Ui.Settle();
+            double shown = 1;
+            foreach ((double size, string chosen) in new[] { (Declared.LeastDisplayScale, "75%"), (1.25, "125%"), (1.5, "150%"), (2.0, "200%"), (3.0, "300%") })
             {
                 ComboBox box = Editor<ComboBox>(dialog, "Display scale");
                 Ui.Click(box);
                 Assert.True(box.IsDropDownOpen, "A click on the display scale's box did not open its list");
                 ComboBoxItem item = Assert.IsType<ComboBoxItem>(box.ContainerFromIndex(Array.IndexOf((string[])box.ItemsSource!, chosen)));
+                Assert.True(Scale(item) == shown && Scale(box) == shown, $"At {SizeSetting.Percent(shown)} the list's popup was drawn at {Scale(item)} and the dialog at {Scale(box)}");
                 Ui.Click(item);
                 Assert.False(box.IsDropDownOpen, $"The list stayed open under the pointer after {chosen} was chosen");
                 Assert.Equal(size, Scale(window.EditorArea.CodeEditor));
                 Assert.Equal(chosen, Editor<ComboBox>(dialog, "Display scale").SelectedItem);
+                shown = size;
 
                 Assert.True(window.MinWidth == Math.Min(MainWindow.SmallestWidth * size, area.Width) && window.MinHeight == Math.Min(MainWindow.SmallestHeight * size, area.Height),
                     $"At {chosen} the main window's least size was {window.MinWidth}x{window.MinHeight} on a {area} screen");
-                window.Width = MainWindow.SmallestWidth;
+                window.Width = window.MinWidth;
                 Ui.Settle();
                 Control content = window.GetVisualDescendants().OfType<LayoutTransformControl>().First().Child!;
                 Assert.True(content.Bounds.Width >= Math.Min(MainWindow.SmallestWidth, Math.Floor(area.Width / size)),
-                    $"At {chosen} the main window made {MainWindow.SmallestWidth} wide laid its content out {content.Bounds.Width} units wide");
+                    $"At {chosen} the main window made its least width, {window.MinWidth}, laid its content out {content.Bounds.Width} units wide");
                 PixelRect frame = new(dialog.Position, PixelSize.FromSize(dialog.FrameSize ?? dialog.ClientSize, dialog.DesktopScaling));
                 Assert.True(screen.WorkingArea.Contains(frame), $"At {chosen} the Settings dialog's frame {frame} left the screen's working area {screen.WorkingArea}");
+                if (window.TitleBarMerged && OperatingSystem.IsMacOS())
+                {
+                    double barStart = window.FindControl<Control>("ToolbarContent")!.TranslatePoint(default, window)!.Value.X;
+                    Assert.True(barStart >= TrafficLights.Button(2).Right,
+                        $"At {chosen} the toolbar's widgets began {barStart} points in, under macOS's traffic lights, drawn at the system's scale and ending {TrafficLights.Button(2).Right} in");
+                }
+                if (size is Declared.LeastDisplayScale or 1.5)
+                {
+                    AtItsLeast(dialog, settingsLeast, chosen);
+                    availability = Availability();
+                    AtItsLeast(availability, availabilityLeast, chosen);
+                    availability.Close();
+                    dialog.Page = SettingsDialog.Appearance;
+                    Ui.Settle();
+                }
             }
             dialog.Close();
             Ui.Settle();
             Assert.True(window.MinWidth == MainWindow.SmallestWidth && Scale(window.EditorArea.CodeEditor) == 1,
                 $"Settings closed unapplied left the window's least width {window.MinWidth} and its scale {Scale(window.EditorArea.CodeEditor)}");
+
+            // Live Templates' Availability for cw, opened from Settings over the scale it shows.
+            AvailabilityDialog Availability()
+            {
+                dialog.Page = SettingsDialog.LiveTemplatesPage;
+                Ui.Settle();
+                Assert.True(dialog.Templates.Choose("cw"), "The Live Templates page does not list cw");
+                Ui.Click(dialog.Templates.AvailabilityButton);
+                Ui.WaitFor(() => dialog.OwnedWindows.OfType<AvailabilityDialog>().Any(w => w.IsVisible), "the Availability configuration dialog");
+                return dialog.OwnedWindows.OfType<AvailabilityDialog>().Single(w => w.IsVisible);
+            }
         }
         finally
         {
@@ -412,6 +645,20 @@ public sealed class SettingsTests : IDisposable
         }
 
         static double Scale(Control control) => control.TransformToVisual(TopLevel.GetTopLevel(control)!)!.Value.M11;
+
+        // Made as small as it goes, a dialog lays its content out at the least it is laid out for at 100%, however large the scale draws it.
+        static void AtItsLeast(Window shown, Size least, string chosen)
+        {
+            (double width, double height) = (shown.Width, shown.Height);
+            (shown.Width, shown.Height) = (shown.MinWidth, shown.MinHeight);
+            Ui.Settle();
+            Size laid = shown.GetVisualDescendants().OfType<LayoutTransformControl>().First().Child!.Bounds.Size;
+            Assert.True(Math.Abs(laid.Width - least.Width) < 1 && Math.Abs(laid.Height - least.Height) < 1,
+                $"At {chosen} {shown.Title} made as small as it goes, {shown.MinWidth:0.#} by {shown.MinHeight:0.#}, laid its content out {laid.Width:0.#} by {laid.Height:0.#} units, "
+                + $"where its least is {least.Width:0.#} by {least.Height:0.#} units of content at every scale: a smaller least cuts what it lays out, a larger one keeps the person from narrowing it");
+            (shown.Width, shown.Height) = (width, height);
+            Ui.Settle();
+        }
     }
 
     private void Display_scale_outside_its_range_still_opens_usable_settings(double given, double expected)
@@ -443,7 +690,7 @@ public sealed class SettingsTests : IDisposable
         Assert.Contains("Font family", dialog.Shown);
         Assert.False(Editor<CheckBox>(dialog, "Copy on selection").IsChecked);
         Assert.False(Editor<CheckBox>(dialog, "Cursor blinking").IsChecked);
-        Assert.Equal("Block", Editor<ComboBox>(dialog, "Cursor style").SelectedItem);
+        Assert.Equal("Block", Chosen(Editor<ComboBox>(dialog, "Cursor style")));
         Assert.Equal(TerminalFollows, FontList(dialog).SelectedItem?.ToString());
         ChooseRow(FontList(dialog), font);
         Ui.Click(Editor<CheckBox>(dialog, "Copy on selection"));
@@ -461,12 +708,12 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal(font, FontList(kept).SelectedItem?.ToString());
         Assert.True(Editor<CheckBox>(kept, "Copy on selection").IsChecked);
         Assert.True(Editor<CheckBox>(kept, "Cursor blinking").IsChecked);
-        Assert.Equal("Line", Editor<ComboBox>(kept, "Cursor style").SelectedItem);
+        Assert.Equal("Line", Chosen(Editor<ComboBox>(kept, "Cursor style")));
         kept.Close();
         again.Close();
     }
 
-    /// <summary>The terminal's font chosen in Settings › Terminal shows at once and goes back as Settings closes unapplied;
+    /// <summary>The terminal's font chosen in Settings | Terminal shows at once and goes back as Settings closes unapplied;
     /// JetBrains Mono applied there stays the terminal's while the editor's font changes, and Same as the editor has it
     /// follow the editor's again.</summary>
     private void A_terminal_font_shows_as_chosen_until_settings_closes_unapplied_and_same_as_the_editor_follows_the_editors_font()
@@ -525,7 +772,7 @@ public sealed class SettingsTests : IDisposable
         Assert.Contains("Cursor style", dialog.Shown);
         Assert.Equal("Passenger Missing Font (not installed)", FontList(dialog).SelectedItem?.ToString());
         Assert.Null(dialog.Refused);
-        Assert.Equal("Block", Editor<ComboBox>(dialog, "Cursor style").SelectedItem);
+        Assert.Equal("Block", Chosen(Editor<ComboBox>(dialog, "Cursor style")));
         Assert.False(Editor<CheckBox>(dialog, "Copy on selection").IsChecked);
         Assert.False(Editor<CheckBox>(dialog, "Cursor blinking").IsChecked);
         dialog.Close();
@@ -573,11 +820,11 @@ public sealed class SettingsTests : IDisposable
         {
             Ui.Settle();
             dialog.Width = dialog.MinWidth;
-            foreach (string page in dialog.Pages.ToList())
+            foreach (string page in SettingsDialog.EveryPage)
             {
                 dialog.Page = page;
                 Ui.Settle();
-                found.AddRange(LayoutFaults.Of(dialog, dialog, $"Settings › {page}, at the dialog's least width,"));
+                found.AddRange(LayoutFaults.Of(dialog, dialog, $"Settings | {page}, at the dialog's least width,"));
             }
         }
         finally
@@ -588,31 +835,137 @@ public sealed class SettingsTests : IDisposable
         Assert.True(found.Count == 0, string.Join("\n", found.Distinct()));
     }
 
-    private void A_search_keeps_the_pages_and_options_it_matches()
+    /// <summary>In the pseudo-locale's longer words, with the dialog at the window's smallest width, every page cuts no word
+    /// and lays nothing over anything (LayoutFaults), each page's name in the tree reading whole or ending in an ellipsis,
+    /// its whole words in its tip as the pointer rests on it, where a long name ran on past the tree's column cut
+    /// mid-letter (#2461), a theme's name past its drop-down and Open Project In's last choice past the page's edge.</summary>
+    private void Every_page_in_the_pseudo_locale_at_the_smallest_width_cuts_no_word_its_name_in_the_tree_whole_or_ending_in_an_ellipsis_with_its_whole_words_in_its_tip()
+    {
+        MainWindow window = Open();
+        UiLanguage.Put(UiLanguage.Of(UiLanguage.PseudoTag, LanguageSetting.Carried)!);
+        SettingsDialog dialog = window.ShowSettings();
+        List<string> found = [];
+        List<string> cut = [];
+        try
+        {
+            dialog.Width = MainWindow.SmallestWidth;
+            Ui.Settle();
+            foreach (string page in SettingsDialog.EveryPage)
+            {
+                dialog.Page = page;
+                Ui.Settle();
+                found.AddRange(LayoutFaults.Of(dialog, dialog, $"Settings | {page}, in the pseudo-locale at {MainWindow.SmallestWidth} wide,"));
+                string whole = SettingsDialog.NameOf(page).Shown;
+                TextBlock name = PageRow(dialog, page).GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == whole);
+                if (!TrimmedTip.IsCutShort(name))
+                {
+                    continue;
+                }
+                cut.Add(whole);
+                Ui.Hover(name);
+                Ui.WaitFor(() => ToolTip.GetIsOpen(name), $"the tip of {page}'s name, cut short in the tree");
+                if (Ui.TipWords(name).Text is not { } said || said != TrimmedTip.Parted(whole))
+                {
+                    found.Add($"Settings' tree cuts '{whole}' short with its tip saying '{Ui.TipWords(name).Text}', where a name cut short says its whole words in its tip");
+                }
+            }
+        }
+        finally
+        {
+            dialog.Close();
+            window.Close();
+            UiLanguage.Put(LanguageSetting.InForce(null));
+        }
+        Assert.True(found.Count == 0, string.Join("\n", found.Distinct()));
+        Assert.True(cut.Count > 0, $"Every page's name in the pseudo-locale reads whole in the tree at {MainWindow.SmallestWidth} wide, so nothing here holds a name cut short to its ellipsis and its tip");
+    }
+
+    private void The_pages_stand_in_a_tree_and_a_search_keeps_the_pages_and_options_it_matches_under_the_pages_above_them()
     {
         MainWindow window = Open();
         SettingsDialog dialog = window.ShowSettings();
         Ui.Settle();
+        Assert.True(dialog.RowsMade == dialog.Shown.Count, $"Opening Settings made {dialog.RowsMade} rows where its first page shows {dialog.Shown.Count}: "
+            + "every page's rows, the Keymap page's hundreds among them, are made as it opens");
+        string[] top = ["Appearance", "Accessibility", "General", "Keymap", "Editor", "Explorer", "Terminal", "Version Control", "Build, Run and Debug",
+            "Languages and Frameworks", "Agents"];
+        Assert.Equal(top, dialog.Listed);
+        Assert.Equal("Settings | Editor | Code Style | GDScript", SettingsDialog.PlaceOfPage(SettingsDialog.GDScriptCodeStylePage));
+        // A page with no rows of its own lists those under it, each saying what it is for.
+        string[] unsaid = [.. SettingsDialog.EveryPage.Except(dialog.Pages).SelectMany(group => SettingsDialog.EveryPage.Where(p => SettingsDialog.ParentOf(p) == group))
+            .Where(p => SettingsDialog.AboutOf(p) is null)];
+        Assert.True(unsaid.Length == 0, $"{string.Join(", ", unsaid)} would be listed under a page of no rows with nothing said of what each is for");
+
+        // The keys: Right opens Build, Run and Debug, Down goes to its first page, Left back to it, Left again closes it.
+        Ui.Click(PageRow(dialog, SettingsDialog.BuildRunDebugPage));
+        Assert.Equal([.. new[] { SettingsDialog.BuildPage, SettingsDialog.RunPage, SettingsDialog.DebuggerPage, SettingsDialog.HotReloadPage, SettingsDialog.TestsPage }
+            .Select(p => (p, SettingsDialog.AboutOf(p)!.English))], dialog.Links);
+        Ui.Press(dialog, "RIGHT");
+        Assert.Equal([.. top[..9], "  Build", "  Run", "  Debugger", "  Hot Reload", "  Unit Tests", .. top[9..]], dialog.Listed);
+        Ui.Press(dialog, "DOWN");
+        Assert.True(dialog.Page == SettingsDialog.BuildPage && dialog.Shown.Contains("Open the Build window as a build starts"),
+            $"Down from Build, Run and Debug chose {dialog.Page}, showing {string.Join(", ", dialog.Shown)}");
+        Ui.Press(dialog, "LEFT");
+        Ui.Press(dialog, "LEFT");
+        Assert.True(dialog.Page == SettingsDialog.BuildRunDebugPage && dialog.Listed.SequenceEqual(top),
+            $"Left twice from Build left {dialog.Page} chosen over {string.Join(", ", dialog.Listed)}");
+
+        // The pointer: a chevron opens a group, whose page lists the pages under it, each going to its own.
+        Ui.Click(PageRow(dialog, SettingsDialog.LanguagesPage).GetVisualDescendants().OfType<RowExpander>().Single());
+        Ui.Click(PageRow(dialog, SettingsDialog.LanguagesPage));
+        Button web = dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, SettingsDialog.WebPage) && b.IsEffectivelyVisible);
+        Ui.Click(web);
+        Assert.True(dialog.Page == SettingsDialog.WebPage && dialog.Shown.Contains("Runtime") && dialog.Shown.Contains("Allow downloading JSON Schemas from remote sources")
+            && dialog.Listed.Contains("  Web"), $"Languages and Frameworks' link to Web chose {dialog.Page}, showing {string.Join(", ", dialog.Shown)}, under {string.Join(", ", dialog.Listed)}");
+
         dialog.Query = "font";
         Ui.Settle();
-        // The Keymap page has Increase, Decrease and Reset Font Size.
-        Assert.Equal([SettingsDialog.Appearance, SettingsDialog.EditorPage, SettingsDialog.TerminalPage, SettingsDialog.KeymapPage], dialog.Pages);
+        // The Keymap page has Increase, Decrease and Reset Font Size; Run's shows under its group, opened for it.
+        Assert.Equal([SettingsDialog.Appearance, SettingsDialog.KeymapPage, SettingsDialog.EditorPage, SettingsDialog.TerminalPage, SettingsDialog.RunPage], dialog.Pages);
+        Assert.Equal(["Appearance", "Keymap", "Editor", "Terminal", "Build, Run and Debug", "  Run"], dialog.Listed);
         Assert.Equal(SettingsDialog.Appearance, dialog.Page);
         Assert.Equal(["Font family", "Display scale"], dialog.Shown);
         dialog.Page = SettingsDialog.EditorPage;
         Ui.Settle();
         Assert.Contains("Font size", dialog.Shown);
         Assert.DoesNotContain("Show line numbers", dialog.Shown);
+        // A group a search keeps only for a page under it names what the search found there.
+        dialog.Page = SettingsDialog.BuildRunDebugPage;
+        Ui.Settle();
+        Assert.Equal([(SettingsDialog.RunPage, "Console font size")], dialog.Links);
+        dialog.Query = "code style";
+        Ui.Settle();
+        // The group's name finds the pages under it, whatever their own words.
+        Assert.True(string.Join("|", dialog.Listed).Contains("Editor|  Code Style|    C#|    XAML|    GDScript|    SQL", StringComparison.Ordinal),
+            $"A search for the pages' group found {string.Join(", ", dialog.Pages)} under {string.Join(", ", dialog.Listed)}");
+        dialog.Page = SettingsDialog.XamlCodeStylePage;
+        dialog.Query = string.Empty;
+        Ui.Settle();
+        Assert.True(dialog.Page == SettingsDialog.XamlCodeStylePage && dialog.Listed.Contains("    XAML") && dialog.Listed.Contains("  Web") && !dialog.Listed.Contains("  Build"),
+            $"The search cleared left {dialog.Page} chosen under {string.Join(", ", dialog.Listed)}, where the pages opened before it stay open and its page shows");
 
+        int made = dialog.RowsMade;
         dialog.Query = "split right";
         Ui.Settle();
         Assert.Equal([SettingsDialog.KeymapPage], dialog.Pages);
         Assert.Equal(["Split Right"], dialog.Shown);
+        Assert.True(dialog.RowsMade == made + 1, $"A search finding one action on the Keymap page, never shown, made {dialog.RowsMade - made} rows: a search makes every row of the page it shows");
+        // A setting's row ranks above the actions the Keymap page and the templates Live Templates list of the same words.
+        dialog.Query = string.Empty;
+        dialog.Page = SettingsDialog.XamlCodeStylePage;
+        dialog.Query = "record";
+        Ui.Settle();
+        Assert.True(dialog.Page == SettingsDialog.DebuggerPage && dialog.Shown.Contains("Record calls") && dialog.Pages.Contains(SettingsDialog.KeymapPage),
+            $"A search for record landed on {dialog.Page}, showing {string.Join(", ", dialog.Shown)} of {string.Join(", ", dialog.Pages)}, where Record calls is the setting a person looks for");
+        dialog.Page = SettingsDialog.XamlCodeStylePage;
+        dialog.Query = "keymap";
+        Ui.Settle();
+        Assert.True(dialog.Page == SettingsDialog.KeymapPage, $"A search for the keymap landed on {dialog.Page} of {string.Join(", ", dialog.Pages)}, where the Keymap page's own choice matched");
         dialog.Close();
         window.Close();
     }
 
-    /// <summary>The editor's font family chosen in Settings › Editor from the installed monospaced fonts, each row in its
+    /// <summary>The editor's font family chosen in Settings | Editor from the installed monospaced fonts, each row in its
     /// own face, is the code font everywhere: every editor, the terminal, which has none of its own, and code the window
     /// shows elsewhere (the find bar's and Find in Files' regex toggles); a proportional or missing family is refused,
     /// saying why, and the carried font comes back when it is chosen again.</summary>
@@ -707,7 +1060,7 @@ public sealed class SettingsTests : IDisposable
         again.Close();
     }
 
-    private void The_font_size_actions_and_the_zoom_wheel_change_the_editors_font_and_the_next_window_opens_on_it()
+    private void The_font_size_actions_and_the_zoom_wheel_change_the_editors_font_the_consoles_follow_it_until_given_their_own_and_the_next_window_opens_on_both()
     {
         MainWindow window = new() { Width = 1200, Height = 800, StateFolder = settings };
         window.Show();
@@ -717,7 +1070,11 @@ public sealed class SettingsTests : IDisposable
         window.OpenFile(Path.Combine(folder, "One.cs"));
         Ui.Settle();
         CodeEditor editor = window.EditorArea.CodeEditor;
+        window.DockHost.Show(ToolWindowIds.Run);
+        Ui.Settle();
+        CodeEditor console = window.BottomPanel.Run.Editor;
         Assert.Equal(13, editor.FontSize);
+        Assert.Equal(13, console.FontSize);
 
         MenuEntry view = MainMenu.Build(window.Actions.All).Single(m => m.Title == "View");
         MenuEntry active = view.Items!.Single(m => m.Title == "Active Editor");
@@ -726,6 +1083,7 @@ public sealed class SettingsTests : IDisposable
 
         Assert.True(window.RunFromMenu(AppActions.IncreaseFontSize));
         Assert.Equal(14, editor.FontSize);
+        Assert.True(console.FontSize == 14, $"The Run console, given no size of its own, is at {console.FontSize} where the editor went to 14");
         Assert.True(window.RunFromMenu(AppActions.DecreaseFontSize));
         Assert.True(window.RunFromMenu(AppActions.DecreaseFontSize));
         Assert.Equal(12, editor.FontSize);
@@ -754,14 +1112,42 @@ public sealed class SettingsTests : IDisposable
         Ui.Settle();
         Assert.Equal(15, editor.FontSize);
         Assert.Equal(15, window.Settings.EditorFontSize);
+
+        // The consoles' own size: shown before Apply, kept apart from the editor's and the terminal's, held to the range.
+        dialog = window.ShowSettings();
+        dialog.Query = "console font size";
+        Ui.Settle();
+        Assert.Equal(["Console font size"], dialog.Shown);
+        CheckBox same = Editor<CheckBox>(dialog, "Console font size");
+        Assert.True(same.IsChecked == true && !Editor<NumericUpDown>(dialog, "Console font size").IsEnabled && Editor<NumericUpDown>(dialog, "Console font size").Value == 15,
+            "Console font size, never set, is not Same as the editor, greyed at the editor's 15");
+        Ui.Click(same);
+        Editor<NumericUpDown>(dialog, "Console font size").Value = 18;
+        Ui.Settle();
+        Assert.True(console.FontSize == 18 && editor.FontSize == 15, $"Console font size 18, unapplied, shows the Run console at {console.FontSize} and the editor at {editor.FontSize}");
+        dialog.Ok();
+        Ui.Settle();
+        Assert.True(window.Settings.ConsoleFontSize == 18 && window.Settings.EditorFontSize == 15 && window.Settings.TerminalFontSize == 13,
+            $"Console font size 18 kept the consoles' {window.Settings.ConsoleFontSize}, the editor's {window.Settings.EditorFontSize}, the terminal's {window.Settings.TerminalFontSize}");
+        Assert.True(window.RunFromMenu(AppActions.DecreaseFontSize));
+        Assert.True(console.FontSize == 18, $"The Run console, given 18, went to {console.FontSize} with the editor's font");
+        window.ApplySettings(window.Settings with { ConsoleFontSize = 500 });
+        Assert.Equal(AppSettings.MaxFontSize, window.Settings.ConsoleFontSize);
+        window.ApplySettings(window.Settings with { ConsoleFontSize = 18, EditorFontSize = 15 });
         window.Close();
 
         MainWindow again = new() { Width = 1200, Height = 800, StateFolder = settings };
         again.Show();
         again.KeepSettings();
+        again.OpenFolder(folder);
+        again.DockHost.Show(ToolWindowIds.Build);
         Ui.Settle();
         Assert.Equal(15, again.Settings.EditorFontSize);
         Assert.Equal(15, again.EditorArea.CodeEditor.FontSize);
+        Assert.True(again.Settings.ConsoleFontSize == 18 && again.BottomPanel.Build.Editor.FontSize == 18,
+            $"The next window's consoles are at {again.BottomPanel.Build.Editor.FontSize}, kept as {again.Settings.ConsoleFontSize}, where 18 was set");
+        again.ApplySettings(again.Settings with { ConsoleFontSize = null });
+        Assert.True(again.BottomPanel.Build.Editor.FontSize == 15, $"Console font size Same as the editor left the Build console at {again.BottomPanel.Build.Editor.FontSize}, the editor at 15");
         again.Close();
     }
 
@@ -797,7 +1183,7 @@ public sealed class SettingsTests : IDisposable
     }
 
     /// <summary>The browser debugging was given, kept as debugBrowser, is Settings' Browser, the one pages open and are
-    /// debugged in: Settings › Run shows it there, the system's default browser said where it is empty, and a change to it is
+    /// debugged in: Settings | Run shows it there, the system's default browser said where it is empty, and a change to it is
     /// kept under browser alone. The program a row runs when empty is looked for off the window's thread: Settings opens
     /// without a search for Godot there, and shows the Godot found once looked for.</summary>
     private void The_browser_kept_for_debugging_is_the_browser_settings_shows_and_keeps_under_its_name_and_no_program_row_looks_on_the_windows_thread()
@@ -818,12 +1204,12 @@ public sealed class SettingsTests : IDisposable
             Assert.True(Passenger.Core.GodotExecutables.SearchedOnThisThread == searched, "Settings looked for Godot on the window's thread as it opened, "
                 + "which walks every PATH folder and the Applications folders while the window draws nothing");
             string godot = GodotLaunch.Found(null) is { Exists: true } found ? found.Executable : "Not found";
-            Assert.Equal(godot, Editor<TextBox>(dialog, Declared.GodotExecutable.Row!.Label).PlaceholderText);
+            Assert.Equal(godot, Editor<TextBox>(dialog, Declared.GodotExecutable.Row!.Label.English).PlaceholderText);
             dialog.Page = SettingsDialog.RunPage;
             Ui.Settle();
-            TextBox browser = Editor<TextBox>(dialog, PageBrowsers.Row);
-            Assert.True(browser.Text == line && browser.PlaceholderText == PageBrowsers.SystemDefault,
-                $"Settings › Run's Browser shows \"{browser.Text}\" over \"{browser.PlaceholderText}\", where the browser kept for debugging is {line}");
+            TextBox browser = Editor<TextBox>(dialog, PageBrowsers.Row.English);
+            Assert.True(browser.Text == line && browser.PlaceholderText == PageBrowsers.SystemDefault.English,
+                $"Settings | Run's Browser shows \"{browser.Text}\" over \"{browser.PlaceholderText}\", where the browser kept for debugging is {line}");
             browser.Text = $"{line} --incognito";
             Ui.Settle();
             dialog.Ok();
@@ -1098,7 +1484,6 @@ public sealed class SettingsTests : IDisposable
         File.Move(written, file, overwrite: true);
     }
 
-    /// <summary>What edits an option, beside its label in the page shown.</summary>
     /// <summary>The first row of the terminal's font list, which follows the editor's.</summary>
     private const string TerminalFollows = "Same as the editor";
 
@@ -1192,8 +1577,23 @@ public sealed class SettingsTests : IDisposable
         return dialog;
     }
 
+    /// <summary>A page's row in Settings' tree, as listed.</summary>
+    private static ListBoxItem PageRow(SettingsDialog dialog, string page) =>
+        dialog.GetVisualDescendants().OfType<ListBoxItem>().Single(i => i.DataContext is SettingsDialog.PageRow row && row.Page == page);
+
+    /// <summary>What edits an option, beside its label in the page shown.</summary>
     internal static T Editor<T>(SettingsDialog dialog, string label) where T : Control =>
         ((Visual)dialog.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == label).Parent!).GetVisualDescendants().OfType<T>().First();
+
+    /// <summary>The words a drop-down shows closed, its choice's, as the person reads them.</summary>
+    internal static string? Chosen(ComboBox box) => box.SelectionBoxItem as string;
+
+    /// <summary>The words of each of a drop-down's choices, as its list shows them.</summary>
+    internal static string?[] Choices(ComboBox box) => [.. box.Items.Select(i => (i is ContentControl { Content: var words } ? words : i)?.ToString())];
+
+    /// <summary>The drop-down's choice of these words chosen, as a person picks it from its list.</summary>
+    internal static void Choose(ComboBox box, string words) => box.SelectedIndex = Array.IndexOf(Choices(box), words) is >= 0 and int at ? at
+        : throw new Xunit.Sdk.XunitException($"The drop-down offers [{string.Join(", ", Choices(box))}], no \"{words}\"");
 
     private MainWindow Open()
     {

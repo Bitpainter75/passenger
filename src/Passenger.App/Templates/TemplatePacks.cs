@@ -1,32 +1,35 @@
 using Passenger.App.Mobile;
+using Passenger.Core;
 
 namespace Passenger.App.Templates;
 
 /// <summary>A template package New Project offers to install when dotnet new does not have it: by its NuGet id, what
 /// the offer says it is for, the version its kinds were taken from, and the kinds it gives. One a .NET workload brings
 /// (<see cref="IsWorkload"/>) is named by the workload's id and installed with it.</summary>
-public sealed record TemplatePack(string Id, string Offer, string Version, string Author, IReadOnlyList<PackKind> Kinds)
+public sealed record TemplatePack(string Id, Words Offer, string Version, string Author, IReadOnlyList<PackKind> Kinds)
 {
     /// <summary>Whether a .NET workload of this id brings the templates, which dotnet workload install installs.</summary>
     public bool IsWorkload { get; init; }
 
     /// <summary>This machine as a person names it ("Linux on Arm64") where it builds none of the Android apps the package
     /// makes (<see cref="AndroidHosts"/>), so no install of it is offered; null where it builds them.</summary>
-    public string? Unbuilt { get; init; }
+    public Words? Unbuilt { get; init; }
 
     /// <summary>The package or workload as the dialog names it.</summary>
-    public string Named => IsWorkload ? $"the .NET {Id} workload" : Id;
+    public Words Named => IsWorkload ? TemplateWords.Workload(Id) : Words.Verbatim(Id);
 
     /// <summary>What Install runs, as the dialog says it.</summary>
-    public string Command => IsWorkload ? $"dotnet workload install {Id}" : $"dotnet new install {Id}";
+    [VerbatimWords("a command line, as a shell takes it")]
+    public string Command => IsWorkload ? WorkloadInstalls.Command([Id]) : $"dotnet new install {Id}";
 
     /// <summary>Why no install is offered for <paramref name="kind"/>, one of its kinds by name, in the words the banner over
     /// the window says of a project (<see cref="Unbuilt"/>); null where one is.</summary>
-    public string? WhyNotFor(string kind) => Unbuilt is { } host ? $"{kind} builds {AndroidHosts.Elsewhere(host)}" : null;
+    public Words? WhyNotFor(string kind) => Unbuilt is { } host ? AndroidHosts.Elsewhere(Words.Verbatim(kind), 1, host) : null;
 }
 
 /// <summary>A project (or a solution, which only New Solution makes) a template package gives, as its template.json
 /// names it.</summary>
+[VerbatimWords("a template's own name and description, as its template.json writes them, as dotnet new's are once it is installed")]
 public sealed record PackKind(string Name, string ShortName, bool IsSolution, IReadOnlyList<string> Languages, string Description,
     IReadOnlyList<string> Classifications, string DefaultName);
 
@@ -50,9 +53,9 @@ public static partial class TemplatePacks
     /// installs on, Apple's where <paramref name="apple"/> (macOS, Windows), MAUI's elsewhere as its Android part alone, which
     /// none is offered to install where this machine builds no Android app (<paramref name="androidHost"/>, as
     /// <see cref="AndroidHosts.UnbuiltAsync"/> names it); their kinds from each workload's templates at the version named.</summary>
-    public static IEnumerable<TemplatePack> Workloads(bool apple, string? androidHost)
+    public static IEnumerable<TemplatePack> Workloads(bool apple, Words? androidHost)
     {
-        yield return new TemplatePack(apple ? "maui" : "maui-android", "Install the .NET MAUI workload for creating apps for Android, iOS, Mac Catalyst and Windows from one project",
+        yield return new TemplatePack(apple ? "maui" : "maui-android", TemplateWords.OfferMaui,
             "11.0.0", "Microsoft",
         [
             new(".NET MAUI App", "maui", false, ["C#"], "A project for creating a .NET MAUI application for iOS, Android, Mac Catalyst and WinUI", Maui, "MauiApp1"),
@@ -62,7 +65,7 @@ public static partial class TemplatePacks
                 "A project for creating a .NET MAUI application for iOS, Android, Mac Catalyst and WinUI with multiple, separate app projects.", Maui, "MauiApp1"),
             new(".NET MAUI Class Library", "mauilib", false, ["C#"], "A project for creating a .NET MAUI class library", Maui, "MauiLib1"),
         ]) { IsWorkload = true, Unbuilt = apple ? null : androidHost };
-        yield return new TemplatePack("android", "Install the .NET android workload for creating Android apps", "37.2.31", "Microsoft",
+        yield return new TemplatePack("android", TemplateWords.OfferAndroid, "37.2.31", "Microsoft",
         [
             new("Android Application", "android", false, ["C#"], "A project for creating a .NET for Android application", Android, "AndroidApp1"),
             new("Android Class Library", "androidlib", false, ["C#"], "A project for creating a .NET for Android class library", Android, "AndroidLib1"),
@@ -72,12 +75,12 @@ public static partial class TemplatePacks
         {
             yield break;
         }
-        yield return new TemplatePack("ios", "Install the .NET ios workload for creating iOS apps", "27.2.11039", "Microsoft",
+        yield return new TemplatePack("ios", TemplateWords.OfferIos, "27.2.11039", "Microsoft",
         [
             new("iOS Application", "ios", false, ["C#"], "A project for creating a .NET iOS application", Ios, "iOSApp1"),
             new("iOS Tabbed Application", "ios-tabbed", false, ["C#"], "A project for creating a .NET iOS tabbed application", Ios, "iOSTabbedApp1"),
         ]) { IsWorkload = true };
-        yield return new TemplatePack("maccatalyst", "Install the .NET maccatalyst workload for creating Mac Catalyst apps", "27.2.11039", "Microsoft",
+        yield return new TemplatePack("maccatalyst", TemplateWords.OfferMacCatalyst, "27.2.11039", "Microsoft",
         [
             new("Mac Catalyst Application", "maccatalyst", false, ["C#"], "A project for creating a .NET Mac Catalyst application", ["Desktop", "macOS", "Mac Catalyst"],
                 "MacCatalystApp1"),
@@ -86,7 +89,7 @@ public static partial class TemplatePacks
 
     public static IReadOnlyList<TemplatePack> All { get; } =
     [
-        new("Avalonia.Templates", "Install Avalonia templates for creating cross-platform desktop, mobile and browser apps", "12.2.0", "AvaloniaUI",
+        new("Avalonia.Templates", TemplateWords.OfferAvalonia, "12.2.1", "AvaloniaUI",
         [
             new("Avalonia .NET App", "avalonia.app", false, ["C#", "F#"], "A cross-platform Avalonia UI Application targeting Desktop", Desktop, "AvaloniaApplication"),
             new("Avalonia .NET MVVM App", "avalonia.mvvm", false, ["C#", "F#"], "A cross-platform Avalonia UI Application using the MVVM pattern targeting Desktop",
@@ -95,7 +98,7 @@ public static partial class TemplatePacks
                 "A cross-platform Avalonia UI Application using the MVVM pattern targeting Desktop, Mobile and Browser with WebAssembly",
                 ["Desktop", "Xaml", "Avalonia", "Browser", "Mobile", "Android", "iOS"], "AvaloniaApplication"),
         ]),
-        new("Aspire.ProjectTemplates", "Install Aspire templates for creating cloud-native apps", "17.0.0", "Microsoft",
+        new("Aspire.ProjectTemplates", TemplateWords.OfferAspire, "17.0.1", "Microsoft",
         [
             new("Aspire Starter App (ASP.NET Core/Blazor)", "aspire-starter", true, ["C#"],
                 "A project template for creating an Aspire app with a Blazor web frontend and web API backend service, with optional Redis caching.",
@@ -118,13 +121,13 @@ public static partial class TemplatePacks
                 [.. AspireService, "Test", "xUnit"], "Tests"),
         ]),
         // Its template has no description of its own; the package's says what it makes.
-        new("Microsoft.Azure.Functions.Worker.ProjectTemplates", "Install Azure Functions templates for creating serverless apps", "4.0.5708", "Microsoft",
+        new("Microsoft.Azure.Functions.Worker.ProjectTemplates", TemplateWords.OfferFunctions, "4.0.5779", "Microsoft",
         [
             new("Azure Functions", "func", false, ["C#", "F#"], "Azure Functions .NET Isolated Project Template Pack for Microsoft Template Engine",
                 ["Azure Functions", "Solution"], "Company.FunctionApp"),
         ]),
         // Published as previews only, which dotnet new install takes when there is no release.
-        new("Microsoft.Extensions.AI.Templates", "Install Microsoft AI Extensions templates for creating and integrating AI services", "10.11.0-preview.3.26513.7", "Microsoft",
+        new("Microsoft.Extensions.AI.Templates", TemplateWords.OfferAi, "11.0.1-preview.3.26570.2", "Microsoft",
         [
             new("AI Chat Web App", "aichatweb", false, ["C#"],
                 "A project template for creating an AI chat application, which uses retrieval-augmented generation (RAG) to chat with your own data.",

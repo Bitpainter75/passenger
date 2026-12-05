@@ -1,0 +1,617 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.2" xsi:schemaLocation="urn:oasis:names:tc:xliff:document:1.2 xliff-core-1.2-transitional.xsd">
+  <file datatype="xml" source-language="en" target-language="zh-Hans" original="../SqlWindowWords.resx">
+    <body>
+      <trans-unit id="SqlServer">
+        <source>SQL Server</source>
+        <target state="new">SQL Server</target>
+        <note>The SQL Server window's title and the group of its actions (a product name).</note>
+      </trans-unit>
+      <trans-unit id="NotOpened">
+        <source>The SQL Server window has not been opened</source>
+        <target state="new">The SQL Server window has not been opened</target>
+        <note>Why one of the SQL Server window's actions cannot run: its window was never shown.</note>
+      </trans-unit>
+      <trans-unit id="Connect">
+        <source>Connect to SQL Server…</source>
+        <target state="new">Connect to SQL Server…</target>
+        <note>The action asking for a SQL Server to connect to, and the dialog's title without the ellipsis.</note>
+      </trans-unit>
+      <trans-unit id="ConnectTitle">
+        <source>Connect to SQL Server</source>
+        <target state="new">Connect to SQL Server</target>
+        <note>The dialog's title asking for a SQL Server to connect to.</note>
+      </trans-unit>
+      <trans-unit id="Disconnect">
+        <source>Disconnect from SQL Server</source>
+        <target state="new">Disconnect from SQL Server</target>
+        <note>The action letting go of the chosen server's connection.</note>
+      </trans-unit>
+      <trans-unit id="Forget">
+        <source>Forget SQL Server</source>
+        <target state="new">Forget SQL Server</target>
+        <note>The action forgetting the chosen server: its row goes.</note>
+      </trans-unit>
+      <trans-unit id="Refresh">
+        <source>Refresh SQL Server</source>
+        <target state="new">Refresh SQL Server</target>
+        <note>The action reading the chosen server or database again.</note>
+      </trans-unit>
+      <trans-unit id="Execute">
+        <source>Execute SQL Script</source>
+        <target state="new">Execute SQL Script</target>
+        <note>The action running the script written in the SQL Server window.</note>
+      </trans-unit>
+      <trans-unit id="StopScript">
+        <source>Stop SQL Script</source>
+        <target state="new">Stop SQL Script</target>
+        <note>The action stopping the SQL Server window's work under way.</note>
+      </trans-unit>
+      <trans-unit id="OpenRows">
+        <source>Open Table or View Rows</source>
+        <target state="new">Open Table or View Rows</target>
+        <note>The action opening the chosen table's or view's first rows.</note>
+      </trans-unit>
+      <trans-unit id="NewTable">
+        <source>New SQL Table…</source>
+        <target state="new">New SQL Table…</target>
+        <note>The action designing a new table in the chosen database.</note>
+      </trans-unit>
+      <trans-unit id="NewView">
+        <source>New SQL View</source>
+        <target state="new">New SQL View</target>
+        <note>The action writing a new view's script in the box.</note>
+      </trans-unit>
+      <trans-unit id="Design">
+        <source>Design SQL Table or Edit View…</source>
+        <target state="new">Design SQL Table or Edit View…</target>
+        <note>The action designing the chosen table, or writing the chosen view's script in the box.</note>
+      </trans-unit>
+      <trans-unit id="Drop">
+        <source>Drop SQL Table or View…</source>
+        <target state="new">Drop SQL Table or View…</target>
+        <note>The action dropping the chosen table or view, after a question.</note>
+      </trans-unit>
+      <trans-unit id="Backup">
+        <source>Back Up SQL Database…</source>
+        <target state="new">Back Up SQL Database…</target>
+        <note>The action backing the chosen database up to a file on the server's disk.</note>
+      </trans-unit>
+      <trans-unit id="Restore">
+        <source>Restore SQL Database…</source>
+        <target state="new">Restore SQL Database…</target>
+        <note>The action restoring a database from a backup on the server's disk.</note>
+      </trans-unit>
+      <trans-unit id="Export">
+        <source>Export SQL Database to BACPAC…</source>
+        <target state="new">Export SQL Database to BACPAC…</target>
+        <note>The action writing the chosen database to a .bacpac (a file format's name) on this machine.</note>
+      </trans-unit>
+      <trans-unit id="Import">
+        <source>Import SQL Database from BACPAC…</source>
+        <target state="new">Import SQL Database from BACPAC…</target>
+        <note>The action making a database of a .bacpac (a file format's name) on this machine.</note>
+      </trans-unit>
+      <trans-unit id="ToolDisconnect">
+        <source>Disconnect</source>
+        <target state="new">Disconnect</target>
+        <note>The window's button letting go of the chosen server's connection.</note>
+      </trans-unit>
+      <trans-unit id="ToolRefresh">
+        <source>Refresh</source>
+        <target state="new">Refresh</target>
+        <note>The window's button reading the chosen server or database again.</note>
+      </trans-unit>
+      <trans-unit id="ToolOpenRows">
+        <source>Open Rows</source>
+        <target state="new">Open Rows</target>
+        <note>The window's button opening the chosen table's or view's first rows.</note>
+      </trans-unit>
+      <trans-unit id="ToolNewTable">
+        <source>New Table…</source>
+        <target state="new">New Table…</target>
+        <note>The window's button designing a new table.</note>
+      </trans-unit>
+      <trans-unit id="ToolDrop">
+        <source>Drop…</source>
+        <target state="new">Drop…</target>
+        <note>The window's button dropping the chosen table or view.</note>
+      </trans-unit>
+      <trans-unit id="MenuConnect">
+        <source>Connect…</source>
+        <target state="new">Connect…</target>
+        <note>A server row's menu item connecting to it.</note>
+      </trans-unit>
+      <trans-unit id="MenuRestore">
+        <source>Restore Database…</source>
+        <target state="new">Restore Database…</target>
+        <note>A server or database row's menu item restoring a database from a backup.</note>
+      </trans-unit>
+      <trans-unit id="MenuImport">
+        <source>Import BACPAC…</source>
+        <target state="new">Import BACPAC…</target>
+        <note>A server row's menu item making a database of a .bacpac.</note>
+      </trans-unit>
+      <trans-unit id="MenuForget">
+        <source>Forget Server</source>
+        <target state="new">Forget Server</target>
+        <note>A server row's menu item forgetting the server.</note>
+      </trans-unit>
+      <trans-unit id="MenuNewView">
+        <source>New View</source>
+        <target state="new">New View</target>
+        <note>A database row's menu item writing a new view's script.</note>
+      </trans-unit>
+      <trans-unit id="MenuBackup">
+        <source>Back Up Database…</source>
+        <target state="new">Back Up Database…</target>
+        <note>A database row's menu item backing it up.</note>
+      </trans-unit>
+      <trans-unit id="MenuExport">
+        <source>Export BACPAC…</source>
+        <target state="new">Export BACPAC…</target>
+        <note>A database row's menu item writing it to a .bacpac.</note>
+      </trans-unit>
+      <trans-unit id="MenuEditView">
+        <source>Edit View</source>
+        <target state="new">Edit View</target>
+        <note>A view's row's menu item writing its script in the box.</note>
+      </trans-unit>
+      <trans-unit id="MenuDesignTable">
+        <source>Design Table…</source>
+        <target state="new">Design Table…</target>
+        <note>A table's row's menu item designing it.</note>
+      </trans-unit>
+      <trans-unit id="DatabaseTip">
+        <source>The database the script runs in</source>
+        <target state="new">The database the script runs in</target>
+        <note>The tip of the list choosing where the SQL Server window's script runs.</note>
+      </trans-unit>
+      <trans-unit id="ScriptName">
+        <source>T-SQL script</source>
+        <target state="new">T-SQL script</target>
+        <note>The accessible name of the box the T-SQL script is written in.</note>
+      </trans-unit>
+      <trans-unit id="WriteHere">
+        <source>Write T-SQL here</source>
+        <target state="new">Write T-SQL here</target>
+        <note>The script box's tip, with no keys bound to run it.</note>
+      </trans-unit>
+      <trans-unit id="WriteHereKeys">
+        <source>Write T-SQL here: {keys} runs it, or what of it is selected</source>
+        <target state="new">Write T-SQL here: {keys} runs it, or what of it is selected</target>
+        <note>The script box's tip; {keys} are the keys running it.</note>
+      </trans-unit>
+      <trans-unit id="NotConnectedDetail">
+        <source>not connected</source>
+        <target state="new">not connected</target>
+        <note>Said after a server's row whose connection is not open.</note>
+      </trans-unit>
+      <trans-unit id="Tables">
+        <source>Tables</source>
+        <target state="new">Tables</target>
+        <note>The folder of a database's tables in the SQL Server window's tree.</note>
+      </trans-unit>
+      <trans-unit id="Views">
+        <source>Views</source>
+        <target state="new">Views</target>
+        <note>The folder of a database's views in the SQL Server window's tree.</note>
+      </trans-unit>
+      <trans-unit id="ColumnDetail">
+        <source>{key, select, true {key, } other {}}{type}, {nullable, select, true {null} other {not null}}</source>
+        <target state="new">{key, select, true {key, } other {}}{type}, {nullable, select, true {null} other {not null}}</target>
+        <note>Said after a column's row: whether it is of the primary key, its SQL type ({type}, as SQL writes it), whether it takes NULL.</note>
+      </trans-unit>
+      <trans-unit id="NoServerChosen">
+        <source>No server is chosen in the SQL Server window</source>
+        <target state="new">No server is chosen in the SQL Server window</target>
+        <note>Why an action on a server cannot run.</note>
+      </trans-unit>
+      <trans-unit id="NotConnected">
+        <source>The server chosen in the SQL Server window is not connected</source>
+        <target state="new">The server chosen in the SQL Server window is not connected</target>
+        <note>Why an action on a server cannot run.</note>
+      </trans-unit>
+      <trans-unit id="Busy">
+        <source>The SQL Server window is at work: Stop ends it</source>
+        <target state="new">The SQL Server window is at work: Stop ends it</target>
+        <note>Why an action cannot run while a script, a backup or a package runs.</note>
+      </trans-unit>
+      <trans-unit id="NoDatabaseChosen">
+        <source>No database is chosen in the SQL Server window</source>
+        <target state="new">No database is chosen in the SQL Server window</target>
+        <note>Why an action on a database cannot run.</note>
+      </trans-unit>
+      <trans-unit id="NoServerConnected">
+        <source>No SQL Server is connected</source>
+        <target state="new">No SQL Server is connected</target>
+        <note>Why the script cannot run: there is no server to run it on.</note>
+      </trans-unit>
+      <trans-unit id="NoScript">
+        <source>No script is written in the SQL Server window</source>
+        <target state="new">No script is written in the SQL Server window</target>
+        <note>Why the script cannot run: none is written.</note>
+      </trans-unit>
+      <trans-unit id="NotAtWork">
+        <source>The SQL Server window is not at work</source>
+        <target state="new">The SQL Server window is not at work</target>
+        <note>Why Stop cannot run: nothing runs.</note>
+      </trans-unit>
+      <trans-unit id="NoObjectChosen">
+        <source>No table or view is chosen in the SQL Server window</source>
+        <target state="new">No table or view is chosen in the SQL Server window</target>
+        <note>Why an action on a table or view cannot run.</note>
+      </trans-unit>
+      <trans-unit id="NoServerYet">
+        <source>No SQL Server yet</source>
+        <target state="new">No SQL Server yet</target>
+        <note>The SQL Server window's tree before any server is connected to.</note>
+      </trans-unit>
+      <trans-unit id="Running">
+        <source>Running…</source>
+        <target state="new">Running…</target>
+        <note>The SQL Server window's status while a script runs.</note>
+      </trans-unit>
+      <trans-unit id="BackUpTitle">
+        <source>Back Up {database}</source>
+        <target state="new">Back Up {database}</target>
+        <note>The backup dialog's title; {database} is the database's name.</note>
+      </trans-unit>
+      <trans-unit id="BackUpAbout">
+        <source>The backup is written by the server, to its own disk: the path is one of the server's machine, and a file there of that name is written over.</source>
+        <target state="new">The backup is written by the server, to its own disk: the path is one of the server's machine, and a file there of that name is written over.</target>
+        <note>What the backup dialog says of where the file goes.</note>
+      </trans-unit>
+      <trans-unit id="BackUpButton">
+        <source>Back Up</source>
+        <target state="new">Back Up</target>
+        <note>The backup dialog's button.</note>
+      </trans-unit>
+      <trans-unit id="BackingUp">
+        <source>Backing up…</source>
+        <target state="new">Backing up…</target>
+        <note>The SQL Server window's status while a backup runs.</note>
+      </trans-unit>
+      <trans-unit id="RestoreTitle">
+        <source>Restore Database</source>
+        <target state="new">Restore Database</target>
+        <note>The restore dialog's title.</note>
+      </trans-unit>
+      <trans-unit id="RestoreAbout">
+        <source>The backup is read by the server, from its own disk. A database of this name is replaced by the backup, everyone connected to it disconnected first; a new name makes a new database. This cannot be undone.</source>
+        <target state="new">The backup is read by the server, from its own disk. A database of this name is replaced by the backup, everyone connected to it disconnected first; a new name makes a new database. This cannot be undone.</target>
+        <note>What the restore dialog says of what restoring does.</note>
+      </trans-unit>
+      <trans-unit id="RestoreButton">
+        <source>Restore</source>
+        <target state="new">Restore</target>
+        <note>The restore dialog's button.</note>
+      </trans-unit>
+      <trans-unit id="Restoring">
+        <source>Restoring…</source>
+        <target state="new">Restoring…</target>
+        <note>The SQL Server window's status while a restore runs.</note>
+      </trans-unit>
+      <trans-unit id="ExportTitle">
+        <source>Export {database}</source>
+        <target state="new">Export {database}</target>
+        <note>The export dialog's title; {database} is the database's name.</note>
+      </trans-unit>
+      <trans-unit id="ExportAbout">
+        <source>The database's schema and rows are written to a .bacpac on this machine, which Import BACPAC, SQL Server Management Studio and Azure SQL read.</source>
+        <target state="new">The database's schema and rows are written to a .bacpac on this machine, which Import BACPAC, SQL Server Management Studio and Azure SQL read.</target>
+        <note>What the export dialog says of the file it writes.</note>
+      </trans-unit>
+      <trans-unit id="ExportButton">
+        <source>Export</source>
+        <target state="new">Export</target>
+        <note>The export dialog's button.</note>
+      </trans-unit>
+      <trans-unit id="Exporting">
+        <source>Exporting…</source>
+        <target state="new">Exporting…</target>
+        <note>The SQL Server window's status while an export runs.</note>
+      </trans-unit>
+      <trans-unit id="ImportTitle">
+        <source>Import BACPAC</source>
+        <target state="new">Import BACPAC</target>
+        <note>The import dialog's title; BACPAC is the file format's name.</note>
+      </trans-unit>
+      <trans-unit id="ImportAbout">
+        <source>A new database is made of a .bacpac on this machine: its schema, then its rows. The name must be one no database with tables of its own has.</source>
+        <target state="new">A new database is made of a .bacpac on this machine: its schema, then its rows. The name must be one no database with tables of its own has.</target>
+        <note>What the import dialog says of what importing does.</note>
+      </trans-unit>
+      <trans-unit id="ImportButton">
+        <source>Import</source>
+        <target state="new">Import</target>
+        <note>The import dialog's button.</note>
+      </trans-unit>
+      <trans-unit id="Importing">
+        <source>Importing…</source>
+        <target state="new">Importing…</target>
+        <note>The SQL Server window's status while an import runs.</note>
+      </trans-unit>
+      <trans-unit id="MessageLine">
+        <source>Line {line}: {text}</source>
+        <target state="new">Line {line}: {text}</target>
+        <note>A server's message naming the script's line it is of; {text} is the server's own words.</note>
+      </trans-unit>
+      <trans-unit id="Messages">
+        <source>Messages</source>
+        <target state="new">Messages</target>
+        <note>The tab of the server's messages of the last run.</note>
+      </trans-unit>
+      <trans-unit id="Result">
+        <source>Result</source>
+        <target state="new">Result</target>
+        <note>The tab of a run's one result.</note>
+      </trans-unit>
+      <trans-unit id="ResultNumbered">
+        <source>Result {number}</source>
+        <target state="new">Result {number}</target>
+        <note>The tab of one of a run's several results.</note>
+      </trans-unit>
+      <trans-unit id="Done">
+        <source>Done, {took} s</source>
+        <target state="new">Done, {took} s</target>
+        <note>The status after work that returns no rows; {took} is the seconds it took.</note>
+      </trans-unit>
+      <trans-unit id="Failed">
+        <source>Failed, {took} s</source>
+        <target state="new">Failed, {took} s</target>
+        <note>The status after work that failed and returned no rows; {took} is the seconds it took.</note>
+      </trans-unit>
+      <trans-unit id="RowsRead">
+        <source>{rows, plural, one {# row} other {# rows}}, {took} s</source>
+        <target state="new">{rows, plural, one {# row} other {# rows}}, {took} s</target>
+        <note>The status after a script returning rows; {took} is the seconds it took.</note>
+      </trans-unit>
+      <trans-unit id="RowsReadCut">
+        <source>{rows, plural, one {# row} other {# rows}}, the first of more, {took} s</source>
+        <target state="new">{rows, plural, one {# row} other {# rows}}, the first of more, {took} s</target>
+        <note>The status after a script returning more rows than were read.</note>
+      </trans-unit>
+      <trans-unit id="FailedRows">
+        <source>Failed: {rows, plural, one {# row} other {# rows}}, {took} s</source>
+        <target state="new">Failed: {rows, plural, one {# row} other {# rows}}, {took} s</target>
+        <note>The status after a script that failed after returning rows.</note>
+      </trans-unit>
+      <trans-unit id="FailedRowsCut">
+        <source>Failed: {rows, plural, one {# row} other {# rows}}, the first of more, {took} s</source>
+        <target state="new">Failed: {rows, plural, one {# row} other {# rows}}, the first of more, {took} s</target>
+        <note>The status after a script that failed after returning more rows than were read.</note>
+      </trans-unit>
+      <trans-unit id="NewRowNotAdded">
+        <source>The new row is not added yet: {why}</source>
+        <target state="new">The new row is not added yet: {why}</target>
+        <note>Why a new row typed under the table was not added; {why} is the server's own words.</note>
+      </trans-unit>
+      <trans-unit id="DeleteRowsTitle">
+        <source>{rows, plural, one {Delete Row?} other {Delete Rows?}}</source>
+        <target state="new">{rows, plural, one {Delete Row?} other {Delete Rows?}}</target>
+        <note>The question before rows are deleted on the server.</note>
+      </trans-unit>
+      <trans-unit id="DeleteRowsText">
+        <source>{rows, plural, one {# row} other {# rows}} of {table} will be deleted on the server. This cannot be undone.</source>
+        <target state="new">{rows, plural, one {# row} other {# rows}} of {table} will be deleted on the server. This cannot be undone.</target>
+        <note>The question before rows are deleted; {table} is the table's name.</note>
+      </trans-unit>
+      <trans-unit id="Delete">
+        <source>Delete</source>
+        <target state="new">Delete</target>
+        <note>The question's button deleting the rows.</note>
+      </trans-unit>
+      <trans-unit id="NoScriptOfItsOwn">
+        <source>-- {view} shows no script of its own</source>
+        <target state="new">-- {view} shows no script of its own</target>
+        <note>A T-SQL comment written in the box for a view with no definition to read.</note>
+      </trans-unit>
+      <trans-unit id="DropTitle">
+        <source>Drop {name}?</source>
+        <target state="new">Drop {name}?</target>
+        <note>The question before a table or view is dropped.</note>
+      </trans-unit>
+      <trans-unit id="DropTable">
+        <source>The table {name} of {database} will be dropped on the server, with every row in it. This cannot be undone.</source>
+        <target state="new">The table {name} of {database} will be dropped on the server, with every row in it. This cannot be undone.</target>
+        <note>The question before a table is dropped.</note>
+      </trans-unit>
+      <trans-unit id="DropView">
+        <source>The view {name} of {database} will be dropped on the server. This cannot be undone.</source>
+        <target state="new">The view {name} of {database} will be dropped on the server. This cannot be undone.</target>
+        <note>The question before a view is dropped.</note>
+      </trans-unit>
+      <trans-unit id="DropButton">
+        <source>Drop</source>
+        <target state="new">Drop</target>
+        <note>The question's button dropping the table or view.</note>
+      </trans-unit>
+      <trans-unit id="Login">
+        <source>SQL Server login</source>
+        <target state="new">SQL Server login</target>
+        <note>The connect dialog's way of signing in with a user and password SQL Server keeps.</note>
+      </trans-unit>
+      <trans-unit id="Integrated">
+        <source>Windows or Kerberos, as you</source>
+        <target state="new">Windows or Kerberos, as you</target>
+        <note>The connect dialog's way of signing in as the person signed in to the system.</note>
+      </trans-unit>
+      <trans-unit id="ServerPlaceholder">
+        <source>host, host,1433 or host\instance</source>
+        <target state="new">host, host,1433 or host\instance</target>
+        <note>The connect dialog's server box, empty: the forms an address takes.</note>
+      </trans-unit>
+      <trans-unit id="NamePlaceholder">
+        <source>Optional: what the window calls it</source>
+        <target state="new">Optional: what the window calls it</target>
+        <note>The connect dialog's name box, empty.</note>
+      </trans-unit>
+      <trans-unit id="TrustCertificate">
+        <source>Trust the server's certificate</source>
+        <target state="new">Trust the server's certificate</target>
+        <note>The connect dialog's choice to trust a certificate no authority signed.</note>
+      </trans-unit>
+      <trans-unit id="ConnectButton">
+        <source>Connect</source>
+        <target state="new">Connect</target>
+        <note>The connect dialog's button.</note>
+      </trans-unit>
+      <trans-unit id="User">
+        <source>User</source>
+        <target state="new">User</target>
+        <note>The connect dialog's label of the login's user.</note>
+      </trans-unit>
+      <trans-unit id="Password">
+        <source>Password</source>
+        <target state="new">Password</target>
+        <note>The connect dialog's label of the login's password.</note>
+      </trans-unit>
+      <trans-unit id="Server">
+        <source>Server</source>
+        <target state="new">Server</target>
+        <note>The connect dialog's label of the server's address.</note>
+      </trans-unit>
+      <trans-unit id="Name">
+        <source>Name</source>
+        <target state="new">Name</target>
+        <note>The connect dialog's label of the name the window gives the server.</note>
+      </trans-unit>
+      <trans-unit id="SignIn">
+        <source>Sign in</source>
+        <target state="new">Sign in</target>
+        <note>The connect dialog's label of how to sign in.</note>
+      </trans-unit>
+      <trans-unit id="Database">
+        <source>Database</source>
+        <target state="new">Database</target>
+        <note>The file dialog's label of the database.</note>
+      </trans-unit>
+      <trans-unit id="FileOnServer">
+        <source>File on the server</source>
+        <target state="new">File on the server</target>
+        <note>The file dialog's label of a backup's path on the server's own disk.</note>
+      </trans-unit>
+      <trans-unit id="File">
+        <source>File</source>
+        <target state="new">File</target>
+        <note>The file dialog's label of a .bacpac on this machine.</note>
+      </trans-unit>
+      <trans-unit id="Packages">
+        <source>Data-tier application packages</source>
+        <target state="new">Data-tier application packages</target>
+        <note>The file picker's filter of .bacpac files.</note>
+      </trans-unit>
+      <trans-unit id="NewTableTitle">
+        <source>New Table</source>
+        <target state="new">New Table</target>
+        <note>The table designer's title for a new table.</note>
+      </trans-unit>
+      <trans-unit id="DesignTitle">
+        <source>Design {table}</source>
+        <target state="new">Design {table}</target>
+        <note>The table designer's title for a table that is; {table} is its name.</note>
+      </trans-unit>
+      <trans-unit id="Create">
+        <source>Create</source>
+        <target state="new">Create</target>
+        <note>The table designer's button for a new table.</note>
+      </trans-unit>
+      <trans-unit id="Apply">
+        <source>Apply</source>
+        <target state="new">Apply</target>
+        <note>The table designer's button for a table that is.</note>
+      </trans-unit>
+      <trans-unit id="AddColumn">
+        <source>Add Column</source>
+        <target state="new">Add Column</target>
+        <note>The table designer's button adding a column.</note>
+      </trans-unit>
+      <trans-unit id="ColumnTitle">
+        <source>Column</source>
+        <target state="new">Column</target>
+        <note>The table designer's heading of the columns' names.</note>
+      </trans-unit>
+      <trans-unit id="TypeTitle">
+        <source>Type</source>
+        <target state="new">Type</target>
+        <note>The table designer's heading of the columns' types.</note>
+      </trans-unit>
+      <trans-unit id="NullTitle">
+        <source>Null</source>
+        <target state="new">Null</target>
+        <note>The table designer's heading of whether a column takes NULL.</note>
+      </trans-unit>
+      <trans-unit id="KeyTitle">
+        <source>Key</source>
+        <target state="new">Key</target>
+        <note>The table designer's heading of whether a column is of the primary key.</note>
+      </trans-unit>
+      <trans-unit id="IdentityTitle">
+        <source>Identity</source>
+        <target state="new">Identity</target>
+        <note>The table designer's heading of whether a column is the identity (SQL Server's word).</note>
+      </trans-unit>
+      <trans-unit id="DefaultTitle">
+        <source>Default</source>
+        <target state="new">Default</target>
+        <note>The table designer's heading of the columns' defaults.</note>
+      </trans-unit>
+      <trans-unit id="Table">
+        <source>Table</source>
+        <target state="new">Table</target>
+        <note>The table designer's label of the table's name.</note>
+      </trans-unit>
+      <trans-unit id="TypePlaceholder">
+        <source>int, nvarchar(50), date…</source>
+        <target state="new">int, nvarchar(50), date…</target>
+        <note>A column's type box, empty: SQL types.</note>
+      </trans-unit>
+      <trans-unit id="TypeTip">
+        <source>A SQL Server type, as a script writes it: {types}</source>
+        <target state="new">A SQL Server type, as a script writes it: {types}</target>
+        <note>A column's type box's tip; {types} lists common SQL types.</note>
+      </trans-unit>
+      <trans-unit id="RemoveColumn">
+        <source>Remove Column</source>
+        <target state="new">Remove Column</target>
+        <note>The table designer's button removing a column.</note>
+      </trans-unit>
+      <trans-unit id="Connecting">
+        <source>Connecting…</source>
+        <target state="new">Connecting…</target>
+        <note>Why the connect dialog's button is greyed: it is connecting.</note>
+      </trans-unit>
+      <trans-unit id="NoServerNamed">
+        <source>No server is named</source>
+        <target state="new">No server is named</target>
+        <note>Why the connect dialog's button is greyed: the server's box is empty.</note>
+      </trans-unit>
+      <trans-unit id="NoUserNamed">
+        <source>No user is named</source>
+        <target state="new">No user is named</target>
+        <note>Why the connect dialog's button is greyed: a SQL Server login needs a user.</note>
+      </trans-unit>
+      <trans-unit id="Applying">
+        <source>Applying…</source>
+        <target state="new">Applying…</target>
+        <note>Why the table designer's button is greyed: its script runs.</note>
+      </trans-unit>
+      <trans-unit id="DesignUnchanged">
+        <source>The design is as the table is</source>
+        <target state="new">The design is as the table is</target>
+        <note>Why the table designer's button is greyed: nothing changed.</note>
+      </trans-unit>
+      <trans-unit id="NoDatabaseNamed">
+        <source>No database is named</source>
+        <target state="new">No database is named</target>
+        <note>Why the file dialog's button is greyed: the database's box is empty.</note>
+      </trans-unit>
+      <trans-unit id="NoFileNamed">
+        <source>No file is named</source>
+        <target state="new">No file is named</target>
+        <note>Why the file dialog's button is greyed: the file's box is empty.</note>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

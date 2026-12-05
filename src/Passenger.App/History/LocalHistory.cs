@@ -1,5 +1,5 @@
+using System.Globalization;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -24,7 +24,9 @@ public enum HistoryKind
 /// <summary>One thing Local History kept, in a change set (what happened together: a save, the changes made elsewhere
 /// seen at once, a revert, a Git checkout): when, to which path (and where a move took it), its content before and after
 /// by hash (null for none: not made yet, or deleted), and the set's name when it has one.</summary>
-public sealed record HistoryEvent(long Set, DateTimeOffset Time, HistoryKind Kind, string? Path, string? To, string? Before, string? After, string? Name, bool System = false);
+public sealed record HistoryEvent(long Set, DateTimeOffset Time, HistoryKind Kind, string? Path, string? To, string? Before, string? After,
+    [VerbatimWords("a change set's name, kept as what named it said it then; one changes.log keeps as a key (External change) is said where shown")] string? Name,
+    bool System = false);
 
 /// <summary>How long and how much Local History keeps: 5 days of activity (a pause of 12 hours or more counts for
 /// nothing, so a holiday keeps what came before it), and no more content than a size; and its clock.</summary>
@@ -45,7 +47,8 @@ public sealed record HistoryDeletion(string Path, IReadOnlyList<(string Path, by
 /// Thread-safe; <see cref="Changed"/> comes on the UI thread.</summary>
 public sealed class LocalHistory
 {
-    /// <summary>The name of changes made by another program.</summary>
+    /// <summary>The name changes.log keeps for changes made by another program, said in each reader's language where it is
+    /// shown (<see cref="HistoryRows"/>).</summary>
     public const string ExternalChange = "External change";
 
     /// <summary>The most files of a folder made or deleted the history looks at at once.</summary>
@@ -488,7 +491,7 @@ public sealed class LocalHistory
     }
 
     /// <summary>The content hash Local History names bytes by.</summary>
-    public static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes)[..16]);
+    public static string Hash(ReadOnlySpan<byte> bytes) => FileNames.Hash(bytes, 32);
 
     /// <summary>Whether the history keeps a path: a file under the folder, outside the folders every walk passes over and
     /// outside the state store, and neither what is there for a moment alone (a save's temporary file, a build's) nor the
@@ -530,8 +533,13 @@ public sealed class LocalHistory
 
     private long NewSet() => Interlocked.Increment(ref lastSet);
 
-    private void OnWrote(string path, byte[]? before, byte[] after)
+    private void OnWrote(string path, byte[]? before, byte[]? after)
     {
+        // A file written too large to keep is kept no more than a save of one is.
+        if (after is null)
+        {
+            return;
+        }
         try
         {
             string full = PathNames.Canonical(path);
@@ -1169,11 +1177,7 @@ public sealed class LocalHistory
                 lastChange[kept.Path!] = kept;
                 break;
             case HistoryKind.Moved:
-                foreach (KeyValuePair<string, string?> moving in known.Where(k => PathNames.Within(k.Key, kept.Path!)).ToList())
-                {
-                    known.Remove(moving.Key);
-                    known[PathNames.Moved(moving.Key, kept.Path!, kept.To!)] = moving.Value;
-                }
+                PathNames.MoveKeys(known, kept.Path!, kept.To!);
                 lastChange[kept.Path!] = kept;
                 lastChange[kept.To!] = kept;
                 break;
@@ -1285,7 +1289,7 @@ public sealed class LocalHistory
 
     /// <summary>An event as it is told apart from the others whether read from the log or held since it was recorded,
     /// whose times differ in their precision.</summary>
-    private static string Key(HistoryEvent kept) => $"{kept.Set}|{kept.Kind}|{kept.Before}|{kept.After}|{kept.Path}|{kept.To}";
+    private static string Key(HistoryEvent kept) => string.Create(CultureInfo.InvariantCulture, $"{kept.Set}|{kept.Kind}|{kept.Before}|{kept.After}|{kept.Path}|{kept.To}");
 
     /// <summary>Counts an event's content in or out; the hashes no longer named by any.</summary>
     private static List<string> Refer(Dictionary<string, int> references, HistoryEvent kept, int step)
@@ -1402,12 +1406,13 @@ public sealed class LocalHistory
     }
 
     /// <summary>A file's bytes when the history keeps its content: text, and not too large; else null. A binary file is
-    /// read only as far as it takes to tell (<see cref="FileText.BinaryProbe"/>).</summary>
+    /// read only as far as it takes to tell (<see cref="FileText.BinaryProbe"/>); a FIFO, a device or a socket, whose read may
+    /// never end, never (<see cref="FileKinds"/>).</summary>
     private static byte[]? ReadKept(string file)
     {
         try
         {
-            if (new FileInfo(file).Length > FileText.KeptLimit)
+            if (FileKinds.Of(file) is not (null or FileKind.File) || new FileInfo(file).Length > FileText.KeptLimit)
             {
                 return null;
             }

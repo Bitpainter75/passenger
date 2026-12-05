@@ -11,6 +11,7 @@ using Passenger.Debugger.ExpressionEvaluator;
 using Passenger.Debugger.ExpressionEvaluator.Cil;
 using Passenger.Debugger.ExpressionEvaluator.Compiler;
 using Passenger.Debugger.Interop;
+using Passenger.Dap;
 
 namespace Passenger.Debugger;
 
@@ -46,7 +47,8 @@ public partial class ManagedDebugger
         ResolvedCorDebugValue resolvedValue = ResolveCorDebugValue(corDebugValue);
         FormattedValue formatted = await FormatCorDebugValueAsync(resolvedValue, threadId, frameStackDepth, escapeStringValue);
         ICorDebugValue? proxyInstance = null;
-        if (resolvedValue.Value is { } valueToProxy && formatted.DebuggerProxyTypeName is { } debuggerProxyTypeName)
+        // A view is made by running its constructor, which no read may while code may not run.
+        if (resolvedValue.Value is { } valueToProxy && formatted.DebuggerProxyTypeName is { } debuggerProxyTypeName && !CodeMayNotRun)
         {
             (ICorDebugModule? module, string proxyName) = FindProxyType(debuggerProxyTypeName, valueToProxy.ExactType.Class.Module);
             if (module is not null)
@@ -82,37 +84,49 @@ public partial class ManagedDebugger
             }
             formatKind = CorDebugValueFormatKind.ToString;
         }
+        if (CodeMayNotRun && valueToFormat.UnwrapDebugValue() is ICorDebugObjectValue stored and not ICorDebugStringValue)
+        {
+            // A well-known collection's count, or a record's members, read from what it stores.
+            if (formatKind is CorDebugValueFormatKind.DebuggerDisplay && StoredOf(stored) is { } collection)
+            {
+                return new FormattedValue(friendlyTypeName, CountShown(collection), null, false);
+            }
+            if (formatKind is CorDebugValueFormatKind.ToString && nesting < DisplayNesting && await RecordShownAsync(stored, threadId, frameStackDepth, nesting) is { } record)
+            {
+                return new FormattedValue(friendlyTypeName, record, debuggerProxyTypeName, false);
+            }
+        }
         if (EvalStatus.ImplicitOff is not null && !EvalStatus.Explicit && formatKind is CorDebugValueFormatKind.ToString)
         {
             // Its ToString does not run while implicit evaluation is off: its type in braces.
-            return new FormattedValue(friendlyTypeName, $"{{{friendlyTypeName}}}", debuggerProxyTypeName, false);
+            return new FormattedValue(friendlyTypeName, TypeAlone(friendlyTypeName), debuggerProxyTypeName, false);
         }
         string? displayName = null;
         if (formatKind is CorDebugValueFormatKind.Tuple or CorDebugValueFormatKind.AnonymousType)
         {
             ICorDebugObjectValue objectValue = valueToFormat.UnwrapDebugValue() as ICorDebugObjectValue
-                ?? throw new InvalidOperationException($"Cannot format non-object value as {formatKind}");
+                ?? throw new DebuggerException(DebuggerWords.NotFormattable(Words.Named(formatKind)));
             (value, resultIsError) = await FormatCompositeValueAsync(objectValue, threadId, frameStackDepth, formatKind);
         }
         else if (formatKind is CorDebugValueFormatKind.ToString)
         {
             // Fast path to avoid EE, which is far slower
-            ICorDebugFunction toStringFunction = FindMethodOnType(valueToFormat.ExactType, "ToString", [], false, false) ?? throw new InvalidOperationException($"Could not find ToString on {friendlyTypeName}");
+            ICorDebugFunction toStringFunction = FindMethodOnType(valueToFormat.ExactType, "ToString", [], false, false) ?? throw new DebuggerException(DebuggerWords.NoToString(friendlyTypeName));
             ICorDebugThread thread = _process!.GetThread(threadId.Value);
             ICorDebugType[] typeParameters = DeclaringTypeOf(valueToFormat.ExactType, toStringFunction).TypeParameters;
             ICorDebugValue result;
             try
             {
-                result = await thread.CreateEval().CallParameterizedFunctionAsync(ProcessRuntimeEventsUntilEvalEvent, EvalStatus, toStringFunction, typeParameters.Length, typeParameters, 1, [valueToFormat], throwOnException: true) ?? throw new InvalidOperationException($"ToString returned no value for {friendlyTypeName}");
+                result = await thread.CreateEval().CallParameterizedFunctionAsync(ProcessRuntimeEventsUntilEvalEvent, EvalStatus, toStringFunction, typeParameters.Length, typeParameters, 1, [valueToFormat], throwOnException: true) ?? throw new DebuggerException(DebuggerWords.ToStringNoValue(friendlyTypeName));
             }
             catch (EvalException)
             {
                 // A ToString that throws, never returns or cannot run: its type in braces, its fields there to open.
-                return new FormattedValue(friendlyTypeName, $"{{{friendlyTypeName}}}", debuggerProxyTypeName, false);
+                return new FormattedValue(friendlyTypeName, TypeAlone(friendlyTypeName), debuggerProxyTypeName, false);
             }
             try
             {
-                value = (result.UnwrapDebugValue() as ICorDebugStringValue)?.String ?? throw new InvalidOperationException($"ToString returned a non-string value for {friendlyTypeName}");
+                value = (result.UnwrapDebugValue() as ICorDebugStringValue)?.String ?? throw new DebuggerException(DebuggerWords.ToStringNotString(friendlyTypeName));
             }
             finally
             {
@@ -126,7 +140,7 @@ public partial class ManagedDebugger
         {
             if (nesting >= DisplayNesting)
             {
-                value = $"{{{friendlyTypeName}}}";
+                value = TypeAlone(friendlyTypeName);
             }
             else
             {
@@ -134,7 +148,7 @@ public partial class ManagedDebugger
                 if (resultIsError && EvalStatus.ImplicitOff is not null && !EvalStatus.Explicit)
                 {
                     // While implicit evaluation is off a display reads only fields, which run no code: one needing more is its type in braces.
-                    return new FormattedValue(friendlyTypeName, $"{{{friendlyTypeName}}}", debuggerProxyTypeName, false);
+                    return new FormattedValue(friendlyTypeName, TypeAlone(friendlyTypeName), debuggerProxyTypeName, false);
                 }
                 if (display.Name is { } nameFormat)
                 {
@@ -295,24 +309,45 @@ public partial class ManagedDebugger
     public static CorDebugValueValueResult Get_CorDebugArrayValue_AsString(ICorDebugArrayValue corDebugArrayValue)
     {
         string typeName = GetCorDebugTypeFriendlyName(corDebugArrayValue.ExactType);
+        return new(typeName, ArrayShown(typeName, corDebugArrayValue.GetDimensions(corDebugArrayValue.Rank)), CorDebugValueFormatKind.None, null);
+    }
+
+    /// <summary>An array's text as Variables shows it, live or recorded: its element type as C# writes it, then its first
+    /// brackets holding each dimension's length, then the rest of its type's brackets ("int[2, 3]", "Item[3][]").</summary>
+    private static string ArrayShown(string typeName, IReadOnlyList<uint> dimensions)
+    {
+        (string element, string rest) = ArrayParts(TypeNames.Short(typeName));
+        return string.Create(CultureInfo.InvariantCulture, $"{element}[{string.Join(", ", dimensions)}]{rest}");
+    }
+
+    /// <summary>An array type's name in two, about its own brackets, the first after its element type's name: that name, and
+    /// the brackets after its own, an array's elements' own ("int" and "" of "int[,]", "int" and "[]" of "int[][]").</summary>
+    private static (string Element, string After) ArrayParts(string typeName)
+    {
         ReadOnlySpan<char> typeNameSpan = typeName.AsSpan();
         int arraySuffixStart = typeNameSpan.Length;
         while (arraySuffixStart > 0 && typeNameSpan[arraySuffixStart - 1] == ']')
         {
             arraySuffixStart = typeNameSpan[..arraySuffixStart].LastIndexOf('[');
         }
-        ReadOnlySpan<char> elementTypeName = typeNameSpan[..arraySuffixStart];
-        ReadOnlySpan<char> remainingArraySuffix = typeNameSpan[(arraySuffixStart + typeNameSpan[arraySuffixStart..].IndexOf(']') + 1)..];
-        uint[] dimensions = corDebugArrayValue.GetDimensions(corDebugArrayValue.Rank);
-        string value = $"{elementTypeName}[{string.Join(", ", dimensions)}]{remainingArraySuffix}";
-        return new(typeName, value, CorDebugValueFormatKind.None, null);
+        int own = typeNameSpan[arraySuffixStart..].IndexOf(']');
+        return own < 0 ? (typeName, string.Empty) : (typeName[..arraySuffixStart], typeName[(arraySuffixStart + own + 1)..]);
     }
 
     private CorDebugValueValueResult GetCorDebugBoxValue_Value_AsString(ICorDebugBoxValue corDebugBoxValue, bool escapeStringValue)
     {
         ICorDebugObjectValue unboxedValue = corDebugBoxValue.Object;
-        CorDebugValueValueResult value = GetValueForCorDebugValue(unboxedValue, escapeStringValue);
-        return value;
+        return BoxedPrimitive(unboxedValue) ?? GetValueForCorDebugValue(unboxedValue, escapeStringValue);
+    }
+
+    /// <summary>A boxed primitive as the primitive itself reads (true, 65 'A', 1.5), none of its code run; null for any other
+    /// boxed value.</summary>
+    private static CorDebugValueValueResult? BoxedPrimitive(ICorDebugObjectValue unboxed)
+    {
+        string typeName = GetCorDebugTypeFriendlyName(unboxed.ExactType);
+        return PrimitiveTypes.OfKeyword(typeName) is { IsPrimitiveValue: true, Code: { } code } && unboxed is ICorDebugGenericValue held
+            ? new(typeName, PrimitiveText(MetadataTypeNames.ElementTypeOf(code), held.GetValueAsBytes()), CorDebugValueFormatKind.None, null)
+            : null;
     }
 
     private CorDebugValueValueResult GetCorDebugObjectValue_Value_AsString(ICorDebugObjectValue corDebugObjectValue, bool escapeStringValue)
@@ -362,7 +397,7 @@ public partial class ManagedDebugger
             return new(typeName, "", CorDebugValueFormatKind.ToString, debugProxyTypeName);
         }
 
-        return new(typeName, $"{{{typeName}}}", CorDebugValueFormatKind.None, debugProxyTypeName);
+        return new(typeName, TypeAlone(typeName), CorDebugValueFormatKind.None, debugProxyTypeName);
     }
 
     /// Returns true if <paramref name="corDebugType"/> or any of its base types (up to but not
@@ -465,7 +500,7 @@ public partial class ManagedDebugger
         }
         IMetaDataImport metadata = objectValue.Class.Module.GetMetaDataInterface<IMetaDataImport>();
         if (metadata.TryGetCustomAttributeByName(objectValue.Class.Token, "System.Runtime.CompilerServices.UnionAttribute", out _, out _) is not Cor.S_OK
-            || metadata.EnumFieldsWithName(objectValue.Class.Token, UnionValueField).SingleOrDefault() is not { IsNil: false } field)
+            || metadata.EnumFieldsWithName(objectValue.Class.Token, ModuleMetadataReader.BackingField("Value")).SingleOrDefault() is not { IsNil: false } field)
         {
             return false;
         }
@@ -474,9 +509,6 @@ public partial class ManagedDebugger
         held = value is ICorDebugReferenceValue { IsNull: true } ? null : value;
         return true;
     }
-
-    /// <summary>The field a compiler-made union keeps its value in, its Value property's.</summary>
-    private const string UnionValueField = "<Value>k__BackingField";
 
     private CorDebugValueValueResult GetCorDebugReferenceValue_Value_AsString(ICorDebugReferenceValue corDebugReferenceValue, bool escapeStringValue)
     {
@@ -487,8 +519,8 @@ public partial class ManagedDebugger
         }
         if (corDebugReferenceValue.IsNull)
         {
-            // Get the type information even though the reference is null
-            string typeName = GetCorDebugTypeFriendlyName(corDebugReferenceValue.ExactType);
+            // Its type even though it is null, where the runtime gives one: a null it holds of no type is an object's.
+            string typeName = corDebugReferenceValue.ExactType is { } type ? GetCorDebugTypeFriendlyName(type) : "object";
             return new(typeName, "null", CorDebugValueFormatKind.None, null);
         }
         ICorDebugValue referencedValue = corDebugReferenceValue.Dereference();
@@ -497,8 +529,10 @@ public partial class ManagedDebugger
     }
 
     /// <summary>A pointer's address, as C# writes one in hexadecimal.</summary>
-    internal static string Address(ICorDebugReferenceValue pointer) =>
-        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"0x{pointer.Value.Value:x16}");
+    internal static string Address(ICorDebugReferenceValue pointer) => Address(pointer.Value.Value);
+
+    private static string Address(ulong address) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"0x{address:x16}");
 
     internal static string GetCorDebugTypeFriendlyName(ICorDebugType corDebugType) => TypeName(corDebugType, global: false);
 
@@ -564,19 +598,19 @@ public partial class ManagedDebugger
         {
             CorElementType.VOID => "void",
             CorElementType.BOOLEAN => room[0] != 0 ? "true" : "false",
-            CorElementType.CHAR => BinaryPrimitives.ReadInt16LittleEndian(room) is var v ? $"{v} '{(char)v}'" : throw new UnreachableException(),
-            CorElementType.I1 => ((sbyte)room[0]).ToString(),
-            CorElementType.I2 => BinaryPrimitives.ReadInt16LittleEndian(room).ToString(),
-            CorElementType.I4 => BinaryPrimitives.ReadInt32LittleEndian(room).ToString(),
-            CorElementType.I8 => BinaryPrimitives.ReadInt64LittleEndian(room).ToString(),
-            CorElementType.U1 => room[0].ToString(),
-            CorElementType.U2 => BinaryPrimitives.ReadUInt16LittleEndian(room).ToString(),
-            CorElementType.U4 => BinaryPrimitives.ReadUInt32LittleEndian(room).ToString(),
-            CorElementType.U8 => BinaryPrimitives.ReadUInt64LittleEndian(room).ToString(),
+            CorElementType.CHAR => BinaryPrimitives.ReadUInt16LittleEndian(room) is var v ? string.Create(CultureInfo.InvariantCulture, $"{v} '{(char)v}'") : throw new UnreachableException(),
+            CorElementType.I1 => ((sbyte)room[0]).ToString(CultureInfo.InvariantCulture),
+            CorElementType.I2 => BinaryPrimitives.ReadInt16LittleEndian(room).ToString(CultureInfo.InvariantCulture),
+            CorElementType.I4 => BinaryPrimitives.ReadInt32LittleEndian(room).ToString(CultureInfo.InvariantCulture),
+            CorElementType.I8 => BinaryPrimitives.ReadInt64LittleEndian(room).ToString(CultureInfo.InvariantCulture),
+            CorElementType.U1 => room[0].ToString(CultureInfo.InvariantCulture),
+            CorElementType.U2 => BinaryPrimitives.ReadUInt16LittleEndian(room).ToString(CultureInfo.InvariantCulture),
+            CorElementType.U4 => BinaryPrimitives.ReadUInt32LittleEndian(room).ToString(CultureInfo.InvariantCulture),
+            CorElementType.U8 => BinaryPrimitives.ReadUInt64LittleEndian(room).ToString(CultureInfo.InvariantCulture),
             CorElementType.R4 => BinaryPrimitives.ReadSingleLittleEndian(room).ToString(CultureInfo.InvariantCulture),
             CorElementType.R8 => BinaryPrimitives.ReadDoubleLittleEndian(room).ToString(CultureInfo.InvariantCulture),
-            CorElementType.I => bytes.Length is 4 ? BinaryPrimitives.ReadInt32LittleEndian(room).ToString() : BinaryPrimitives.ReadInt64LittleEndian(room).ToString(),
-            CorElementType.U => bytes.Length is 4 ? BinaryPrimitives.ReadUInt32LittleEndian(room).ToString() : BinaryPrimitives.ReadUInt64LittleEndian(room).ToString(),
+            CorElementType.I => bytes.Length is 4 ? BinaryPrimitives.ReadInt32LittleEndian(room).ToString(CultureInfo.InvariantCulture) : BinaryPrimitives.ReadInt64LittleEndian(room).ToString(CultureInfo.InvariantCulture),
+            CorElementType.U => bytes.Length is 4 ? BinaryPrimitives.ReadUInt32LittleEndian(room).ToString(CultureInfo.InvariantCulture) : BinaryPrimitives.ReadUInt64LittleEndian(room).ToString(CultureInfo.InvariantCulture),
             CorElementType.STRING or CorElementType.PTR or CorElementType.BYREF => throw new ArgumentOutOfRangeException(nameof(type)),
             CorElementType.VALUETYPE or CorElementType.CLASS => throw new NotImplementedException(),
             _ => throw new ArgumentOutOfRangeException(nameof(type)),

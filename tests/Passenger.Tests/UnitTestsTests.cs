@@ -78,7 +78,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         Assert.Equal("Building Sums.Tests.csproj…", window.Status);
         Assert.True(window.IsBuilding && window.DockHost.IsShown(ToolWindowIds.Tests), "Run All's build took the Unit Tests window's place as it started");
         Assert.False(window.Perform(AppActions.RunTests) || window.Perform(AppActions.RunAllTests), "A second test run started while the first one worked");
-        Assert.StartsWith("Already under way: ", window.Actions.WhyNot(AppActions.RunAllTests, window.Actions.Context()), StringComparison.Ordinal);
+        Assert.StartsWith("Already under way: ", window.Actions.WhyNot(AppActions.RunAllTests, window.Actions.Context())?.Shown, StringComparison.Ordinal);
         Avalonia.Controls.Button runAll = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(window.BottomPanel.Tests).OfType<Avalonia.Controls.Button>()
             .Single(b => ActionButtons.GetAction(b) == AppActions.RunAllTests);
         Assert.True(ActionButtons.IsWorking(runAll), "The Unit Tests window's Run All should show the run working, as the toolbar's buttons show theirs");
@@ -111,12 +111,32 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         CodeEditor details = Details(window);
         string shown = Text(details);
         Assert.True(shown.Contains("SumTests.cs:line 17", StringComparison.Ordinal), $"The failed test's details have no frame at its line:\n{shown}");
+        // Its stack shown as the exception card's: its file named from the open folder, the trace's other lines dimmed.
+        Assert.True(shown.Contains("Two_and_two_make_five() in SumTests.cs:line 17", StringComparison.Ordinal) && !shown.Contains(PathNames.Canonical(Folder), StringComparison.Ordinal),
+            $"The failed test's frame names its file otherwise than from the open folder:\n{shown}");
+        string[] runners = [.. shown.Split('\n').Select(l => l.Trim()).Where(l => (l.StartsWith("at ", StringComparison.Ordinal) && !l.Contains("SumTests.cs", StringComparison.Ordinal))
+            || (l.StartsWith("---", StringComparison.Ordinal) && l.EndsWith("---", StringComparison.Ordinal)))];
+        string[] Dimmed() => [.. details.Faded.Select(r => details.Document.Snapshot.GetText(r).Trim())];
+        Ui.WaitFor(() => Dimmed().SequenceEqual(runners), () => $"the trace's lines but the test's frame dimmed, where [{string.Join(" | ", Dimmed())}] are, of:\n{shown}");
+        // The runners' frames folded into one row, as the debugger's Frames folds them, saying how many and whose, opening in place.
+        TextSnapshot said = details.Document.Snapshot;
+        int runFrames = runners.Count(l => l.StartsWith("at ", StringComparison.Ordinal));
+        string Folds() => string.Join(" | ", details.FoldRegions.Select(f => $"line {said.GetLineFromOffset(f.Start)} {(f.Folded ? "folded" : "open")}"))
+            + $"; {string.Join(" | ", details.Decorations.LineAnnotations.Select(a => $"line {a.Line}: {a.Text.English}"))}";
+        Ui.WaitFor(() => details.FoldRegions is [{ Folded: true } folded] && said.GetText(new TextRange(folded.Start, folded.End - folded.Start)).Trim().StartsWith(runners[0], StringComparison.Ordinal)
+            && details.Decorations.LineAnnotations is [{ } note] && note.Text.English.StartsWith($"{runFrames} frames of .NET", StringComparison.Ordinal),
+            () => $"the runners' {runFrames} frames folded into one row saying so, where the details hold {Folds()}");
+        // Its placeholder stands after the line above the run, the test's own frame.
+        Point chip = details.TranslatePoint(details.PointOf(details.FoldRegions[0].Start) + new Vector(details.LineHeight * 0.75, details.LineHeight / 2), window)!.Value;
+        window.MouseDown(chip, Avalonia.Input.MouseButton.Left);
+        window.MouseUp(chip, Avalonia.Input.MouseButton.Left);
+        Ui.Settle();
+        Assert.True(details.FoldRegions is [{ Folded: false }], $"A click on the run's placeholder left it folded: {Folds()}");
         // The path's start, which the pane shows however long the path is.
         int frame = shown.IndexOf("Two_and_two_make_five() in ", StringComparison.Ordinal) + "Two_and_two_make_five() in ".Length + 1;
         // Away from the file's line first, so the click is what brings it back there.
         editor.GoTo(new TextPosition(0, 0));
-        Avalonia.Point at = details.TranslatePoint(details.PointOf(frame) + new Avalonia.Vector(2, details.LineHeight / 2), window)!.Value;
-        window.MouseMove(at);
+        Avalonia.Point at = Ui.RestOn(details, frame);
         Ui.Settle();
         Assert.True(details.HoveredLink is not null, $"The pointer rests on the frame's file in the details, but it is no link:\n{shown}");
         window.MouseDown(at, Avalonia.Input.MouseButton.Left);
@@ -139,7 +159,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         Ui.WaitFor(() => !window.Tests.IsBusy, "the run to end at its build", TimeSpan.FromSeconds(120));
         Assert.StartsWith("Build failed", window.Status, StringComparison.Ordinal);
         Assert.True(window.DockHost.IsShown(ToolWindowIds.Build), "The tests' build failed, but the Build window did not come forward with its error as Rider's does");
-        Assert.True(window.StatusPlace?.Name == "see it in Problems, Build", $"\"{window.Status}\" in the status bar goes to '{window.StatusPlace?.Name}', not to the build's errors in Problems");
+        Assert.True(window.StatusPlace?.Name.English == "see it in Problems, Build", $"\"{window.Status}\" in the status bar goes to '{window.StatusPlace?.Name.English}', not to the build's errors in Problems");
         Assert.Contains("Broken.cs(5,32): error CS0029", window.BottomPanel.Build.Document.Snapshot.ToString(), StringComparison.Ordinal);
         window.Close();
     }
@@ -158,7 +178,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         int name = editor.Document.Snapshot.ToString().IndexOf("Two_and_two_make_five", StringComparison.Ordinal) + 2;
         Ui.RightClick(editor, editor.PointOf(name) + new Vector(1, editor.LineHeight / 2));
         Avalonia.Controls.ContextMenu menu = window.OpenContextMenu ?? throw new InvalidOperationException("No context menu opened");
-        Assert.Contains("Run 'Two_and_two_make_five'", menu.Items.OfType<Avalonia.Controls.MenuItem>().Select(i => i.Header as string));
+        Assert.Contains(TestingWords.RunNamed("Two_and_two_make_five").Shown, menu.Items.OfType<Avalonia.Controls.MenuItem>().Select(i => i.Header as string));
         menu.Close();
         window.Close();
     }
@@ -173,7 +193,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
             "        int run = (File.Exists(path) ? int.Parse(File.ReadAllText(path)) : 0) + 1;\n        File.WriteAllText(path, run.ToString());\n" +
             "        Assert.True(run < 3, $\"failed on its run {run}\");\n    }\n}\n");
         MainWindow window = Open();
-        Task<string?> found = window.Tests.DiscoverAsync(window.Folder!);
+        Task<Words?> found = window.Tests.DiscoverAsync(window.Folder!);
         Assert.Null(Ui.Await(found, "the tests to be found", TimeSpan.FromSeconds(120)));
 
         window.Perform(AppActions.ShowTests);
@@ -185,7 +205,16 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
             window.Tests.Tree.Toggle(flaky);
         }
         tree.SelectedItem = window.Tests.Tree.Rows.First(r => r.Name == "Flaky");
-        Ui.ChooseFromMenu(tree, "Run Until Failure");
+        // The rows' menu names each of the window's actions as every other menu does, by its title in the window's registry.
+        string[] titled = [.. new[] { AppActions.RunTests, AppActions.DebugTests, AppActions.RunTestsUntilFailure, AppActions.CoverTests, AppActions.NewTestSession, AppActions.AppendToTestSession }
+            .Select(id => Titled(window, id))];
+        string[] listed = [.. tree.ContextMenu!.Items.OfType<Avalonia.Controls.MenuItem>().Select(i => i.Header as string ?? string.Empty).Take(titled.Length)];
+        Assert.True(listed.SequenceEqual(titled), $"The Unit Tests rows' menu named its actions [{string.Join(", ", listed)}], not as the window titles them [{string.Join(", ", titled)}]");
+        string[] untitled = [.. Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(window.BottomPanel.Tests).OfType<Button>()
+            .Where(b => b is not ToggleButton && ActionButtons.GetAction(b) is { } id && ActionTips.Of(b)?.StartsWith(Titled(window, id), StringComparison.Ordinal) != true)
+            .Select(b => $"{ActionButtons.GetAction(b)}: {ActionTips.Of(b)}")];
+        Assert.True(untitled.Length == 0, $"The Unit Tests window's toolbar names actions otherwise than the window titles them: {string.Join("; ", untitled)}");
+        Ui.ChooseFromMenu(tree, Titled(window, AppActions.RunTestsUntilFailure));
         Ui.WaitFor(() => !window.Tests.IsBusy && Method(window, "Flaky")?.State == TestState.Failed, "the run that fails", TimeSpan.FromSeconds(180));
         Assert.Equal(3, window.Tests.Runs);
         Assert.Equal("Flaky failed on run 3", window.Status);
@@ -226,7 +255,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
     /// <summary>What runs where: each framework of a multi-targeted project, a project's own test attribute, a base
     /// class's test as each derived one, a platform's build of a solution, one solution's test of two built alone, a
     /// file's own project, a framework's symbols; NUnit's and MSTest's named rows and fixture instances each a row that
-    /// runs and counts; a data row run alone; test actions offered only where tests are.</summary>
+    /// runs and counts; a data row run alone; test actions offered only where tests are; each group's count of its tests.</summary>
     [AvaloniaFact]
     public void A_test_run_from_its_icon_or_the_caret_runs_as_its_framework_and_project_take_it_and_each_case_is_a_row_that_counts()
     {
@@ -295,6 +324,257 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
             t.Test_actions_are_offered_only_where_tests_are_and_the_solution_row_runs_its_tests();
             OpenWindows.CloseAll();
         });
+        Flow.StepApart<UnitTestsTests>("a fake made of a dependency from show context actions stands in for it in a test that runs green", () => new UnitTestsTests(restored), t =>
+        {
+            t.A_fake_made_of_a_dependency_from_show_context_actions_stands_in_for_it_in_a_test_that_runs_green();
+            OpenWindows.CloseAll();
+        });
+        Flow.StepApart<UnitTestsTests>("test sessions made appended to and run from the keys run their tests alone and come back with the folder", () => new UnitTestsTests(restored), t =>
+        {
+            t.Test_sessions_made_appended_to_and_run_from_the_keys_run_their_tests_alone_and_come_back_with_the_folder();
+            OpenWindows.CloseAll();
+        });
+        Flow.StepApart<UnitTestsTests>("each group says how many tests under it the filters and search let through a test under two categories once", () => new UnitTestsTests(restored), t =>
+        {
+            t.Each_group_says_how_many_tests_under_it_the_filters_and_search_let_through_a_test_under_two_categories_once();
+            OpenWindows.CloseAll();
+        });
+        Flow.StepApart<UnitTestsTests>("a failed test's folded frames are said right beside their chip and whole in its details", () => new UnitTestsTests(restored), t =>
+        {
+            t.A_failed_tests_folded_frames_are_said_right_beside_their_chip_and_whole_in_its_details();
+            OpenWindows.CloseAll();
+        });
+    }
+
+    /// <summary>A failed test's details wrap its frame short of the chip its runners' folded frames stand behind, so what
+    /// they are ("3 frames of .NET and Xunit") is said a space on from the chip and whole inside the details, where at a
+    /// laptop's width it ran past their edge (#2642).</summary>
+    private void A_failed_tests_folded_frames_are_said_right_beside_their_chip_and_whole_in_its_details()
+    {
+        MainWindow window = Open();
+        Ui.PlaceAfter(window.EditorArea.CodeEditor, "public void Two_and_two_make_fi");
+        Ui.Run(window, AppActions.RunTests);
+        Ui.WaitFor(() => !window.Tests.IsBusy && Method(window, "Two_and_two_make_five")?.State == TestState.Failed, () => $"the failing test's run: {window.BottomPanel.Tests.Status}", TimeSpan.FromSeconds(180));
+        Tree(window).SelectedItem = Method(window, "Two_and_two_make_five");
+        Ui.Settle();
+        CodeEditor details = Details(window);
+        Ui.WaitFor(() => details.FoldRegions is [{ Folded: true }] && details.Decorations.LineAnnotations is [_], "the runners' frames folded, saying what they are");
+        LineAnnotation said = details.Decorations.LineAnnotations[0];
+        Rect? box = null;
+        Ui.WaitFor(() => (box = details.AnnotationBox(said.Line, said.Text.Shown)) is not null, () => $"'{said.Text.English}' drawn beside the fold's chip");
+        double end = details.PointOf(details.FoldRegions[0].Start).X;
+        Assert.True(box!.Value.Left - end < 2 * details.LineHeight && box.Value.Right <= details.Bounds.Width,
+            $"'{said.Text.English}' stood from {box.Value.Left:0} to {box.Value.Right:0} in details {details.Bounds.Width:0} wide, its frame's code ending at {end:0}: "
+            + "far from its chip, or past the details' edge");
+        window.Close();
+    }
+
+    /// <summary>Test sessions from the keys (#2311): New Session at the caret makes one of the test there, alone in its tab;
+    /// New Session in the window makes a second of the class chosen, renamed from its tab's menu, Append to Session adds the
+    /// theory at the caret, and Run Current Session runs those tests alone; Delete takes a test out; the sessions come back
+    /// with the folder, a tab shows another, and sessions restored anew have tabs of their own; Go to Test goes from a type to
+    /// its test class and back; and a method appended inside a class left out is in.</summary>
+    private void Test_sessions_made_appended_to_and_run_from_the_keys_run_their_tests_alone_and_come_back_with_the_folder()
+    {
+        string doubler = Write("Doubler.cs", "namespace Sums.Tests;\n\npublic static class Doubler\n{\n    public static int Twice(int value) => value * 2;\n}\n");
+        string doublerTests = Write("DoublerTests.cs",
+            "using Xunit;\n\nnamespace Sums.Tests;\n\npublic class DoublerTests\n{\n    [Fact]\n    public void Twice_two() => Assert.Equal(4, Doubler.Twice(2));\n}\n");
+        string settings = NewFolder();
+        MainWindow window = Keeping(settings, Folder);
+        Ui.WaitFor(() => Method(window, "Twice_two") is not null && Method(window, "Doubles") is not null, "the tests read from the code");
+        window.OpenFile(Source);
+        Ui.Settle();
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        editor.Focus();
+        Ui.PlaceAfter(editor, "public void Two_and_two_make_four");
+        string unmade = window.Actions.WhyNot(AppActions.AppendToTestSession, window.Actions.Context())?.Shown ?? string.Empty;
+        Assert.True(unmade.Contains(Titled(window, AppActions.NewTestSession), StringComparison.Ordinal),
+            $"Append to Unit Test Session before any session greys naming no action that makes one as the menus title it: {unmade}");
+        Ui.Run(window, AppActions.NewTestSession);
+        TestSession first = Assert.Single(window.Tests.Tree.Sessions);
+        Assert.Equal("Two_and_two_make_four", first.Name);
+        Assert.Same(first, window.Tests.Tree.Shown);
+        Assert.Equal(["Sums.Tests", "  Sums.Tests", "    SumTests", "      Two_and_two_make_four"], Shown(window));
+
+        ListBox tree = Tree(window);
+        Ui.Run(window, AppActions.ShowAllTests);
+        Assert.True(window.Tests.Tree.Shown is null && tree.IsKeyboardFocusWithin, "Show All Unit Tests left a session shown or the keys elsewhere");
+        Ui.Click(tree.ContainerFromItem(window.Tests.Tree.Rows.Single(r => r.Name == "DoublerTests"))!);
+        Ui.Run(window, AppActions.NewTestSession);
+        Assert.Equal(["Two_and_two_make_four", "DoublerTests"], window.Tests.Tree.Sessions.Select(s => s.Name));
+        Assert.Equal("DoublerTests", window.Tests.Tree.Shown?.Name);
+        Assert.Equal(["Sums.Tests", "  Sums.Tests", "    DoublerTests", "      Twice_two"], Shown(window));
+        // Renamed from its tab's menu in the naming popup, the session's tab takes the name.
+        Passenger.App.ToolWindows.ToolTabs.Strip<object> sessionTabs = window.BottomPanel.Tests.GetVisualDescendants().OfType<Passenger.App.ToolWindows.ToolTabs.Strip<object>>().Single();
+        Ui.ChooseFromMenu(sessionTabs.Toggles[2], Titled(window, AppActions.RenameTestSession));
+        Assert.IsType<Passenger.App.Vcs.NamePopup>(window.Popup).Text = string.Empty;
+        window.KeyTextInput("Doubling");
+        Ui.Press(window, "ENTER");
+        Assert.True(window.Tests.Tree.Sessions.Select(s => s.Name).SequenceEqual(["Two_and_two_make_four", "Doubling"])
+            && window.BottomPanel.Tests.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Doubling" && t.IsEffectivelyVisible),
+            $"Rename Unit Test Session left the sessions [{string.Join(", ", window.Tests.Tree.Sessions.Select(s => s.Name))}], where the shown one is Doubling on its tab too");
+
+        editor.Focus();
+        Ui.PlaceAfter(editor, "public void Doubles");
+        Ui.Run(window, AppActions.AppendToTestSession);
+        Assert.Equal(["Sums.Tests", "  Sums.Tests", "    DoublerTests", "      Twice_two", "    SumTests", "      Doubles"], Shown(window));
+        editor.Focus();
+        Ui.Run(window, AppActions.TestsQuickList);
+        Passenger.App.Vcs.ChoicePopup operations = Assert.IsType<Passenger.App.Vcs.ChoicePopup>(window.Popup);
+        Assert.True(operations.Rows.Any(r => r.Label.English == "Run Current Unit Test Session" && r.Detail.English.Length > 0),
+            $"Unit Test Operations listed [{string.Join("; ", operations.Rows.Select(r => $"{r.Label} {r.Detail}"))}], not Run Current Session with its keys");
+        window.KeyTextInput("Run Current");
+        Ui.Press(window, "ENTER");
+        Ui.WaitFor(() => !window.Tests.IsBusy && Method(window, "Twice_two")?.State == TestState.Passed, "the session's run", TimeSpan.FromSeconds(120));
+        Assert.Equal(TestState.Passed, Method(window, "Doubles")!.State);
+        Assert.True(Method(window, "Two_and_two_make_four")!.State == TestState.NotRun && Method(window, "Two_and_two_make_five")!.State == TestState.NotRun,
+            "Run Current Session ran tests of no session shown, not the session's alone");
+        Assert.Equal("3", Count(window, "All Tests"));
+
+        Ui.Click(tree.ContainerFromItem(window.Tests.Tree.Rows.Single(r => r.Name == "Twice_two"))!);
+        Ui.Press(window, new Keystroke(ListKeys.RemoveKey, Avalonia.Input.KeyModifiers.None).Notation());
+        Assert.DoesNotContain(Shown(window), r => r.Trim() is "Twice_two" or "DoublerTests");
+        window.Close();
+
+        MainWindow again = Keeping(settings, Folder);
+        Ui.WaitFor(() => Method(again, "Doubles") is not null, "the tests read from the code");
+        Assert.Equal(["Two_and_two_make_four", "Doubling"], again.Tests.Tree.Sessions.Select(s => s.Name));
+        Assert.Equal("Doubling", again.Tests.Tree.Shown?.Name);
+        Assert.Equal(["Sums.Tests", "  Sums.Tests", "    SumTests", "      Doubles"], Shown(again).Take(4));
+        Passenger.App.ToolWindows.ToolTabs.Strip<object> tabs = again.BottomPanel.Tests.GetVisualDescendants().OfType<Passenger.App.ToolWindows.ToolTabs.Strip<object>>().Single();
+        Assert.Equal(3, tabs.Toggles.Count);
+        Ui.Click(tabs.Toggles[1]);
+        Assert.Equal("Two_and_two_make_four", again.Tests.Tree.Shown?.Name);
+
+        again.OpenFile(doubler);
+        Ui.Settle();
+        CodeEditor shown = again.EditorArea.CodeEditor;
+        shown.Focus();
+        Ui.PlaceAfter(shown, "class Doub");
+        Ui.Run(again, AppActions.GoToTest);
+        Ui.WaitFor(() => PathNames.Same(again.EditorArea.Active?.Path ?? string.Empty, doublerTests), () => $"Go to Test to DoublerTests.cs, at {again.EditorArea.Active?.Path}");
+        Assert.Equal(4, again.EditorArea.CodeEditor.CaretPosition.Line);
+        Ui.Run(again, AppActions.GoToTest);
+        Ui.WaitFor(() => PathNames.Same(again.EditorArea.Active?.Path ?? string.Empty, doubler), () => $"Go to Test back to Doubler.cs, at {again.EditorArea.Active?.Path}");
+        Assert.Equal(2, again.EditorArea.CodeEditor.CaretPosition.Line);
+
+        // A session of the whole project with a class taken out takes a method of that class in again when it is appended.
+        ListBox rows = Tree(again);
+        Ui.Run(again, AppActions.ShowAllTests);
+        Ui.Click(rows.ContainerFromItem(again.Tests.Tree.Rows.Single(r => r.Kind == TestNodeKind.Project))!);
+        Ui.Run(again, AppActions.NewTestSession);
+        Ui.Click(rows.ContainerFromItem(again.Tests.Tree.Rows.Single(r => r.Name == "SumTests"))!);
+        Ui.Press(again, new Keystroke(ListKeys.RemoveKey, Avalonia.Input.KeyModifiers.None).Notation());
+        Assert.DoesNotContain(Shown(again), r => r.Trim() == "SumTests");
+        again.OpenFile(Source);
+        Ui.Settle();
+        again.EditorArea.CodeEditor.Focus();
+        Ui.PlaceAfter(again.EditorArea.CodeEditor, "public void Doubles");
+        Ui.Run(again, AppActions.AppendToTestSession);
+        Assert.True(Shown(again).Select(r => r.Trim()).Where(r => r is "SumTests" or "Doubles" or "Two_and_two_make_four").SequenceEqual(["SumTests", "Doubles"]),
+            $"Doubles appended to a session of its project that left SumTests out shows as [{string.Join(", ", Shown(again))}], not taken in again alone");
+
+        // A folder's opening restores sessions of the names shown before, each a session of its own, whose tab is its.
+        again.Tests.Tree.Restore([.. again.Tests.Tree.Sessions.Select(s => new TestSession(s.Name, s.Tests, s.Left))], null);
+        Ui.Settle();
+        Ui.Click(tabs.Toggles[1]);
+        Assert.True(ReferenceEquals(again.Tests.Tree.Shown, again.Tests.Tree.Sessions[0]),
+            $"The first session's tab showed {again.Tests.Tree.Shown?.Name ?? "All Tests"}, a session no longer the folder's");
+        again.Close();
+    }
+
+    /// <summary>Show Context Actions offers Create Fake at an interface's name into the test project that sees it, first, and
+    /// at a sealed class the seam it needs; the fake is made as one command of Undo; Fill Arguments with Doubles from the Code
+    /// menu writes a call's missing clock as a double of the mocking library the project references, one step of Undo; and
+    /// tests standing them in run green (#2087). Create Fake while the server loads says it waits for the server, never that there is nothing to
+    /// fake. A signpost counts the usages of its own project's type where another project's has the same name.</summary>
+    private void A_fake_made_of_a_dependency_from_show_context_actions_stands_in_for_it_in_a_test_that_runs_green()
+    {
+        string solution = NewFolder();
+        Write(solution, "Shop/Shop.csproj", TestProjects.Library("<Nullable>enable</Nullable>", "<ImplicitUsings>enable</ImplicitUsings>"));
+        Write(solution, "Shop/Greeter.cs", McpTests.ClockedGreeter);
+        Write(solution, "Shop.Tests/Shop.Tests.csproj", TestProject(TestProjects.Framework).With(
+            "  <ItemGroup>\n    <ProjectReference Include=\"../Shop/Shop.csproj\" />\n    <ProjectReference Include=\"../NSubstitute/NSubstitute.csproj\" />\n  </ItemGroup>\n"));
+        Write(solution, "Shop.Tests/Diary.cs", "namespace Shop;\n\npublic sealed class Calendar\n{\n}\n\npublic static class Diary\n{\n    public static Calendar Make() => new Calendar();\n}\n");
+        string substituted = Write(solution, "Shop.Tests/SubstitutedTests.cs",
+            "using Xunit;\n\nnamespace Shop.Tests;\n\npublic class SubstitutedTests\n{\n    [Fact]\n    public void Greets_at_midnight()\n    {\n" +
+            "        Assert.Equal(\"Good morning, Ada\", new Greeter().Greet(\"Ada\"));\n    }\n}\n");
+        Write(solution, "NSubstitute/NSubstitute.csproj", TestProjects.Library("<Nullable>enable</Nullable>"));
+        Write(solution, "NSubstitute/Substitute.cs", McpTests.SubstituteStandIn);
+        Write(solution, "Shop.slnx", "<Solution>\n  <Project Path=\"Shop/Shop.csproj\" />\n  <Project Path=\"Shop.Tests/Shop.Tests.csproj\" />\n" +
+            "  <Project Path=\"NSubstitute/NSubstitute.csproj\" />\n</Solution>\n");
+        Restore.Run(Path.Combine(solution, "Shop.slnx"));
+        MainWindow window = new() { Width = 1200, Height = 800 };
+        window.Show();
+        TaskCompletionSource loading = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            // Pumped, not settled: the server's load held waits on the window.
+            Task opening = window.OpenFolder(solution);
+            Ui.PumpUntil(() => opening.IsCompleted && window.CSharpService is not null, "the folder to open with a language server", TimeSpan.FromMinutes(1));
+            Task held = window.Session.DesignTimeBuilds.HoldNextAsked(Path.Combine(solution, "Shop", "Shop.csproj"), loading.Task);
+            window.OpenFile(Path.Combine(solution, "Shop", "Greeter.cs"));
+            Ui.PumpUntil(() => held.IsCompleted && window.EditorArea.Active?.Name == "Greeter.cs", "the server's load of Shop to be held with Greeter.cs open", TimeSpan.FromMinutes(2));
+            Ui.PlaceAfter(window.EditorArea.CodeEditor, "interface ICl");
+            window.Perform(AppActions.CreateFake);
+            Assert.True(window.Status!.StartsWith("Create Fake needs the C# language server: ", StringComparison.Ordinal),
+                $"Create Fake while the server loaded Shop said \"{window.Status}\", where it waits for the server");
+        }
+        finally
+        {
+            loading.TrySetResult();
+        }
+        Ui.WaitFor(() => window.CSharpService is { IsReady: true }, () => $"the language server to load the projects ({window.CSharpService?.State})", TimeSpan.FromMinutes(3));
+        Ui.Settle();
+        CodeEditor editor = window.EditorArea.CodeEditor;
+
+        // The test project's own Calendar has the id of Shop's, and each signpost counts its own project's.
+        string Said(int line) => string.Join(" / ", editor.RowsAbove.Where(r => editor.Document.Snapshot.GetLineFromOffset(r.Offset) == line).SelectMany(r => r.Words).Select(w => w.Text));
+        Ui.WaitFor(() => Said(9) == "no usages", () => $"Shop's Calendar's signpost says '{Said(9)}', where nothing uses it");
+        window.OpenFile(Path.Combine(solution, "Shop.Tests", "Diary.cs"));
+        Ui.Settle();
+        Ui.WaitFor(() => Said(2) == "2 usages", () => $"Shop.Tests' own Calendar's signpost says '{Said(2)}', where its Diary uses it twice and Shop's Calendar of the same id is unused");
+        window.OpenFile(Path.Combine(solution, "Shop", "Greeter.cs"));
+        Ui.Settle();
+
+        Ui.PlaceAfter(editor, "class Calen");
+        Ui.Run(window, AppActions.QuickFix);
+        Ui.WaitFor(() => window.Assist.Offered.Contains("Create Fake of Calendar"), () => $"the sealed class's fake among [{string.Join(", ", window.Assist.Offered)}]");
+        Assert.Equal("is sealed: Extract Interface, then Introduce Parameter", window.Assist.OfferedDetails[window.Assist.Offered.ToList().IndexOf("Create Fake of Calendar")]);
+        Ui.Press(window, "ESCAPE");
+
+        Ui.PlaceAfter(editor, "interface ICl");
+        Ui.Run(window, AppActions.QuickFix);
+        const string Fix = "Create Fake of IClock in Shop.Tests";
+        Ui.WaitFor(() => window.Assist.Offered.Contains(Fix), () => $"the clock's fake among [{string.Join(", ", window.Assist.Offered)}]");
+        Assert.Equal(Fix, window.Assist.Offered[0]);
+        Ui.Press(window, "ENTER");
+        string fake = Path.Combine(solution, "Shop.Tests", "Fakes", "FakeClock.cs");
+        Ui.WaitFor(() => File.Exists(fake) && window.EditorArea.Commands.ToUndo(null)?.Name.English == "Create Fake", () => $"the fake made as one command, the last {window.EditorArea.Commands.ToUndo(null)?.Name}");
+        Assert.StartsWith("#nullable enable\n\nnamespace Shop.Tests.Fakes;", File.ReadAllText(fake).ReplaceLineEndings("\n"), StringComparison.Ordinal);
+
+        // Fill Arguments with Doubles from the Code menu, in the call missing the clock, takes the library the project references.
+        window.OpenFile(substituted);
+        Ui.Settle();
+        string unfilled = editor.Document.Snapshot.ToString();
+        Ui.PlaceAfter(editor, "new Greeter(");
+        Assert.True(window.Perform(AppActions.FillArgumentsWithDoubles));
+        Ui.WaitFor(() => editor.Document.Snapshot.ToString().Contains("new Greeter(Substitute.For<IClock>())", StringComparison.Ordinal),
+            () => $"the call filled, the file reading\n{editor.Document.Snapshot}");
+        string filled = editor.Document.Snapshot.ToString();
+        Assert.StartsWith("using NSubstitute;", filled, StringComparison.Ordinal);
+        // The double and its using are one step of Undo.
+        Ui.Run(window, Passenger.Editor.EditorActions.Undo);
+        Assert.Equal(unfilled, editor.Document.Snapshot.ToString());
+        Ui.Run(window, Passenger.Editor.EditorActions.Redo);
+        Assert.Equal(filled, editor.Document.Snapshot.ToString());
+
+        Write(solution, "Shop.Tests/GreeterTests.cs", McpTests.GreeterTests);
+        Assert.True(window.Perform(AppActions.RunAllTests));
+        Ui.WaitFor(() => !window.Tests.IsBusy, "the run of the tests standing the fake and the double in for the clock", TimeSpan.FromSeconds(180));
+        Assert.True(Method(window, "Greets_in_the_morning")?.State == TestState.Passed && Method(window, "Says_the_zone_later_on")?.State == TestState.Passed
+            && Method(window, "Greets_at_midnight")?.State == TestState.Passed, $"the tests using the fake and the double ran as {string.Join(", ", Shown(window))}");
+        window.Close();
     }
 
     /// <summary>Stop ends a run whose test never ends with its test host, and the next run runs; a test host's crash
@@ -361,8 +641,9 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         Ui.WaitFor(() => Method(window, "Runs_too") is not null, "the tests from their code");
         TestNode chosenBefore = Method(window, "Runs_too")!;
 
-        Assert.Contains("Run 'Runs_anywhere'", TestMarkMenu(window, file, "    public void Runs_anywhere() { }").Select(i => i.Header as string));
-        Ui.Choose(window.TestMarkMenu, "Run 'Runs_anywhere'");
+        string runAnywhere = TestingWords.RunNamed("Runs_anywhere").Shown;
+        Assert.Contains(runAnywhere, TestMarkMenu(window, file, "    public void Runs_anywhere() { }").Select(i => i.Header as string));
+        Ui.Choose(window.TestMarkMenu, runAnywhere);
         Ui.WaitFor(() => !window.Tests.IsBusy, "the run from the run icon", TimeSpan.FromSeconds(180));
         List<TestNode> anywhere = [.. window.Tests.Tree.Methods.Where(m => m.Name == "Runs_anywhere")];
         Assert.True(anywhere.Count == 2 && anywhere.All(m => m.State == TestState.Passed),
@@ -411,7 +692,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         Assert.True(window.Perform(AppActions.StopTests));
         Ui.WaitFor(() => !window.Tests.IsBusy, "the run to stop while it finds the tests", TimeSpan.FromSeconds(60));
         Assert.True(Processes.Gone(testHost, TimeSpan.FromSeconds(30)), $"The test host finding the tests ({Processes.Describe(testHost)}) still ran after Stop");
-        Assert.Equal(TestController.StoppedMessage, window.BottomPanel.Tests.Status);
+        Assert.Equal(TestingWords.Stopped.English, window.BottomPanel.Tests.Status);
         List<TestNode> shown = [.. window.Tests.Tree.Roots.SelectMany(r => r.Methods)];
         Assert.Contains(shown, m => m.Name == "Slow");
         Assert.All(shown, m => Assert.Equal(TestState.NotRun, m.State));
@@ -431,7 +712,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         Tree(window);
         Ui.WaitFor(() => Method(window, "Never_ends") is not null && Method(window, "Two_and_two_make_four") is not null, "the tests in the Unit Tests window");
 
-        Task<string?> hanging = window.Tests.RunAsync(window.Folder!, [Method(window, "Never_ends")!]);
+        Task<Words?> hanging = window.Tests.RunAsync(window.Folder!, [Method(window, "Never_ends")!]);
         int testHost = Processes.WrittenId(host, "the test host running the test that never ends");
         Assert.True(window.Perform(AppActions.StopTests));
         Assert.True(Ui.Await(hanging, "the run of the test that never ends to stop", TimeSpan.FromSeconds(20)) is null,
@@ -713,15 +994,15 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         MainWindow window = Open();
         Tree(window);
         Ui.WaitFor(() => Method(window, "Before_its_rename") is not null, "the test from its code");
-        Task<string?> run = window.Tests.RunAsync(window.Folder!, [Method(window, "Before_its_rename")!]);
+        Task<Words?> run = window.Tests.RunAsync(window.Folder!, [Method(window, "Before_its_rename")!]);
         Processes.WrittenId(started, "the test host running the test to be renamed");
         File.WriteAllText(renamed, File.ReadAllText(renamed).Replace("Before_its_rename", "After_its_rename", StringComparison.Ordinal));
         // The run holds the window busy until the test ends, which waits for the rename to be seen.
         Ui.PumpUntil(() => Method(window, "After_its_rename") is not null && Method(window, "Before_its_rename") is null, "the renamed test in the tree by its new name");
         File.WriteAllText(go, "go");
         Ui.Launched(window, run, "the run of the renamed test", TimeSpan.FromSeconds(120));
-        Assert.True(window.Tests.Summary.StartsWith("Tests passed: 0, failed: 1 of 1", StringComparison.Ordinal),
-            $"The run of a test renamed as it ran did not count its failure: '{window.Tests.Summary}'");
+        Assert.True(window.Tests.Summary.English.StartsWith("Tests passed: 0, failed: 1 of 1", StringComparison.Ordinal),
+            $"The run of a test renamed as it ran did not count its failure: '{window.Tests.Summary.English}'");
 
         Assert.True(window.Perform(AppActions.RunAllTests));
         Ui.WaitFor(() => !window.Tests.IsBusy && Method(window, "Deleted_soon")?.State == TestState.Passed, "the run of every test", TimeSpan.FromSeconds(120));
@@ -765,12 +1046,16 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         Tree(window);
         Ui.WaitFor(() => Method(window, "Exits") is not null, "the exiting test in the Unit Tests window");
         Ui.Launched(window, window.Tests.RunAsync(window.Folder!, [Method(window, "Exits")!]), "the run of the test that exits", TimeSpan.FromSeconds(120));
-        string said = window.Tests.Summary;
+        string said = window.Tests.Summary.English;
         Assert.True(said.Contains(", broken off: ", StringComparison.Ordinal) && said.Contains("Test host process crashed", StringComparison.Ordinal)
             && said.EndsWith("while Sums.Tests.ExitingTests.Exits ran", StringComparison.Ordinal),
             $"A run whose test host crashed as Sums.Tests.ExitingTests.Exits ran did not say so: '{said}'");
         Assert.Equal(said, window.BottomPanel.Tests.Status);
         Assert.Equal(said, window.Status);
+        TestNode exits = Method(window, "Exits")!;
+        Assert.True(exits.State == TestState.NotRun && exits.Details.StartsWith("Not run\nThe run broke off before this test gave a result: ", StringComparison.Ordinal)
+            && exits.Details.Contains("Test host process crashed", StringComparison.Ordinal),
+            $"The test running as its host crashed did not say why it gave no result ({exits.State}):\n{exits.Details}");
         window.Close();
     }
 
@@ -784,7 +1069,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         ListBox tree = Tree(window);
         Ui.WaitFor(() => Method(window, "Exits") is not null, "the exiting test in the Unit Tests window");
         Ui.Launched(window, window.Tests.RunAsync(window.Folder!, [Method(window, "Exits")!]), "the run of the test that exits", TimeSpan.FromSeconds(120));
-        Assert.Contains(", broken off: ", window.Tests.Summary, StringComparison.Ordinal);
+        Assert.Contains(", broken off: ", window.Tests.Summary.English, StringComparison.Ordinal);
         Ui.WaitFor(() => Labels().Count > 0, "Local History's label of the run");
         Assert.True(Labels() is ["Tests Broken Off"], $"Local History labelled a run its test host's crash broke off [{string.Join(", ", Labels())}]");
 
@@ -793,7 +1078,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
             window.Tests.Tree.Toggle(exiting);
         }
         tree.SelectedItem = Method(window, "Exits");
-        Ui.ChooseFromMenu(tree, "Run Until Failure");
+        Ui.ChooseFromMenu(tree, Titled(window, AppActions.RunTestsUntilFailure));
         Ui.WaitFor(() => window.Status?.StartsWith("Run 1 broke off: ", StringComparison.Ordinal) == true || window.Tests.Runs > 1,
             () => $"Run Until Failure to stop after its run broken off; it says '{window.Status}'", TimeSpan.FromSeconds(120));
         Assert.True(window.Tests.Runs == 1, $"Run Until Failure went on to run {window.Tests.Runs} after its first run broke off");
@@ -807,7 +1092,8 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
     }
 
     /// <summary>A theory's passing data row run alone leaves its method failed by the row that failed before, whose result
-    /// the method keeps; and Rerun Failed then runs that row.</summary>
+    /// the method keeps; and Rerun Failed then runs that row. The run that failed chooses its failed test, its details shown;
+    /// details with nothing to show say why: no test chosen, or one that has not run yet.</summary>
     private void A_passing_data_row_run_alone_leaves_its_method_failed_by_another_row_and_rerun_failed_runs_that_row()
     {
         Write("EvenTests.cs",
@@ -816,14 +1102,19 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         MainWindow window = Open();
         ListBox tree = Tree(window);
         Ui.WaitFor(() => Method(window, "Even") is not null, "the theory in the Unit Tests window");
+        string Said() => string.Join(" | ", window.BottomPanel.Tests.GetVisualDescendants().OfType<Passenger.App.ToolWindows.EmptyState>().Where(e => e.IsEffectivelyVisible).Select(e => e.Text));
+        Ui.Landed(() => Said() == Passenger.App.ToolWindows.ToolWindowWords.ChooseTestToSee.Shown, $"the details saying a test is to be chosen, where they say [{Said()}]");
         Ui.Launched(window, window.Tests.RunAsync(window.Folder!, [Method(window, "Even")!]), "the run of the theory", TimeSpan.FromSeconds(120));
         Assert.Equal([("Even(value: 1)", TestState.Failed), ("Even(value: 2)", TestState.Passed)], Method(window, "Even")!.Children.Select(r => (r.Name, r.State)));
+        Ui.Settle();
+        Assert.True(tree.SelectedItem == Method(window, "Even") && Text(Details(window)).Contains("Even(value: 1): Failed", StringComparison.Ordinal) && Said().Length == 0,
+            $"The run that failed left {(tree.SelectedItem as TestNode)?.Name ?? "nothing"} chosen, its details saying [{Said()}]:\n{Text(Details(window))}\nnot its failed test's");
         TestOutcome odd = Row("Even(value: 1)").Results.Single();
         TestOutcome even = Row("Even(value: 2)").Results.Single();
 
         window.Tests.Tree.Reveal(Row("Even(value: 2)"));
         tree.SelectedItem = Row("Even(value: 2)");
-        Ui.ChooseFromMenu(tree, "Run");
+        Ui.ChooseFromMenu(tree, Titled(window, AppActions.RunTests));
         Ui.WaitFor(() => !window.Tests.IsBusy && Row("Even(value: 2)").Results.SingleOrDefault() is { } fresh && fresh != even,
             () => $"the run of the passing row alone: {window.BottomPanel.Tests.Status}", TimeSpan.FromSeconds(120));
         Assert.StartsWith("Tests passed: 1, failed: 0 of 1", window.BottomPanel.Tests.Status, StringComparison.Ordinal);
@@ -836,6 +1127,13 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         Ui.WaitFor(() => !window.Tests.IsBusy && Row("Even(value: 1)").Results.SingleOrDefault() is { } fresh && fresh != odd,
             () => $"Rerun Failed to run the row that failed: {window.BottomPanel.Tests.Status}", TimeSpan.FromSeconds(120));
         Assert.Equal(TestState.Failed, Method(window, "Even")!.State);
+
+        TestNode never = Method(window, "Two_and_two_make_four")!;
+        window.Tests.Tree.Reveal(never);
+        tree.SelectedItem = never;
+        Ui.Settle();
+        Assert.True(Said() == Passenger.App.ToolWindows.ToolWindowWords.TestNotRunYet(never.Said).Shown,
+            $"A test that has not run, chosen, has its details say [{Said()}]:\n{Text(Details(window))}");
         window.Close();
 
         TestNode Row(string name) => Method(window, "Even")!.Children.Single(r => r.Name == name);
@@ -859,8 +1157,9 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         Ui.WaitFor(() => window.Tests.Tree.Methods.Count(m => m.Name == "Parses") == 2, "both projects' Parses from their code");
 
         const string Line = "    public void Parses() { }";
-        Assert.Contains("Run 'Parses'", TestMarkMenu(window, file, Line).Select(i => i.Header as string));
-        Ui.Choose(window.TestMarkMenu, "Run 'Parses'");
+        string runParses = TestingWords.RunNamed("Parses").Shown;
+        Assert.Contains(runParses, TestMarkMenu(window, file, Line).Select(i => i.Header as string));
+        Ui.Choose(window.TestMarkMenu, runParses);
         Ui.WaitFor(() => !window.Tests.IsBusy, () => $"the run from the run icon: {window.BottomPanel.Tests.Status}", TimeSpan.FromSeconds(180));
         Assert.True(Of("Parser.Tests.Copy").State == TestState.NotRun,
             $"Run 'Parses' from Parser.Tests' file ran the copy's test of the same name too, saying '{window.BottomPanel.Tests.Status}'");
@@ -965,7 +1264,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         Ui.Settle();
         Ui.PlaceAfter(window.EditorArea.CodeEditor, "void Ma");
         Assert.True(TestItems(window) is [], $"The editor's menu on Main offers {string.Join(", ", TestItems(window))}, where Main is no test");
-        Assert.Equal("No test is at the caret", window.Actions[AppActions.RunTests]!.WhyNot(window.Actions.Context()));
+        Assert.Equal("No test is at the caret", window.Actions[AppActions.RunTests]!.WhyNot(window.Actions.Context())?.Shown);
         window.OpenFile(Path.Combine(solution, "App.Tests", "SumTests.cs"));
         Ui.Settle();
         Ui.PlaceAfter(window.EditorArea.CodeEditor, "void Ad");
@@ -975,9 +1274,10 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
 
         Passenger.App.Explorer.ExplorerNode Row(Passenger.App.Explorer.NodeKind kind, string name) =>
             window.ExplorerView.Tree.Rows.First(r => r.Kind == kind && r.Name == name);
-        Assert.DoesNotContain("Run Unit Tests", RowMenu(window, Row(Passenger.App.Explorer.NodeKind.Project, "App")));
-        Assert.Contains("Run Unit Tests", RowMenu(window, Row(Passenger.App.Explorer.NodeKind.Project, "App.Tests")));
-        Ui.ChooseFromRowMenu(window, Row(Passenger.App.Explorer.NodeKind.Solution, "Both"), "Run Unit Tests");
+        string runTests = Titled(window, AppActions.RunTests);
+        Assert.DoesNotContain(runTests, RowMenu(window, Row(Passenger.App.Explorer.NodeKind.Project, "App")));
+        Assert.Contains(runTests, RowMenu(window, Row(Passenger.App.Explorer.NodeKind.Project, "App.Tests")));
+        Ui.ChooseFromRowMenu(window, Row(Passenger.App.Explorer.NodeKind.Solution, "Both"), runTests);
         Ui.WaitFor(() => !window.Tests.IsBusy && Method(window, "Adds")?.State == TestState.Passed, "the solution's tests to run", TimeSpan.FromSeconds(180));
         window.Close();
 
@@ -1179,7 +1479,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         TestNode passing = positive.Children[1];
         TestOutcome failed = failing.Results[0];
         tree.SelectedItem = positive;
-        Ui.ChooseFromMenu(tree, "Run");
+        Ui.ChooseFromMenu(tree, Titled(window, AppActions.RunTests));
         Ui.WaitFor(() => !window.Tests.IsBusy && failing.Results.FirstOrDefault() is { } fresh && fresh != failed, "the run of the fixture's method", TimeSpan.FromSeconds(120));
         Assert.Equal("Tests passed: 1, failed: 1 of 2", System.Text.RegularExpressions.Regex.Replace(window.BottomPanel.Tests.Status, $" in {SaidWhile.Pattern}$", string.Empty));
 
@@ -1191,7 +1491,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         Ui.Settle();
         Assert.Equal(["Fixtures.Tests", "  Fixtures.Tests", "    Parameterised", "      Positive", "        Parameterised(1).Positive"], Shown(window));
         tree.SelectedItem = passing;
-        Ui.ChooseFromMenu(tree, "Run");
+        Ui.ChooseFromMenu(tree, Titled(window, AppActions.RunTests));
         Ui.WaitFor(() => !window.Tests.IsBusy && passing.Results.FirstOrDefault() is { } fresh && fresh != passed, "the run of the instance found", TimeSpan.FromSeconds(120));
         Assert.Equal("Tests passed: 1, failed: 0 of 1", System.Text.RegularExpressions.Regex.Replace(window.BottomPanel.Tests.Status, $" in {SaidWhile.Pattern}$", string.Empty));
         Assert.Same(failed, failing.Results[0]);
@@ -1259,7 +1559,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         Ui.WaitFor(() => Method(window, "Keeps") is not null, "the tests read from the code");
 
         // Each test under every category it has (its class's too), a trait not named Category by name and value.
-        GroupBy(window, "Categories");
+        GroupBy(window, TestingWords.GroupingCategories.Shown);
         Assert.Equal(
             [
                 "Fast", "  Parsing.Tests.ParserTests", "    Reads", "  Store.Tests.StoreTests", "    Keeps",
@@ -1270,7 +1570,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
             Shown(window));
         Assert.True(Count(window, "All Tests") == "5", $"A test under two categories was counted twice: All says {Count(window, "All Tests")} of 5 tests");
 
-        GroupBy(window, "Project");
+        GroupBy(window, TestingWords.LevelProject.Shown);
         Assert.Equal(
             [
                 "Xunit.Tests", "  Owner [Ann]", "    Sums.Tests.SumTests", "      Adds", "  Slow", "    Sums.Tests.SumTests", "      Adds", "      Subtracts",
@@ -1279,12 +1579,12 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
                 "MSTest.Tests", "  Fast", "    Store.Tests.StoreTests", "      Keeps", "  Slow", "    Store.Tests.StoreTests", "      Keeps",
             ],
             Shown(window));
-        Ui.Click(ToolbarControl<Button>(window, "Group By"));
+        Ui.Click(ToolbarControl<Button>(window, Passenger.App.ToolWindows.ToolWindowWords.GroupBy.Shown));
         MenuItem ticked = Assert.Single(window.BottomPanel.Tests.OpenMenu!.Items.OfType<MenuItem>(), i => i is { ToggleType: MenuItemToggleType.Radio, IsChecked: true });
-        Assert.Equal("Project and Categories", ticked.Header);
+        Assert.Equal(TestingWords.GroupingProjectCategories.Shown, Ui.WordsOf(ticked));
         window.BottomPanel.Tests.OpenMenu!.Close();
 
-        GroupBy(window, "Projects and Namespaces");
+        GroupBy(window, TestingWords.GroupingProjectsNamespaces.Shown);
         Assert.Equal(
             [
                 "Xunit.Tests", "  Sums.Tests", "    PlainTests", "      Plain", "    SumTests", "      Adds", "      Subtracts",
@@ -1293,6 +1593,68 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
             ],
             Shown(window));
         window.Close();
+    }
+
+    /// <summary>Each group and class says how many tests under it the tree shows (#2416): as many as the outcomes' filters
+    /// count, a theory's rows each once its run made them under it, closed; a test under two categories once in the groups
+    /// above them; and only those the outcome chosen and the search let through.</summary>
+    private void Each_group_says_how_many_tests_under_it_the_filters_and_search_let_through_a_test_under_two_categories_once()
+    {
+        string solution = NewFolder();
+        Write(solution, "Cats.Tests.csproj", TestProject(TestProjects.Framework));
+        Write(solution, "SumTests.cs",
+            "using Xunit;\n\nnamespace Sums.Tests;\n\npublic class SumTests\n{\n    [Fact]\n    [Trait(\"Category\", \"Fast\")]\n    [Trait(\"Category\", \"Slow\")]\n    public void Adds() { }\n\n" +
+            "    [Fact]\n    [Trait(\"Category\", \"Slow\")]\n    public void Subtracts() { }\n\n    [Fact]\n    public void Plain() { }\n}\n");
+        MainWindow categorized = Ui.OpenFolder(solution, languageServer: false);
+        ListBox tree = Tree(categorized);
+        Ui.WaitFor(() => Method(categorized, "Plain") is not null, "the tests read from the code");
+        GroupBy(categorized, "Categories");
+        GroupBy(categorized, "Project");
+        Assert.Equal(
+            [
+                "Cats.Tests: 3 tests", "  Fast: 1 test", "    Sums.Tests.SumTests: 1 test", "      Adds",
+                "  Slow: 2 tests", "    Sums.Tests.SumTests: 2 tests", "      Adds", "      Subtracts",
+                "  <Uncategorized>: 1 test", "    Sums.Tests.SumTests: 1 test", "      Plain",
+            ],
+            Counted(categorized));
+        ChooseFirst(categorized, tree);
+        Ui.Run(categorized, AppActions.Find);
+        categorized.KeyTextInput("adds");
+        Ui.Settle();
+        Assert.Equal(
+            ["Cats.Tests: 1 test", "  Fast: 1 test", "    Sums.Tests.SumTests: 1 test", "      Adds", "  Slow: 1 test", "    Sums.Tests.SumTests: 1 test", "      Adds"],
+            Counted(categorized));
+        categorized.Close();
+
+        MainWindow window = Open();
+        tree = Tree(window);
+        Ui.WaitFor(() => Method(window, "Doubles") is not null, "the tests read from the code");
+        Assert.Equal(["Sums.Tests: 4 tests", "  Sums.Tests: 4 tests", "    SumTests: 4 tests"], Counted(window).GetRange(0, 3));
+        Assert.True(window.Perform(AppActions.RunAllTests));
+        Ui.WaitFor(() => !window.Tests.IsBusy && Method(window, "Two_and_two_make_four")?.State == TestState.Passed, "the run of every test", TimeSpan.FromSeconds(120));
+        Assert.False(Method(window, "Doubles")!.IsExpanded, "The theory opened as its run made its rows");
+        Assert.Equal(["Sums.Tests: 5 tests", "  Sums.Tests: 5 tests", "    SumTests: 5 tests"], Counted(window).GetRange(0, 3));
+        Assert.Equal("5", Count(window, "All Tests"));
+
+        Ui.Click(Filter(window, "Failed Tests"));
+        Assert.Equal(["Sums.Tests: 1 test", "  Sums.Tests: 1 test", "    SumTests: 1 test", "      Two_and_two_make_five"], Counted(window));
+        Ui.Click(Filter(window, "All Tests"));
+        ChooseFirst(window, tree);
+        Ui.Run(window, AppActions.Find);
+        window.KeyTextInput("doubles");
+        Ui.Settle();
+        Assert.Equal(
+            ["Sums.Tests: 2 tests", "  Sums.Tests: 2 tests", "    SumTests: 2 tests", "      Doubles", "        Doubles(value: 1, twice: 2)", "        Doubles(value: 2, twice: 4)"],
+            Counted(window));
+        window.Close();
+    }
+
+    /// <summary>Clicks the tree's first row, scrolled to, so the Unit Tests window has the keys.</summary>
+    private static void ChooseFirst(MainWindow window, ListBox tree)
+    {
+        tree.ScrollIntoView(window.Tests.Tree.Rows[0]);
+        Ui.Settle();
+        Ui.Click(tree.ContainerFromItem(window.Tests.Tree.Rows[0])!);
     }
 
     private void After_a_run_the_failed_filter_shows_the_failures_alone_as_many_as_it_counts_and_a_modifier_adds_the_ignored()
@@ -1311,7 +1673,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         Assert.Equal(int.Parse(Count(window, "Failed Tests"), System.Globalization.CultureInfo.CurrentCulture), ShownTests(window));
         Assert.Equal([true, false], new[] { "Failed Tests", "All Tests" }.Select(f => Filter(window, f).IsChecked == true));
 
-        Ui.Click(Filter(window, "Ignored Tests"), modifiers: OperatingSystem.IsMacOS() ? Avalonia.Input.RawInputModifiers.Meta : Avalonia.Input.RawInputModifiers.Control);
+        Ui.Click(Filter(window, "Ignored Tests"), modifiers: (Avalonia.Input.RawInputModifiers)Keystroke.Command);
         Assert.Equal(["Sums.Tests", "  Sums.Tests", "    SumTests", "      Not_yet", "      Two_and_two_make_five"], Shown(window));
         Assert.Equal(2, ShownTests(window));
 
@@ -1430,7 +1792,7 @@ public sealed class UnitTestsTests : UnitTestsFolders, IClassFixture<RestoredFol
         Write("SumTests.cs", File.ReadAllText(Source).Replace("Assert.Equal(5, 2 + 3);", "Assert.Equal(5, 3 + 2);", StringComparison.Ordinal));
         Ui.WaitFor(() => Method(second, "Two_and_two_make_five")?.CodeChanged == true, "the test this session ran, whose code changed since, to say so");
         Assert.False(Method(second, "Two_and_two_make_four")!.CodeChanged, "A test whose code did not change since this session's run says it did");
-        Assert.StartsWith(TestNode.ChangedSinceWords, Method(second, "Two_and_two_make_five")!.Details, StringComparison.Ordinal);
+        Assert.StartsWith(TestingWords.ChangedSince.Shown, Method(second, "Two_and_two_make_five")!.Details, StringComparison.Ordinal);
         Ui.Settle();
         Assert.True(ShownTexts(second).Contains("code changed"), $"No row says its code changed since this session's run: the window says {string.Join(" | ", ShownTexts(second))}");
         second.Close();
@@ -1643,7 +2005,7 @@ public sealed class UnitTestsResponsivenessTests : UnitTestsFolders
         int rewrites = 0;
         details.Document.Changed += (_, _) => rewrites++;
         // The results taken in batches: the chosen project's details are written again once a batch, not once a result.
-        Ui.ChooseFromMenu(tree, "Run");
+        Ui.ChooseFromMenu(tree, Titled(window, AppActions.RunTests));
         Ui.PumpUntil(() => !window.Tests.IsBusy, "the run of 3,000 tests to end", TimeSpan.FromMinutes(3));
         Ui.Settle();
         Assert.Equal(3000, project.Methods.Count(m => m.Results.Count > 0));
@@ -1741,7 +2103,7 @@ public sealed class UnitTestsResponsivenessTests : UnitTestsFolders
             ListBox tree = Tree(window);
             tree.SelectedItem = moved;
             editor.Selections = SelectionSet.Single(0);
-            Ui.ChooseFromMenu(tree, "Go to Source");
+            Ui.ChooseFromMenu(tree, Passenger.App.ToolWindows.ListMenus.GoToSource.Shown);
             Assert.Equal(two, editor.Document.Snapshot.GetLineFromOffset(editor.Selections.Primary.Caret));
             window.Close();
             return (least, kept);
@@ -1819,10 +2181,13 @@ public abstract class UnitTestsFolders : IDisposable
     protected static int ShownTests(MainWindow window) =>
         window.Tests.Tree.Rows.Count(r => r.Kind == TestNodeKind.Row || r is { Kind: TestNodeKind.Method, HasChildren: false });
 
+    /// <summary>An action's title as the window's menus and buttons name it.</summary>
+    protected static string Titled(MainWindow window, string action) => window.Actions[action]!.Title.Shown;
+
     /// <summary>Chooses an item of the toolbar's Group By menu.</summary>
     protected static void GroupBy(MainWindow window, string item)
     {
-        Ui.Click(ToolbarControl<Button>(window, "Group By"));
+        Ui.Click(ToolbarControl<Button>(window, Passenger.App.ToolWindows.ToolWindowWords.GroupBy.Shown));
         Ui.Choose(window.BottomPanel.Tests.OpenMenu, item);
     }
 
@@ -1878,6 +2243,29 @@ public abstract class UnitTestsFolders : IDisposable
     /// <summary>The Unit Tests window's rows as a person reads them, indented by depth.</summary>
     protected static List<string> Shown(MainWindow window) => [.. window.Tests.Tree.Rows.Select(r => new string(' ', r.Depth * 2) + r.Name)];
 
+    /// <summary>The Unit Tests window's rows as <see cref="Shown"/>, each group's and class's with the count its row draws
+    /// beside its name, each scrolled to.</summary>
+    protected static List<string> Counted(MainWindow window)
+    {
+        ListBox tree = Tree(window);
+        List<string> rows = [];
+        foreach (TestNode row in window.Tests.Tree.Rows.ToList())
+        {
+            string name = new string(' ', row.Depth * 2) + row.Name;
+            if (row.Kind is TestNodeKind.Method or TestNodeKind.Row)
+            {
+                rows.Add(name);
+                continue;
+            }
+            tree.ScrollIntoView(row);
+            Ui.Settle();
+            string? count = tree.ContainerFromItem(row)?.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text)
+                .FirstOrDefault(t => t is not null && (t.EndsWith(" test", StringComparison.Ordinal) || t.EndsWith(" tests", StringComparison.Ordinal)));
+            rows.Add($"{name}: {count ?? "no count"}");
+        }
+        return rows;
+    }
+
     /// <summary>The words the Unit Tests window shows.</summary>
     protected static List<string?> ShownTexts(MainWindow window) =>
         [.. window.BottomPanel.Tests.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text)];
@@ -1931,11 +2319,10 @@ public abstract class UnitTestsFolders : IDisposable
 
     /// <summary>The Unit Tests window's Stop, on its toolbar.</summary>
     protected static Button StopButton(MainWindow window) =>
-        window.BottomPanel.Tests.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) is string tip && tip.StartsWith("Stop", StringComparison.Ordinal));
+        window.BottomPanel.Tests.GetVisualDescendants().OfType<Button>().Single(b => ActionButtons.GetAction(b) == AppActions.StopTests);
 
-    /// <summary>A window on the test's Sums.Tests with its tests' file open, with no C# language server, which finding,
-    /// running and debugging tests ask nothing of.</summary>
-    /// <summary>A window on the folder, the C# language server started only where a test asks it something (Hot Reload).</summary>
+    /// <summary>A window on the test's Sums.Tests with its tests' file open, the C# language server started only where a test
+    /// asks it something (Hot Reload): finding, running and debugging tests ask nothing of it.</summary>
     protected MainWindow Open(bool languageServer = false)
     {
         MainWindow window = Ui.OpenFolder(Folder, languageServer: languageServer);

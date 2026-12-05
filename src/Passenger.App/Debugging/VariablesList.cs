@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Passenger.App.ToolWindows;
 using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.Debugging;
 
@@ -86,7 +87,7 @@ public sealed class VariablesList : TreeList
     public event EventHandler<VariableNode>? TextOpened;
 
     /// <summary>The menu's item that opens a query's SQL in a tab.</summary>
-    public const string OpenInEditor = "Open in Editor";
+    public static Words OpenInEditor => DebuggingWords.OpenInEditor;
 
     /// <summary>Opens or closes a row as a person does: a lazy row read keeps the choice, and the keys, on the row it read as.</summary>
     private async Task Toggle(VariableNode node)
@@ -122,8 +123,45 @@ public sealed class VariablesList : TreeList
     /// link, or its menu's item, chosen.</summary>
     public event EventHandler<VariableNode>? RunWithThreadsRequested;
 
+    /// <summary>A row's expression to pin to the line its value was read at (Pin to Line), or to let go where it is pinned
+    /// there (<see cref="Pinned"/>), offered only where it is heard.</summary>
+    public event EventHandler<VariableNode>? PinRequested;
+
+    /// <summary>Mark Object on a row, or Unmark Object on a marked one; offered only where it is heard.</summary>
+    public event EventHandler<VariableNode>? MarkRequested;
+
+    public static Words ViewMemory => DebuggingWords.ViewMemory;
+
+    /// <summary>Opens a live pointer's or reference's address in Memory, where the list offers it.</summary>
+    public event EventHandler<(string Address, string? Expression)>? MemoryRequested;
+
+    /// <summary>Why the debugger whose values the rows are reads no memory now; View Memory greys saying so.</summary>
+    internal Func<Words?> MemoryWhyNot { get; set; } = () => Refusals.MemoryOfDotnet;
+
+    /// <summary>Whether a row's expression is pinned already to the line Pin to Line pins it to, the item then Unpin from Line.</summary>
+    public Func<VariableNode, bool> Pinned { get; set; } = _ => false;
+
+    /// <summary>Why the debugger whose values the rows are marks no object, where it cannot; Mark Object greys saying so.</summary>
+    public Func<Words?> MarksWhyNot { get; set; } = () => null;
+
+    /// <summary>Mark Object's title on a row: Unmark Object naming its mark where its object is marked.</summary>
+    public static Words MarkTitle(VariableNode? node) => node?.Mark is { } mark ? ActionTitles.UnmarkObject(mark) : ActionTitles.MarkObject;
+
+    /// <summary>Why Mark Object does nothing on the chosen row: none is, or its value is no object to mark; null on a marked row.</summary>
+    public Words? WhyNotMark() => SelectedItem is not VariableNode node ? Refusals.NoValueChosen
+        : node.Mark is not null ? null : MarksWhyNot() ?? node.NoExpression ?? (node.HasChildren ? null : Refusals.NoObjectToMark);
+
+    /// <summary>Mark Object on the chosen row, or Unmark Object on a marked one, where it is heard.</summary>
+    public void MarkChosen()
+    {
+        if (SelectedItem is VariableNode node && WhyNotMark() is null)
+        {
+            MarkRequested?.Invoke(this, node);
+        }
+    }
+
     /// <summary>What a row that needs another thread to run offers, as its link and its menu's item.</summary>
-    public const string RunWithThreads = "Run with every thread";
+    public static Words RunWithThreads => DebuggingWords.RunWithThreads;
 
     /// <summary>What Set Data Breakpoint offers on a row, the debugger asked: the menu's item says so once it answers.</summary>
     public Func<VariableNode, Task<DataWatchOffer>>? DataWatch { get; set; }
@@ -166,7 +204,7 @@ public sealed class VariablesList : TreeList
     private bool Editing => Tree.Rows.Any(r => r.IsEditing);
 
     /// <summary>The Variables and Watches menu: Set Value, Copy Value and Copy Name, Add to Watches, Inspect (the value
-    /// evaluated on its own, to open), Remove Watch for a watch, and last Set Data Breakpoint (Remove Data Breakpoint on a
+    /// evaluated on its own, to open), Pin to Line where it is heard, Remove Watch for a watch, and last Set Data Breakpoint (Remove Data Breakpoint on a
     /// member watched), greyed with why where it cannot be set. A query's SQL opens first.</summary>
     private IReadOnlyList<Control> Menu()
     {
@@ -177,13 +215,26 @@ public sealed class VariablesList : TreeList
         List<Control> items = node.IsQueryText ? [ListMenus.Open(OpenInEditor, () => TextOpened?.Invoke(this, node)), new Separator()] : [];
         items.AddRange(
         [
-            ListMenus.Edit("Set Value…", () => EditSelectedValue(), node.NoSetting),
-            ListMenus.Item("Copy Value", () => IdeErrors.Observe(ListMenus.CopyAsync(this, node.Value))),
-            ListMenus.Item("Copy Name", () => IdeErrors.Observe(ListMenus.CopyAsync(this, node.Name))),
+            ListMenus.Edit(DebuggingWords.SetValue, () => EditSelectedValue(), node.NoSetting),
+            ListMenus.Item(DebuggingWords.CopyValue, () => IdeErrors.Observe(ClipboardText.CopyAsync(this, node.Value))),
+            ListMenus.Item(SharedWords.CopyName, () => IdeErrors.Observe(ClipboardText.CopyAsync(this, node.NameShown))),
             new Separator(),
-            ListMenus.Item("Add to Watches", () => EvaluateRequested?.Invoke(this, (node.Expression!, true)), node.Role == VariableRole.Watch ? Refusals.WatchedAlready : node.NoExpression),
-            ListMenus.Item("Inspect", () => EvaluateRequested?.Invoke(this, (node.Expression!, false)), node.NoExpression),
+            ListMenus.Item(DebuggingWords.AddToWatches, () => EvaluateRequested?.Invoke(this, (node.Expression!, true)), node.Role == VariableRole.Watch ? Refusals.WatchedAlready : node.NoExpression),
+            ListMenus.Item(DebuggingWords.Inspect, () => EvaluateRequested?.Invoke(this, (node.Expression!, false)), node.NoExpression),
         ]);
+        if (PinRequested is not null)
+        {
+            items.Add(ListMenus.Item(Pinned(node) ? ActionTitles.UnpinFromLine : ActionTitles.PinToLine, () => PinRequested?.Invoke(this, node), node.NoExpression));
+        }
+        if (MemoryRequested is not null)
+        {
+            items.Add(ListMenus.Item(ViewMemory, () => MemoryRequested?.Invoke(this, (node.MemoryReference!, node.Expression)),
+                MemoryWhyNot() ?? (node.Captured ? Refusals.PastMemory : node.MemoryReference is null ? Refusals.NoMemoryReferred : null)));
+        }
+        if (MarkRequested is not null)
+        {
+            items.Add(ListMenus.Keyed(MarkTitle(node), AppActions.KeysIn(AppActions.MarkObject), MarkChosen, WhyNotMark()));
+        }
         if (node.NeedsThreads)
         {
             items.Add(new Separator());
@@ -192,7 +243,7 @@ public sealed class VariablesList : TreeList
         if (node.Role == VariableRole.Watch)
         {
             items.Add(new Separator());
-            items.Add(ListMenus.Remove("Remove Watch", () => WatchRemoved?.Invoke(this, node.Name)));
+            items.Add(ListMenus.Remove(DebuggingWords.RemoveWatch, () => WatchRemoved?.Invoke(this, node.Name)));
         }
         if (DataWatch is { } offer)
         {
@@ -207,8 +258,18 @@ public sealed class VariablesList : TreeList
         return items;
     }
 
+    /// <summary>A value's type in its row, which gives way before the value does, down to nothing; its full name its tip.</summary>
+    private sealed class TypeWords : TextBlock, IGivesWayFirst
+    {
+        protected override Type StyleKeyOverride => typeof(TextBlock);
+
+        public double LeastWidth => 0;
+
+        public double LeavesFree => 0;
+    }
+
     /// <summary>The menu's item for <see cref="RunWithThreads"/>.</summary>
-    public const string RunWithThreadsItem = "Run Again with Every Thread";
+    public static Words RunWithThreadsItem => DebuggingWords.RunWithThreadsItem;
 
     /// <summary>Shows on the menu's item what the debugger said can be done with the row: held until then, so a picture
     /// taken as the menu opens shows its answer.</summary>
@@ -228,20 +289,28 @@ public sealed class VariablesList : TreeList
         RowIcon icon = new() { Margin = new Thickness(0, 0, Gaps.Small, 0) };
         // In the icon's place, a colour's own.
         Border swatch = new() { Classes = { StyleClasses.Swatch }, Width = 12, Height = 12, Margin = new Thickness(Gaps.Hair, 0, Gaps.Normal, 0), VerticalAlignment = VerticalAlignment.Center };
+        // In the icon's place, a member's kind as a badge marks it everywhere: a field apart from a property.
+        Border badge = Tags.Kind(out TextBlock letter);
+        badge.Margin = new Thickness(0, 0, Gaps.Small, 0);
         TextBlock name = new() { VerticalAlignment = VerticalAlignment.Center };
-        TextBlock type = new() { VerticalAlignment = VerticalAlignment.Center };
+        TypeWords type = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         type.Classes.Add(StyleClasses.Muted);
         TextBlock value = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 900 };
+        // The marked object's label, after its value.
+        Border mark = Tags.Of(null);
+        mark.Margin = new Thickness(Gaps.Normal, 0, 0, 0);
         ValueField editor = new() { IsVisible = false };
         // Before the words saying why, which a narrow row cuts first.
-        Button again = new() { Classes = { StyleClasses.Link }, Content = RunWithThreads, Margin = new Thickness(0, 0, Gaps.Normal, 0), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
-        ToolTip.SetTip(again, "Evaluates it again with every other thread of the program running meanwhile, which changes what they hold");
-        // Narrower than its row, the value gives way first, ending in an ellipsis, then its type.
+        Button again = new() { Classes = { StyleClasses.Link }, [ShownWords.ContentProperty] = RunWithThreads, Margin = new Thickness(0, 0, Gaps.Normal, 0), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+        ShownWords.Set(again, ToolTip.TipProperty, DebuggingWords.RunWithThreadsTip);
+        // Narrower than its row, the type gives way first, then the value, ending in an ellipsis.
         ShrinkingRow row = new()
         {
             Height = ListRow.Height,
-            Children = { chevron, icon, swatch, name, new TextBlock { Text = " = ", VerticalAlignment = VerticalAlignment.Center }, type, again, value, editor },
+            Children = { chevron, icon, swatch, badge, name, new TextBlock { Text = " = ", VerticalAlignment = VerticalAlignment.Center }, type, again, value, mark, editor },
         };
+        // A reader names it by its name, never the badge's letter before it.
+        Avalonia.Automation.AutomationProperties.SetLabeledBy(row, name);
         again.Click += (_, e) =>
         {
             if (row.DataContext is VariableNode { NeedsThreads: true, Expression: not null } node)
@@ -280,6 +349,7 @@ public sealed class VariablesList : TreeList
         VariableNode? drawn = null;
         bool editing = false;
         string? valueColour = null;
+        string? badgeColour = null;
         return row.Showing<VariableNode>(node =>
         {
             if (node != drawn)
@@ -323,13 +393,29 @@ public sealed class VariablesList : TreeList
             };
             Color? colour = node.Swatch;
             swatch.IsVisible = colour is not null;
-            icon.IsVisible = colour is null;
+            badge.IsVisible = colour is null && node.MemberKind is not null;
+            icon.IsVisible = colour is null && !badge.IsVisible;
             swatch.Background = colour is { } shown ? new SolidColorBrush(shown) : null;
-            name.Text = node.Name;
-            type.Text = node.TypeLabel;
+            string? kindColour = null;
+            if (node.MemberKind is { } kind)
+            {
+                (letter.Text, kindColour) = KindBadges.Of(kind);
+            }
+            badge.Resource(Border.BackgroundProperty, ref badgeColour, kindColour);
+            name.Text = node.NameShown;
+            // A member only its own type reads stands back, so the property that reads it out reads first.
+            name.Classes.Set(StyleClasses.Muted, node.NotPublic);
+            // Its space after it a margin, as a line cut short drops the space it ends in.
+            type.Text = node.TypeLabel.TrimEnd();
+            type.Margin = node.TypeLabel.Length > 0 ? new Thickness(0, 0, Gaps.Tight, 0) : default;
+            ShownWords.Set(type, ToolTip.TipProperty, node.TypeLabel.Length > 0 && node.Type is { } full ? Words.Code(full) : null);
             value.Text = node.Shown;
-            value.Resource(TextBlock.ForegroundProperty, ref valueColour, node.Role == VariableRole.Error ? TokenKeys.Error : null);
-            ToolTip.SetTip(value, node.Lines);
+            value.Resource(TextBlock.ForegroundProperty, ref valueColour, node.Role == VariableRole.Error ? TokenKeys.Error : node.Changed ? TokenKeys.Debug_Changed : null);
+            // A reader hears a value a step changed said so; any other row by its name, as the row's first words.
+            ShownWords.Set(row, Avalonia.Automation.AutomationProperties.NameProperty, node.Changed ? DebuggingWords.ValueChangedSaid(node.NameShown) : null);
+            Tags.WordsOf(mark).Text = node.Mark;
+            mark.IsVisible = node.Mark is not null && node.Mark != node.Name;
+            ShownWords.Set(value, ToolTip.TipProperty, node.Lines is { } lines ? Words.Verbatim(lines) : null);
             editor.IsVisible = false;
             value.IsVisible = type.IsVisible = true;
             again.IsVisible = node is { NeedsThreads: true, Expression: not null };

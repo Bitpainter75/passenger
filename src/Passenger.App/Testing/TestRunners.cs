@@ -9,14 +9,15 @@ namespace Passenger.App.Testing;
 /// found from its code, in the game (<see cref="GoDotTestRunner"/>), each of those two taking the tests the code declares
 /// (<paramref name="declared"/>) and the game's where its run starts (<paramref name="goDotStart"/>), and a device test
 /// project's app on its target (<paramref name="devices"/>), an Android one's tests those its code declares, run through its
-/// instrumentation (<see cref="InstrumentationRunner"/>). So a solution of all of them shows them in one tree, and Run All
-/// runs them all.</summary>
+/// instrumentation (<see cref="InstrumentationRunner"/>), and a Unity project's in its editor (<paramref name="unity"/>). So a
+/// solution of all of them shows them in one tree, and Run All runs them all.</summary>
 public sealed class TestRunners(string folder, Func<string, CancellationToken, Task<ITestRunner>>? startVsTest = null,
-    Func<string, IReadOnlyList<TestItem>>? declared = null, Func<string, Task<GoDotTests.Start>>? goDotStart = null, DeviceTestHosts? devices = null) : ITestRunner
+    Func<string, IReadOnlyList<TestItem>>? declared = null, Func<string, Task<GoDotTests.Start>>? goDotStart = null, DeviceTestHosts? devices = null,
+    UnityTestRunner? unity = null) : ITestRunner
 {
     /// <summary>What a runner or a test host said: a <paramref name="notable"/> warning or error in the run's output and
     /// vstest.log, the rest (an adapter's progress) in vstest.log only while protocols are traced.</summary>
-    internal static void Said(bool notable, string level, string message, Action<string>? log)
+    internal static void Said(bool notable, string level, string message, Action<Words>? log)
     {
         if (notable || IdeLog.Traces)
         {
@@ -42,7 +43,7 @@ public sealed class TestRunners(string folder, Func<string, CancellationToken, T
 
     /// <summary>The tests in built test assemblies, each assembly asked of its runner, the runners at once: an Android device
     /// test project's of its instrumentation's, the rest of the platform's or VSTest's.</summary>
-    public async Task<FoundTests> DiscoverAsync(IReadOnlyList<TestAssembly> found, Action<string>? log = null, CancellationToken cancel = default)
+    public async Task<FoundTests> DiscoverAsync(IReadOnlyList<TestAssembly> found, Action<Words>? log = null, CancellationToken cancel = default)
     {
         List<TestAssembly> onAndroid = instrumented is null ? [] : [.. found.Where(a => Run.Devices.DeviceTargets.PlatformOf(a.Framework) == Run.Devices.TargetPlatform.Android)];
         FoundTests fromAndroid = onAndroid.Count > 0 ? await instrumented!.DiscoverAsync(onAndroid, log, cancel) : FoundTests.All([]);
@@ -68,27 +69,28 @@ public sealed class TestRunners(string folder, Func<string, CancellationToken, T
         return new FoundTests([.. each[0].Tests, .. each[1].Tests, .. fromAndroid.Tests], [.. each[0].Unfound, .. each[1].Unfound, .. fromAndroid.Unfound]);
     }
 
-    private async Task<FoundTests> DiscoverWithVsTest(IReadOnlyList<TestAssembly> assemblies, Action<string>? log, CancellationToken cancel)
+    private async Task<FoundTests> DiscoverWithVsTest(IReadOnlyList<TestAssembly> assemblies, Action<Words>? log, CancellationToken cancel)
     {
         vsTest ??= await startVsTest(folder, cancel);
         return await vsTest.DiscoverAsync(assemblies, log, cancel);
     }
 
-    /// <summary>Runs tests, VSTest's, the platform's, Android instrumentations', GUT's then GoDotTest's, each by the runner
+    /// <summary>Runs tests, VSTest's, the platform's, Android instrumentations', GUT's, GoDotTest's then Unity's, each by the runner
     /// that found them; a run stopped stops there.</summary>
-    public async Task<RunSummary> RunAsync(IReadOnlyList<TestItem> tests, Action<IReadOnlyList<TestOutcome>> outcomes, Action<string>? log = null,
-        ITestDebugLauncher? debugger = null, IReadOnlyDictionary<string, string>? environment = null, GodotStart? godot = null, CancellationToken cancel = default)
+    public async Task<RunSummary> RunAsync(IReadOnlyList<TestItem> tests, Action<IReadOnlyList<TestOutcome>> outcomes, Action<Words>? log = null,
+        ITestDebugLauncher? debugger = null, IReadOnlyDictionary<string, string>? environment = null, GodotStart? godot = null, CoverageRun? coverage = null, CancellationToken cancel = default)
     {
         RunSummary? summary = null;
-        foreach (ITestRunner runner in new ITestRunner?[] { vsTest, platform, instrumented, gut, goDot }.OfType<ITestRunner>())
+        foreach (ITestRunner runner in new ITestRunner?[] { vsTest, platform, instrumented, gut, goDot, unity }.OfType<ITestRunner>())
         {
             List<TestItem> its = [.. tests.Where(t => runner == gut ? t.Framework == GutScripts.Framework : runner == goDot ? t.Framework == GoDotTests.Framework
+                : runner == unity ? t.Framework == UnityTestRuns.Framework
                 : byAssembly.TryGetValue((t.Project, t.Framework), out ITestRunner? by) && by == runner)];
             if (its.Count == 0)
             {
                 continue;
             }
-            RunSummary part = await runner.RunAsync(its, outcomes, log, debugger, environment, godot, cancel);
+            RunSummary part = await runner.RunAsync(its, outcomes, log, debugger, environment, godot, coverage, cancel);
             summary = summary is null ? part : summary.And(part);
             if (part.Canceled)
             {
@@ -105,5 +107,6 @@ public sealed class TestRunners(string folder, Func<string, CancellationToken, T
         instrumented?.Dispose();
         gut.Dispose();
         goDot.Dispose();
+        unity?.Dispose();
     }
 }

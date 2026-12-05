@@ -38,7 +38,7 @@ public static class WorkspaceEdits
     /// written since the request was sent (<paramref name="since"/>), or a moment before, or one whose text the server holds is
     /// not the disk's; null when each is as the server read it. A command's <paramref name="patience"/> works it out again once
     /// the server has read those written before the request, and any other file not open of its solution written or deleted then.</summary>
-    public static Task<string?> StaleAsync(EditorArea editors, LspDocument? server, JsonElement edit, DateTime? since, Patience? patience = null,
+    public static Task<Words?> StaleAsync(EditorArea editors, LspDocument? server, JsonElement edit, DateTime? since, Patience? patience = null,
         IReadOnlyCollection<string>? made = null, IReadOnlyCollection<string>? read = null) =>
         StaleAsync(editors, server is null ? null : paths => server.HeldTextsAsync(paths), edit, since, patience, made,
             server is null ? null : after => server.WrittenSinceAsync(after), read);
@@ -47,7 +47,7 @@ public static class WorkspaceEdits
     /// the server's texts asked of its session (<paramref name="held"/>, null for a server with none to tell), and the files of
     /// its solution written or gone since a time (<paramref name="elsewhere"/>, null for one that cannot say), and the files
     /// its answer comes from that it reads from disk, open here or not (<paramref name="read"/>).</summary>
-    public static async Task<string?> StaleAsync(EditorArea editors, Held? held, JsonElement edit, DateTime? since, Patience? patience = null,
+    public static async Task<Words?> StaleAsync(EditorArea editors, Held? held, JsonElement edit, DateTime? since, Patience? patience = null,
         IReadOnlyCollection<string>? made = null, Written? elsewhere = null, IReadOnlyCollection<string>? read = null)
     {
         HashSet<string> edited = [.. Shapes.WorkspaceEdit(edit).Where(c => c.Operation is null).Select(c => DocumentUris.ToPath(c.Uri))];
@@ -56,9 +56,9 @@ public static class WorkspaceEdits
         List<string> gone = [.. edited.Where(p => !coming.Contains(p) && made?.Contains(p) != true && editors.Documents.All(d => d.Path != p) && !File.Exists(p))];
         if (gone.Count > 0)
         {
-            string deleted = $"{Path.GetFileName(gone[0])} was deleted, which the language server still held";
-            return patience?.Behind(gone, held, $"{deleted} as it was asked", $"{deleted} after {Durations.Said(Patience.Limit)}, so what it worked out may be from "
-                + "the files as they were: nothing was changed") ?? $"{deleted}, so what it worked out may be from the files as they were: nothing was changed; try again in a moment";
+            Words deleted = Words.Verbatim(Path.GetFileName(gone[0]));
+            return patience?.Behind(gone, held, AssistWords.DeletedAsAsked(deleted), AssistWords.DeletedStillHeld(deleted, Durations.Words(Patience.Limit)))
+                ?? AssistWords.DeletedHeld(deleted);
         }
         // With the files written for the command to wait for, which the server must have read as they are, in the edit or not.
         List<string> closed = [.. edited.Concat(patience?.Awaited ?? []).Distinct()
@@ -74,17 +74,16 @@ public static class WorkspaceEdits
         }
         if (written.Count > 0)
         {
-            string name = Path.GetFileName(written[0].Path);
-            return patience!.Behind([.. written.Select(f => f.Path)], held, $"{name} changed on disk a moment before the language server was asked",
-                $"{name} changed on disk a moment before the language server was asked, which had not read it after {Durations.Said(Patience.Limit)}, "
-                + "so the places it gave there may be where they were before: nothing was changed");
+            Words name = Words.Verbatim(Path.GetFileName(written[0].Path));
+            return patience!.Behind([.. written.Select(f => f.Path)], held, AssistWords.ChangedBeforeAsked(name), AssistWords.ChangedBeforeAskedUnread(name, Durations.Words(Patience.Limit)));
         }
         if (patience is not null && since is { } request && await WrittenElsewhereAsync(editors, elsewhere, request - Catching, patience, made) is { Count: > 0 } outside)
         {
             Roslyn.Extension.DocumentWritten first = outside[0];
-            string what = $"{Path.GetFileName(first.Path)} {(first.Gone ? "was deleted" : "changed on disk")} a moment before the language server was asked";
-            return patience.Behind([.. outside.Select(d => d.Path)], held, what, $"{what}, which {(first.Gone ? "still held it" : "had not read it")} after "
-                + $"{Durations.Said(Patience.Limit)}, so what it worked out may be from the files as they were: nothing was changed");
+            Words name = Words.Verbatim(Path.GetFileName(first.Path));
+            string deleted = first.Gone ? "true" : "false";
+            return patience.Behind([.. outside.Select(d => d.Path)], held, AssistWords.ElsewhereBeforeAsked(name, deleted),
+                AssistWords.ElsewhereBeforeAskedUnread(name, deleted, Durations.Words(Patience.Limit)));
         }
         if (closed.Count == 0 || held is null)
         {
@@ -106,12 +105,11 @@ public static class WorkspaceEdits
         List<string> unread = [.. compared.Where(t => t.OnDisk == false || patience?.AsSeen(t.Path, t.Hash) == false).Select(t => t.Path)];
         if (unread.Count > 0)
         {
-            string name = Path.GetFileName(unread[0]);
+            Words name = Words.Verbatim(Path.GetFileName(unread[0]));
             // A file only read from holds none of the edit's places, but what the server made of it (a XAML file's fields).
-            string so = edited.Contains(unread[0]) ? "so the places it gave there would be the wrong ones" : "so what it worked out from it may be from the text before";
-            string said = $"{name} on disk is not the text the language server read, {so}: nothing was changed; try again once the server has read it";
-            return patience?.Behind(unread, held, said, $"{name} on disk was still not the text the language server read after "
-                + $"{Durations.Said(Patience.Limit)}, {so}: nothing was changed") ?? said;
+            string placed = edited.Contains(unread[0]) ? "true" : "false";
+            Words said = AssistWords.NotTextRead(name, placed);
+            return patience?.Behind(unread, held, said, AssistWords.StillNotTextRead(name, Durations.Words(Patience.Limit), placed)) ?? said;
         }
         return null;
     }
@@ -197,14 +195,12 @@ public static class WorkspaceEdits
     }
 
     /// <summary>Why an edit is not made in a file not open written once its server was asked.</summary>
-    private static string ChangedMeanwhile(string path) =>
-        $"{Path.GetFileName(path)} changed on disk as the language server worked this out, so the places it gave there "
-        + "may be where they were before: nothing was changed; try again in a moment";
+    private static Words ChangedMeanwhile(string path) => AssistWords.ChangedAsWorkedOut(Words.Verbatim(Path.GetFileName(path)));
 
     /// <summary>Why the files not open an edit changes must not take it now, asked before anything changes: one a write of
     /// is asked for or under way (an Undo's), or one written since its server was asked (<paramref name="asked"/>), where the
     /// places it gave may be where they were before; null when none is. One the command made or wrote itself is its own.</summary>
-    private static string? Overtaken(EditorArea editors, IReadOnlyList<FileEdits> changes, CommandHistory.Recording recording, Asked? asked)
+    private static Words? Overtaken(EditorArea editors, IReadOnlyList<FileEdits> changes, CommandHistory.Recording recording, Asked? asked)
     {
         foreach (string path in changes.Where(c => c.Operation is null).Select(c => DocumentUris.ToPath(c.Uri)).Distinct())
         {
@@ -214,8 +210,7 @@ public static class WorkspaceEdits
             }
             if (editors.Commands.IsWriting(path))
             {
-                return $"{Path.GetFileName(path)} is being written ({editors.Commands.WritingNow}), so the places the language server gave there "
-                    + "may be where they were before: nothing was changed; try again once it is written";
+                return AssistWords.BeingWritten(Words.Verbatim(Path.GetFileName(path)), editors.Commands.WritingNow ?? Words.Verbatim(string.Empty));
             }
             if (asked is { } sent && File.GetLastWriteTimeUtc(path) > sent.Since)
             {
@@ -230,7 +225,7 @@ public static class WorkspaceEdits
     /// <paramref name="waiting"/> told meanwhile which; one the disk refuses, or that never lands, throws
     /// <see cref="WorkspaceEditFailed"/> once all the command did is taken back (<see cref="CommandHistory.Recording.TakenBackAsync"/>).
     /// Whether any was landing.</summary>
-    public static async Task<bool> LandedAsync(CommandHistory.Recording recording, Action<string>? waiting)
+    public static async Task<bool> LandedAsync(CommandHistory.Recording recording, Action<Words>? waiting)
     {
         bool landing = false;
         if (await recording.LandedAsync(said =>
@@ -255,10 +250,10 @@ public static class WorkspaceEdits
     }
 
     /// <summary>What a change says of a file the disk would not take.</summary>
-    internal static string Unwritten(string path, Exception error) => $"{Path.GetFileName(path)} could not be written: {error.Message}";
+    internal static Words Unwritten(string path, Exception error) => AssistWords.NotWritten(Words.Verbatim(Path.GetFileName(path)), RefusedException.Of(error));
 
     /// <summary>The edit applied within a command its caller records, which writes the files not open off the window's thread
-    /// and waits for them (<see cref="LandedAsync(CommandHistory.Recording, Action{string}?)"/>): the open files edited and
+    /// and waits for them (<see cref="LandedAsync(CommandHistory.Recording, Action{Words}?)"/>): the open files edited and
     /// the operations made now, each file not open queued (<see cref="CommandHistory.Recording.Change"/>), one step of Undo.
     /// The number of files changed. Throws <see cref="WorkspaceEditFailed"/> when its operations cannot all be made or a file
     /// not open was overtaken (<see cref="Overtaken"/>), before anything changed, or when the disk refuses an operation.</summary>
@@ -285,7 +280,7 @@ public static class WorkspaceEdits
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
-                    throw new WorkspaceEditFailed(error.Message);
+                    throw new WorkspaceEditFailed(RefusedException.Of(error));
                 }
                 files++;
                 continue;
@@ -377,7 +372,7 @@ public static class WorkspaceEdits
     /// ones before it leave. The open files a rename moves, writes over or a delete takes are saved now, so their edits are
     /// what Undo puts back, and one that cannot be stops it here too; a read-only file is never written over, made, moved or
     /// deleted, one read-only by where it lies (a package's) saying so (<see cref="ReadOnlyFiles.Refused"/>).</summary>
-    private static string? Refusal(EditorArea editors, IReadOnlyList<FileEdits> changes)
+    private static Words? Refusal(EditorArea editors, IReadOnlyList<FileEdits> changes)
     {
         // A read-only file would be refused halfway through, the files before it already changed.
         foreach (FileEdits change in changes.Where(c => c.Operation is null))
@@ -389,7 +384,7 @@ public static class WorkspaceEdits
             }
             if (editors.Find(path) is { } open ? open.IsReadOnly : FileText.IsReadOnly(path))
             {
-                return Refusals.ReadOnly(Path.GetFileName(path));
+                return Refusals.ReadOnly(Words.Verbatim(Path.GetFileName(path)));
             }
         }
         Dictionary<string, bool> there = [];
@@ -411,27 +406,27 @@ public static class WorkspaceEdits
             {
                 case "create" when overwrite && FileText.IsReadOnly(resource.Path):
                 case "rename" when taken && overwrite && FileText.IsReadOnly(resource.To!):
-                    return Refusals.ReadOnly(Path.GetFileName(resource.To ?? resource.Path));
+                    return Refusals.ReadOnly(Words.Verbatim(Path.GetFileName(resource.To ?? resource.Path)));
                 case "create" when Exists(resource.Path) && !overwrite && !ignored:
                 case "rename" when taken && !ignored && (!overwrite || Directory.Exists(resource.To)):
-                    return $"{Path.GetFileName(resource.To ?? resource.Path)} is already there";
+                    return AssistWords.AlreadyThere(Words.Verbatim(Path.GetFileName(resource.To ?? resource.Path)));
                 case "rename" when !Exists(resource.Path):
                 case "delete" when !Exists(resource.Path) && !resource.Option("ignoreIfNotExists"):
-                    return $"{Path.GetFileName(resource.Path)} is not there to {resource.Kind}";
+                    return AssistWords.NotThereTo(Words.Verbatim(Path.GetFileName(resource.Path)), resource.Kind);
                 case "create":
                     there[resource.Path] = true;
                     break;
                 case "rename" when !(taken && ignored):
                     there[resource.Path] = false;
                     there[resource.To!] = true;
-                    if ((Unsaved(editors, resource.Path, "moved") ?? (taken ? Unsaved(editors, resource.To!, "was written over") : null)) is { } moving)
+                    if ((Unsaved(editors, resource.Path, "moved") ?? (taken ? Unsaved(editors, resource.To!, "overwritten") : null)) is { } moving)
                     {
                         return moving;
                     }
                     break;
                 case "delete":
                     there[resource.Path] = false;
-                    if (Unsaved(editors, resource.Path, "was deleted") is { } deleting)
+                    if (Unsaved(editors, resource.Path, "deleted") is { } deleting)
                     {
                         return deleting;
                     }
@@ -442,14 +437,14 @@ public static class WorkspaceEdits
     }
 
     /// <summary>Saves the open files with edits under a path a file operation takes: why one could not be, before it
-    /// <paramref name="went"/>, else null.</summary>
-    private static string? Unsaved(EditorArea editors, string path, string went)
+    /// <paramref name="went"/> (moved, overwritten, deleted, as the message selects), else null.</summary>
+    private static Words? Unsaved(EditorArea editors, string path, string went)
     {
         foreach (OpenDocument document in editors.Documents.Where(d => d.IsModified && PathNames.Within(d.Path, path)).ToList())
         {
             if (!editors.Save(document))
             {
-                return $"{document.Name} could not be saved before it {went}";
+                return AssistWords.NotSavedBefore(Words.Verbatim(document.Name), went);
             }
         }
         return null;
@@ -505,11 +500,11 @@ public static class WorkspaceEdits
     /// <summary>Moves a file or folder to the Trash, as the Explorer's Delete does, closing the open files that went with it
     /// (saved before, <see cref="Refusal"/>): the recording keeps where it went, which its Undo moves back. A folder holding
     /// anything goes only where the edit asks for it <paramref name="recursive"/>ly.</summary>
-    private static void Delete(EditorArea editors, string path, bool recursive, CommandHistory.Recording recording)
+    internal static void Delete(EditorArea editors, string path, bool recursive, CommandHistory.Recording recording)
     {
         if (!recursive && Directory.Exists(path) && new DirectoryInfo(path).LinkTarget is null && Directory.EnumerateFileSystemEntries(path).Any())
         {
-            throw new IOException($"{Path.GetFileName(path)} is a folder that is not empty");
+            throw new DiskRefusedException(SystemFailures.FolderNotEmpty(Words.Verbatim(Path.GetFileName(path))));
         }
         recording.Deleted(path, Trash.Move(path));
         foreach (OpenDocument document in editors.Documents.Where(d => PathNames.Within(d.Path, path)).ToList())
@@ -599,12 +594,17 @@ public static class WorkspaceEdits
     public static IReadOnlyList<(string From, string To)> Renames(JsonElement edit) =>
         [.. Shapes.WorkspaceEdit(edit).Where(c => c.Operation is not null).Select(c => Resource.Read(c.Operation!.Value)).Where(r => r.To is not null).Select(r => (r.Path, r.To!))];
 
+    /// <summary>The files and folders an edit's deletes take.</summary>
+    public static IReadOnlyList<string> Deletes(JsonElement edit) =>
+        [.. Shapes.WorkspaceEdit(edit).Where(c => c.Operation is not null).Select(c => Resource.Read(c.Operation!.Value)).Where(r => r.Kind == "delete").Select(r => r.Path)];
+
     /// <summary>Whether an edit changes a range of a file already.</summary>
     public static bool Changes(JsonElement edit, string path, LspRange range) =>
         Shapes.WorkspaceEdit(edit).Any(c => c.Operation is null && c.Edits.Any(e => e.Range == range) && PathNames.Same(DocumentUris.ToPath(c.Uri), path));
 
     /// <summary>One of an edit's file operations (create, rename or delete): its paths and its options. A rename's new
     /// name is the server's own spelling (<see cref="DocumentUris.ToNewPath"/>), so one changing only letter case moves.</summary>
+    [VerbatimWords("a language server's message read wrongly, or Passenger's answer to one, which the server's log and Passenger's name in English")]
     private sealed record Resource(string Kind, string Path, string? To, JsonElement Options)
     {
         public static Resource Read(JsonElement operation)
@@ -626,12 +626,12 @@ public static class WorkspaceEdits
 /// <summary>What a refactoring came to, for its dialog, the status bar and an agent alike: what to say of it, why it was
 /// not made (then nothing changed), each file it changed, the open files it left alone as edited meanwhile, by name, and
 /// the uses it could not change, each with why.</summary>
-public sealed record RefactorOutcome(string Said, string? Problem, IReadOnlyList<RefactoredFile> Files, IReadOnlyList<string> Left)
+public sealed record RefactorOutcome(Words Said, Words? Problem, IReadOnlyList<RefactoredFile> Files, IReadOnlyList<string> Left)
 {
     public IReadOnlyList<UnchangedUse> Unchanged { get; init; } = [];
 
     /// <summary>Why a file the change takes along could not be moved, the change made all the same; null once each was.</summary>
-    public string? Unmoved { get; init; }
+    public Words? Unmoved { get; init; }
 
     /// <summary>Where the server that made it asked a name it wrote be renamed at once (TypeScript's Extract to function's
     /// new function), in the text as it left it; null where it asked none.</summary>
@@ -641,12 +641,12 @@ public sealed record RefactorOutcome(string Said, string? Problem, IReadOnlyList
     /// leaving them; null for any other.</summary>
     public FixConfirmed? Anyway { get; init; }
 
-    public static RefactorOutcome Refused(string problem) => new(problem, problem, [], []);
+    public static RefactorOutcome Refused(Words problem) => new(problem, problem, [], []);
 }
 
 /// <summary>A use a refactoring left as it was, which the change leaves wrong: its file, its line and column from one as
 /// the editor counts the text as it was, and why.</summary>
-public sealed record UnchangedUse(string Path, int Line, int Column, string Why);
+public sealed record UnchangedUse(string Path, int Line, int Column, Words Why);
 
 /// <summary>A file a refactoring changed: created, changed, moved (to <paramref name="To"/>) or deleted, with the lines its
 /// edits start on, from one, as the editor counts the text as it was.</summary>
@@ -668,8 +668,11 @@ public sealed record PlacedEdits(string Path, IReadOnlyList<LspTextEdit> Edits, 
 
 /// <summary>A workspace edit that could not be made, and why: a file it renames onto is there already, one it renames
 /// or deletes is not, an open file it moves could not be saved first, or the disk refused. An MCP tool says it as its
-/// error.</summary>
-public sealed class WorkspaceEditFailed(string message) : InvalidOperationException(message);
+/// error, in English; the window in the person's language (<see cref="Why"/>).</summary>
+public sealed class WorkspaceEditFailed(Words why) : InvalidOperationException(why.English), IWordedFailure
+{
+    public Words Why { get; } = why;
+}
 
 /// <summary>The open documents followed from a request's sending until its answer is applied.</summary>
 public sealed class Asked(Dictionary<OpenDocument, ChangeTracker> trackers) : IDisposable
@@ -707,11 +710,11 @@ public sealed class Patience
     private readonly Dictionary<string, (FileStamp Stamp, string Hash)> seen = new(StringComparer.Ordinal);
     private readonly List<string> behind = [];
     private readonly HashSet<string> awaited = new(StringComparer.Ordinal);
-    private readonly Action<string?> waiting;
+    private readonly Action<Words?> waiting;
     private readonly Func<RoslynSession?> session;
     private Held? held;
 
-    private Patience(Action<string?> waiting, Func<RoslynSession?> session)
+    private Patience(Action<Words?> waiting, Func<RoslynSession?> session)
     {
         this.waiting = waiting;
         this.session = session;
@@ -722,16 +725,16 @@ public sealed class Patience
     /// attempt waits first for the writes of files not open asked for before it (<paramref name="writes"/>' Undo, another
     /// change), so its server is asked of the files as they leave them, and lets go of the files heard changed that the C#
     /// <paramref name="server"/> running then holds as the disk has them (<see cref="WorkspaceEdits.SettleAsync"/>).</summary>
-    public static Task<T> RunAsync<T>(CommandHistory writes, Func<RoslynSession?> server, Func<Patience, Task<T>> attempt, Action<string?> waiting,
+    public static Task<T> RunAsync<T>(CommandHistory writes, Func<RoslynSession?> server, Func<Patience, Task<T>> attempt, Action<Words?> waiting,
         CancellationToken cancel) =>
         RunAsync(writes, server, attempt, _ => false, waiting, cancel);
 
-    /// <summary>As <see cref="RunAsync{T}(CommandHistory, Func{RoslynSession?}, Func{Patience, Task{T}}, Action{string?}, CancellationToken)"/>,
+    /// <summary>As <see cref="RunAsync{T}(CommandHistory, Func{RoslynSession?}, Func{Patience, Task{T}}, Action{Words?}, CancellationToken)"/>,
     /// the attempt also made again when its answer is one it <paramref name="refused"/> for such files. An attempt changes
     /// nothing before its edit is found fit, so another is as the first; its refusal once the time is spent says what it
     /// waited for.</summary>
     public static async Task<T> RunAsync<T>(CommandHistory writes, Func<RoslynSession?> server, Func<Patience, Task<T>> attempt, Func<T, bool> refused,
-        Action<string?> waiting, CancellationToken cancel)
+        Action<Words?> waiting, CancellationToken cancel)
     {
         Patience patience = new(waiting, server);
         try
@@ -741,7 +744,7 @@ public sealed class Patience
                 if (writes.WritingNow is { } other)
                 {
                     patience.awaited.UnionWith(writes.PathsWriting());
-                    waiting($"Waiting for {other} to write its files");
+                    waiting(AssistWords.WaitingForWrites(other));
                     await writes.WrittenAsync().WaitAsync(cancel);
                     waiting(null);
                 }
@@ -784,7 +787,7 @@ public sealed class Patience
 
     /// <summary>The words an attempt is refused in for files the server may not have read as they are: while time is left
     /// <paramref name="said"/>, the files waited for before the next attempt; after it <paramref name="kept"/>.</summary>
-    internal string Behind(IReadOnlyList<string> paths, Held? server, string said, string kept)
+    internal Words Behind(IReadOnlyList<string> paths, Held? server, Words said, Words kept)
     {
         if (until.Passed)
         {
@@ -816,8 +819,8 @@ public sealed class Patience
         if (!until.Passed)
         {
             string first = behind[0];
-            waiting(File.Exists(first) ? $"Waiting for the language server to read {Path.GetFileName(first)} as it is on disk"
-                : $"Waiting for the language server to let go of {Path.GetFileName(first)}, deleted");
+            waiting(File.Exists(first) ? AssistWords.WaitingToReadAsOnDisk(Words.Verbatim(Path.GetFileName(first)))
+                : AssistWords.WaitingToLetGo(Words.Verbatim(Path.GetFileName(first))));
         }
         while (!until.Passed)
         {

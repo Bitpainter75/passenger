@@ -1,11 +1,13 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Passenger.Core;
+using Passenger.Dap;
 using Passenger.Debugger.Interop;
 
 namespace Passenger.Debugger;
 
 /// <summary>A module the program has loaded, as Hot Reload sees it: whether the runtime lets its code be edited.</summary>
-public sealed record HotReloadModule(Guid Mvid, string Name, string? Path, bool Editable, string? WhyNot);
+public sealed record HotReloadModule(Guid Mvid, string Name, string? Path, bool Editable, Words? WhyNot);
 
 /// <summary>A statement a thread is in, as Roslyn's Edit and Continue asks of the debugger: its method's module, token and
 /// version (of the code the frame runs), the IL offset, its sequence point's document and place (from zero), and Roslyn's
@@ -27,7 +29,7 @@ public sealed record ModuleUpdate(Guid Module, string Name, byte[] Metadata, byt
     IReadOnlyList<StatementUpdate> ActiveStatements, IReadOnlyList<TextChange> TextChanges);
 
 /// <summary>What became of one module's update: applied (or, its module not yet loaded, held for its load), or why not.</summary>
-public sealed record ModuleApplied(Guid Module, string Name, bool Applied, string? Message);
+public sealed record ModuleApplied(Guid Module, string Name, bool Applied, Words? Message);
 
 /// <summary>Hot Reload under the debugger (Edit and Continue): the user's modules get Edit and Continue in their load
 /// callbacks (SetJITCompilerFlags), an update is applied with ICorDebugModule2.ApplyChanges while the program is held (a
@@ -44,7 +46,7 @@ public partial class ManagedDebugger
 
     /// <summary>Why Hot Reload stopped for this session: an update the runtime refused part way leaves the program holding
     /// part of it, which no later update can be built on.</summary>
-    private string? _hotReloadStopped;
+    private Words? _hotReloadStopped;
 
     /// <summary>Updates for modules not loaded yet, applied as each loads, in order.</summary>
     private readonly Dictionary<Guid, List<ModuleUpdate>> _heldUpdates = [];
@@ -89,7 +91,7 @@ public partial class ManagedDebugger
 
     /// <summary>The edits the program's runtime can take, as its CoreLib names them (MetadataUpdater.GetCapabilities),
     /// or why they are unknown.</summary>
-    public (IReadOnlyList<string>? Capabilities, string? Unknown) HotReloadCapabilities()
+    public (IReadOnlyList<string>? Capabilities, Words? Unknown) HotReloadCapabilities()
     {
         if (CoreLib is not { } coreLib)
         {
@@ -97,7 +99,7 @@ public partial class ManagedDebugger
         }
         string? said = coreLib.MetadataReader.ConstantString("System.Reflection.Metadata.MetadataUpdater", "GetCapabilities");
         return said is null
-            ? (null, "The program's runtime does not say which edits it can take (its CoreLib's MetadataUpdater.GetCapabilities is not a constant)")
+            ? (null, DebuggerWords.CapabilitiesUnsaid)
             : ([.. said.Split(' ', StringSplitOptions.RemoveEmptyEntries)], null);
     }
 
@@ -125,19 +127,19 @@ public partial class ManagedDebugger
         }
         catch (Exception error) when (Failures.OfRuntime(error))
         {
-            info.WhyNotEditable = $"The runtime would not say whether {info.ModuleName} can be edited: {error.Message}";
+            info.WhyNotEditable = DebuggerWords.EditableUnsaid(info.ModuleName, DebuggerException.Of(error));
             return;
         }
         info.Editable = flags == CorDebugJITCompilerFlags.CORDEBUG_JIT_ENABLE_ENC;
         info.WhyNotEditable = info.Editable ? null
-            : !info.IsUserCode || info.BuiltOptimized ? $"{info.ModuleName} is optimized code, which the runtime does not let be edited"
-            : $"{info.ModuleName} was loaded without Edit and Continue: debug it with Hot Reload on";
+            : !info.IsUserCode || info.BuiltOptimized ? DebuggerWords.OptimizedNotEditable(info.ModuleName)
+            : DebuggerWords.LoadedWithoutEnc(info.ModuleName);
         if (info.Editable && _heldUpdates.Remove(info.MetadataReader.Mvid, out List<ModuleUpdate>? held))
         {
             foreach (ModuleUpdate update in held)
             {
                 ModuleApplied applied = ApplyTo(info, update);
-                _logger?.Invoke($"  The update held for {info.ModuleName} {(applied.Applied ? "is applied as it loads" : $"was refused: {applied.Message}")}");
+                _logger?.Invoke($"  The update held for {info.ModuleName} {(applied.Applied ? "is applied as it loads" : $"was refused: {applied.Message?.English}")}");
             }
         }
     }
@@ -152,7 +154,7 @@ public partial class ManagedDebugger
             return false;
         }
         // A stop counts with any event's: the program stays stopped until both are let go, whichever goes first.
-        _process.Stop(0);
+        StopProgram(_process);
         _heldForHotReload = true;
         return true;
     }
@@ -167,7 +169,7 @@ public partial class ManagedDebugger
         _heldForHotReload = false;
         if (!TakePendingPause())
         {
-            _process.Continue(false);
+            ContinueProgram(_process);
         }
     }
 
@@ -211,7 +213,7 @@ public partial class ManagedDebugger
                         continue;
                     }
                     int token = function.Token;
-                    int version = ModuleMetadataReader.VersionOf(il) ?? 1;
+                    int version = module.MetadataReader.VersionOf(il) ?? 1;
                     (int offset, CorDebugMappingResult mapping) = il.IP;
                     int flags = 1;
                     if (leaf && !mapping.HasFlag(CorDebugMappingResult.MAPPING_EXACT) && !mapping.HasFlag(CorDebugMappingResult.MAPPING_APPROXIMATE))
@@ -268,7 +270,7 @@ public partial class ManagedDebugger
         bool running = _process.TryIsRunning(out bool isRunning) is Cor.S_OK && isRunning;
         if (running)
         {
-            _process.Stop(0);
+            StopProgram(_process);
         }
         List<ModuleApplied> results = [];
         try
@@ -287,7 +289,7 @@ public partial class ManagedDebugger
                         _heldUpdates[update.Module] = held = [];
                     }
                     held.Add(update);
-                    results.Add(new ModuleApplied(update.Module, update.Name, true, $"{update.Name} is not loaded yet: the change is applied as it loads"));
+                    results.Add(new ModuleApplied(update.Module, update.Name, true, DebuggerWords.AppliedAsItLoads(update.Name)));
                     continue;
                 }
                 results.Add(ApplyTo(module, update));
@@ -297,7 +299,7 @@ public partial class ManagedDebugger
         {
             if (running)
             {
-                _process.Continue(false);
+                ContinueProgram(_process);
             }
         }
         return results;
@@ -308,19 +310,20 @@ public partial class ManagedDebugger
     {
         if (!module.Editable)
         {
-            return new ModuleApplied(update.Module, update.Name, false, module.WhyNotEditable ?? $"{module.ModuleName} cannot be edited");
+            return new ModuleApplied(update.Module, update.Name, false, module.WhyNotEditable ?? DebuggerWords.NotEditable(module.ModuleName));
         }
         // mscordbi updates its own copy of the metadata, made when first asked for, which CordbModule::ApplyChanges assumes.
         if (module.Module.TryGetMetaDataInterface(out IMetaDataImport? _) is not Cor.S_OK)
         {
-            return new ModuleApplied(update.Module, update.Name, false, $"The runtime would not give the debugger {module.ModuleName}'s metadata, which an update changes");
+            return new ModuleApplied(update.Module, update.Name, false, DebuggerWords.MetadataNotGiven(module.ModuleName));
         }
+        KeepRunningCode(module, update.UpdatedMethods);
         int result = module.Module.Module2.TryApplyChanges((uint)update.Metadata.Length, update.Metadata, (uint)update.IL.Length, update.IL);
         if (result != Cor.S_OK)
         {
             string why = Marshal.GetExceptionForHR(result)?.Message ?? $"0x{result:X8}";
-            _hotReloadStopped = $"The runtime refused the update to {module.ModuleName} ({why}), and may hold part of it: restart to apply changes";
-            _logger?.Invoke(_hotReloadStopped);
+            _hotReloadStopped = DebuggerWords.UpdateRefused(module.ModuleName, why);
+            _logger?.Invoke(_hotReloadStopped.English);
             return new ModuleApplied(update.Module, update.Name, false, _hotReloadStopped);
         }
         try
@@ -363,11 +366,56 @@ public partial class ManagedDebugger
         ModuleSet_Version++;
         foreach (int method in update.UpdatedMethods)
         {
-            _logger?.Invoke($"  0x{method:X8}: {string.Join(", ", module.MetadataReader.Points(method).Select(p => $"IL_{p.Offset:X4} {p.StartLine}:{p.StartColumn}"))}");
+            _logger?.Invoke($"  0x{method:X8}: {string.Join(", ", module.MetadataReader.Points(method).Select(p => string.Create(CultureInfo.InvariantCulture, $"IL_{p.Offset:X4} {p.StartLine}:{p.StartColumn}")))}");
         }
         Rebind(module, [.. update.UpdatedMethods]);
-        _logger?.Invoke($"Applied an update to {module.ModuleName}: {Numbers.Said(update.UpdatedMethods.Count)} methods, {Numbers.Said(update.UpdatedTypes.Count)} types, generation {module.MetadataReader.Generations}");
+        _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Applied an update to {module.ModuleName}: {Numbers.Said(update.UpdatedMethods.Count)} methods, {Numbers.Said(update.UpdatedTypes.Count)} types, generation {module.MetadataReader.Generations}"));
         return new ModuleApplied(update.Module, update.Name, true, null);
+    }
+
+    /// <summary>The code each frame of a method an update is about to change runs, kept with its version: the runtime moves
+    /// no frame its interpreter runs to an update's code, nor says which code such a frame runs (<see
+    /// cref="ModuleMetadataReader.VersionOf(int, int, Func{ulong?})"/>). Every chain's frames, an evaluation's too.</summary>
+    private void KeepRunningCode(ModuleInfo module, IReadOnlyList<int> methods)
+    {
+        HashSet<int> changing = [.. methods];
+        foreach (ThreadInfo thread in _threads.Values)
+        {
+            try
+            {
+                foreach (ICorDebugChain chain in thread.Thread.EnumerateChains())
+                {
+                    if (chain.IsManaged is false)
+                    {
+                        continue;
+                    }
+                    foreach (ICorDebugFrame frame in chain.EnumerateFrames())
+                    {
+                        if (frame is ICorDebugILFrame && frame.TryGetFunctionToken(out mdMethodDef token) is Cor.S_OK && changing.Contains(token)
+                            && ReferenceEquals(FindModule(frame.Function.Module), module))
+                        {
+                            module.MetadataReader.KeepRunning(frame);
+                        }
+                    }
+                }
+            }
+            catch (Exception error) when (Failures.OfRuntime(error))
+            {
+                _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"  The code thread {thread.Thread.Id} runs could not be read before the update to {module.ModuleName}: {error.Message}"));
+            }
+        }
+    }
+
+    /// <summary>The IL code a frame runs, in which a breakpoint catches it: its function's, or the method's newest where the
+    /// frame runs that though the runtime says it runs an older (<see cref="ModuleMetadataReader.VersionOf(ICorDebugFrame)"/>).</summary>
+    internal ICorDebugCode CodeOf(ICorDebugILFrame frame)
+    {
+        ICorDebugFunction function = frame.Function;
+        ICorDebugCode code = function.ILCode;
+        return FindModule(function.Module)?.MetadataReader.VersionOf(frame) is int version && version != code.VersionNumber
+            && function.TryGetCurrentVersionNumber(out uint newest) is Cor.S_OK && newest == version
+            ? function.Module.GetFunctionFromToken(function.Token).ILCode
+            : code;
     }
 
     /// <summary>A module's metadata with every update applied, as the debugger's own copy of it holds it, saved whole into
@@ -539,11 +587,11 @@ public partial class ManagedDebugger
             try
             {
                 ICorDebugILFrame? now = complete.Thread.ActiveFrame as ICorDebugILFrame;
-                _logger?.Invoke($"The {_lastStep} under way on thread {thread} goes on in the new code, v{(now is null ? null : ModuleMetadataReader.VersionOf(now))} IL_{now?.IP.pnOffset:X4}");
+                _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The {_lastStep} under way on thread {thread} goes on in the new code, v{(now is null ? null : FindModule(now.Function.Module)?.MetadataReader.VersionOf(now))} IL_{now?.IP.pnOffset:X4}"));
             }
             catch (Exception error) when (Failures.OfRuntime(error))
             {
-                _logger?.Invoke($"The {_lastStep} under way on thread {thread} goes on in the new code, where its frame could not be read: {error.Message}");
+                _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The {_lastStep} under way on thread {thread} goes on in the new code, where its frame could not be read: {error.Message}"));
             }
         }
         Continue(clearVariables: false);

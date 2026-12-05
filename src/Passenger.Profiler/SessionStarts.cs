@@ -44,7 +44,7 @@ public static class SessionStarts
     /// <summary>A session of <paramref name="providers"/> at process <paramref name="processId"/>'s port, its failure said
     /// after <paramref name="unread"/> ("Its metrics could not be read"); <paramref name="waiting"/> told what it waits for
     /// as it begins to: the program to finish starting, or its runtime asked again.</summary>
-    internal static async Task<EventPipeSession> StartAsync(int processId, IEnumerable<EventPipeProvider> providers, int circularBufferMB, string unread,
+    internal static async Task<EventPipeSession> StartAsync(int processId, IEnumerable<EventPipeProvider> providers, int circularBufferMB, Words unread,
         Action<SessionWait>? waiting, CancellationToken cancel)
     {
         TimeSpan due = await BackgroundWork.Run(() => ProgramStarts.DueAt(processId), cancel);
@@ -68,17 +68,17 @@ public static class SessionStarts
             catch (Exception error) when (DiagnosticsFailures.Of(error))
             {
                 // No port to reach while the program runs: one that has just started opens it a moment later.
-                throw new ProfilingException($"{unread}: {error.Message}", error) { NotYetOpen = error is ServerNotAvailableException && DotnetProcesses.Runs(processId) };
+                throw new ProfilingException(ProfilerWords.FailedBecause(unread, SystemFailures.Of(error)), error) { NotYetOpen = error is ServerNotAvailableException && DotnetProcesses.Runs(processId) };
             }
             catch (OperationCanceledException unanswered) when (!cancel.IsCancellationRequested)
             {
-                (string why, bool answersNow) = await UnansweredPorts.WhyAsync(processId, cancel);
+                (Words why, bool answersNow) = await UnansweredPorts.WhyAsync(processId, cancel);
                 if (answersNow && !again)
                 {
                     waiting?.Invoke(new RuntimeAskedAgain(limit));
                     continue;
                 }
-                throw new ProfilingException($"{unread}: its runtime took no session in {Durations.Said(limit)}{(again ? ", asked twice" : string.Empty)} ({why})", unanswered);
+                throw new ProfilingException(ProfilerWords.NoSessionIn(unread, Durations.Words(limit), again ? "twice" : "once", why), unanswered);
             }
         }
     }
@@ -105,7 +105,7 @@ public static class SessionStarts
         }
         catch (OperationCanceledException unanswered) when (!cancel.IsCancellationRequested)
         {
-            throw new TimeoutException($"The program's runtime took no session in {Durations.Said(limit)}", unanswered);
+            throw new ProfilerTimeout(ProfilerWords.RuntimeTookNoSession(Durations.Words(limit)), unanswered);
         }
     }
 
@@ -154,34 +154,30 @@ public static class SessionStarts
 }
 
 /// <summary>What a live session's start waits for, told as it begins to wait, in words naming the program and what the
-/// session is for (<c>reading</c>, "reading its metrics").</summary>
+/// session is for (<c>reading</c>, <see cref="ProfilerWords.ReadingMetrics"/> or <see cref="ProfilerWords.FollowingRequests"/>).</summary>
 public abstract record SessionWait
 {
     /// <summary>What is said while it waits.</summary>
-    public abstract string Saying(string name, string reading);
+    public abstract Words Saying(Words name, Words reading);
 
     /// <summary>What an answer says of it once made.</summary>
-    public abstract string Said(string name, string reading);
+    public abstract Words Said(Words name, Words reading);
 }
 
 /// <summary>A wait of <paramref name="Due"/> for a program to finish starting, where a session begun as it starts could
 /// hang it (<see cref="ProgramStarts"/>).</summary>
 public sealed record ProgramStarting(TimeSpan Due) : SessionWait
 {
-    public override string Saying(string name, string reading) =>
-        $"Waiting for {name} to finish starting: {reading} as it starts can hang it on .NET 10 or earlier…";
+    public override Words Saying(Words name, Words reading) => ProfilerWords.WaitingForStart(name, reading);
 
-    public override string Said(string name, string reading) =>
-        $"Waited {Durations.Said(Due)} for {name} to finish starting: {reading} as it starts can hang it on .NET 10 or earlier";
+    public override Words Said(Words name, Words reading) => ProfilerWords.WaitedForStart(Durations.Words(Due), name, reading);
 }
 
 /// <summary>A start asked again of a runtime that took no session in <paramref name="Unanswered"/> but answered another
 /// request at once after: slow to take it, not held up.</summary>
 public sealed record RuntimeAskedAgain(TimeSpan Unanswered) : SessionWait
 {
-    public override string Saying(string name, string reading) =>
-        $"Asking {name}'s runtime again: it took no session for {reading} in {Durations.Said(Unanswered)}, then answered another request at once…";
+    public override Words Saying(Words name, Words reading) => ProfilerWords.AskingAgain(name, reading, Durations.Words(Unanswered));
 
-    public override string Said(string name, string reading) =>
-        $"Asked {name}'s runtime again: it took no session for {reading} in {Durations.Said(Unanswered)}, then answered another request at once";
+    public override Words Said(Words name, Words reading) => ProfilerWords.AskedAgain(name, reading, Durations.Words(Unanswered));
 }

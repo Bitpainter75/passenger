@@ -1,13 +1,13 @@
 # A release, run by hand from a vX.Y.Z tag with Dry run unticked (Actions > Release > Run workflow, or `gh workflow run
 # Release --ref vX.Y.Z -f dry_run=false`; pushing the tag alone runs nothing): the gate's tests (unless Skip the tests
-# is ticked), then each system's package, its portable build and the container tools at the tag's version, each build
-# checked to say that version, published as the tag's GitHub release with SHA256SUMS, the version's notes and Velopack's
-# feed for each Windows channel, then told to Homebrew, WinGet and the AUR. The files' names never change, since the
-# site's download links, an installed Passenger and a package manager's manifest take them by name. Signed only when the
-# repository's secrets hold the credentials (the signing steps name them), else unsigned. A dry run, the default and
-# from a branch the only kind, builds and checks everything and keeps what the release would carry as the run's
-# artifact. Only the job that publishes writes to this repository, and only the last, with secrets of its own, reaches
-# the package managers. Actions are pinned to a release's commit.
+# is ticked), then each system's package, its portable build, DuckDB's engine, the container tools and the debugger's
+# 32-bit host at the tag's version, each build checked to say that version, published as the tag's GitHub release with
+# SHA256SUMS, the version's notes and Velopack's feed for each Windows channel, then told to Homebrew, WinGet and the
+# AUR. The files' names never change, since the site's download links, an installed Passenger and a package manager's manifest take them
+# by name. Signed only when the repository's secrets hold the credentials (the signing steps name them), else unsigned.
+# A dry run, the default and from a branch the only kind, builds and checks everything and keeps what the release would
+# carry as the run's artifact. Only the job that publishes writes to this repository, and only the last, with secrets of
+# its own, reaches the package managers. Actions are pinned to a release's commit.
 name: Release
 
 on:
@@ -37,8 +37,8 @@ env:
   AVALONIA_TELEMETRY_OPTOUT: 1
 
 jobs:
-  # What is released, before the tests: the tag's version in numbers, as every package's version must be; a dry run
-  # from a branch takes a vX.Y.Z tag on the commit, else Directory.Build.props' Version.
+  # What is released, before the tests: the tag's version in numbers, as every package's version must be, and its words
+  # translated; a dry run from a branch takes a vX.Y.Z tag on the commit, else Directory.Build.props' Version.
   version:
     name: Version
     runs-on: ubuntu-26.04
@@ -84,6 +84,19 @@ jobs:
             echo "publish=$publish"
           } >> "$GITHUB_OUTPUT"
 
+      # Every word Passenger carries translated in each language it carries (tools/words.py --check), before any build: a
+      # release published with one unfinished, or a language's file missing, fails here naming each; a dry run warns.
+      - name: Every word translated
+        env:
+          PUBLISH: ${{ steps.version.outputs.publish }}
+        run: |
+          python3 -I tools/words.py --check && exit 0
+          if [ "$PUBLISH" = true ]; then
+            echo "::error title=Untranslated words::Words Passenger carries are unfinished in a language it carries, each named above: translate them before publishing"
+            exit 1
+          fi
+          echo "::warning title=Untranslated words::Words Passenger carries are unfinished in a language it carries, each named above, which a published release refuses"
+
   # The gate's tests alone: the report lane's failures hold no release back, so a release runs none of them.
   test:
     name: Test
@@ -93,9 +106,9 @@ jobs:
     with:
       report: false
 
-  # The debug relay a Debug app on an Android or iOS device loads, built once on macOS (Apple's clang and Xcode's SDKs,
-  # and two packs of the Android workload: its linker and its runtime's C objects and stubs) for every system's package,
-  # since Passenger on any system debugs a device.
+  # The debug relay a Debug app on an Android or iOS device loads, built once on macOS (cargo, Xcode's SDKs, and two
+  # packs of the Android workload: its linker and its runtime's C objects and stubs) for every system's package, since
+  # Passenger on any system debugs a device.
   debug-relay:
     name: Debug relay
     needs: version
@@ -115,6 +128,10 @@ jobs:
 
       - name: The Android workload
         run: dotnet workload install android
+
+      # The relay is Rust (src/Passenger.DebugRelay): rustup's standard parts for each device's target.
+      - name: Rust for the relays
+        run: rustup target add aarch64-linux-android x86_64-linux-android aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-ios-macabi x86_64-apple-ios-macabi
 
       - name: Build the relays
         run: |
@@ -209,6 +226,18 @@ jobs:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', '**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj', '**/packages.lock.json') }}
           restore-keys: nuget-${{ runner.os }}-${{ runner.arch }}-
+
+      # The recorder a recorded program loads (src/Passenger.Recorder, Rust), which the publish builds with cargo for the
+      # package's processor: the runner's rustup takes that target's standard library, and Linux on Arm a linker for it
+      # with Arm's C library to link against, which the linker only recommends.
+      - name: Rust for the recorder
+        run: |
+          if [ "$RID" = linux-arm64 ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+            echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+          fi
+          tools/recorder-rust.sh "$RID"
 
       # The Developer ID (MACOS_DEVELOPER_ID_P12_BASE64, its certificate and private key as a .p12 in base64, and
       # MACOS_DEVELOPER_ID_PASSWORD) goes into a keychain of the job's own, made the default so codesign and notarytool
@@ -367,21 +396,27 @@ jobs:
 
       # Each Windows channel's update feed, releases.<rid>.json, naming the full package and its SHA-256, beside it: an
       # installed Passenger reads the newer release's by these names. The portable builds beside the packages: the Mac's
-      # app zipped, Windows' app folder zipped, and Linux's archive, which is its own.
+      # app zipped, Windows' app folder zipped, and Linux's archive, which is its own. DuckDB's engine for each system,
+      # which Passenger downloads the first time a DuckDB connection opens. The debugger's 32-bit host, which a Windows
+      # Passenger downloads the first time it debugs a 32-bit program, made once, from win-x64's publish.
       - name: Gather the release's files
         run: |
           mkdir -p artifacts/release
           case $RID in
             osx-*)
-              cp "artifacts/package/Passenger-macos-${RID#osx-}.dmg" "artifacts/package/Passenger-macos-${RID#osx-}.zip" artifacts/release/
+              cp "artifacts/package/Passenger-macos-${RID#osx-}.dmg" "artifacts/package/Passenger-macos-${RID#osx-}.zip" \
+                "artifacts/package/Passenger-duckdb-$RID.tar.gz" artifacts/release/
               ;;
             win-*)
               cp "artifacts/package/Passenger-windows-${RID#win-}.exe" "artifacts/package/Passenger-windows-${RID#win-}-portable.zip" \
                 "artifacts/package/$RID/velopack/releases.$RID.json" "artifacts/package/$RID/velopack/PassengerIDE-$VERSION-$RID-full.nupkg" \
-                artifacts/release/
+                "artifacts/package/Passenger-duckdb-$RID.zip" artifacts/release/
+              if [ "$RID" = win-x64 ]; then
+                cp artifacts/package/Passenger-debugger-win-x86.zip artifacts/release/
+              fi
               ;;
             linux-*)
-              cp "artifacts/package/Passenger-linux-${RID#linux-}.tar.gz" artifacts/release/
+              cp "artifacts/package/Passenger-linux-${RID#linux-}.tar.gz" "artifacts/package/Passenger-duckdb-$RID.tar.gz" artifacts/release/
               ;;
           esac
           ls -l artifacts/release
@@ -495,6 +530,13 @@ jobs:
           Passenger-container-tools-linux-musl-arm64.tar.gz
           Passenger-container-tools-linux-musl-x64.tar.gz
           Passenger-container-tools-linux-x64.tar.gz
+          Passenger-debugger-win-x86.zip
+          Passenger-duckdb-linux-arm64.tar.gz
+          Passenger-duckdb-linux-x64.tar.gz
+          Passenger-duckdb-osx-arm64.tar.gz
+          Passenger-duckdb-osx-x64.tar.gz
+          Passenger-duckdb-win-arm64.zip
+          Passenger-duckdb-win-x64.zip
           Passenger-linux-arm64.tar.gz
           Passenger-linux-x64.tar.gz
           Passenger-macos-arm64.dmg

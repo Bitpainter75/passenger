@@ -15,14 +15,16 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Compiled against MAUI's cross-platform assemblies at the first release of the line, never carried: the app's own
-         MAUI, its head's, is what the inspector runs on. -->
-    <PackageReference Include="Microsoft.Maui.Controls.Core" ExcludeAssets="runtime;build;buildTransitive;analyzers" PrivateAssets="all" />
+    <!-- Compiled against MAUI's cross-platform assemblies at the line's first release (MauiOldestVersion), never carried:
+         the app's own MAUI, its head's, is what the inspector runs on, at the same assembly versions on every release of the
+         line, each keeping what the first has. -->
+    <PackageReference Include="Microsoft.Maui.Controls.Core" VersionOverride="$(MauiOldestVersion)" ExcludeAssets="runtime;build;buildTransitive;analyzers" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- What Passenger and its inspectors say to each other, and the app's end of the socket, one definition for all. -->
     <Compile Include="../Passenger.Inspector/Protocol.cs" Link="Protocol.cs" />
+    <Compile Include="../Passenger.Inspector/InspectorSays.cs" Link="InspectorSays.cs" />
     <Compile Include="../Passenger.Inspector/Connection.cs" Link="Connection.cs" />
     <Compile Include="../Passenger.Core/JsonLines.cs" Link="JsonLines.cs" />
     <Compile Include="../Passenger.Core/ApartThreads.cs" Link="ApartThreads.cs" />
@@ -41,6 +43,8 @@
     <Compile Include="../Passenger.Core/SocketFolders.Limit.cs" Link="SocketFolders.Limit.cs" />
     <!-- A wait's limit on the clock that stops while the machine sleeps, as Passenger's own waits keep one. -->
     <Compile Include="../Passenger.Core/Deadline.cs" Link="Deadline.cs" />
+    <!-- A value's words cut short at a whole character, as Passenger cuts what it shows. -->
+    <Compile Include="../Passenger.Core/TextCuts.cs" Link="TextCuts.cs" />
     <!-- When a wait for the app to set itself up looks again, as every inspector looks. -->
     <Compile Include="../Passenger.Inspector/Looking.cs" Link="Looking.cs" />
   </ItemGroup>

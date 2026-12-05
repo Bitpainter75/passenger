@@ -34,15 +34,15 @@ internal static class AvaloniaAndroidTests
         {
             Assert.Skip(unrestored);
         }
-        (IReadOnlyList<DeviceTarget> targets, AndroidTools? tools, string? problem) = Ui.Await(Waiting.Apart(() =>
+        (IReadOnlyList<DeviceTarget> targets, AndroidTools? tools, Words? problem) = Ui.Await(Waiting.Apart(() =>
             AndroidDevices.ListAsync(project, Android, new Dictionary<string, string>(), CancellationToken.None)), "the Android workload's devices", Slow);
         if (tools is null)
         {
-            Assert.Skip($"There is nothing to run on: {problem}");
+            Assert.Skip($"There is nothing to run on: {problem?.English}");
         }
         if (tools.Lacks is { } lacks)
         {
-            Assert.Skip($"No Android app can be built here: {Refusals.NoAndroidPlatform(lacks)}");
+            Assert.Skip($"No Android app can be built here: {Refusals.NoAndroidPlatform(lacks).Shown}");
         }
         if (MauiApp.Target(targets) is not { } target)
         {
@@ -68,9 +68,8 @@ internal static class AvaloniaAndroidTests
                 () => $"the app's start in the Run window; it shows:\n{Output(window)}\n{Ui.Said(window)}", Slow);
             string serial = AndroidSerials.Of(window, target);
             Ui.WaitFor(() => Pid(tools, serial).Length > 0, "the app to run on the emulator", TimeSpan.FromSeconds(30));
-            Ui.WaitFor(() => window.Session.RunApp is { State: LiveAppState.Connected }, () => $"the inspector in the app on the emulator to say hello; it is "
-                + $"{window.Session.RunApp?.State.ToString() ?? "not made"} ({window.Session.RunApp?.Problem}): {Ui.Said(window)}\n{Output(window)}", Slow);
-            TreeAsked tree = new(window.Session.RunApp!);
+            TreeAsked tree = new(InspectorWaits.Hello(window, () => window.Session.RunApp, () => $"the inspector in the app on the emulator to say hello; it is "
+                + $"{window.Session.RunApp?.State.ToString() ?? "not made"}: {Ui.Said(window)}\n{Output(window)}", Slow));
             // The app's Application says hello before its activity shows the shared view.
             Ui.WaitFor(() => tree.Holds(e => e.Type == "MainView") && tree.Holds(e => e.Type == "TextBox"),
                 () => $"the shared view and its TextBox in the app's tree; it shows {tree.Shown}", Slow);

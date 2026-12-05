@@ -134,17 +134,25 @@ public sealed partial class CodeEditor
         return new LineView(span, new LongLine(this, text, span.Start, span.Length, Measures()));
     }
 
+    /// <summary>The last of the run of neighbouring rows from the <paramref name="first"/>: each starting where the one before
+    /// it ends, its line break included.</summary>
+    private static int Neighbours(List<LineView> lines, int first)
+    {
+        int last = first;
+        while (last + 1 < lines.Count && lines[last + 1].Span.Start == lines[last].Span.EndIncludingBreak)
+        {
+            last++;
+        }
+        return last;
+    }
+
     /// <summary>Whole rows formatted with their colours, which are asked for once for each run of neighbouring rows: those
     /// of the list from <paramref name="from"/> on.</summary>
     private void FormatWhole(TextSnapshot text, List<LineView> lines, int from = 0)
     {
         for (int i = from; i < lines.Count;)
         {
-            int j = i;
-            while (j + 1 < lines.Count && lines[j + 1].Span.Start == lines[j].Span.EndIncludingBreak)
-            {
-                j++;
-            }
+            int j = Neighbours(lines, i);
             int start = lines[i].Span.Start;
             IReadOnlyList<SyntaxSpan> spans = Colours(text, start, lines[j].Span.EndIncludingBreak - start);
             int index = 0;
@@ -254,7 +262,8 @@ public sealed partial class CodeEditor
     private TextLine Format(string content, LineRun[] runs, TextRunProperties? only)
     {
         TextRunProperties plain = only ?? Run(TokenKind.Text);
-        ITextSource source = runs.Length == 0 ? new SingleRun(content, plain) : new ColouredRuns(content, runs, plain, Run);
+        controlMarks ??= RunWith(palette.Syntax(TokenKind.Comment));
+        ITextSource source = runs.Length == 0 ? new SingleRun(content, plain, controlMarks) : new ColouredRuns(content, runs, plain, Run, controlMarks);
         CharactersFormatted += content.Length;
         TextLine line = TextFormatter.Current.FormatLine(source, 0, double.PositiveInfinity, new LineProperties(plain, metrics.CharWidth * Indent.TabWidth))!;
         RunsFormatted += line.TextRuns.Count;
@@ -515,10 +524,7 @@ public sealed partial class CodeEditor
                 return;
             }
             TextSnapshot before = change.Before;
-            int first = edits[0].Start;
-            int last = edits[^1].Start + edits[^1].Length;
-            int shift = change.After.Length - before.Length;
-            int lines = change.After.LineCount - before.LineCount;
+            (int first, int last, int shift, int lines) = Reach(change);
             spare.Clear();
             foreach ((int start, LineView view) in byLine)
             {
@@ -692,11 +698,7 @@ public sealed partial class CodeEditor
             {
                 for (int i = 0; i < shown.Count;)
                 {
-                    int j = i;
-                    while (j + 1 < shown.Count && shown[j + 1].Span.Start == shown[j].Span.EndIncludingBreak)
-                    {
-                        j++;
-                    }
+                    int j = Neighbours(shown, i);
                     int start = shown[i].Span.Start;
                     IReadOnlyList<SyntaxSpan> spans = colours(snapshot, start, shown[j].Span.EndIncludingBreak - start);
                     int index = 0;
@@ -1101,11 +1103,7 @@ public sealed partial class CodeEditor
             {
                 return column;
             }
-            int read = Math.Min(Length, column + Overrun) - from;
-            Span<char> chars = read <= (2 * Step) + (2 * Overrun) ? stackalloc char[(2 * Step) + (2 * Overrun)] : new char[read];
-            chars = chars[..read];
-            text.CopyTo(start + from, chars);
-            editor.CharactersMeasured += read;
+            Span<char> chars = Read(from, column, stackalloc char[(2 * Step) + (2 * Overrun)]);
             int i = 0;
             while (from + i < column)
             {
@@ -1114,16 +1112,23 @@ public sealed partial class CodeEditor
             return from + i;
         }
 
+        /// <summary>The line's characters from a column to another and the overrun after it, in the buffer given where they fit
+        /// it, counted as measured.</summary>
+        private Span<char> Read(int from, int to, Span<char> buffer)
+        {
+            int read = Math.Min(Length, to + Overrun) - from;
+            Span<char> chars = read <= buffer.Length ? buffer[..read] : new char[read];
+            text.CopyTo(start + from, chars);
+            editor.CharactersMeasured += read;
+            return chars;
+        }
+
         /// <summary>Reads on a grapheme at a time from a kept boundary and its x toward <paramref name="to"/>: the x of the
         /// grapheme that holds it (its own, at a boundary), or, should the x <paramref name="find"/> (unless negative) come
         /// first, the boundary nearest that.</summary>
         private (Int128 X, int Column) Walk(int from, Int128 x, int to, Int128 find)
         {
-            int read = Math.Min(Length, to + Overrun) - from;
-            Span<char> chars = read <= (2 * Step) + (2 * Overrun) ? stackalloc char[(2 * Step) + (2 * Overrun)] : new char[read];
-            chars = chars[..read];
-            text.CopyTo(start + from, chars);
-            editor.CharactersMeasured += read;
+            Span<char> chars = Read(from, to, stackalloc char[(2 * Step) + (2 * Overrun)]);
             int i = 0;
             while (from + i < to)
             {
@@ -1338,10 +1343,37 @@ public sealed partial class CodeEditor
         }
     }
 
-    private sealed class SingleRun(string text, TextRunProperties props) : ITextSource
+    /// <summary>A line's text in one look, each control character its mark (<see cref="ControlRun"/>) in <paramref
+    /// name="marks"/>' look.</summary>
+    private sealed class SingleRun(string text, TextRunProperties props, TextRunProperties? marks = null) : ITextSource
     {
         public TextRun GetTextRun(int textSourceIndex) =>
-            textSourceIndex >= text.Length ? new TextEndOfParagraph() : new TextCharacters(text.AsMemory(textSourceIndex), props);
+            textSourceIndex >= text.Length ? new TextEndOfParagraph()
+            : (TextRun?)ControlRun.At(text, textSourceIndex, marks ?? props) ?? new TextCharacters(text.AsMemory(textSourceIndex, ControlRun.Before(text, textSourceIndex, text.Length) - textSourceIndex), props);
+    }
+
+    /// <summary>A control character drawn as its mark (<see cref="ControlCharacters"/>), as wide as the mark's columns: the
+    /// line's one character it stands for, where the formatter would break the line at it or draw a box.</summary>
+    private sealed class ControlRun(TextLine mark, TextRunProperties look) : DrawableTextRun
+    {
+        public override int Length => 1;
+
+        public override TextRunProperties Properties => look;
+
+        public override Size Size => new(mark.WidthIncludingTrailingWhitespace, mark.Height);
+
+        public override double Baseline => mark.Baseline;
+
+        public override void Draw(DrawingContext drawingContext, Point origin) => mark.Draw(drawingContext, origin);
+
+        /// <summary>The run of the control character at a place of a line's text, in a look; null where it is none.</summary>
+        public static ControlRun? At(string text, int at, TextRunProperties look) =>
+            ControlCharacters.MarkOf(text[at]) is { } shown
+                ? new ControlRun(TextFormatter.Current.FormatLine(new SingleRun(shown, look), 0, double.PositiveInfinity, new LineProperties(look, 0))!, look)
+                : null;
+
+        /// <summary>Where the text from a place up to <paramref name="end"/> meets its first control character, else that end.</summary>
+        public static int Before(string text, int at, int end) => ControlCharacters.FirstMarked(text.AsSpan(at, end - at)) is var found && found >= 0 ? at + found : end;
     }
 
     /// <summary>A line's text in its colours, each stretch of one look (neighbouring runs whose kinds are drawn alike, and
@@ -1349,7 +1381,8 @@ public sealed partial class CodeEditor
     /// the look after) where that draws a blank as plain text does, so a line is as few glyph runs as it has looks: what
     /// each frame records, shapes and draws again for every line on screen. The formatter asks for its runs in order, so
     /// the search for the run at a place goes on from the last one found rather than from the first.</summary>
-    private sealed class ColouredRuns(string text, LineRun[] runs, TextRunProperties plain, Func<TokenKind, TextRunProperties> colour) : ITextSource
+    private sealed class ColouredRuns(string text, LineRun[] runs, TextRunProperties plain, Func<TokenKind, TextRunProperties> colour, TextRunProperties marks)
+        : ITextSource
     {
         private int next;
         private int asked;
@@ -1359,6 +1392,10 @@ public sealed partial class CodeEditor
             if (textSourceIndex >= text.Length)
             {
                 return new TextEndOfParagraph();
+            }
+            if (ControlRun.At(text, textSourceIndex, marks) is { } control)
+            {
+                return control;
             }
             if (textSourceIndex < asked)
             {
@@ -1390,6 +1427,7 @@ public sealed partial class CodeEditor
                 end = stop;
             }
             next = i;
+            end = ControlRun.Before(text, textSourceIndex, end);
             return new TextCharacters(text.AsMemory(textSourceIndex, end - textSourceIndex), look);
         }
 

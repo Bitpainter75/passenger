@@ -39,7 +39,7 @@ public sealed class McpContainerProfileTests(ContainerRunDebuggingTests.Tools to
         finally
         {
             // Its program spins a core for as long as it runs, which every class after this one would share.
-            await Docker.RunAsync("rm", "-f", container);
+            await Docker.RemoveAsync(container);
         }
     }
 
@@ -92,12 +92,12 @@ public sealed class McpContainerProfileTests(ContainerRunDebuggingTests.Tools to
             JsonElement profiled = await Call(client, McpTools.Profile, new() { ["attach"] = true, ["container"] = container, ["seconds"] = 3 });
             Assert.True(profiled.GetProperty("hotSpots").EnumerateArray().Any(h => h.GetProperty("method").GetString()!.StartsWith("Avalonia.", StringComparison.Ordinal)),
                 $"The profile of the program in the container sampled none of Avalonia's code: {profiled.GetRawText()}");
-            Assert.True(profiled.TryGetProperty("frames", out JsonElement frames) && frames.GetProperty("why").GetString() == Passenger.App.Profiling.FramesView.InContainer(container),
+            Assert.True(profiled.TryGetProperty("frames", out JsonElement frames) && frames.GetProperty("why").GetString() == Passenger.App.Profiling.FramesView.InContainer(container).English,
                 $"The profile of an Avalonia program in a container does not say why it has no frames: {profiled.GetRawText()}");
         }
         finally
         {
-            await Docker.RunAsync("rm", "-f", container);
+            await Docker.RemoveAsync(container);
         }
     }
 

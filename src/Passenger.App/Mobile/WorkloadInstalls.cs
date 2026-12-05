@@ -29,16 +29,21 @@ public static class WorkloadInstalls
 
     /// <summary>Where a workload install puts the workloads, in the words of an offer or a question ("into the .NET in
     /// /usr/share/dotnet"): the user's own folder where the .NET installs workloads for each user, else the .NET's own.</summary>
-    public static string Into(WorkloadFolders folders) => folders.UserLocal is { } own
-        ? $"into {PathNames.Shown(own, null)}, for you alone, as the .NET in {PathNames.Shown(folders.Root, null)} installs workloads for each user"
-        : $"into the .NET in {PathNames.Shown(folders.Root, null)}";
+    public static Words Into(WorkloadFolders folders) => folders.UserLocal is { } own
+        ? MobileWords.IntoOwn(Words.Verbatim(PathNames.Shown(own, null)), Words.Verbatim(PathNames.Shown(folders.Root, null)))
+        : MobileWords.IntoDotnet(Words.Verbatim(PathNames.Shown(folders.Root, null)));
 
     /// <summary>dotnet workload install of <paramref name="ids"/> as an administrator runs it for the .NET in
     /// <paramref name="root"/>: through sudo, naming that .NET's dotnet by its path, as sudo's own PATH may find another;
     /// on Windows as written, in a terminal run as administrator, whose PowerShell and cmd quote a path apart.</summary>
+    [VerbatimWords("a command line, as a shell takes it")]
     public static string AsAdministrator(string root, IReadOnlyList<string> ids) => OperatingSystem.IsWindows()
-        ? $"dotnet workload install {string.Join(' ', ids)}"
+        ? Command(ids)
         : $"sudo {ShellWords.Quoted(Path.Combine(root, Dotnet.HostName), ShellKind.Posix)} workload install {string.Join(' ', ids)}";
+
+    /// <summary>dotnet workload install of <paramref name="ids"/> as a person types it.</summary>
+    [VerbatimWords("a command line, as a shell takes it")]
+    public static string Command(IEnumerable<string> ids) => $"dotnet workload install {string.Join(' ', ids)}";
 }
 
 /// <summary>What a test's workload install takes in place of the .NET it installs into: that .NET's folder, which is

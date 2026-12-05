@@ -101,14 +101,16 @@ public sealed class AccessibilityTests : IDisposable
 
     /// <summary>What the window tells the person, as a screen reader hears it: the status bar's words are a live region,
     /// and what is told is heard through the window's announcing region, whose name change is the live-region event each
-    /// system's bridge passes on: a refusal at once, a work's stage and its end once each, a progress tick never, and a
-    /// window that comes without the keys by its title and words.</summary>
+    /// system's bridge passes on: nothing of opening for a folder that opens at once, a refusal at once, a work's stage and
+    /// its end once each, a progress tick never, and a window that comes without the keys by its title and words.</summary>
     private void What_the_window_tells_is_heard_once_a_refusal_at_once_and_a_progress_tick_never()
     {
-        MainWindow window = Ui.OpenFolder(folder, languageServer: false);
+        List<(string Words, AutomationLiveSetting Live)> heard = [];
+        MainWindow window = Ui.OpenFolder(folder, languageServer: false, shown: opened => heard = Listen(opened));
         try
         {
-            List<(string Words, AutomationLiveSetting Live)> heard = Listen(window);
+            // Heard from the window's own open, which waits on nothing (no folder left to end, no documents kept to read).
+            Assert.True(heard.Count == 0, $"A folder that opened at once was heard as {Said(heard)}, telling of an open over before it was heard");
             AutomationPeer region = ControlAutomationPeer.CreatePeerForElement(Announcer.Of(window)!.Region);
             AutomationPeer[] met = [.. Walk(ControlAutomationPeer.CreatePeerForElement(window))];
             Assert.True(met.Contains(region) && region.GetAutomationControlType() == AutomationControlType.Text,
@@ -117,7 +119,7 @@ public sealed class AccessibilityTests : IDisposable
             Assert.True(statusWords.GetLiveSetting() == AutomationLiveSetting.Polite,
                 $"The status bar's words read as a {statusWords.GetLiveSetting()} live region, not a polite one");
 
-            string why = window.Actions.WhyNot(AppActions.GoToDeclaration, window.Actions.Context())
+            string why = window.Actions.WhyNot(AppActions.GoToDeclaration, window.Actions.Context())?.Shown
                 ?? throw new Xunit.Sdk.XunitException("Go to Declaration is not refused with no file open");
             Ui.Run(window, AppActions.GoToDeclaration);
             Ui.WaitFor(() => heard.Count > 0, "the refusal heard");
@@ -138,6 +140,13 @@ public sealed class AccessibilityTests : IDisposable
                 ("Export failed: the signing key is missing", AutomationLiveSetting.Assertive)]),
                 $"A work's stages and end were heard as {Said(heard)}, not each once with the tick left out and the failure at once");
 
+            // A refusal a feature says by the window's words, not an action's, is heard at once as an action's is.
+            heard.Clear();
+            Ui.Await(window.AddAspireOrchestrationAsync(new Passenger.App.Aspire.AspireOrchestrationChoice([], null, null)), "Add Aspire Orchestration with no solution");
+            Ui.Settle();
+            Assert.True(heard is [(var noSolution, AutomationLiveSetting.Assertive)] && noSolution == Refusals.NoSolution.Shown,
+                $"Add Aspire Orchestration refused with no solution open was heard as {Said(heard)}, not at once as \"{Refusals.NoSolution.Shown}\"");
+
             heard.Clear();
             ConfirmDialog question = new("Delete", "Move notes.txt to the Trash?", "Delete") { ShowActivated = false };
             question.Show(window);
@@ -153,12 +162,13 @@ public sealed class AccessibilityTests : IDisposable
         }
     }
 
-    /// <summary>What a screen reader hears through a window's announcing region from now on, each as it was told, every
-    /// settle waiting for what it gathered to be heard.</summary>
+    /// <summary>What a screen reader hears through a window's announcing region of what is told from now on, each as it was
+    /// told, every settle waiting for what it gathered to be heard: what was told before is heard first, unlistened.</summary>
     internal static List<(string Words, AutomationLiveSetting Live)> Listen(TopLevel window)
     {
         Announcer announcer = Announcer.Of(window) ?? throw new Xunit.Sdk.XunitException("The window has no announcer");
         Ui.Hears(window, announcer);
+        Ui.Settle();
         AutomationPeer region = ControlAutomationPeer.CreatePeerForElement(announcer.Region);
         List<(string Words, AutomationLiveSetting Live)> heard = [];
         region.PropertyChanged += (_, e) =>
@@ -190,7 +200,7 @@ public sealed class AccessibilityTests : IDisposable
             Ui.Settle();
             Assert.Equal("#336699", window.PickingColour);
             AutomationPeer[] met = [.. Walk(ControlAutomationPeer.CreatePeerForElement(window))];
-            AutomationPeer picker = met.FirstOrDefault(peer => peer.GetAutomationControlType() == AutomationControlType.Group && peer.GetName() == "Colour")
+            AutomationPeer picker = met.FirstOrDefault(peer => peer.GetAutomationControlType() == AutomationControlType.Group && peer.GetName() == "Color")
                 ?? throw new Xunit.Sdk.XunitException($"A walk of the window meets no group called Colour with the picker open, only: {Heard(met.Where(peer => peer.GetAutomationControlType() == AutomationControlType.Group))}");
             AutomationPeer[] fields = [.. Walk(picker).Where(peer => peer.GetAutomationControlType() == AutomationControlType.Edit)];
             Assert.True(fields is [{ } hex] && hex.GetName() == "Hex", $"The picker's fields are met as {Heard(fields)}, not one named Hex");
@@ -207,7 +217,7 @@ public sealed class AccessibilityTests : IDisposable
         try
         {
             AutomationPeer top = ControlAutomationPeer.CreatePeerForElement(window);
-            foreach (string words in (string[])[.. OperatingSystem.IsMacOS() ? (string[])[] : ["Main menu"], "Build solution", "Run", "Debug", "Profile", "Stop", "Search everywhere", "Settings", "Explorer", "Terminal", "Problems"])
+            foreach (string words in (string[])[.. OperatingSystem.IsMacOS() ? (string[])[] : ["Main menu"], "Back", "Forward", "Build Solution", "Run", "Debug", "Profile", "Stop", "Search Everywhere", "Settings", "Explorer", "Terminal", "Problems"])
             {
                 Assert.True(Button(top, words) is not null, $"The window has no button named {words}, only: {Heard(Walk(top).Where(IsButton))}");
             }
@@ -451,7 +461,7 @@ public sealed class AccessibilityTests : IDisposable
             (string Next, string Previous) keys = OperatingSystem.IsMacOS()
                 ? ("control meta BACK_QUOTE", "control meta shift BACK_QUOTE")
                 : ("control alt BACK_QUOTE", "control alt shift BACK_QUOTE");
-            foreach (KeymapPreset preset in (KeymapPreset[])[KeymapPreset.VisualStudio, KeymapPreset.VSCode, KeymapPreset.IntelliJ])
+            foreach (KeymapPreset preset in SettingsDialog.KeymapChoices)
             {
                 window.ApplySettings(window.Settings with { Keymap = preset });
                 window.EditorArea.CodeEditor.Focus();
@@ -474,7 +484,7 @@ public sealed class AccessibilityTests : IDisposable
             Assert.True(heard is [(var last, _)] && last == round[2].Said, $"Next Region pressed twice in quick turn was heard as {Said(heard)}, not as the region it came to");
             Assert.True(window.Actions.Find("Next Region").Any(a => a.Id == AppActions.NextRegion) && window.Actions.Find("Previous Region").Any(a => a.Id == AppActions.PreviousRegion),
                 "Find Action finds no Next Region and Previous Region");
-            Assert.True(window.Actions.WhyNot(AppActions.NextRegion, window.Actions.Context().ForAgent()) == Refusals.PersonsKeys,
+            Assert.True(window.Actions.WhyNot(AppActions.NextRegion, window.Actions.Context().ForAgent())?.Shown == Refusals.PersonsKeys.Shown,
                 "An agent's ide_action may move the person's keys to another region");
         }
         finally
@@ -527,7 +537,7 @@ public sealed class AccessibilityTests : IDisposable
             Assert.True(Equals(first.Tag, edge[0]) && Ringed(first) && heard.Any(h => h.Words == "Hidden tool windows, left edge"),
                 $"Previous Region twice from the editor came to {first.GetType().Name} {first.Tag}, ringed {Ringed(first)}, heard as {Said(heard)}, not to {edge[0]}'s tab on the left edge");
             AutomationPeer peer = ControlAutomationPeer.CreatePeerForElement(first);
-            Assert.True(peer.GetName() == dock[edge[0]].Title && peer.GetAutomationControlType() == AutomationControlType.Button,
+            Assert.True(peer.GetName() == dock[edge[0]].Title.English && peer.GetAutomationControlType() == AutomationControlType.Button,
                 $"{edge[0]}'s edge tab is heard as \"{peer.GetName()}\", a {peer.GetAutomationControlType()}, not as a button of its name");
 
             Ui.Press(window, "TAB");
@@ -563,7 +573,10 @@ public sealed class AccessibilityTests : IDisposable
             AutomationPeer[] met = [.. Walk(ControlAutomationPeer.CreatePeerForElement(settings))];
             Assert.True(met.Any(peer => peer.GetAutomationControlType() == AutomationControlType.ComboBox && peer.GetName() == "Theme"),
                 $"Settings' Theme box goes unnamed, among: {Heard(met.Where(peer => peer.GetAutomationControlType() == AutomationControlType.ComboBox))}");
-            // macOS's menu is the system's, so its page holds no check box to ask of.
+            // On the Layout page, where macOS's menu, the system's, holds no check box to ask of.
+            settings.Page = SettingsDialog.LayoutPage;
+            Ui.Settle();
+            met = [.. Walk(ControlAutomationPeer.CreatePeerForElement(settings))];
             Assert.True(OperatingSystem.IsMacOS() || met.Any(peer => peer.GetAutomationControlType() == AutomationControlType.CheckBox && peer.GetName() == "Show main menu as a menu bar"),
                 $"Settings' check box goes unnamed, among: {Heard(met.Where(peer => peer.GetAutomationControlType() == AutomationControlType.CheckBox))}");
             settings.Close();
@@ -586,9 +599,13 @@ public sealed class AccessibilityTests : IDisposable
         Named(new GitQuestionDialog(new GitQuestion(GitQuestionKind.Passphrase, "Enter passphrase for key '/keys/id': ", "/keys/id"), null), "Passphrase");
         Named(new CommitSigningDialog(new SigningSetup(false, SigningFormat.Ssh, null), null, Path.Combine(folder, "allowed_signers")), "Key");
         Named(new CloneDialog(folder), "URL", "Directory");
+        BreakpointStore store = new();
         BreakpointProperties breakpoint = new();
-        breakpoint.Show(new ExceptionBreakpoint("System.InvalidOperationException"));
+        breakpoint.Show(new ExceptionBreakpoint("System.InvalidOperationException"), store);
         Named(new Window { Title = "Breakpoints", Width = 640, SizeToContent = SizeToContent.Height, Content = breakpoint }, "Condition", "Hit count", "Log message");
+        BreakpointProperties line = new();
+        line.Show(store.Set(Path.Combine(folder, "Program.cs"), 3), store);
+        Named(new Window { Title = "Breakpoint", Width = 640, SizeToContent = SizeToContent.Height, Content = line }, "Condition", "Hit count", "Log message", "Wait for", "Remove once hit");
     }
 
     /// <summary>The refactorings that ask their options in a dialog, as a screen reader meets each: every field named by the
@@ -597,18 +614,18 @@ public sealed class AccessibilityTests : IDisposable
     {
         Member name = new("P:Shop.Cart.Name", "Name: string", "property");
         Member total = new("M:Shop.Cart.Total", "Total(): int", "method");
-        Named(new ExtractInterfaceDialog(new InterfaceSource(null, "Cart", "ICart", "ICart.cs", "Shop", [name, total]), (_, _, _) => Task.FromResult<string?>(null)),
+        Named(new ExtractInterfaceDialog(new InterfaceSource(null, "Cart", "ICart", "ICart.cs", "Shop", [name, total]), (_, _, _) => Task.FromResult<Passenger.Core.Words?>(null)),
             "Interface name", "File name");
-        Named(MoveTypeDialog.ToFile(new TypeSource(null, "Cart", "class", "Shop", "Program.cs", "Cart.cs", 2), folder, _ => Task.FromResult<string?>(null)), "Target file name");
-        Named(MoveTypeDialog.ToNamespace(new TypeSource(null, "Cart", "class", "Shop", "Program.cs", "Cart.cs", 2), _ => Task.FromResult<string?>(null)), "Target namespace");
-        Named(MembersMoveDialog.PullUp(new Hierarchy(null, "Cart", [name, total], [new Member("T:Shop.Basket", "Basket", "class")], []), (_, _, _) => Task.FromResult<string?>(null)),
+        Named(MoveTypeDialog.ToFile(new TypeSource(null, "Cart", "class", "Shop", "Program.cs", "Cart.cs", 2), folder, _ => Task.FromResult<Passenger.Core.Words?>(null)), "Target file name");
+        Named(MoveTypeDialog.ToNamespace(new TypeSource(null, "Cart", "class", "Shop", "Program.cs", "Cart.cs", 2), _ => Task.FromResult<Passenger.Core.Words?>(null)), "Target namespace");
+        Named(MembersMoveDialog.PullUp(new Hierarchy(null, "Cart", [name, total], [new Member("T:Shop.Basket", "Basket", "class")], []), (_, _, _) => Task.FromResult<Passenger.Core.Words?>(null)),
             "Base type");
         Named(new ChangeSignatureDialog(new Signature(null, "method", "Cart", "public", "Total", "int", [new Parameter(string.Empty, "int", "tax", string.Empty)], false),
-            (_, _, _) => Task.FromResult<string?>(null)), "Name", "Return type");
+            (_, _, _) => Task.FromResult<Passenger.Core.Words?>(null)), "Name", "Return type");
         Named(new ExtractResourceDialog(new ExtractableValue("Background", "Red", new ResourceShape("https://github.com/avaloniaui", "SolidColorBrush", "Brush", true, '"'), "RedBrush", [(0, 3)]), [new ResourcePlace("App.axaml", "Application")],
-            _ => null, (_, _, _) => Task.FromResult<string?>(null)), "Resource name", "Create in");
+            _ => null, (_, _, _) => Task.FromResult<Passenger.Core.Words?>(null)), "Resource name", "Create in");
         Named(new ExtractStyleDialog(new StyleSource("Button", 0, [new StyleProperty("Margin", "12", false, 0, 1, "12")], "Spaced", true), [new ResourcePlace("App.axaml", "Application")],
-            _ => null, (_, _, _) => Task.FromResult<string?>(null)), "Style class", "Create in");
+            _ => null, (_, _, _) => Task.FromResult<Passenger.Core.Words?>(null)), "Style class", "Create in");
     }
 
     /// <summary>Shows a dialog and walks it as a screen reader does, holding it to each label naming a field and to no field

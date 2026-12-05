@@ -1,6 +1,7 @@
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
+using Passenger.App.Settings;
 using Passenger.Core;
 
 namespace Passenger.App.Xaml;
@@ -11,32 +12,20 @@ public interface ILibraryFiles
 {
     /// <summary>A file of the project an assembly was built from, by its path in that project (<c>/Controls/Button.xaml</c>);
     /// null when it cannot be had, with why in <paramref name="why"/>.</summary>
-    Task<string?> FileAsync(string assembly, string assemblyName, string path, IProgress<string>? why, CancellationToken cancel);
+    Task<string?> FileAsync(string assembly, string assemblyName, string path, IProgress<Words>? why, CancellationToken cancel);
 }
 
-/// <summary>A library's files through its Source Link: the portable PDB its assembly names, from NuGet's symbol server
-/// (<c>PASSENGER_SYMBOLS</c> names another), its Source Link map from the build's paths to the repository's, and the
-/// project folder its documents are in; each file downloaded once over HTTPS (<see cref="OutboundHttp"/>) into
-/// MetadataAsSource/SourceLink/, which the
-/// editor shows read-only, written whole or not at all and never outside its assembly version's folder.</summary>
-public sealed class SourceLink : ILibraryFiles
+/// <summary>A library's files through its Source Link: the portable PDB its assembly names, from the symbol servers the
+/// person allows (<paramref name="servers"/>, through <see cref="SymbolKey"/>), its Source Link map from the build's paths to
+/// the repository's, and the project folder its documents are in; each file downloaded once over HTTPS
+/// (<see cref="OutboundHttp"/>) into MetadataAsSource/SourceLink/, which the editor shows read-only, written whole or not at
+/// all and never outside its assembly version's folder.</summary>
+public sealed class SourceLink(Func<IReadOnlyList<string>> servers) : ILibraryFiles
 {
-    [IdentifierHome]
-    public const string Variable = "PASSENGER_SYMBOLS";
-
-    private static readonly Guid SourceLinkKind = new("CC110556-A091-4D38-9FEC-25AB9A351A6A");
-
-    /// <summary>A library's portable PDB is some megabytes, the largest some tens of them.</summary>
+    /// <summary>A library's source file is some kilobytes, the largest some megabytes.</summary>
     private static readonly HttpClient Http = OutboundHttp.Client(TimeSpan.FromSeconds(20), most: 256 * 1024 * 1024);
 
-    private static readonly Uri NuGets = new("https://symbols.nuget.org/download/symbols/");
-
-    /// <summary>The symbol server asked for PDBs: NuGet's, or the one <see cref="Variable"/> names
-    /// (<see cref="EnvironmentValues.Address(string, string)"/>).</summary>
-    public static Uri Server =>
-        EnvironmentValues.Address(Variable, "of the symbol server PDBs are asked for at instead") is { } named ? WebAddress.Folder(named) : NuGets;
-
-    public async Task<string?> FileAsync(string assembly, string assemblyName, string path, IProgress<string>? why, CancellationToken cancel)
+    public async Task<string?> FileAsync(string assembly, string assemblyName, string path, IProgress<Words>? why, CancellationToken cancel)
     {
         // The path comes from the library's own XAML (an include's Source), so it must not lead out of the version's folder.
         (string? folder, string? local) = await BackgroundWork.Run(() => LibrarySources.Entry("SourceLink", assemblyName, assembly) is { } entry
@@ -44,7 +33,7 @@ public sealed class SourceLink : ILibraryFiles
             : (null, null));
         if (folder is null || local is null)
         {
-            why?.Report($"{assemblyName}'s {path} leads outside its sources' folder, so it was not downloaded");
+            why?.Report(XamlWords.OutsideSources(Words.Verbatim(assemblyName), Words.Verbatim(path)));
             return null;
         }
         if (File.Exists(local))
@@ -53,21 +42,22 @@ public sealed class SourceLink : ILibraryFiles
         }
         try
         {
-            if (await PdbAsync(assembly, folder, cancel) is not { } pdb)
+            (string? pdb, Words? none) = await PdbAsync(assembly, assemblyName, folder, cancel);
+            if (pdb is null)
             {
-                why?.Report($"{assemblyName} names no PDB on the symbol server");
+                why?.Report(none ?? XamlWords.NoPdb(Words.Verbatim(assemblyName)));
                 return null;
             }
             (Dictionary<string, string> map, string? project) = Read(pdb, assemblyName);
             string relative = PathNames.Relative(local, PathNames.Canonical(folder)) ?? Path.GetFileName(local);
-            if (project is null || Map(map, project + relative) is not { } url)
+            if (project is null || SourceLinkMaps.AddressOf(map, project + relative) is not { } url)
             {
-                why?.Report($"{assemblyName}'s PDB has no Source Link for {path}");
+                why?.Report(XamlWords.NoSourceLink(Words.Verbatim(assemblyName), Words.Verbatim(path)));
                 return null;
             }
             if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             {
-                why?.Report($"{assemblyName}'s Source Link is not HTTPS: {url}");
+                why?.Report(XamlWords.NotHttps(Words.Verbatim(assemblyName), Words.Verbatim(url)));
                 return null;
             }
             using HttpRequestMessage request = OutboundHttp.Request(HttpMethod.Get, new Uri(url));
@@ -78,52 +68,62 @@ public sealed class SourceLink : ILibraryFiles
         catch (Exception error) when (error is HttpRequestException or IOException or UnauthorizedAccessException or BadImageFormatException or JsonException
             or TaskCanceledException && !cancel.IsCancellationRequested)
         {
-            why?.Report($"{assemblyName}'s sources could not be downloaded: {error.Message}");
+            why?.Report(XamlWords.NotDownloaded(Words.Verbatim(assemblyName), RefusedException.Of(error)));
             return null;
         }
     }
 
-    /// <summary>The portable PDB an assembly names in its CodeView entry, downloaded once; null for one with none.</summary>
-    private static async Task<string?> PdbAsync(string assembly, string folder, CancellationToken cancel)
+    /// <summary>The portable PDB an assembly names in its CodeView entry, downloaded once from the symbol servers allowed;
+    /// none, and why, where it names none, none is allowed or none gives it.</summary>
+    private async Task<(string? Pdb, Words? Why)> PdbAsync(string assembly, string assemblyName, string folder, CancellationToken cancel)
     {
-        CodeViewDebugDirectoryData codeView;
-        List<string> checksums = [];
+        SymbolKey? key;
         using (FileStream stream = File.OpenRead(assembly))
         using (PEReader pe = new(stream))
         {
-            IReadOnlyList<DebugDirectoryEntry> entries = pe.ReadDebugDirectory();
-            DebugDirectoryEntry? entry = entries.Where(e => e.Type == DebugDirectoryEntryType.CodeView).Cast<DebugDirectoryEntry?>().FirstOrDefault();
-            if (entry is not { } found)
-            {
-                return null;
-            }
-            codeView = pe.ReadCodeViewDebugDirectoryData(found);
-            foreach (DebugDirectoryEntry checksum in entries.Where(e => e.Type == DebugDirectoryEntryType.PdbChecksum))
-            {
-                PdbChecksumDebugDirectoryData data = pe.ReadPdbChecksumDebugDirectoryData(checksum);
-                checksums.Add($"{data.AlgorithmName}:{Convert.ToHexString(data.Checksum.AsSpan())}");
-            }
+            key = SymbolKey.Of(pe);
         }
-        string name = Path.GetFileName(codeView.Path.Replace('\\', '/'));
-        if (LibrarySources.Inside(folder, name) is not { } pdb)
+        if (key is null || LibrarySources.Inside(folder, key.Name) is not { } pdb)
         {
-            return null;
+            return (null, XamlWords.NoPdb(Words.Verbatim(assemblyName)));
         }
         if (File.Exists(pdb))
         {
-            return pdb;
+            return (pdb, null);
         }
-        // A portable PDB's key on a symbol server is its id with FFFFFFFF where a Windows PDB's age would be.
-        Uri url = new(Server, $"{Uri.EscapeDataString(name)}/{codeView.Guid:N}FFFFFFFF/{Uri.EscapeDataString(name)}");
-        using HttpRequestMessage request = OutboundHttp.Request(HttpMethod.Get, url);
-        // NuGet's symbol server gives a portable PDB only to a request naming the checksum the assembly holds of it.
-        if (checksums.Count > 0)
+        IReadOnlyList<Uri> allowed = SymbolKey.Servers(servers(), said => IdeLog.Write(IdeLog.Ide, said));
+        if (allowed.Count == 0)
         {
-            request.Headers.Add("SymbolChecksum", string.Join(';', checksums));
+            return (null, XamlWords.SymbolServersOff(Words.Verbatim(assemblyName), SettingsDialog.PlaceOf(SettingsDialog.DebuggerPage, Declared.SymbolServers.Row!.Label)));
         }
-        byte[] bytes = await DownloadAsync(request, cancel);
+        if (await key.FetchAsync(allowed, said => IdeLog.Write(IdeLog.Ide, said), lacking: null, cancel) is not { } bytes)
+        {
+            return (null, XamlWords.PdbNotServed(Words.Verbatim(assemblyName)));
+        }
         await BackgroundWork.Run(() => LibrarySources.WriteWhole(pdb, bytes));
-        return pdb;
+        return (pdb, null);
+    }
+
+    /// <summary>A file at the address a Source Link maps it to, downloaded over HTTPS alone and written whole into
+    /// <paramref name="local"/>; null once written, else why not, <paramref name="file"/> naming it.</summary>
+    public static async Task<Words?> DownloadAsync(string url, string local, string file, CancellationToken cancel)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? address) || address.Scheme != Uri.UriSchemeHttps)
+        {
+            return XamlWords.NotHttps(Words.Verbatim(file), Words.Verbatim(url));
+        }
+        try
+        {
+            using HttpRequestMessage request = OutboundHttp.Request(HttpMethod.Get, address);
+            byte[] bytes = await DownloadAsync(request, cancel);
+            await BackgroundWork.Run(() => LibrarySources.WriteWhole(local, bytes));
+            return null;
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or UnauthorizedAccessException
+            or TaskCanceledException && !cancel.IsCancellationRequested)
+        {
+            return XamlWords.NotDownloaded(Words.Verbatim(file), RefusedException.Of(error));
+        }
     }
 
     /// <summary>A request's answer whole; an <see cref="HttpRequestException"/> for one that does not succeed.</summary>
@@ -141,20 +141,7 @@ public sealed class SourceLink : ILibraryFiles
         using FileStream stream = File.OpenRead(pdb);
         using MetadataReaderProvider provider = MetadataReaderProvider.FromPortablePdbStream(stream);
         MetadataReader reader = provider.GetMetadataReader();
-        Dictionary<string, string> map = new(StringComparer.Ordinal);
-        foreach (CustomDebugInformationHandle handle in reader.GetCustomDebugInformation(EntityHandle.ModuleDefinition))
-        {
-            CustomDebugInformation information = reader.GetCustomDebugInformation(handle);
-            if (reader.GetGuid(information.Kind) != SourceLinkKind)
-            {
-                continue;
-            }
-            using JsonDocument json = JsonDocument.Parse(reader.GetBlobBytes(information.Value));
-            foreach (JsonProperty document in JsonMembers.Properties(json.RootElement, "documents"))
-            {
-                map[document.Name.Replace('\\', '/')] = document.Value.ValueKind == JsonValueKind.String ? document.Value.GetString()! : string.Empty;
-            }
-        }
+        Dictionary<string, string> map = SourceLinkMaps.Read(reader);
         List<string> folders = [.. reader.Documents.Select(d => reader.GetString(reader.GetDocument(d).Name).Replace('\\', '/'))
             .Select(p => p[..(p.LastIndexOf('/') + 1)])];
         string? project = folders.Where(f => f.EndsWith($"/{assemblyName}/", StringComparison.Ordinal)).OrderBy(f => f.Length).FirstOrDefault()
@@ -177,23 +164,5 @@ public sealed class SourceLink : ILibraryFiles
             }
         }
         return common.Length > 0 ? common : null;
-    }
-
-    /// <summary>A build path's URL by a Source Link map: an exact entry, else the longest pattern ending in * it starts
-    /// with, the rest put in the *'s place.</summary>
-    private static string? Map(Dictionary<string, string> map, string path)
-    {
-        if (map.TryGetValue(path, out string? exact))
-        {
-            return exact;
-        }
-        foreach ((string pattern, string url) in map.OrderByDescending(m => m.Key.Length))
-        {
-            if (pattern.EndsWith('*') && path.StartsWith(pattern[..^1], StringComparison.Ordinal) && url.Contains('*', StringComparison.Ordinal))
-            {
-                return url.Replace("*", path[(pattern.Length - 1)..], StringComparison.Ordinal);
-            }
-        }
-        return null;
     }
 }

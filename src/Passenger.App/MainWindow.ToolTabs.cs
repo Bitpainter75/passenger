@@ -18,10 +18,10 @@ public partial class MainWindow
         Editors.ToolZoneAt = (tool, at) => Dock.ZoneFor(tool.Window, at);
         Editors.ToolTabDropped += (_, dropped) => Dock.DropAt(dropped.Tool.Window, dropped.At);
         Editors.ToolTabDragging += (_, dragging) => Dock.Dragging(dragging);
-        actions!.Add(new IdeAction(A.DockToolWindow, "Dock Tool Window", "Tool Windows", c => Dock.SetMode(ToolTabOf(c)!.Window, ToolMode.Docked))
+        actions!.Add(new IdeAction(A.DockToolWindow, ActionTitles.DockToolWindow, ActionGroups.ToolWindows, c => Dock.SetMode(ToolTabOf(c)!.Window, ToolMode.Docked))
         {
-            WhyNot = c => ToolTabOf(c) is null ? "No tool window's tab is chosen" : null,
-            TitleIn = c => ToolTabOf(c) is { } tool ? $"Dock {tool.Window.Title} in {ToolWindow.Name(tool.Window.Anchor)}" : "Dock Tool Window",
+            WhyNot = c => ToolTabOf(c) is null ? WindowWords.NoToolTabChosen : null,
+            TitleIn = c => ToolTabOf(c) is { } tool ? ActionTitles.DockToolWindowIn(tool.Window.Title, ToolWindow.Name(tool.Window.Anchor)) : ActionTitles.DockToolWindow,
         });
     }
 
@@ -34,7 +34,7 @@ public partial class MainWindow
     {
         if (!toolTabs.TryGetValue(window, out ToolTab? tab))
         {
-            tab = new ToolTab(window, closed =>
+            tab = new ToolTab(window, Dock.InEditorTab, closed =>
             {
                 if (toolTabs.GetValueOrDefault(closed.Window) == closed)
                 {

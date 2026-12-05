@@ -12,12 +12,13 @@ using Passenger.Xaml.Syntax;
 
 namespace Passenger.App;
 
-/// <summary>The XAML workspace (Settings › Editor): an Avalonia or WPF file shown with it on opens with its preview beside
+/// <summary>The XAML workspace (Settings | Editor): an Avalonia or WPF file shown with it on opens with its preview beside
 /// it and, while an app runs, the Live Visual Tree beside both, one element chosen across the three. The element at the
 /// caret, read in the XAML core's tree of the text as Go to Declaration reads it, is chosen in the tree by where the app's
 /// build recorded it and outlined in the preview; a control the person chooses in the tree puts the caret on its XAML, which
 /// outlines it in the preview; an element clicked in the preview puts the caret on its tag, which chooses it in the tree.
-/// While no app runs, what the caret's element sets itself shows under the preview.</summary>
+/// While no app runs, what the caret's element sets itself shows in the Properties window (<see cref="Xaml.XamlValues"/>)
+/// wherever the file's preview shows, the workspace on or not, as a form's design lists its chosen component's.</summary>
 public partial class MainWindow
 {
     /// <summary>How long the caret rests before the element at it is chosen.</summary>
@@ -27,6 +28,12 @@ public partial class MainWindow
     private readonly HashSet<OpenDocument> workspaced = [];
 
     private Debounce? caretRested;
+
+    /// <summary>What the element at the caret sets itself, in the Properties window, made as one is first shown.</summary>
+    private Xaml.XamlValues? xamlValues;
+
+    /// <summary>The values the Properties window shows of the XAML element at the caret, once it has shown some.</summary>
+    public Xaml.XamlValues? XamlValuesShown => xamlValues;
 
     /// <summary>The editor whose caret moved last, whose element is chosen once it rests.</summary>
     private CodeEditor? caretMoved;
@@ -40,7 +47,11 @@ public partial class MainWindow
     private void AddXamlWorkspace()
     {
         caretRested = new Debounce(CaretRest, CaretRestedAsync);
-        Editors.ActiveChanged += (_, _) => OpenWorkspace();
+        Editors.ActiveChanged += (_, _) =>
+        {
+            OpenWorkspace();
+            FollowXamlValues();
+        };
         Editors.Closed += (_, document) => workspaced.Remove(document);
         Editors.ForEachEditor(editor => editor.SelectionChanged += (_, _) => CaretMoved(editor));
         liveTree!.ElementShown += (_, details) => PlaceCaret(details);
@@ -50,18 +61,12 @@ public partial class MainWindow
     private void BindXamlWorkspace(ProjectSession next)
     {
         workspaced.Clear();
-        next.Xaml.ProjectChanged += (_, _) =>
-        {
-            if (session == next)
-            {
-                OpenWorkspace();
-            }
-        };
+        next.Xaml.ProjectChanged += (_, _) => WhileBound(next, () => OpenWorkspace());
         OpenWorkspace();
     }
 
-    /// <summary>The workspace turned on or off in Settings: on, the file shown opens it; off, no preview shows its values,
-    /// the caret's element waiting to be shown let go.</summary>
+    /// <summary>The workspace turned on or off in Settings: on, the file shown opens it; off, the caret's element's values
+    /// show only beside a preview still on.</summary>
     private void FollowXamlWorkspace(AppSettings before)
     {
         if (settings.XamlWorkspace && !before.XamlWorkspace)
@@ -71,11 +76,7 @@ public partial class MainWindow
         }
         else if (!settings.XamlWorkspace && before.XamlWorkspace)
         {
-            caretRested?.Stop();
-            foreach (ShownPreview shown in previews.Values)
-            {
-                shown.Pane.ShowProperties(null, []);
-            }
+            FollowXamlValues();
         }
     }
 
@@ -111,9 +112,12 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Whether the caret's element is followed: in the workspace, or beside a preview.</summary>
+    private bool FollowsCaretsElement => settings.XamlWorkspace || previewing;
+
     private void CaretMoved(CodeEditor editor)
     {
-        if (placingCaret || !settings.XamlWorkspace)
+        if (placingCaret || !FollowsCaretsElement)
         {
             return;
         }
@@ -121,46 +125,98 @@ public partial class MainWindow
         caretRested!.Restart();
     }
 
-    /// <summary>The element at the caret that rested: chosen in the Live Visual Tree where the app made it while an app runs,
-    /// else what it sets itself shown under the preview; nothing once the workspace is off.</summary>
+    /// <summary>The element at the caret that rested: in the workspace, chosen in the Live Visual Tree where the app made it
+    /// while an app runs; else what it sets itself shown beside the preview; nothing once neither the workspace nor a
+    /// preview is on.</summary>
     private async Task CaretRestedAsync()
     {
-        if (!settings.XamlWorkspace || caretMoved is not { } editor || Editors.Groups.FirstOrDefault(g => g.Editor == editor)?.Active is not { } document || session.Xaml.For(document) is null)
+        if (!FollowsCaretsElement || caretMoved is not { } editor || Editors.Groups.FirstOrDefault(g => g.Editor == editor)?.Active is not { } document || session.Xaml.For(document) is null)
         {
             return;
         }
         TextSnapshot text = document.Text.Snapshot;
         XmlTree tree = XmlTree.Parse(text.ToString());
         XmlElement? element = XamlFile.ObjectAt(tree, editor.Selections.Primary.Caret);
-        bool live = LiveApp is { State: LiveAppState.Connected };
+        bool live = settings.XamlWorkspace && LiveApp is { State: LiveAppState.Connected };
         // The check's problems, where it has read the text as it stands: a value's attribute it cannot resolve says so.
         IReadOnlyList<XamlDiagnostic> found = session.Xaml.For(document) is { } xaml && xaml.DiagnosedVersion == document.Text.Version ? xaml.Diagnostics : [];
-        PreviewPaneOf(document)?.ShowProperties(live || element is null ? null : Named(element), live || element is null ? [] : ValuesOf(tree, element, found));
+        if (PreviewPaneOf(document) is not null)
+        {
+            ShowXamlValues(live || element is null ? null : Named(element), live || element is null ? [] : ValuesOf(text, tree, element, found), document.Path);
+        }
         if (live && element is not null)
         {
             await liveTree!.ChooseMadeAsync(document.Path, SpotOf(document, text, tree, element));
         }
     }
 
-    /// <summary>An element as the preview's values name it: its type, then #name.</summary>
+    /// <summary>What an element of a file sets itself shown in the Properties window, or none there (null).</summary>
+    private void ShowXamlValues(string? element, IReadOnlyList<Xaml.XamlValue> values, string? path = null)
+    {
+        if (element is null)
+        {
+            xamlValues?.Show(null, []);
+            LetGoOfProperties(xamlValues);
+            return;
+        }
+        xamlValues ??= new Xaml.XamlValues(GoToXamlValue);
+        xamlValues.Show(element, values, path);
+        // The workspace brings the window beside the preview; a preview alone reaches it by its header.
+        ShowProperties(xamlValues, offer: settings.XamlWorkspace);
+    }
+
+    /// <summary>A value's row of the caret's element gone to: the caret put where its file writes it, in the editor it rested in.</summary>
+    private void GoToXamlValue(int offset)
+    {
+        if (caretMoved is not { } editor || offset > editor.Document.Snapshot.Length)
+        {
+            return;
+        }
+        TextSnapshot text = editor.Document.Snapshot;
+        int line = text.GetLineFromOffset(offset);
+        editor.GoTo(new TextPosition(line, offset - text.GetLineStart(line)));
+        editor.Focus();
+    }
+
+    /// <summary>Another file shown, or the workspace or the previews turned on or off: a XAML file followed has its caret's
+    /// element's values read again as the caret rests, and any other lets the Properties window go of the last one's.</summary>
+    private void FollowXamlValues()
+    {
+        if (FollowsCaretsElement && Editors.Active is { } shown && session.Xaml.For(shown) is not null)
+        {
+            caretMoved = Editors.CodeEditor;
+            caretRested?.Restart();
+            return;
+        }
+        caretRested?.Stop();
+        ShowXamlValues(null, []);
+    }
+
+    /// <summary>An element as the Properties window's values name it: its type, then #name.</summary>
     private static string Named(XmlElement element) =>
         element.Attributes.FirstOrDefault(a => a.LocalName == "Name" && a.HasValue) is { } named ? $"{element.LocalName} #{named.Value}" : element.LocalName;
 
-    /// <summary>What an element sets itself, each value's row as the preview shows it: where it comes from, a binding's path
-    /// and a resource's key said, or, for an attribute naming no property of the element, the check's words for it.</summary>
-    private static List<(string Property, string Value, string From)> ValuesOf(XmlTree tree, XmlElement element, IReadOnlyList<XamlDiagnostic> found) =>
-        [.. XamlSetValues.Of(tree, element).Select(v => (v.Property, v.Value, Unresolved(element, v, found) ?? v.Kind switch
+    /// <summary>What an element sets itself, each value's row as the Properties window shows it: where it comes from, a
+    /// binding's path and a resource's key said, or, for an attribute naming no property of the element, the check's words for it.</summary>
+    private static List<Xaml.XamlValue> ValuesOf(TextSnapshot text, XmlTree tree, XmlElement element, IReadOnlyList<XamlDiagnostic> found) =>
+        [.. XamlSetValues.Of(tree, element).Select(v => new Xaml.XamlValue(v.Property, v.Value, Unresolved(element, v, found) ?? v.Kind switch
         {
-            XamlValueKind.Binding => v.Source is { Length: > 0 } path ? $"Binding · {path}" : "Binding",
-            XamlValueKind.Resource => v.Source is { Length: > 0 } key ? $"Resource · {key}" : "Resource",
-            XamlValueKind.Extension => v.Source ?? "Markup extension",
-            XamlValueKind.Element => "Property element",
-            _ => "Local",
-        }))];
+            XamlValueKind.Binding => Words.Verbatim(v.Source is { Length: > 0 } path ? $"Binding · {path}" : "Binding"),
+            XamlValueKind.Resource => Words.Verbatim(v.Source is { Length: > 0 } key ? $"Resource · {key}" : "Resource"),
+            XamlValueKind.Extension => v.Source is { } extension ? Words.Verbatim(extension) : Xaml.XamlWords.MarkupExtension,
+            XamlValueKind.Element => Xaml.XamlWords.PropertyElement,
+            _ => InspectorSays.Source(ValueSources.Local).Said,
+        }) is var value && WrittenAt(element, v) is int at && at <= text.Length ? value with { Offset = at, Line = text.GetLineFromOffset(at) + 1 } : value)];
+
+    /// <summary>Where an element's text writes a value it sets: its attribute's name, or its property element's tag; null where
+    /// neither is found.</summary>
+    private static int? WrittenAt(XmlElement element, XamlSetValue value) => value.Kind == XamlValueKind.Element
+        ? element.Children.FirstOrDefault(c => c.LocalName.EndsWith("." + value.Property, StringComparison.Ordinal))?.NameStart
+        : element.Attributes.FirstOrDefault(a => a.Name == value.Property)?.NameRange.Start;
 
     /// <summary>The check's error on the name of the attribute that sets a value ("Cannot resolve property 'Txt' on
     /// TextBlock"); null where it names a property the check found.</summary>
-    private static string? Unresolved(XmlElement element, XamlSetValue value, IReadOnlyList<XamlDiagnostic> found)
+    private static Words? Unresolved(XmlElement element, XamlSetValue value, IReadOnlyList<XamlDiagnostic> found)
     {
         if (value.Kind == XamlValueKind.Element || element.Attributes.FirstOrDefault(a => a.Name == value.Property) is not { } attribute)
         {

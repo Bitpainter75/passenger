@@ -7,26 +7,58 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Terminal;
 using Passenger.Text;
 
 namespace Passenger.App.ToolWindows;
 
-/// <summary>A program's or a build's console: the code editor, read-only, following the end while the output grows, with
-/// the run toolbar down its left side (rerun, stop, clear) and Find over its text. Output comes through its <see cref="Sink"/> from any thread;
-/// standard error is drawn in the error colour, a program's own colours and styles as it set them (in the theme's terminal
-/// colours, as the terminal draws them), a build's error and warning lines in their severities' colours, and what a
-/// person types goes to the program's <see cref="Input"/> a line at a time, in the input colour. It keeps a cycle buffer of
-/// text, the oldest lines dropped past it. Its file locations, web addresses and the folder a publish landed in are links
-/// (<see cref="Links"/>).</summary>
+/// <summary>A program's or a build's console: the code editor, read-only, its long lines wrapped, following the end while
+/// the output grows, with the run toolbar down its left side (rerun, stop, clear) and Find over its text. Output comes
+/// through its <see cref="Sink"/> from any thread; standard error is drawn in the error colour, a program's own colours and
+/// styles as it set them (in the theme's terminal colours, as the terminal draws them), a build's error and warning lines
+/// in their severities' colours, and what a person types goes to the program's <see cref="Input"/> a line at a time, in
+/// the input colour. It keeps a cycle buffer of text, the oldest lines dropped past it. Its file locations, web addresses
+/// and the folder a publish landed in are links (<see cref="Links"/>), a compiler's message and a stack frame naming its
+/// file from the open folder. The IDE's own lines are in the person's language, an agent reading them in English
+/// (<see cref="Say"/>, <see cref="ForAgents"/>).</summary>
 public sealed class OutputView : DockPanel, IOwnKeys
 {
     /// <summary>The cycle buffer a console keeps by default: 1024 KB of text.</summary>
     public const int DefaultLimitKb = 1024;
 
-    private readonly Button rerun;
-    private readonly Button stop;
+    /// <summary>The application's resource holding the consoles' text size in force (<see cref="Settings.AppSettings.ConsoleSize"/>).</summary>
+    [IdentifierHome]
+    public const string SizeKey = "Passenger.ConsoleFontSize";
+
+    /// <summary>Puts a text size in force for every console's text.</summary>
+    public static void UseSize(Application app, double size) => app.Resources[SizeKey] = size;
+
+    /// <summary>An editor showing a console's text (a program's output, a log, a test's details), each made alike: read-only,
+    /// in the consoles' size in force, its long lines wrapped short of what is said after a line (a folded run of frames,
+    /// how often an entry came again), which so shows whole at the line's end however narrow the console.</summary>
+    public static CodeEditor ConsoleEditor(TextDocument document, IHighlighter colours)
+    {
+        CodeEditor editor = new()
+        {
+            Document = document,
+            IsReadOnly = true,
+            ReadOnlyWhy = Refusals.OutputReadOnly,
+            LineCommentPrefix = null,
+            ShowLineNumbers = false,
+            ShowErrorStripe = false,
+            SoftWrap = true,
+            WrapsShortOfFoldLabels = true,
+            Highlighter = colours,
+        };
+        editor.Bind(CodeEditor.FontSizeProperty, editor.GetResourceObservable(SizeKey, found => found is double size ? size : TypeRamp.Code), Avalonia.Data.BindingPriority.Style);
+        return editor;
+    }
+
+    private readonly ConsoleRuns? runs;
+    private readonly Button? rerun;
+    private readonly Button? stop;
     private readonly Button hotReload;
     private readonly ConsoleColours colours = new();
 
@@ -47,32 +79,34 @@ public sealed class OutputView : DockPanel, IOwnKeys
     /// <summary>The console's own edits under way, which are never a Clear.</summary>
     private bool editing;
 
+    /// <summary>Whether the console stands where it was put (<see cref="StandAtFirstError"/>) rather than following its end,
+    /// until it is emptied.</summary>
+    private bool standing;
+
     /// <summary>Its editor, made the first time the console is shown or asked for (<see cref="Editor"/>): a console a run
     /// writes to while its window is hidden keeps its text and colours alone until then, as a window's start makes none.</summary>
     private CodeEditor? editor;
 
     /// <param name="toolbar">Whether it has the run toolbar: none for a dialog's console, which its own buttons run.</param>
-    public OutputView(bool toolbar = true)
+    /// <param name="runs">The window's actions that toolbar's Rerun and Stop ask for (<see cref="ActionRequested"/>): none
+    /// in a window whose own toolbar has them for its program (the Debug window's), so one program's are never two of each.</param>
+    public OutputView(bool toolbar = true, ConsoleRuns? runs = null)
     {
         Document = new TextDocument();
         Sink = new ConsoleSink(Flush, limit);
         colours.Links = Links;
-        rerun = ToolButtons.Of(IconKeys.Rerun, "Rerun");
-        stop = ToolButtons.Of(IconKeys.Stop, "Stop");
-        hotReload = ToolButtons.Of(IconKeys.HotReload, "Apply Hot Reload Changes");
-        ((PathIcon)hotReload.Content!).Bind(PathIcon.ForegroundProperty, hotReload.GetResourceObservable(TokenKeys.HotReload));
+        this.runs = runs;
+        rerun = runs?.Rerun is { } again ? ToolButtons.Of(again, IconKeys.Rerun, runs.RerunTitle ?? ActionTitles.Rerun, Ask) : null;
+        stop = runs is null ? null : ToolButtons.Of(runs.Stop, IconKeys.Stop, runs.StopTitle, Ask);
+        hotReload = ToolButtons.Waits(ToolButtons.Coloured(AppActions.ApplyHotReloadChanges, IconKeys.HotReload, TokenKeys.HotReload, ActionTitles.ApplyHotReloadChanges, Ask));
         hotReload.IsVisible = false;
-        Button clear = ToolButtons.Of(IconKeys.Clear, "Clear");
-        foldFilter = ToolButtons.Toggle(IconKeys.Problems, "Show only Godot's errors and warnings, each once with how many times it came");
+        Button clear = ToolButtons.Of(IconKeys.Clear, ToolWindowWords.ClearConsole, () => Clear());
+        foldFilter = ToolButtons.Toggle(IconKeys.Problems, ToolWindowWords.GodotErrorsOnly);
         foldFilter.IsVisible = false;
         foldFilter.Click += (_, _) => ShowFiltered(foldFilter.IsChecked == true);
-        stop.IsEnabled = false;
-        rerun.Click += (_, _) => RerunClicked?.Invoke(this, EventArgs.Empty);
-        stop.Click += (_, _) => StopClicked?.Invoke(this, EventArgs.Empty);
-        hotReload.Click += (_, _) => HotReloadClicked?.Invoke(this, EventArgs.Empty);
-        clear.Click += (_, _) => Clear();
-        empty.ActionRequested += (_, action) => ActionRequested?.Invoke(this, action);
-        Border tools = ToolBars.Side(rerun, stop, hotReload, clear, foldFilter, ToolBars.Gap(), Overlays);
+        FollowStop();
+        empty.ActionRequested += (_, action) => Ask(action);
+        Border tools = ToolBars.Side([.. ((Control?[])[rerun, stop]).OfType<Control>(), hotReload, clear, foldFilter, ToolBars.Gap(), Overlays]);
         if (toolbar)
         {
             Children.Add(tools);
@@ -87,10 +121,15 @@ public sealed class OutputView : DockPanel, IOwnKeys
                 if (change.Edits.Any(e => e.Length > 0))
                 {
                     colours.Clear();
+                    ForgetSaid(all: true);
+                    standing = false;
                 }
                 typedFrom = Document.Snapshot.Length;
             }
-            editor?.ScrollToEnd();
+            if (!standing)
+            {
+                editor?.ScrollToEnd();
+            }
             ShowEmpty();
         };
     }
@@ -107,17 +146,7 @@ public sealed class OutputView : DockPanel, IOwnKeys
     /// <summary>Makes the editor over the text so far, its caret at the end, which it follows as the output grows.</summary>
     private CodeEditor MakeEditor()
     {
-        CodeEditor made = new()
-        {
-            Document = Document,
-            IsReadOnly = true,
-            ReadOnlyWhy = Refusals.OutputReadOnly,
-            LineCommentPrefix = null,
-            ShowLineNumbers = false,
-            ShowErrorStripe = false,
-            FontSize = TypeRamp.Code,
-            Highlighter = colours,
-        };
+        CodeEditor made = ConsoleEditor(Document, colours);
         editor = made;
         made.Decorations.SetLineAnnotations(foldNotes);
         made.Links = Links.On;
@@ -139,41 +168,34 @@ public sealed class OutputView : DockPanel, IOwnKeys
     /// folders are where a relative path is looked for.</summary>
     public ConsoleLinks Links { get; } = new();
 
-    public event EventHandler? RerunClicked;
-    public event EventHandler? StopClicked;
-
     /// <summary>Avalonia's debug overlays in the app the console runs, shown while one with the inspector in it runs.</summary>
     public OverlaysButton Overlays { get; } = new() { MenuPlacement = PlacementMode.RightEdgeAlignedTop };
 
-    /// <summary>Apply Hot Reload Changes pressed: shown while the program runs under dotnet watch.</summary>
-    public event EventHandler? HotReloadClicked;
-
-    /// <summary>Has the toolbar's tips name the keys of the window's actions its buttons do, as every tool button's do
-    /// (<see cref="ActionTips"/>): the Run window's. The Build window's Rerun is Rebuild, no action's keys, so it has none.</summary>
-    public void NameKeys(string rerunAction, string stopAction, string hotReloadAction)
-    {
-        ActionTips.Set(rerun, rerunAction, "Rerun");
-        ActionTips.Set(stop, stopAction, "Stop");
-        ActionTips.Set(hotReload, hotReloadAction, "Apply Hot Reload Changes");
-    }
-
     /// <summary>Has the console say, while it is empty and nothing runs in it, what shows in it and offer the action that
     /// fills it, named with its keys in the keymap in force; a press asks for it (<see cref="ActionRequested"/>).</summary>
-    public void OfferWhenEmpty(string words, string action, string title)
+    public void OfferWhenEmpty(Words words, string action, Words title)
     {
-        empty.Text = words;
+        empty.Say(words);
         empty.Offer(action, title);
         saysEmpty = true;
         ShowEmpty();
     }
 
-    /// <summary>The action the empty console offers, asked for by its link.</summary>
+    /// <summary>One of the window's actions asked for: the one the empty console offers, by its link, or what a button of its
+    /// toolbar or a link of its bars runs (Rerun, Stop, Apply Hot Reload Changes).</summary>
     public event EventHandler<string>? ActionRequested;
+
+    private void Ask(string action) => ActionRequested?.Invoke(this, action);
 
     private void ShowEmpty() => empty.IsVisible = saysEmpty && !running && Document.Snapshot.Length == 0;
 
-    /// <summary>Shows Apply Hot Reload Changes while the program runs with Hot Reload.</summary>
-    public void ShowHotReload(bool on) => hotReload.IsVisible = on;
+    /// <summary>Shows Apply Hot Reload Changes while the program runs with Hot Reload, with what waits for it
+    /// (<see cref="ToolButtons.Waiting"/>).</summary>
+    public void ShowHotReload(bool on, Words? waiting)
+    {
+        hotReload.IsVisible = on;
+        ToolButtons.Waiting(hotReload, waiting);
+    }
 
     /// <summary>Whether Apply Hot Reload Changes shows.</summary>
     public bool ShowsHotReload => hotReload.IsVisible;
@@ -186,7 +208,7 @@ public sealed class OutputView : DockPanel, IOwnKeys
 
     /// <summary>Shows over the console why its program is not running though its run goes on, with Stop after the words, and
     /// Rerun where <paramref name="rerun"/> says a start now would run it, which do what the toolbar's do; null takes it away.</summary>
-    public void ShowWaiting(string? said, bool rerun = false)
+    public void ShowWaiting(Words? said, bool rerun = false)
     {
         UiThread.Check();
         if (said is null)
@@ -197,12 +219,12 @@ public sealed class OutputView : DockPanel, IOwnKeys
         if (waiting is null || waitingRerun is null)
         {
             waiting = new Banner();
-            waiting.Link("Stop", () => StopClicked?.Invoke(this, EventArgs.Empty));
-            waitingRerun = waiting.Link("Rerun", () => RerunClicked?.Invoke(this, EventArgs.Empty));
+            waiting.Link(ActionTitles.Stop, () => Ask(runs?.Stop ?? AppActions.Stop));
+            waitingRerun = waiting.Link(ActionTitles.Rerun, () => Ask(runs?.Rerun ?? AppActions.Rerun));
             Children.Insert(Children.IndexOf(body), waiting);
         }
         waiting.Say(said);
-        waitingRerun.IsVisible = rerun;
+        waitingRerun.IsVisible = rerun && rerunRefused is null;
     }
 
     /// <summary>What the bar over the console says of its program, null while it shows none.</summary>
@@ -216,13 +238,19 @@ public sealed class OutputView : DockPanel, IOwnKeys
 
     private Action? offered;
 
+    private Words? offerSaid;
+
+    private Words? offerLinkSaid;
+
     /// <summary>Shows over the console words offering a change with a link that makes it, until the console is emptied;
     /// null takes it away.</summary>
-    public void ShowOffer(string? said, string link = "", Action? make = null)
+    public void ShowOffer(Words? said, Words? link = null, Action? make = null)
     {
         UiThread.Check();
         string? before = Offered;
         offered = make;
+        offerSaid = make is null ? null : said;
+        offerLinkSaid = make is null ? null : link;
         if (said is null || make is null)
         {
             offer?.Say(null);
@@ -235,7 +263,7 @@ public sealed class OutputView : DockPanel, IOwnKeys
                 offerLink = offer.Link(link, TakeOffer);
                 Children.Insert(Children.IndexOf(body), offer);
             }
-            offerLink.Content = link;
+            ShownWords.Set(offerLink, ContentControl.ContentProperty, link);
             offer.Say(said);
         }
         if (before != Offered || said is not null)
@@ -249,6 +277,10 @@ public sealed class OutputView : DockPanel, IOwnKeys
 
     /// <summary>What the offer's link says, while there is one.</summary>
     public string? OfferLink => Offered is null ? null : offerLink?.Content as string;
+
+    /// <summary>The words the offer over the console says and its link's, null while it shows none: for another view to
+    /// show the same offer, said again as the language changes.</summary>
+    public (Words Said, Words? Link)? OfferWords => Offered is null || offerSaid is null ? null : (offerSaid, offerLinkSaid);
 
     /// <summary>The offer over the console shown, changed or taken away.</summary>
     public event EventHandler? OfferChanged;
@@ -334,10 +366,10 @@ public sealed class OutputView : DockPanel, IOwnKeys
             PlacementTarget = Editor,
             Items =
             {
-                ListMenus.Keyed("Copy", EditorActions.Copy, () => Editor.TryExecute(EditorActions.Copy), Editor.Selections.Primary.IsEmpty ? Refusals.NothingSelected : null),
-                ListMenus.Keyed("Select All", EditorActions.SelectAll, () => Editor.TryExecute(EditorActions.SelectAll)),
+                ListMenus.Keyed(SharedWords.Copy, EditorActions.Copy, () => Editor.TryExecute(EditorActions.Copy), Editor.Selections.Primary.IsEmpty ? Refusals.NothingSelected : null),
+                ListMenus.Keyed(ToolWindowWords.SelectAll, EditorActions.SelectAll, () => Editor.TryExecute(EditorActions.SelectAll)),
                 new Separator(),
-                ListMenus.Item("Clear All", () => Clear(sameProgram: true)),
+                ListMenus.Item(ToolWindowWords.ClearAll, () => Clear(sameProgram: true)),
             },
         };
         if (at is null)
@@ -353,10 +385,81 @@ public sealed class OutputView : DockPanel, IOwnKeys
     /// <summary>The console's menu while it is open.</summary>
     public ContextMenu? Menu { get; private set; }
 
-    /// <summary>Adds the IDE's own words (a command line, how a run ended, why it could not start, what Hot Reload did) after
-    /// everything written before them, at once, beginning a line of their own where a program's line is unfinished; in the
-    /// error colour when they say what went wrong.</summary>
+    /// <summary>Adds text the IDE writes as it stands (a command line, a program's or a tool's own words) after everything
+    /// written before it, at once, beginning a line of its own where a program's line is unfinished; in the error colour
+    /// when it says what went wrong. Words the IDE says of itself go through <see cref="Say"/>.</summary>
     public void Append(string text, bool error = false) => Put(text, error, ownLine: true);
+
+    /// <summary>The lines the IDE said of itself (<see cref="Say"/>), in order: where each stands, its words, and the text
+    /// shown for them, which an agent reads in English while the console still shows it so (<see cref="ForAgents"/>).</summary>
+    private readonly List<(AnchoredRange At, Words Said, string Shown)> said = [];
+
+    /// <summary>Adds a line of the IDE's own words (how a run ended, why it could not start, what Hot Reload did) as
+    /// <see cref="Append"/> adds text, in the person's language, an agent reading it in English (<see cref="ForAgents"/>).</summary>
+    public void Say(Words line, bool error = false) => Say([line], error);
+
+    /// <summary>Adds lines of the IDE's own words in one change of the console, as <see cref="Say(Words, bool)"/> adds one:
+    /// a burst of them (an app's failed bindings as its window opens).</summary>
+    public void Say(IReadOnlyList<Words> lines, bool error = false)
+    {
+        List<ConsoleSaid> told = [];
+        StringBuilder text = new();
+        foreach (Words line in lines)
+        {
+            string shown = line.Shown;
+            if (!line.IsVerbatim && shown.Length > 0)
+            {
+                told.Add(new ConsoleSaid(text.Length, line, shown));
+            }
+            text.Append(shown).Append('\n');
+        }
+        Put(text.ToString(), error, ownLine: true);
+        Remember(typedFrom - text.Length, told);
+    }
+
+    /// <summary>Keeps where the lines the IDE said stand in text just put in at <paramref name="at"/>, for an agent's reading.</summary>
+    private void Remember(int at, IReadOnlyList<ConsoleSaid> lines)
+    {
+        foreach (ConsoleSaid line in lines.Where(l => at + l.Start >= 0))
+        {
+            said.Add((Document.RangeAt(new TextRange(at + line.Start, line.Shown.Length), AnchorGravity.After, AnchorGravity.Before), line.Said, line.Shown));
+        }
+    }
+
+    /// <summary>The console's text as an agent reads it, what is on its way taken in first: each line the IDE said
+    /// (<see cref="Say"/>) in English where it still reads as it was shown, the rest as written.</summary>
+    public TextSnapshot ForAgents()
+    {
+        Flush();
+        TextSnapshot text = Document.Snapshot;
+        List<TextEdit> english = [];
+        foreach ((AnchoredRange at, Words words, string shown) in said)
+        {
+            TextRange range = at.Range;
+            if (range.Length != shown.Length || text.GetText(range.Start, range.Length) != shown)
+            {
+                continue;
+            }
+            string written = words.English;
+            if (written != shown)
+            {
+                english.Add(new TextEdit(range.Start, range.Length, written));
+            }
+        }
+        return english.Count == 0 ? text : text.Apply(english);
+    }
+
+    /// <summary>Lets go of the lines said whose text is gone: all of them where the console was emptied, else those its
+    /// oldest lines took with them, which lead the list.</summary>
+    private void ForgetSaid(bool all)
+    {
+        int gone = 0;
+        while (gone < said.Count && (all || said[gone].At.Range.Length < said[gone].Shown.Length))
+        {
+            said[gone++].At.Remove();
+        }
+        said.RemoveRange(0, gone);
+    }
 
     /// <summary>Adds text the IDE shows after everything written before it, at once: a line of its own where
     /// <paramref name="ownLine"/>, else straight after what stands before it, as the person's end of input ends the line
@@ -396,6 +499,40 @@ public sealed class OutputView : DockPanel, IOwnKeys
     /// ended or stopped, or reads what it wrote. A line a program has not ended yet stays held back for its end.</summary>
     public void Flush() => Flush(unended: false);
 
+    /// <summary>Has the console stand at the first line naming an error, where a build first said it rather than its summary
+    /// saying it again: the caret at the line's start, the view brought to it as every jump brings one
+    /// (<see cref="CodeEditor.GoTo"/>), the console staying there as more comes until it is emptied. False where no line
+    /// names one, the console following its end as before.</summary>
+    public bool StandAtFirstError()
+    {
+        Flush(unended: true);
+        TextSnapshot text = Document.Snapshot;
+        char[] reading = System.Buffers.ArrayPool<char>.Shared.Rent(ConsoleColours.LongestLine);
+        try
+        {
+            for (int line = 0; line < text.LineCount; line++)
+            {
+                LineSpan span = text.GetLine(line);
+                if (span.Length is 0 or > ConsoleColours.LongestLine)
+                {
+                    continue;
+                }
+                text.CopyTo(span.Start, reading.AsSpan(0, span.Length));
+                if (Run.BuildOutput.SeverityOf(reading.AsSpan(0, span.Length)) == Run.ProblemSeverity.Error)
+                {
+                    standing = true;
+                    Editor.GoTo(new TextPosition(line, 0));
+                    return true;
+                }
+            }
+            return false;
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<char>.Shared.Return(reading);
+        }
+    }
+
     /// <summary>Takes in what waits in the sink, with the lines a program has not ended where <paramref name="unended"/>.</summary>
     private void Flush(bool unended)
     {
@@ -406,7 +543,9 @@ public sealed class OutputView : DockPanel, IOwnKeys
         }
         if (fold is null)
         {
-            Insert(batch.Text, batch.Runs);
+            (string shown, List<ConsoleRun> shownRuns, List<ConsoleSaid> said) = Shown(batch.Text, batch.Runs, batch.Said);
+            Insert(shown, shownRuns);
+            Remember(typedFrom - shown.Length, said);
         }
         else
         {
@@ -429,6 +568,75 @@ public sealed class OutputView : DockPanel, IOwnKeys
             text.Append(batch.Text, run.Start, run.Length);
         }
         written(this, new ConsoleWritten(text.ToString(), runs));
+    }
+
+    /// <summary>A batch as the console shows it: each whole line of a program's as its links show it
+    /// (<see cref="ConsoleLinks.Shown"/>), a compiler's message or a stack frame naming its file from the open folder, the
+    /// runs and the IDE's own lines moved with it; the IDE's own lines, and a line the batch does not hold whole, as written.</summary>
+    private (string Text, List<ConsoleRun> Runs, List<ConsoleSaid> Said) Shown(string text, List<ConsoleRun> runs, List<ConsoleSaid> said)
+    {
+        if (!Links.MayShow(text))
+        {
+            return (text, runs, said);
+        }
+        // A batch begun inside a line the console holds the start of carries that line on, which it does not hold whole.
+        bool atLineStart = typedFrom == 0 || Document.Snapshot[typedFrom - 1] == '\n';
+        int start = atLineStart ? 0 : text.IndexOf('\n') + 1;
+        List<(int Start, ShownLine Line)> changed = [];
+        int run = 0;
+        for (int end = atLineStart || start > 0 ? text.IndexOf('\n', start) : -1; end >= 0; end = text.IndexOf('\n', start))
+        {
+            while (run < runs.Count && runs[run].Start + runs[run].Length <= start)
+            {
+                run++;
+            }
+            bool programs = true;
+            for (int r = run; programs && r < runs.Count && runs[r].Start < end; r++)
+            {
+                programs = runs[r].Stream != ConsoleStream.System;
+            }
+            if (programs && Links.MayShow(text.AsSpan(start, end - start)) && Links.Shown(text[start..end]) is { } line)
+            {
+                changed.Add((start, line));
+            }
+            start = end + 1;
+        }
+        if (changed.Count == 0)
+        {
+            return (text, runs, said);
+        }
+        StringBuilder shown = new(text.Length);
+        int done = 0;
+        foreach ((int from, ShownLine line) in changed)
+        {
+            shown.Append(text, done, from - done).Append(line.Text);
+            done = from + line.Written.Length;
+        }
+        shown.Append(text, done, text.Length - done);
+        // The places asked of it come in order, so each line changed before them is passed once.
+        int next = 0;
+        int moved = 0;
+        int Map(int at)
+        {
+            while (next < changed.Count && at >= changed[next].Start + changed[next].Line.Written.Length)
+            {
+                moved += changed[next].Line.Text.Length - changed[next].Line.Written.Length;
+                next++;
+            }
+            return next < changed.Count && at > changed[next].Start ? changed[next].Start + moved + changed[next].Line.Map(at - changed[next].Start) : at + moved;
+        }
+        List<ConsoleRun> runsShown = new(runs.Count);
+        foreach (ConsoleRun each in runs)
+        {
+            int from = Map(each.Start);
+            if (Map(each.Start + each.Length) - from is > 0 and int length)
+            {
+                runsShown.Add(each with { Start = from, Length = length });
+            }
+        }
+        (next, moved) = (0, 0);
+        List<ConsoleSaid> saidShown = [.. said.Select(line => line with { Start = Map(line.Start) })];
+        return (shown.ToString(), runsShown, saidShown);
     }
 
     private readonly ToggleButton foldFilter;
@@ -546,6 +754,11 @@ public sealed class OutputView : DockPanel, IOwnKeys
         notes.Sort((a, b) => a.Line.CompareTo(b.Line));
         foldNotes = notes;
         editor?.Decorations.SetLineAnnotations(notes);
+        if (!standing)
+        {
+            // The rows may have wrapped again short of the counts' room, the line at the top kept there.
+            editor?.ScrollToEnd();
+        }
         if (filtered is not null)
         {
             ShowFiltered(true, rebuild);
@@ -553,8 +766,7 @@ public sealed class OutputView : DockPanel, IOwnKeys
     }
 
     /// <summary>What an entry that came again says after its first line: how many times, and when it last came.</summary>
-    public static string Counted(Godot.GodotFoldEntry entry) =>
-        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"×{entry.Count:N0} · last at {entry.Last:HH:mm:ss}");
+    public static Words Counted(Godot.GodotFoldEntry entry) => ToolWindowWords.CameAgain(entry.Count, entry.Last);
 
     private void ForgetFolds()
     {
@@ -591,17 +803,7 @@ public sealed class OutputView : DockPanel, IOwnKeys
         }
         if (filtered is null)
         {
-            filtered = new CodeEditor
-            {
-                Document = new TextDocument(),
-                IsReadOnly = true,
-                ReadOnlyWhy = Refusals.OutputReadOnly,
-                LineCommentPrefix = null,
-                ShowLineNumbers = false,
-                ShowErrorStripe = false,
-                FontSize = TypeRamp.Code,
-                Highlighter = new FoldColours(this),
-            };
+            filtered = ConsoleEditor(new TextDocument(), new FoldColours(this));
             filtered.Links = Links.On;
             filtered.LinkClicked += (_, link) => LinkClicked?.Invoke(this, (LinkTarget)link.Target);
             body.Children.Insert(0, filtered);
@@ -674,9 +876,47 @@ public sealed class OutputView : DockPanel, IOwnKeys
     public void SetRunning(bool running)
     {
         this.running = running;
-        stop.IsEnabled = running;
-        rerun.IsEnabled = !running || RerunsWhileRunning;
+        FollowStop();
+        FollowRerun();
         ShowEmpty();
+    }
+
+    /// <summary>Why Rerun cannot start what the console ran again now (its folder no longer trusted), Rerun greyed saying
+    /// so; null where it can.</summary>
+    public Words? RerunRefused
+    {
+        get => rerunRefused;
+        set
+        {
+            UiThread.Check();
+            rerunRefused = value;
+            FollowRerun();
+        }
+    }
+
+    private Words? rerunRefused;
+
+    private void FollowRerun()
+    {
+        if (rerun is null)
+        {
+            return;
+        }
+        // Under the action's name and keys, which the keymap in force says again as it changes.
+        ActionTips.About(rerun, rerunRefused);
+        rerun.IsEnabled = rerunRefused is null && (!running || RerunsWhileRunning);
+    }
+
+    /// <summary>Why its Stop cannot end what it runs now, as its button greys: nothing runs in it; null where it can.</summary>
+    public Words? WhyNotStop => running ? null : Refusals.NothingRunning;
+
+    private void FollowStop()
+    {
+        if (stop is not null)
+        {
+            ActionTips.About(stop, WhyNotStop);
+            stop.IsEnabled = WhyNotStop is null;
+        }
     }
 
     /// <summary>Puts text in before the line being typed (at the end when there is none), its error runs coloured, and
@@ -738,6 +978,7 @@ public sealed class OutputView : DockPanel, IOwnKeys
         Edit(0, cut, string.Empty);
         colours.Trim(cut);
         typedFrom -= cut;
+        ForgetSaid(all: false);
     }
 
     private void Edit(int start, int length, string text)
@@ -881,7 +1122,7 @@ public sealed class OutputView : DockPanel, IOwnKeys
 
     private async Task PasteAsync()
     {
-        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard || await clipboard.TryGetTextAsync() is not { Length: > 0 } pasted)
+        if (await ClipboardText.ReadAsync(this) is not { Length: > 0 } pasted)
         {
             return;
         }
@@ -903,7 +1144,7 @@ public sealed class OutputView : DockPanel, IOwnKeys
     private sealed class ConsoleColours : IHighlighter
     {
         /// <summary>Lines longer than this are never read for a problem, as output written without line breaks.</summary>
-        private const int LongestLine = 4096;
+        public const int LongestLine = 4096;
 
         private readonly List<SyntaxSpan> spans = [];
         private readonly char[] reading = new char[LongestLine];
@@ -1062,4 +1303,18 @@ public sealed class OutputView : DockPanel, IOwnKeys
         /// <summary>The first stretch reaching past an offset: they are in order and apart.</summary>
         private int First(int offset) => Passenger.Core.Sorted.FirstAfter(spans, static s => s.End, offset);
     }
+}
+
+/// <summary>The window's actions a console's Rerun and Stop ask for, with their titles, which their buttons name them by:
+/// those of the window it stands in, which act on what it shows, Rerun none where nothing there starts its program again.</summary>
+public sealed record ConsoleRuns(string? Rerun, Words? RerunTitle, string Stop, Words StopTitle)
+{
+    /// <summary>The Run window's, each of its tabs' (a part's, a copy's), on the program it shows.</summary>
+    public static ConsoleRuns RunWindow { get; } = new(AppActions.RunWindowRerun, ActionTitles.RunWindowRerun, AppActions.RunWindowStop, ActionTitles.RunWindowStop);
+
+    /// <summary>The Build window's: its last build again, and Cancel Build.</summary>
+    public static ConsoleRuns BuildWindow { get; } = new(AppActions.RerunBuild, ActionTitles.RerunBuild, AppActions.CancelBuild, ActionTitles.CancelBuild);
+
+    /// <summary>An AppHost's log in the Aspire window: the AppHost stopped, which a run of it starts again.</summary>
+    public static ConsoleRuns AspireAppHost { get; } = new(null, null, AppActions.AspireStopAppHost, ActionTitles.AspireStopAppHost);
 }

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Passenger.Core;
 using Passenger.Dap;
 using Passenger.Debugger.Interop;
 using Passenger.Debugger.Models.Response;
@@ -37,8 +38,10 @@ public partial class ManagedDebugger
     /// <summary>The SQL row a query's members begin with, unread until it is opened.</summary>
     private void AddQuerySqlRow(VariablesReference query, List<VariableInfo> result) => result.Add(new VariableInfo
     {
-        Name = DapRows.QuerySql,
-        Value = DapRows.QuerySqlUnread,
+        Name = DebuggerWords.QuerySqlRow.English,
+        NameWords = DebuggerWords.QuerySqlRow,
+        Value = DebuggerWords.QuerySqlUnread.English,
+        Failure = DebuggerWords.QuerySqlUnread,
         Type = null,
         PresentationHint = new VariablePresentationHint { Kind = PresentationHintKind.Virtual, Lazy = true },
         VariablesReference = _variableManager.CreateReference(query with { ReferenceKind = StoredReferenceKind.QuerySql, DebuggerProxyInstance = null }),
@@ -50,30 +53,30 @@ public partial class ManagedDebugger
     {
         try
         {
-            return new VariableInfo { Name = DapRows.QuerySql, Value = await QuerySqlAsync(query), Type = null, VariablesReference = 0 };
+            return new VariableInfo { Name = DebuggerWords.QuerySqlRow.English, NameWords = DebuggerWords.QuerySqlRow, Value = await QuerySqlAsync(query), Type = null, VariablesReference = 0 };
         }
         catch (Exception error) when (error is EvalException || Failures.OfRuntime(error))
         {
-            return FailedRow(DapRows.QuerySql, error.Message);
+            return FailedRow(DebuggerWords.QuerySqlRow, DebuggerException.Of(error));
         }
     }
 
     private async Task<string> QuerySqlAsync(VariablesReference query)
     {
-        ICorDebugValue value = query.ObjectValue ?? throw new InvalidOperationException("The query is no longer there to read");
+        ICorDebugValue value = query.ObjectValue ?? throw new DebuggerException(DebuggerWords.QueryGone);
         ICorDebugModule ef = EfQueryModule(value.UnwrapDebugValueToObject().ExactType)
-            ?? throw new InvalidOperationException("This is not an EF Core query");
+            ?? throw new DebuggerException(DebuggerWords.NotAnEfQuery);
         IMetaDataImport metadata = ef.GetMetaDataInterface<IMetaDataImport>();
         mdMethodDef toQueryString;
         try
         {
             mdTypeDef extensions = metadata.FindTypeDefByNameOrNull(QueryableExtensions, mdToken.Nil)
-                ?? throw new EvalException("This EF Core has no ToQueryString(), which came with EF Core 5");
+                ?? throw new EvalException(DebuggerWords.NoToQueryString);
             toQueryString = metadata.FindMethod(extensions, "ToQueryString", 0, 0);
         }
         catch (COMException)
         {
-            throw new EvalException("This EF Core has no ToQueryString(), which came with EF Core 5");
+            throw new EvalException(DebuggerWords.NoToQueryString);
         }
 
         ICorDebugEval eval = _process!.GetThread(query.ThreadId.Value).CreateEval();
@@ -95,7 +98,7 @@ public partial class ManagedDebugger
                 ICorDebugStringValue sql => sql.String,
                 // A string or nothing returns; anything else is the exception it threw, a query its provider cannot translate.
                 ICorDebugObjectValue thrown => throw new EvalException(Threw(thrown, query)),
-                _ => throw new EvalException("ToQueryString() returned nothing"),
+                _ => throw new EvalException(DebuggerWords.ToQueryStringNothing),
             };
         }
         finally
@@ -108,13 +111,13 @@ public partial class ManagedDebugger
     }
 
     /// <summary>What an exception ToQueryString() threw says, from the message it was made with, read with no more code run.</summary>
-    private string Threw(ICorDebugObjectValue thrown, VariablesReference query)
+    private Words Threw(ICorDebugObjectValue thrown, VariablesReference query)
     {
         string type = GetCorDebugTypeFriendlyName(thrown.ExactType);
         type = type[(type.LastIndexOf('.') + 1)..];
         ICorDebugValue? message = thrown.GetClassFieldValue(GetIlFrameForThreadIdAndStackDepth(query.ThreadId, query.FrameStackDepth), "_message");
         return message?.UnwrapDebugValue() is ICorDebugStringValue { String: { Length: > 0 } said }
-            ? $"ToQueryString() threw {type}: {said}"
-            : $"ToQueryString() threw {type}";
+            ? DebuggerWords.QueryStringThrew(type, said)
+            : DebuggerWords.QueryStringThrewBare(type);
     }
 }

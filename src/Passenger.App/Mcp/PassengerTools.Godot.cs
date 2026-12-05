@@ -1,3 +1,4 @@
+using System.Globalization;
 using ModelContextProtocol.Protocol;
 using Passenger.App.Debugging;
 using Passenger.App.Godot;
@@ -162,7 +163,7 @@ public sealed partial class PassengerTools
         (byte[] png, int width, int height) = await game.PictureAsync();
         return new CallToolResult
         {
-            Content = [ImageContentBlock.FromBytes(png, "image/png"), new TextContentBlock { Text = $"{game.Name}'s window as Godot draws it: {width}x{height} pixels" }],
+            Content = [ImageContentBlock.FromBytes(png, "image/png"), new TextContentBlock { Text = string.Create(CultureInfo.InvariantCulture, $"{game.Name}'s window as Godot draws it: {width}x{height} pixels") }],
         };
     }
 
@@ -199,7 +200,7 @@ public sealed partial class PassengerTools
         IReadOnlyList<GodotScriptRead> answers = await game.ScriptValuesAsync(
             [.. read.Select(r => new GodotScriptAsk(r.Script, (ulong)r.Node.Element.Id, [.. r.Members.Members.Select(m => m.Name)]))]);
         return new AppScriptMembers(game.Name, [.. read.Select((r, i) => new AppNodeMembers(AppQuery.Short(r.Node.Element), Relative(ScriptFile(game, r.Script) ?? r.Script), r.Members.Class,
-            [.. r.Members.Members.Where(m => answers[i].Values.ContainsKey(m.Name)).Select(m => new AppMemberValue(m.Name, m.Line + 1, GodotLiveWords.Of(answers[i].Values[m.Name])))]))]);
+            [.. r.Members.Members.Where(m => answers[i].Values.ContainsKey(m.Name)).Select(m => new AppMemberValue(m.Name, m.Line + 1, GodotLiveWords.Of(answers[i].Values[m.Name], UiLanguage.English)))]))]);
     }
 
     /// <summary>The members a script's code declares, from its file as the editor has it (open, its parse; else as on disk,
@@ -244,12 +245,18 @@ public sealed partial class PassengerTools
         using IDisposable asking = GodotGame.Within(GameLimit);
         (List<AppNode> nodes, AppNode chosen) = await GameTreeOf(game, window);
         AppNode element = AppQuery.One(Within(nodes, window is null ? null : chosen), control);
-        ElementDetails details = await game.DetailsAsync(element.Element.Id);
+        return NodeDetails(element, await game.DetailsAsync(element.Element.Id), properties) with { Ran = game.RanByReading(element.Element.Id)?.English };
+    }
+
+    /// <summary>A scene's node as app_details reads it (a Godot game's, a Unity Editor's Play mode's): what it is, its
+    /// script's file, and its properties whose names contain <paramref name="properties"/>, by what holds each.</summary>
+    private AppElementDetails NodeDetails(AppNode element, ElementDetails details, string? properties)
+    {
         string typed = properties?.Trim() ?? string.Empty;
         return new AppElementDetails(AppQuery.Short(element.Element), details.Type, details.FullType, details.Name, [], [],
-            details.Source is { } source ? Placed(source) : null, details.Source is null ? details.NoSource : null, null, null,
+            details.Source is { } source ? Placed(source) : null, details.Source is null ? details.NoSource?.English : null, null, null,
             [.. details.Properties.Where(p => typed.Length == 0 || p.Name.Contains(typed, StringComparison.OrdinalIgnoreCase))
-                .Select(p => new AppProperty(p.Name, p.Value, p.Type, p.Source, null, null, null))], []) { Ran = game.RanByReading(element.Element.Id) };
+                .Select(p => new AppProperty(p.Name, p.Value, p.Type, p.Source.English, null, null, null))], []);
     }
 
     /// <summary>Sets a node's property to the value a text gives, as the Live Visual Tree's are typed, and says what the game
@@ -262,13 +269,19 @@ public sealed partial class PassengerTools
             throw new ArgumentException("Name the node (control) whose property to set");
         }
         (List<AppNode> nodes, AppNode chosen) = await GameTreeOf(game, window);
-        AppNode element = AppQuery.One(Within(nodes, window is null ? null : chosen), control);
+        return await NodeSetAsync(game, AppQuery.One(Within(nodes, window is null ? null : chosen), control), property, text);
+    }
+
+    /// <summary>A scene's node's property (a Godot game's, a Unity Editor's Play mode's) set to the value a text gives, as the
+    /// Live Visual Tree's are typed: what the node holds once it has taken it.</summary>
+    private static async Task<string> NodeSetAsync<T>(T scene, AppNode element, string property, string text) where T : ILiveScene, ILiveTreeValues
+    {
         string named = AppQuery.Short(element.Element);
-        IReadOnlyList<PropertyValue> shown = (await game.DetailsAsync(element.Element.Id)).Properties;
+        IReadOnlyList<PropertyValue> shown = (await scene.DetailsAsync(element.Element.Id)).Properties;
         PropertyValue value = shown.FirstOrDefault(p => p.Name == property) ?? shown.FirstOrDefault(p => p.Name.Equals(property, StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException($"{named} has no property {property}: app_details lists its properties");
-        await game.SetAsync(element.Element.Id, value, text);
-        string now = (await game.DetailsAsync(element.Element.Id)).Properties.FirstOrDefault(p => p.Name == value.Name)?.Value ?? "nothing";
+        await scene.SetAsync(element.Element.Id, value, text);
+        string now = (await scene.DetailsAsync(element.Element.Id)).Properties.FirstOrDefault(p => p.Name == value.Name && p.Owner == value.Owner)?.Value ?? "nothing";
         return $"Set {named}'s {value.Name} to {text}: it holds {now} now";
     }
 
@@ -324,7 +337,7 @@ public sealed partial class PassengerTools
             _ => throw new ArgumentException($"No button '{button}': there are left, right and middle"),
         };
         (List<AppNode> nodes, AppNode? element, AppNode target) = await GameTarget(game, control, window, needsPoint: true, x, y);
-        GodotPicking picking = game.Picking;
+        bool picking = ((ILiveGame)game).Picking;
         int picks = game.Picks;
         List<object?> said = await game.AskAsync("click", element?.Element.Id ?? 0L, target.Element.Id, x is not null && y is not null, x ?? 0, y ?? 0, pressed, (long)Math.Max(1, count),
             GameModifiers(modifiers));
@@ -338,19 +351,19 @@ public sealed partial class PassengerTools
         return $"{clicked} {Aimed(element, done)}{Took(element, done, "click")}{Said(done)}{await PickedAsync(game, picking, picks, nodes)}";
     }
 
-    /// <summary>What a click given while Select Element picks in the game came to: the node Godot picked, which the Live
-    /// Visual Tree chose (its pick comes before the helper's answer on the one connection), or that it picked none there.</summary>
-    private static async Task<string> PickedAsync(GodotGame game, GodotPicking picking, int picks, List<AppNode> nodes)
+    /// <summary>What a click given while Select Element picks in a game came to: the element it picked, which the Live Visual
+    /// Tree chose (the pick heard before the click's answer), or that it picked none there, and why where the game can say.</summary>
+    private static async Task<string> PickedAsync(ILiveGame game, bool picking, int picks, List<AppNode> nodes)
     {
-        if (picking == GodotPicking.Off)
+        if (!picking)
         {
             return string.Empty;
         }
-        if (game.Picks == picks || game.LastPick is not { } picked)
+        if (game.Picks == picks || game.LastPicked is not { } picked)
         {
-            return picking == GodotPicking.In3D && await game.MissedAsync() is { } missed ? $"; Select Element picked no node there: {missed}" : "; Select Element picked no node there";
+            return await game.MissedAsync() is { } missed ? $"; Select Element picked nothing there: {missed.English}" : "; Select Element picked nothing there";
         }
-        string named = nodes.FirstOrDefault(n => n.Element.Id == (long)picked.Id) is { } node ? AppQuery.Short(node.Element) : $"{picked.Class} {Id((long)picked.Id)}";
+        string named = nodes.FirstOrDefault(n => n.Element.Id == picked.Id) is { } node ? AppQuery.Short(node.Element) : $"{picked.Type} {Id(picked.Id)}";
         return $"; Select Element picked {named}, which the Live Visual Tree chose";
     }
 
@@ -385,8 +398,6 @@ public sealed partial class PassengerTools
         (List<AppNode> nodes, AppNode? element, AppNode target) = await GameTarget(game, control, window, needsPoint: true, x, y);
         InputDone done = GameDone(nodes, target, await game.AskAsync("scroll", element?.Element.Id ?? 0L, target.Element.Id, x is not null && y is not null, x ?? 0, y ?? 0, across, down,
             GameModifiers(modifiers)));
-        string turned = Plural.Listed([.. ((string[])[Notches(down, "down", "up"), Notches(across, "right", "left")]).Where(n => n.Length > 0)]);
-        string scrolled = $"Scrolled {turned} over {Aimed(element, done)}{Took(element, done, "wheel")}";
-        return done.Shows is { } where ? $"{scrolled}: {where}" : $"{scrolled}, which no ScrollContainer holds";
+        return Scrolled(element, done, down, across, "ScrollContainer");
     }
 }

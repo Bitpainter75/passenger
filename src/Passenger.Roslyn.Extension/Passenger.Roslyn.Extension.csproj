@@ -23,6 +23,8 @@
     <Compile Include="../Passenger.Core/FileLinks.cs" Link="FileLinks.cs" />
     <Compile Include="../Passenger.Core/PathComparer.cs" Link="PathComparer.cs" />
     <Compile Include="../Passenger.Core/RazorFiles.cs" Link="RazorFiles.cs" />
+    <!-- The code a build's PDB embeds, read as the rest of Passenger reads it. -->
+    <Compile Include="../Passenger.Core/PortablePdbs.cs" Link="PortablePdbs.cs" />
     <Compile Include="../Passenger.Core/Plural.cs" Link="Plural.cs" />
     <Compile Include="../Passenger.Core/Numbers.cs" Link="Numbers.cs" />
     <!-- A file nested past what a parser is given, left out of its project, read as the rest of Passenger reads it. -->
@@ -30,9 +32,11 @@
     <Compile Include="../Passenger.Core/Brackets.Code.cs" Link="Brackets.Code.cs" />
     <Compile Include="../Passenger.Core/CSharpNames.cs" Link="CSharpNames.cs" />
     <Compile Include="../Passenger.Languages/CSharp/CodeBrackets.cs" Link="CodeBrackets.cs" />
-    <!-- Godot's Variant types by name and number, and its paths' schemes, as the rest of Passenger reads them. -->
+    <Compile Include="../Passenger.Languages/CSharp/DeclaredNames.cs" Link="DeclaredNames.cs" />
+    <!-- Godot's Variant types by name and number, its paths' schemes and its node paths, as the rest of Passenger reads them. -->
     <Compile Include="../Passenger.Workspace/GodotTypes.cs" Link="GodotTypes.cs" />
     <Compile Include="../Passenger.Workspace/GodotSchemes.cs" Link="GodotSchemes.cs" />
+    <Compile Include="../Passenger.Core/GodotNodePaths.cs" Link="GodotNodePaths.cs" />
     <!-- The names GodotSharp's engine classes give their members, read from its IL as the rest of Passenger reads them. -->
     <Compile Include="../Passenger.Workspace/GodotSharpIl.cs" Link="GodotSharpIl.cs" />
     <!-- The names the MVVM Toolkit's generators give, as Passenger's XAML reads them. -->
@@ -41,6 +45,9 @@
     <Compile Include="../Passenger.Xaml/Dialects/MauiExpressionCode.cs" Link="MauiExpressionCode.cs" />
     <Compile Include="../Passenger.Core/Sorted.cs" Link="Sorted.cs" />
     <Compile Include="../Passenger.Text/XmlEntities.cs" Link="XmlEntities.cs" />
+    <Compile Include="../Passenger.Lsp/EmbeddedText.cs" Link="EmbeddedText.cs" />
+    <!-- Unity's messages, one list for the suppressor Passenger gives a Unity project and the completion that writes them. -->
+    <Compile Include="../Passenger.Unity.Analyzers/UnityScriptMessages.cs" Link="UnityScriptMessages.cs" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -55,6 +62,7 @@
       <RoslynServerAssembly Include="Microsoft.CodeAnalysis;Microsoft.CodeAnalysis.CSharp;Microsoft.CodeAnalysis.Workspaces;Microsoft.CodeAnalysis.CSharp.Workspaces;Microsoft.CodeAnalysis.ExternalAccess.Extensions" />
       <!-- Edit and Continue (HotReload.cs): the server's own EnC service, kept internal, made public to compile against below. -->
       <RoslynServerAssembly Include="Microsoft.CodeAnalysis.Features" />
+      <RoslynServerAssembly Include="Humanizer" />
       <!-- The project system the loader joins: the server's own, kept internal, made public to compile against below. -->
       <RoslynServerAssembly Include="Microsoft.CodeAnalysis.LanguageServer;Microsoft.CodeAnalysis.LanguageServer.Protocol;Microsoft.CodeAnalysis.Workspaces.MSBuild;Microsoft.CodeAnalysis.Workspaces.MSBuild.Contracts;Microsoft.Extensions.Logging.Abstractions;System.Composition.AttributedModel" />
       <Reference Include="@(RoslynServerAssembly->'$(RoslynServerFolder)%(Identity).dll')" Private="false" />

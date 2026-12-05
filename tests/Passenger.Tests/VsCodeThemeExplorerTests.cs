@@ -70,7 +70,7 @@ public sealed class VsCodeThemeExplorerTests : IDisposable
             Ui.WaitFor(() => explorer.Listed.Count == 3, () => $"the colour themes listed, where it lists {string.Join(", ", explorer.Listed)} and says {explorer.Said.Text}");
             Assert.Equal(["Lantern (Lantern Themes, lantern)", "Paper (Lantern Themes, lantern)", "Plain (Plain Dark, other)"], explorer.Listed);
             Assert.Contains(registry.Asked, a => a.StartsWith("/api/-/search?", StringComparison.Ordinal) && a.Contains("category=Themes&sortBy=downloadCount&sortOrder=desc", StringComparison.Ordinal));
-            Assert.Equal("3 colour themes from 2 extensions on Open VSX", explorer.Said.Text);
+            Assert.Equal("3 color themes from 2 extensions on Open VSX", explorer.Said.Text);
 
             explorer.Order = OpenVsxOrder.Rating;
             Ui.WaitFor(() => explorer.Listed.FirstOrDefault() == "Plain (Plain Dark, other)", () => $"the best rated first, where it lists {string.Join(", ", explorer.Listed)}");
@@ -298,10 +298,10 @@ public sealed class VsCodeThemeExplorerTests : IDisposable
             Assert.Equal(ThemeVariant.Light, window.ActualThemeVariant);
             Assert.Equal(Token(CarriedThemes.Theme(CarriedThemes.VsCodePrefix + "Paper")!, "Editor.Background"), Drawn(window, TokenKeys.Editor_Background));
 
-            string? refused = Ui.Await(dialog.ThemePicker.AddFileAsync(broken), "a broken .vsix refused");
+            string? refused = Ui.Await(dialog.ThemePicker.AddFileAsync(broken), "a broken .vsix refused")?.English;
             Assert.Contains("no zip Passenger reads", refused, StringComparison.Ordinal);
             Assert.Equal(new SourcedTheme(ThemeSource.Added.Name, "Paper"), dialog.Working.Look);
-            Assert.EndsWith("huge.vsix is 33 MB, more than the 32 MB it may hold", Ui.Await(dialog.ThemePicker.AddFileAsync(huge), "a .vsix past the most refused"));
+            Assert.EndsWith("huge.vsix is 33 MB, more than the 32 MB it may hold", Ui.Await(dialog.ThemePicker.AddFileAsync(huge), "a .vsix past the most refused")?.English);
             Assert.Equal(new SourcedTheme(ThemeSource.Added.Name, "Paper"), dialog.Working.Look);
 
             // As a code colour scheme under Passenger's own theme: Lantern's code colours in Dark, moved to read in Light.

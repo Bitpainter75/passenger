@@ -94,7 +94,7 @@ public sealed class AvaloniaSimulatorTests
     {
         if (!OperatingSystem.IsMacOS())
         {
-            Assert.Skip(Refusals.IosOnMacAlone);
+            Assert.Skip(Refusals.IosOnMacAlone.Shown);
         }
         string runtime = $"iossimulator-{(RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64")}";
         if (!File.Exists(CarriedFiles.Relay(runtime, SimulatorApp.RelayFile)))
@@ -108,11 +108,11 @@ public sealed class AvaloniaSimulatorTests
         {
             Assert.Skip(unrestored);
         }
-        (IReadOnlyList<DeviceTarget> targets, AppleTools? tools, string? problem) = Ui.Await(Waiting.Apart(() =>
+        (IReadOnlyList<DeviceTarget> targets, AppleTools? tools, Words? problem) = Ui.Await(Waiting.Apart(() =>
             AppleSimulators.ListAsync(project, MauiApp.Ios, new Dictionary<string, string>(), CancellationToken.None)), "the iOS workload's simulators", Slow);
         if (tools is null)
         {
-            Assert.Skip($"There is nothing to run on: {problem}");
+            Assert.Skip($"There is nothing to run on: {problem?.English}");
         }
         if (targets.Where(t => t is { Platform: TargetPlatform.Ios, Kind: TargetKind.Simulator } && t.Name.StartsWith("iPhone", StringComparison.Ordinal))
             .OrderBy(t => t.Running ? 0 : 1).FirstOrDefault() is not { } target)

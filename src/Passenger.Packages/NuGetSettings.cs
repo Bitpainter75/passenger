@@ -19,6 +19,7 @@ public static class NuGetSettings
     /// machine's: a config in a folder above where the walk ends, or one another user put in the person's, is left out
     /// unread, so nothing in it, nor its not reading, reaches them. A config nested too deeply is a
     /// <see cref="NuGetConfigurationException"/>, as one that does not read is.</summary>
+    [VerbatimWords("a nuget.config refused as NuGet refuses one, in English as NuGet's own configuration errors beside it")]
     public static ISettings Load(string root)
     {
         HashSet<string> persons = new(FoldersUp.From(root), PathNames.Comparer);
@@ -84,6 +85,21 @@ public static class NuGetSettings
     public static string PackageCache(string folder, Func<string, string?> variable, string home) =>
         GlobalPackagesFolder(folder) ?? (variable("NUGET_PACKAGES") is { Length: > 0 } set ? set : Path.Combine(home, ".nuget", "packages"));
 
+    /// <summary>The package cache the person's own configuration names, whatever a folder's configs say: NUGET_PACKAGES,
+    /// else the globalPackagesFolder of the user's and the machine's configs, else the user's .nuget/packages; null where
+    /// those configs do not read.</summary>
+    public static string? PersonsPackageCache()
+    {
+        try
+        {
+            return Persons().Any(TooDeep) ? null : SettingsUtility.GetGlobalPackagesFolder(Settings.LoadDefaultSettings(null));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or NuGetConfigurationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The configs NuGet reads for a folder, by the places it looks in.</summary>
     private static IEnumerable<string> Files(string root)
     {
@@ -94,6 +110,15 @@ public static class NuGetSettings
                 yield return Path.Combine(folder.FullName, name);
             }
         }
+        foreach (string file in Persons())
+        {
+            yield return file;
+        }
+    }
+
+    /// <summary>The user's own configs, which NuGet reads whatever the folder.</summary>
+    private static IEnumerable<string> Persons()
+    {
         string user = NuGetEnvironment.GetFolderPath(NuGetFolderPath.UserSettingsDirectory);
         yield return Path.Combine(user, Settings.DefaultSettingsFileName);
         string extra = Path.Combine(user, "config");

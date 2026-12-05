@@ -2,6 +2,8 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.Sql;
 
@@ -16,29 +18,26 @@ public sealed class SqlFileDialog : IdeWindow
 
     /// <param name="names">Whether the database's name is the person's to give (a restore's, an import's target).</param>
     /// <param name="local">For a file on this machine: true to pick one to read, false one to write; null for a server's path.</param>
-    public SqlFileDialog(string title, string about, string does, string databaseName, bool names, string path, bool? local)
+    public SqlFileDialog(Words title, Words about, Words does, string databaseName, bool names, string path, bool? local)
     {
         FormRows.Scope(this);
-        Title = title;
-        Width = DialogWidths.Form;
-        SizeToContent = SizeToContent.Height;
-        CanResize = false;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        ShownWords.SetTitle(this, title);
+        DialogWidths.Fix(this, DialogWidths.Form);
         ok = DialogFooter.Default(does);
         ok.Name = "SqlFileOk";
         ok.Click += (_, _) => Close(true);
-        database.Text = databaseName;
+        TypedText.Set(database, databaseName);
         database.IsReadOnly = !names;
-        file.Text = path;
-        database.TextChanged += (_, _) => Paint();
-        file.TextChanged += (_, _) => Paint();
+        TypedText.Set(file, path);
+        TypedText.Hear(database, Paint);
+        TypedText.Hear(file, Paint);
         Control field = file;
         if (local is { } reads)
         {
             field = BrowseRow.Of(file, () => BrowseAsync(reads));
         }
-        StackPanel fields = new() { Spacing = Gaps.Wide, Children = { FormRows.Of("Database", database), FormRows.Of(local is null ? "File on the server" : "File", field) } };
-        Content = DialogFooter.Headed(title, new TextBlock { Classes = { StyleClasses.Muted, StyleClasses.Caption }, Text = about, TextWrapping = TextWrapping.Wrap }, fields,
+        StackPanel fields = new() { Spacing = Gaps.Wide, Children = { FormRows.Of(SqlWindowWords.Database, database), FormRows.Of(local is null ? SqlWindowWords.FileOnServer : SqlWindowWords.File, field) } };
+        Content = DialogFooter.Headed(title, new WrappingWords { Classes = { StyleClasses.Muted, StyleClasses.Caption }, [ShownWords.TextProperty] = about }, fields,
             DialogFooter.OkCancel(ok, () => Close(false)));
         Opened += (_, _) => (names ? database : file).Focus();
         Paint();
@@ -58,23 +57,16 @@ public sealed class SqlFileDialog : IdeWindow
         set => file.Text = value;
     }
 
-    private void Paint() => ok.IsEnabled = Database.Length > 0 && File.Length > 0;
+    private void Paint() => ToolButtons.Grey(ok, Database.Length == 0 ? SqlWindowWords.NoDatabaseNamed : File.Length == 0 ? SqlWindowWords.NoFileNamed : null);
 
     private async Task BrowseAsync(bool reads)
     {
-        FilePickerFileType packages = new("Data-tier application packages") { Patterns = ["*.bacpac"] };
-        if (reads)
+        FilePickerFileType packages = Pickers.Type(SqlWindowWords.Packages, ["*.bacpac"]);
+        Words title = ShownWords.Of(this, TitleProperty) ?? SqlWindowWords.File;
+        string? picked = reads ? await Pickers.FileAsync(this, title, types: [packages, FilePickerFileTypes.All]) : await Pickers.SaveAsync(this, title, Database, "bacpac", packages);
+        if (picked is not null)
         {
-            IReadOnlyList<IStorageFile> picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = Title, FileTypeFilter = [packages, FilePickerFileTypes.All] });
-            if (picked.Count == 1 && picked[0].TryGetLocalPath() is { } path)
-            {
-                file.Text = path;
-            }
-        }
-        else if (await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title = Title, FileTypeChoices = [packages], DefaultExtension = "bacpac", SuggestedFileName = $"{Database}.bacpac" })
-            is { } saved && saved.TryGetLocalPath() is { } to)
-        {
-            file.Text = to;
+            TypedText.Set(file, picked);
         }
     }
 }

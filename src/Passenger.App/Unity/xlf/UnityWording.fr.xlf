@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.2" xsi:schemaLocation="urn:oasis:names:tc:xliff:document:1.2 xliff-core-1.2-transitional.xsd">
+  <file datatype="xml" source-language="en" target-language="fr" original="../UnityWording.resx">
+    <body>
+      <trans-unit id="EditorProgram">
+        <source>{project} (Unity Editor)</source>
+        <target state="translated" state-qualifier="leveraged-mt">{project} (éditeur Unity)</target>
+        <note>A Unity editor running, as Attach to Process lists it and the debugger names its session: {project} the name of the project it has open.</note>
+      </trans-unit>
+      <trans-unit id="PlayerProgram">
+        <source>{player} (Unity Player)</source>
+        <target state="translated" state-qualifier="leveraged-mt">{player} (Unity Player)</target>
+        <note>A Unity player (a built game) running, as Attach to Process lists it and the debugger names its session: {player} the player's name.</note>
+      </trans-unit>
+      <trans-unit id="EditorOptimized">
+        <source>Switch the Unity Editor's code optimization to Debug (the bug icon at the right of its status bar): Unity then compiles the project's code again for debugging.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passez l’optimisation du code de l’éditeur Unity sur Debug (l’icône d’insecte à droite de sa barre d’état) : Unity recompile alors le code du projet pour le débogage.</target>
+        <note>The debugger's advice where it attached to a Unity editor whose project code Unity compiled for release, so steps and locals are lost.</note>
+      </trans-unit>
+      <trans-unit id="PlayerOptimized">
+        <source>Build the player with Development Build and Script Debugging on, then attach to it again.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Générez le player avec Development Build et Script Debugging activés, puis attachez-y de nouveau le débogueur.</target>
+        <note>The debugger's advice where it attached to a Unity player built for release, so steps and locals are lost; Development Build and Script Debugging are Unity's build options.</note>
+      </trans-unit>
+      <trans-unit id="ReleaseCodeOptimization">
+        <source>started with Release code optimization: switch it to Debug to step through the project's code</source>
+        <target state="translated" state-qualifier="leveraged-mt">démarré avec l’optimisation du code Release : passez-la sur Debug pour parcourir pas à pas le code du projet</target>
+        <note>What Attach to Process notes of a Unity editor whose command line starts it compiling code for release.</note>
+      </trans-unit>
+      <trans-unit id="FindingEditor">
+        <source>Finding the Unity Editor on {project}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Recherche de l’éditeur Unity sur {project}</target>
+        <note>What a Unity action does first, as its work and the status bar say it: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="Plays">
+        <source>The Unity Editor on {project} enters Play mode</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {project} passe en mode Play</target>
+        <note>What Play in Unity Editor came to: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="Stops">
+        <source>The Unity Editor on {project} leaves Play mode</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {project} quitte le mode Play</target>
+        <note>What Stop in Unity Editor came to: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="Refreshes">
+        <source>The Unity Editor on {project} refreshes its assets, compiling scripts that changed</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {project} actualise ses assets et compile les scripts modifiés</target>
+        <note>What Refresh Unity Assets came to: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="OpenAlready">
+        <source>A Unity Editor has {project} open already</source>
+        <target state="translated" state-qualifier="leveraged-mt">Un éditeur Unity a déjà {project} ouvert</target>
+        <note>What Open in Unity Editor came to where an editor has the project open: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="Opening">
+        <source>Unity {version} opens {project}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Unity {version} ouvre {project}</target>
+        <note>What Open in Unity Editor came to: {version} the editor's version (7000.0.0a22), {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="AskedBeforeHello">
+        <source>The Unity Editor asked {method} before hello</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity a demandé {method} avant hello</target>
+        <note>Why Passenger ended its link with the Unity Editor; {method} is the request's name, hello the first request's.</note>
+      </trans-unit>
+      <trans-unit id="NamedAnotherProject">
+        <source>The Unity Editor named another project</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity a désigné un autre projet</target>
+        <note>Why Passenger ended its link with the Unity Editor.</note>
+      </trans-unit>
+      <trans-unit id="TakesNoRequest">
+        <source>Passenger takes no {method} from the Unity Editor</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger n’accepte aucun {method} de l’éditeur Unity</target>
+        <note>Passenger's answer to a request of the Unity Editor it does not know, shown in the Unity Editor's console; {method} is the request's name.</note>
+      </trans-unit>
+      <trans-unit id="WindowOpenOnNone">
+        <source>this Passenger window is open on no Unity project</source>
+        <target state="translated" state-qualifier="leveraged-mt">cette fenêtre Passenger n’est ouverte sur aucun projet Unity</target>
+        <note>Passenger's answer to the Unity Editor linking while no Unity project is open.</note>
+      </trans-unit>
+      <trans-unit id="WindowOpenOn">
+        <source>this Passenger window is open on {projects}</source>
+        <target state="translated" state-qualifier="leveraged-mt">cette fenêtre Passenger est ouverte sur {projects}</target>
+        <note>Passenger's answer to the Unity Editor linking for another project; {projects} is a list of folders.</note>
+      </trans-unit>
+      <trans-unit id="EditorUnanswered">
+        <source>The Unity Editor went, or gave no answer within {limit}</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity est parti, ou n’a pas répondu dans le délai de {limit}</target>
+        <note>Why the Unity Editor did not do what Passenger asked; {limit} is a while (10 seconds).</note>
+      </trans-unit>
+      <trans-unit id="EditorRefusedUnsaid">
+        <source>The Unity Editor refused, saying nothing of why</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity a refusé, sans rien dire de la raison</target>
+        <note>Why the Unity Editor did not do what Passenger asked, where it gave no reason.</note>
+      </trans-unit>
+      <trans-unit id="Linked">
+        <source>The Unity Editor on {projects} is linked: Play, Pause and Stop drive it here, its console shows in the Run window, and its scripts open here</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {projects} est lié : Lancer, Suspendre et Arrêter le pilotent d’ici, sa console s’affiche dans la fenêtre Exécution, et ses scripts s’ouvrent ici</target>
+        <note>Said in the status bar once Passenger's package in the Unity Editor linked to this window; {projects} the Unity projects' names.</note>
+      </trans-unit>
+      <trans-unit id="LinkLetGo">
+        <source>The Unity Editor let go of this window</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity a libéré cette fenêtre</target>
+        <note>Said in the status bar once the Unity Editor linked to this window went (it quit, or reloads its scripts and links again).</note>
+      </trans-unit>
+      <trans-unit id="ReadingPackages">
+        <source>Reading the project's packages</source>
+        <target state="translated" state-qualifier="leveraged-mt">Lecture des packages du projet</target>
+        <note>Install Passenger's Unity Package's first stage.</note>
+      </trans-unit>
+      <trans-unit id="NewerPackage">
+        <source>{folder} holds a newer Passenger's package (version {version}), left as it is</source>
+        <target state="translated" state-qualifier="leveraged-mt">{folder} contient un package de Passenger plus récent (version {version}), laissé tel quel</target>
+        <note>What Install Passenger's Unity Package came to where the project has a newer one: {folder} its folder, {version} its version.</note>
+      </trans-unit>
+      <trans-unit id="PackageInstalled">
+        <source>Passenger's package is installed in {folder}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Le package de Passenger est installé dans {folder}</target>
+        <note>What Install Passenger's Unity Package came to where the project has it as this Passenger carries it: {folder} its folder.</note>
+      </trans-unit>
+      <trans-unit id="AskingToInstallPackage">
+        <source>Asking to install Passenger's package</source>
+        <target state="translated" state-qualifier="leveraged-mt">Demande d’installation du package de Passenger</target>
+        <note>Install Passenger's Unity Package's stage while it asks the person.</note>
+      </trans-unit>
+      <trans-unit id="InstallPackageAsked">
+        <source>Install Passenger's Unity Package?</source>
+        <target state="translated" state-qualifier="leveraged-mt">Installer le package Unity de Passenger ?</target>
+        <note>The title of the question before Passenger writes its package into a Unity project.</note>
+      </trans-unit>
+      <trans-unit id="InstallPackageQuestion">
+        <source>{does} Passenger writes these into the project's Packages folder, where the Unity Editor takes them as a package of the project and compiles them as it next looks.</source>
+        <target state="translated" state-qualifier="leveraged-mt">{does} Passenger écrit ces fichiers dans le dossier Packages du projet, où l’éditeur Unity les prend comme un package du projet et les compile lors de sa prochaine vérification.</target>
+        <note>The question before Passenger writes its package into a Unity project: {does} what the package gives, then the files listed below it.</note>
+      </trans-unit>
+      <trans-unit id="InstallPackageYes">
+        <source>{updated, select, true {Update Package} other {Install Package}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{updated, select, true {Mettre à jour le package} other {Installer le package}}</target>
+        <note>The question's button that writes Passenger's package: {updated} true where an earlier copy is updated.</note>
+      </trans-unit>
+      <trans-unit id="PackageNotInstalled">
+        <source>Passenger's package was not installed</source>
+        <target state="translated" state-qualifier="leveraged-mt">Le package de Passenger n’a pas été installé</target>
+        <note>What Install Passenger's Unity Package came to where the person said no.</note>
+      </trans-unit>
+      <trans-unit id="InstallPackageCommand">
+        <source>{updated, select, true {Update Passenger's Unity Package} other {Install Passenger's Unity Package}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{updated, select, true {Mettre à jour le package Unity de Passenger} other {Installer le package Unity de Passenger}}</target>
+        <note>The name of the step of Undo that writes Passenger's package: {updated} true where an earlier copy is updated.</note>
+      </trans-unit>
+      <trans-unit id="PackageUnwritten">
+        <source>Passenger's package could not be written: {why}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Le package de Passenger n’a pas pu être écrit : {why}</target>
+        <note>What Install Passenger's Unity Package came to where its files could not be written: {why} the reason.</note>
+      </trans-unit>
+      <trans-unit id="PackageWritten">
+        <source>Passenger's package is {updated, select, true {updated} other {installed}} in {folder}: once the Unity Editor compiles it, the editor links to this window, whichever External Script Editor it has; choose Passenger as that (Preferences, External Tools) for its scripts to open here</source>
+        <target state="translated" state-qualifier="leveraged-mt">Le package de Passenger est {updated, select, true {mis à jour} other {installé}} dans {folder} : une fois que l’éditeur Unity l’a compilé, l’éditeur se lie à cette fenêtre, quel que soit son External Script Editor ; choisissez Passenger comme tel (Preferences, External Tools) pour que ses scripts s’ouvrent ici</target>
+        <note>What Install Passenger's Unity Package came to: {updated} true where an earlier copy was updated, {folder} its folder; Preferences, External Tools and External Script Editor are the Unity Editor's own words.</note>
+      </trans-unit>
+      <trans-unit id="PackageDoes">
+        <source>With Passenger's package in {project}, the Unity Editor links to this window: Play, Pause and Stop here drive it, the Live Visual Tree shows its Play mode, its console shows in the Run window, it builds the project's player for Run and Debug here, and it runs the project's tests for the Tests window; with Passenger as its External Script Editor, it also opens its scripts here at their line. Its projects stay those the Visual Studio Editor package writes. With Passenger closed, the Unity Editor works as it always did.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Avec le package de Passenger dans {project}, l’éditeur Unity se lie à cette fenêtre : Lancer, Suspendre et Arrêter le pilotent d’ici, l’Arborescence d’éléments visuels en direct montre son mode Play, sa console s’affiche dans la fenêtre Exécution, il génère le player du projet pour Exécuter et Déboguer ici, et il exécute les tests du projet pour la fenêtre Tests unitaires ; avec Passenger comme External Script Editor, il ouvre aussi ses scripts ici à leur ligne. Ses projets restent ceux qu’écrit le package Visual Studio Editor. Passenger fermé, l’éditeur Unity fonctionne comme toujours.</target>
+        <note>What Passenger's Unity package gives, said before it is written: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="ConsoleFollows">
+        <source>The Unity Editor on {project} plays; its console follows</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {project} est en mode Play ; sa console suit</target>
+        <note>The Run window's first line once Passenger played the Unity Editor, whose console messages follow it: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="SwitchingToDebugCode">
+        <source>The Unity Editor on {project} compiles its code for release: switching it to Debug, which compiles the code again</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {project} compile son code pour Release : passage en Debug, qui recompile le code</target>
+        <note>What Debug in Unity Editor does first where Unity compiled the project's code for release, as its work and the status bar say it: {project} the Unity project's name; Debug and release are Unity's code optimization modes.</note>
+      </trans-unit>
+      <trans-unit id="NotRelinked">
+        <source>The Unity Editor on {project} did not link to this window again after compiling its code for debugging: look at its console for compile errors</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {project} ne s’est pas lié de nouveau à cette fenêtre après avoir compilé son code pour le débogage : cherchez des erreurs de compilation dans sa console</target>
+        <note>Why Debug in Unity Editor stopped after switching the editor to Debug code optimization: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="ConsoleShown">
+        <source>The Unity Editor on {project}: its console follows</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {project} : sa console suit</target>
+        <note>The Run window's first line, and what Show Unity Editor Console came to, as the editor's console messages follow: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="LogFollows">
+        <source>No Unity Editor on {project} is linked to this window through Passenger's package: the editor's log {log} follows</source>
+        <target state="translated" state-qualifier="leveraged-mt">Aucun éditeur Unity sur {project} n’est lié à cette fenêtre par le package de Passenger : le journal de l’éditeur, {log}, suit</target>
+        <note>The Run window's first line, and what Show Unity Editor Console came to, where the editor's log file is followed: {project} the Unity project's name, {log} the log file's path.</note>
+      </trans-unit>
+      <trans-unit id="SceneMisread">
+        <source>{app}'s scenes could not be read: {why}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Les scènes de {app} n’ont pas pu être lues : {why}</target>
+        <note>Why the Live Visual Tree or an agent could not read the scenes a Unity Editor plays: {app} the Unity Editor configuration's name, {why} what was wrong with the package's answer, in English.</note>
+      </trans-unit>
+      <trans-unit id="SceneHasNoProperties">
+        <source>A scene has no properties: choose one of its GameObjects</source>
+        <target state="translated" state-qualifier="leveraged-mt">Une scène n’a pas de propriétés : choisissez l’un de ses GameObjects</target>
+        <note>The Live Visual Tree's details, or an agent's app_details, of a scene of a Unity Editor's Play mode rather than one of its GameObjects.</note>
+      </trans-unit>
+      <trans-unit id="NoProjectScript">
+        <source>A GameObject with no script of the project's</source>
+        <target state="translated" state-qualifier="leveraged-mt">Un GameObject sans script du projet</target>
+        <note>The Live Visual Tree's details of a GameObject in a Unity Editor's Play mode with no script of the project's.</note>
+      </trans-unit>
+      <trans-unit id="Reloading">
+        <source>Saving the edits and asking the Unity Editor on {project} to compile and load its code again</source>
+        <target state="translated" state-qualifier="leveraged-mt">Enregistrement des modifications et demande à l’éditeur Unity sur {project} de compiler et de recharger son code</target>
+        <note>What Apply Hot Reload Changes says it does for a Unity Editor Passenger debugs or played: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="Reloaded">
+        <source>The Unity Editor on {project} compiled its code and loaded it again: breakpoints bind in it as it runs</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {project} a compilé son code et l’a rechargé : les points d’arrêt s’y lient pendant son exécution</target>
+        <note>What Apply Hot Reload Changes came to once the Unity Editor reloaded the project's code: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="ReloadFailed">
+        <source>The Unity Editor on {project} could not compile its code ({count, plural, one {# error} other {# errors}}), so it runs the code it had: {error}</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {project} n’a pas pu compiler son code ({count, plural, one {# erreur} many {# d’erreurs} other {# erreurs}}) ; il exécute donc le code qu’il avait : {error}</target>
+        <note>What Apply Hot Reload Changes came to where Unity's compilation failed: {project} the Unity project's name, {count} how many errors, {error} the first, as file(line,column): message.</note>
+      </trans-unit>
+      <trans-unit id="NothingToReload">
+        <source>The Unity Editor on {project} found nothing changed to compile</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {project} n’a trouvé aucune modification à compiler</target>
+        <note>What Apply Hot Reload Changes came to where the Unity Editor began no compilation after its refresh: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="CompilesOncePlayEnds">
+        <source>The Unity Editor on {project} compiles the edits once it stops playing, as its preferences say</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {project} compile les modifications une fois sorti du mode Play, comme le veulent ses préférences</target>
+        <note>What Apply Hot Reload Changes came to where the Unity Editor, in Play mode, began no compilation after its refresh: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="NotReloaded">
+        <source>The Unity Editor on {project} did not load its code again in time: look at its console</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {project} n’a pas rechargé son code à temps : consultez sa console</target>
+        <note>What Apply Hot Reload Changes came to where the Unity Editor compiled but did not link again within the limit: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="NotSetFromHere">
+        <source>{property} is a {type}, which is not set from here</source>
+        <target state="translated" state-qualifier="leveraged-mt">{property} est de type {type}, qui ne se définit pas d’ici</target>
+        <note>Why a property of a GameObject in a Unity Editor's Play mode cannot be set from the Live Visual Tree or by an agent: {property} its name as Unity's Inspector shows it, {type} Unity's type of it (Quaternion, PPtr&lt;Material&gt;).</note>
+      </trans-unit>
+      <trans-unit id="PickInGameView">
+        <source>Select Element: click a GameObject in {game}'s Game view, which picks the one drawn there: a UI element of a canvas over the screen first, else what a camera's ray hits or draws</source>
+        <target state="translated" state-qualifier="leveraged-mt">Sélectionner l’élément : cliquez sur un GameObject dans la vue Game de {game}, ce qui choisit celui qui y est dessiné : d’abord un élément d’interface d’un canevas par-dessus l’écran, sinon ce que touche le rayon d’une caméra ou ce qu’elle dessine</target>
+        <note>The Live Visual Tree window: Select Element turned on in a Unity Editor's Play mode; {game} its run configuration's name.</note>
+      </trans-unit>
+      <trans-unit id="PickInBatch">
+        <source>Select Element: {game} runs in batch mode, with no Game view to click in: a click an agent gives at a point (app_click) picks the GameObject drawn there, a UI element of a canvas over the screen first, else what a camera's ray hits or draws</source>
+        <target state="translated" state-qualifier="leveraged-mt">Sélectionner l’élément : {game} s’exécute en mode batch, sans vue Game où cliquer : un clic d’agent sur un point (app_click) choisit le GameObject qui y est dessiné, d’abord un élément d’interface d’un canevas par-dessus l’écran, sinon ce que touche le rayon d’une caméra ou ce qu’elle dessine</target>
+        <note>The Live Visual Tree window: Select Element turned on in a Unity Editor in batch mode, which shows no window; {game} its run configuration's name; app_click is an agent's tool.</note>
+      </trans-unit>
+      <trans-unit id="NoCameraThere">
+        <source>no camera of the game draws to the Game view at that point</source>
+        <target state="translated" state-qualifier="leveraged-mt">aucune caméra du jeu ne dessine dans la vue Game à cet endroit</target>
+        <note>Why Select Element's click in a Unity Editor's Game view picked nothing: no camera draws there.</note>
+      </trans-unit>
+      <trans-unit id="NoGameObjectPicked">
+        <source>Select Element: {game} draws no GameObject there</source>
+        <target state="translated" state-qualifier="leveraged-mt">Sélectionner l’élément : {game} ne dessine aucun GameObject à cet endroit</target>
+        <note>The Live Visual Tree window: a click in a Unity Editor's Game view picked nothing; {game} its run configuration's name.</note>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

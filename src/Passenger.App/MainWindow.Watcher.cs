@@ -1,15 +1,17 @@
 using Passenger.App.Editors;
+using Passenger.App.Vcs;
 using Passenger.App.Workspace;
 using Passenger.Core;
+using Passenger.Languages.Aspire;
 using Passenger.Text;
 using Passenger.Workspace;
 
 namespace Passenger.App;
 
 /// <summary>Changes made outside the IDE, seen at once: the Explorer, Go to File, Git and the open files follow what
-/// another program does in the folder, a project or solution changed on disk is read again, an open file with unsaved
-/// edits that changed on disk asks which to keep (File Cache Conflict), and a project's folder deleted while the project
-/// host builds it ends that host.</summary>
+/// another program does in the folder, a solution changed on disk is read again and a project evaluated again, an open
+/// file with unsaved edits that changed on disk asks which to keep (File Cache Conflict), and a project's folder deleted
+/// while the project host builds it ends that host.</summary>
 public partial class MainWindow
 {
     /// <summary>How long an open file found gone has to come back before it is taken for deleted: Git's checkout and
@@ -19,6 +21,21 @@ public partial class MainWindow
 
     private readonly HashSet<OpenDocument> conflicted = [];
     private readonly HashSet<OpenDocument> gone = [];
+
+    /// <summary>The .editorconfig files the open files' conventions and Settings' lines were read from, followed as they change.</summary>
+    private readonly ConventionsWatch conventions = new();
+
+    /// <summary>The watch of the .editorconfig files the open files' conventions were read from, for a test.</summary>
+    public ConventionsWatch ConventionsWatch => conventions;
+
+    /// <summary>Each file opened follows the .editorconfig files its conventions were read from, until it closes or the
+    /// window does.</summary>
+    private void AddConventions()
+    {
+        Editors.Opened += (_, document) => conventions.Open(document);
+        Editors.Closed += (_, document) => conventions.Close(document);
+        Closed += (_, _) => conventions.Dispose();
+    }
 
     /// <summary>A save that found the file changed on disk asks which version to keep, as a change seen does.</summary>
     private void AddConflicts() => Editors.SaveConflicted += (_, document) =>
@@ -104,9 +121,14 @@ public partial class MainWindow
     /// <summary>The open folder's watcher, those of Git's folders outside it and the language server's own look again, off the
     /// window's thread, for what the system dropped without a word (macOS's watcher passes over its word that it did): each
     /// folder they recorded whose stamp moved is listed again, and what came or went there is handed over as heard, which
-    /// the task waits for.</summary>
-    private Task LookAgainAsync() => Task.WhenAll(session.Watcher?.LookAgainAsync() ?? Task.CompletedTask, session.Vcs.WatchersLookAgainAsync(),
-        session.CSharp?.Watching?.LookAgainAsync() ?? Task.CompletedTask);
+    /// the task waits for, as it waits for the open files to read their conventions again where a place they were looked
+    /// for moved; the secrets files its configuration reads are looked at again too.</summary>
+    private Task LookAgainAsync()
+    {
+        session.Secrets.LookAgain();
+        return Task.WhenAll(session.Watcher?.LookAgainAsync() ?? Task.CompletedTask, session.Vcs.WatchersLookAgainAsync(),
+            session.CSharp?.Watching?.LookAgainAsync() ?? Task.CompletedTask, conventions.LookAgainAsync());
+    }
 
     /// <summary>How the folders opened from now on are watched: the system's way, unless another is chosen.</summary>
     public FolderWatching Watching { get; set; } = FolderWatching.Platform;
@@ -120,18 +142,23 @@ public partial class MainWindow
         {
             return;
         }
+        // What an agent's terminal command changed is the agent's, first, as what follows may ask whose a file is.
+        Mcp.AgentReach.Heard(folder, changes.Paths);
         // Lost changes may have brought anything.
         session.LocalHistory?.Noticed(changes.Paths, changes.Lost ? changes.Paths : changes.ComeOrGone);
         Godot.GodotScripts.FolderChanged(changes);
         session.DesignTimeBuilds.FolderChanged(changes);
         session.FilesChanged(changes);
         session.Debug.FilesChanged(changes.Paths);
+        session.Continuous.FilesChanged(changes.Paths, every: changes.Lost);
         // What came or went is the index's to weigh against what the folder's read found (ProjectSession.ProjectsCameOrWent).
         string[] written = [.. changes.Written];
         (bool programsMade, bool programsWritten) = ProgramsChanged(written);
         // Lost changes may have made or moved anything in the folder.
         IReadOnlyCollection<string> cameOrWent = changes.Lost ? [folder] : changes.ComeOrGone;
-        bool readAgain = changes.Lost || programsMade || written.Any(FolderWatcher.IsReadFor);
+        // A project's own file written is its evaluation's alone to read again, never the whole folder's.
+        bool projectsWritten = written.Any(WorkspaceModel.IsProjectFile);
+        bool readAgain = changes.Lost || programsMade || written.Any(p => FolderWatcher.IsReadFor(p) && !WorkspaceModel.IsProjectFile(p));
         if (readAgain)
         {
             // Lost changes may have been a project's or the solution's: read again, which shows the whole Explorer anew.
@@ -144,9 +171,9 @@ public partial class MainWindow
             // A file come or gone may be one a project's wildcards take in (its folder's stamp says which), or a project's own.
             session.CameOrWent(cameOrWent);
         }
-        else if (changes.Restored.Count > 0 || programsWritten || session.Models.SdkMayCome(changes.Paths))
+        else if (changes.Restored.Count > 0 || programsWritten || projectsWritten || session.Models.SdkMayCome(changes.Paths))
         {
-            // A restore writes what a project imports; a program's directives make its project; a global.json may name an SDK there is.
+            // A restore writes what a project imports; a project's file or a program's directives make its project; a global.json may name an SDK there is.
             session.Evaluate();
         }
         // A Docker Compose project is never evaluated: what it holds and how it runs are read from its text as written.
@@ -167,6 +194,11 @@ public partial class MainWindow
         }
         // A C# file written may have gained or lost the AppHost SDK's line; one come or gone is the index's to find.
         session.AspireFiles.Changed(changes.Paths, changes.ComeOrGone, every: changes.Lost);
+        // The SDK the aspire CLI generates beside an AppHost of another language, written: the open AppHosts are read by it again.
+        if (changes.Lost || changes.Paths.Any(AppHostScripts.IsSdk))
+        {
+            session.AppHostChecks.Changed();
+        }
         // A package.json or lockfile written: the packages' scripts and managers are read again.
         session.NodeFiles.FilesChanged(changes.Paths, every: changes.Lost);
         if (changes.Lost)
@@ -177,20 +209,26 @@ public partial class MainWindow
         {
             session.Index.Apply(folder, changes.ComeOrGone);
         }
-        session.EditorConfigs.FilesChanged(changes.Paths, every: changes.Lost);
-        // An .editorconfig written, made or deleted: each open file follows what the ones over it say now.
+        // An .editorconfig written, made or deleted: each open file it stands over follows what they say now, as do Settings' lines.
+        conventions.Heard(changes.Paths, every: changes.Lost || changes.Overflowed);
         if (changes.Paths.Any(p => Path.GetFileName(p) == EditorConfig.FileName))
         {
-            foreach (OpenDocument document in Editors.Documents)
-            {
-                document.ReadConventions();
-            }
             IdeErrors.Observe(OfferGodotTemplatesAsync());
         }
         // A settings file, a launch profile or a compose file written: the reads of keys nothing gave are looked at again.
         if (changes.Lost || changes.LaunchProfiles || changes.Paths.Any(p => AppSettingsFiles.Is(p) || Containers.ComposeFiles.IsCompose(p)))
         {
             session.CSharp?.ConfigurationChanged();
+        }
+        // C# files written on disk: the dependency map asks its open levels again once the code rests.
+        if (changes.Paths.Any(p => Languages.Language.ForPath(p) == Languages.Language.CSharp))
+        {
+            dependencyMap?.CodeMoved();
+        }
+        // The folder's layer rules written, made or deleted: read again, and every open C# file checked against them.
+        if (changes.Lost || changes.Paths.Any(p => Path.GetFileName(p) == Roslyn.Extension.LayerRules.FileName))
+        {
+            ReadLayers();
         }
         // A .resx or XLIFF file written: the reads of localized keys are looked at again.
         if (changes.Lost || changes.Paths.Any(Passenger.Xaml.Localization.ResourceFiles.Holds))
@@ -199,9 +237,11 @@ public partial class MainWindow
             session.Xaml.LocalizationChanged();
         }
         PackageSourcesChanged(changes);
+        RestoresWritten(changes);
         session.Tests.Finder.FolderChanged(changes);
         session.Xaml.CameOrWent(changes.ComeOrGone, every: changes.Lost);
         session.Xaml.FilesChanged(changes.Paths.Concat(changes.Restored));
+        FormFilesChanged(changes.Paths, every: changes.Lost);
         IdeErrors.Observe(XamlWrittenAsync(changes.Paths));
         session.GodotScenes.CameOrWent(changes.ComeOrGone, every: changes.Lost);
         session.GodotScenes.FilesChanged(changes.Paths);
@@ -210,10 +250,19 @@ public partial class MainWindow
         session.Web?.FilesChanged(changes.Paths);
         session.Stylesheets.FilesChanged([.. changes.Paths, .. changes.ComeOrGone, .. changes.Restored], every: changes.Lost || changes.Overflowed);
         EndpointFilesChanged(changes);
+        DatabaseFilesChanged(changes);
         FollowOpenFiles(changes.Paths, every: changes.Lost || changes.Overflowed);
         if (changes.Paths.Count > 0 || changes.Git)
         {
             IdeErrors.Observe(session.Vcs.FolderChangedAsync(changes.Git || changes.Lost));
+        }
+        // Another repository the folder holds hears what changed under its top, its own Git's folder among it.
+        foreach (VcsController other in session.Others)
+        {
+            if (other.Repository is { } its && (changes.Lost || changes.Paths.Any(p => PathNames.Within(p, its.Root))))
+            {
+                IdeErrors.Observe(other.FolderChangedAsync(changes.Lost || changes.Paths.Any(p => PathNames.Within(p, its.GitDir))));
+            }
         }
     }
 
@@ -301,7 +350,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Waits for the saves still landing of files the IDE just wrote (<see cref="EditorArea.LandedAsync(IEnumerable{string}, Action{string}?)"/>),
+    /// <summary>Waits for the saves still landing of files the IDE just wrote (<see cref="EditorArea.LandedAsync(IEnumerable{string}, Action{Words}?)"/>),
     /// the status bar saying meanwhile which another program holds: why the first that never landed did not, or null once
     /// each has, so the change says what the disk holds in the words a write refused at once gets.</summary>
     private async Task<Exception?> UnlandedAsync(IEnumerable<string> paths) =>
@@ -315,14 +364,14 @@ public partial class MainWindow
     /// <summary>Files the IDE itself is about to write on disk (a project's references or items, the solution's entries):
     /// those open with unsaved edits are saved first, so what is written holds the edits and no File Cache Conflict asks
     /// afterwards which of the two to keep, losing the other. Null once saved, else why not, and nothing is to be written.</summary>
-    private string? SaveBeforeWriting(IEnumerable<string> paths)
+    private Words? SaveBeforeWriting(IEnumerable<string> paths)
     {
         HashSet<string> writing = new(paths.Select(PathNames.Canonical), PathNames.Comparer);
         foreach (OpenDocument document in Editors.Documents.Where(d => d.IsModified && writing.Contains(d.Path)).ToList())
         {
             if (!Editors.Save(document))
             {
-                return $"{document.Name} could not be saved first";
+                return WindowWords.NotSavedFirst(document.Name);
             }
         }
         return null;
@@ -412,22 +461,14 @@ public partial class MainWindow
         }
     }
 
-    private const string LoadDisk = "Load File System Changes";
-    private const string KeepMemory = "Keep Memory Changes";
 
     /// <summary>The question itself: true for Load File System Changes, false for Keep Memory Changes, null once closed
     /// unanswered. It comes on its own as another program writes the file, and either answer loses something, so no key
     /// typed for the editor answers it: Enter and Escape are Cancel.</summary>
     public Func<OpenDocument, Task<bool?>> AskConflict
     {
-        get => askConflict ?? (async document => await Choose("File Cache Conflict",
-            $"Changes have been made to {document.Name} in memory and on disk. Load the version on disk, losing the changes made here, or keep the changes made here, writing them over it? Cancel leaves both as they are, asking again when the file is next saved.",
-            [LoadDisk, KeepMemory], chosen: null) switch
-        {
-            LoadDisk => true,
-            KeepMemory => false,
-            _ => null,
-        });
+        get => askConflict ?? (async document => await new ChoiceDialog(WindowWords.FileCacheConflictTitle, WindowWords.FileCacheConflictAsked(document.Name),
+            [WindowWords.LoadDiskChanges, WindowWords.KeepMemoryChanges], null).ShowDialog<Words?>(this) is { } answer ? answer == WindowWords.LoadDiskChanges : null);
         set => askConflict = value;
     }
 

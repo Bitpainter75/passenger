@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Passenger.App.CSharp;
 using Passenger.App.Run;
@@ -25,73 +26,77 @@ public static partial class BindingErrors
     /// <summary>A failure as a console says it, its problem's place first (relative to the open folder when inside it), and
     /// how many times it has failed when it comes again: "MainWindow.axaml(10,26): binding error: TextBlock#Caption.Text to
     /// Nmae: Could not find ... Did you mean Name? (×3)".</summary>
-    public static string Line(BindingProblem problem, string? folder)
+    public static Words Line(BindingProblem problem, string? folder)
     {
         (BindingFailure failure, Problem at) = (problem.Failure, problem.Problem);
-        string place = at.Path is { } file ? $"{PathNames.Shown(file, folder)}({at.Position.Line + 1},{at.Position.Column + 1}): " : string.Empty;
-        string again = failure.Count > 1 ? $" (×{Numbers.Said(failure.Count)})" : string.Empty;
-        return $"{place}binding error: {failure.Control}.{failure.Property} to {failure.Path}: {Message(failure)}{again}\n";
+        return LiveTreeWords.BindingErrorLine(Place(at, folder), $"{failure.Control}.{failure.Property}", failure.Path, Message(failure), failure.Count);
     }
+
+    /// <summary>A problem's place as a console line begins with it, as a compiler's message does: "MainWindow.axaml(10,26): ",
+    /// nothing where it has none.</summary>
+    private static string Place(Problem at, string? folder) =>
+        at.Path is { } file ? string.Create(CultureInfo.InvariantCulture, $"{PathNames.Shown(file, folder)}({at.Position.Line + 1},{at.Position.Column + 1}): ") : string.Empty;
 
     /// <summary>What an app could not tell of its failed bindings, as Problems' Bindings says it under them: the failures it
     /// counted past the bindings it lists, and the messages its inspector left out; nothing when it told all.</summary>
-    public static IEnumerable<(string Said, string Why)> Untold(LiveApp app)
+    public static IEnumerable<(Words Said, Words Why)> Untold(LiveApp app)
     {
         if (app.Untold.Bindings > 0)
         {
-            yield return ($"{Plural.Of(app.Untold.Bindings, "more binding failure")}, not listed",
-                $"{app.Name} lists its first {Numbers.Said(app.Bindings.Count)} failed bindings and only counts the failures of any after them");
+            yield return (LiveTreeWords.MoreBindingFailures(app.Untold.Bindings), LiveTreeWords.ListsFirstFailed(app.Name, app.Bindings.Count));
         }
         if (app.Untold.Messages > 0)
         {
-            yield return ($"{Numbers.Said(app.Untold.Messages)} of {app.Name}'s inspector's own messages left out", "Too many waited to be sent at once; the IDE's log has those it sent");
+            yield return (LiveTreeWords.MessagesLeftOut(app.Name, app.Untold.Messages), LiveTreeWords.TooManyWaited);
         }
     }
 
     /// <summary>A console's line as an app first counts failures past the bindings it lists, which it no longer writes there.</summary>
-    public static string UntoldLine(LiveApp app) =>
-        $"binding errors past the first {Numbers.Said(app.Bindings.Count)} failed bindings are counted, not listed: Problems' Bindings says how many\n";
+    public static Words UntoldLine(LiveApp app) => LiveTreeWords.BindingErrorsUntold(app.Bindings.Count,
+        PlacePath.Of(ToolWindowTitles.Problems, ToolWindows.ProblemsModel.TitleOf(ToolWindows.ProblemsTab.Bindings)));
 
     /// <summary>The framework's message, and the nearest members when the path named one its source's type does not have.</summary>
-    public static string Message(BindingFailure failure) => failure.Nearest.Count == 0
-        ? failure.Message
-        : $"{failure.Message.TrimEnd()} Did you mean {Plural.Either(failure.Nearest)}?";
+    public static Words Message(BindingFailure failure) => failure.Nearest.Count == 0
+        ? Words.Verbatim(failure.Message)
+        : Debugging.DebuggingWords.DidYouMean(failure.Message.TrimEnd(), Plural.Either(Words.Names(failure.Nearest)));
 
     /// <summary>A failure the debugger stopped at (Avalonia Binding Errors), as the Debug console says it, its place first so
     /// the console links it: "MainWindow.axaml(10,26): paused on a binding error: TextBlock#Caption.Text to Nmae (DataContext
     /// MainViewModel): Could not find ... Did you mean Name?".</summary>
-    public static string StopLine(BindingProblem problem, string? folder)
-    {
-        Problem at = problem.Problem;
-        string place = at.Path is { } file ? $"{PathNames.Shown(file, folder)}({at.Position.Line + 1},{at.Position.Column + 1}): " : string.Empty;
-        return $"{place}paused on a binding error: {Stopped(problem.Failure)}\n";
-    }
+    public static Words StopLine(BindingProblem problem, string? folder) => LiveTreeWords.BindingStopLine(Place(problem.Problem, folder), Stopped(problem.Failure));
 
     /// <summary>What a failure the debugger stopped at binds, the part of its path that failed when not the whole, its
     /// control's DataContext and why: "TextBlock#Caption.Text to Person.Nmae at Nmae (DataContext MainViewModel): Could not
     /// find ... Did you mean Name?".</summary>
-    public static string Stopped(BindingFailure failure)
-    {
-        string at = failure.ErrorPoint is { Length: > 0 } point && point != failure.Path ? $" at {point}" : string.Empty;
-        return $"{failure.Control}.{failure.Property} to {failure.Path}{at} (DataContext {failure.DataContext ?? "null"}): {Message(failure)}";
-    }
+    public static Words Stopped(BindingFailure failure) => failure.ErrorPoint is { Length: > 0 } point && point != failure.Path
+        ? Debugging.DebuggingWords.BindingStoppedAt($"{failure.Control}.{failure.Property}", failure.Path, point, failure.DataContext ?? Words.Verbatim("null"), Message(failure))
+        : Debugging.DebuggingWords.BindingStopped($"{failure.Control}.{failure.Property}", failure.Path, failure.DataContext ?? Words.Verbatim("null"), Message(failure));
 
     /// <summary>Where a problem is, as the status bar names it: "MainWindow.axaml:10".</summary>
     public static string? Where(BindingProblem problem) =>
-        problem.Problem.Path is { } file ? $"{Path.GetFileName(file)}:{problem.Problem.Position.Line + 1}" : null;
+        problem.Problem.Path is { } file ? string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(file)}:{problem.Problem.Position.Line + 1}") : null;
 
-    /// <summary>A XAML file's text as the editor has it, else as it is on disk, else none.</summary>
-    public static TextSnapshot? TextOf(string file, IEnumerable<OpenDocument> documents)
+    /// <summary>A failure's XAML file as it was found: its path as the disk names it, else as the app named it where it may
+    /// not be asked or is not there, and its text as the editor has it, else as it is on disk, none where it is not there.</summary>
+    public sealed record FailureFile(string Path, TextSnapshot? Text);
+
+    /// <summary>Finds the XAML file a failure names, asking the disk only where it may be and off the window's thread
+    /// (<see cref="FoundPaths.FileAsync"/>), its text the open editor's where it is open, else read off that thread too.</summary>
+    public static async Task<FailureFile> FileAsync(string file, IEnumerable<OpenDocument> documents)
     {
-        if (!FoundPaths.Askable(file) || !File.Exists(file))
+        if (await FoundPaths.FileAsync(file) is not { } path)
         {
-            return null;
+            return new FailureFile(file, null);
         }
-        string path = PathNames.Canonical(file);
         if (documents.FirstOrDefault(d => PathNames.Same(d.Path, path)) is { } open)
         {
-            return open.Text.Snapshot;
+            return new FailureFile(path, open.Text.Snapshot);
         }
+        return new FailureFile(path, await BackgroundWork.Run(() => Read(path)));
+    }
+
+    private static TextSnapshot? Read(string path)
+    {
         try
         {
             return FileText.Load(path) is { } read ? TextSnapshot.From(read.Text) : null;
@@ -102,22 +107,20 @@ public static partial class BindingErrors
         }
     }
 
-    /// <summary>A XAML file's path as the editor knows it, when it is there; a share's or a device's as the app named it,
-    /// never asked.</summary>
-    private static string Canonical(string file) => FoundPaths.Askable(file) && File.Exists(file) ? PathNames.Canonical(file) : file;
-
-    /// <summary>The problem a failure is in Problems: at its misspelt member in <paramref name="text"/> (its file's text,
-    /// when there is one to read), else at its control's element, in the editor's lines (<see cref="AppPlaces"/>).</summary>
-    public static BindingProblem Problem(BindingFailure failure, TextSnapshot? text)
+    /// <summary>The problem a failure is in Problems, in the file it names as found (<see cref="FileAsync"/>): at its misspelt
+    /// member in the file's text, when there is one to read, else at its control's element, in the editor's lines
+    /// (<see cref="AppPlaces"/>).</summary>
+    public static BindingProblem Problem(BindingFailure failure, FailureFile? file)
     {
-        string? path = failure.Place is { } at ? Canonical(at.File) : null;
+        TextSnapshot? text = file?.Text;
+        string? path = failure.Place is { } at ? file?.Path ?? at.File : null;
         TextPosition position = failure.Place is { } place ? AppPlaces.PositionOf(place.File, place.Line, place.Column, text) : default;
         if (text is not null && MemberIn(text, failure) is { } member)
         {
             position = text.GetPosition(member.Start);
         }
         ProblemSeverity severity = failure.Level is "Error" or "Fatal" ? ProblemSeverity.Error : ProblemSeverity.Warning;
-        return new BindingProblem(failure, new Problem(severity, Message(failure), null, path, position, null));
+        return new BindingProblem(failure, new Problem(severity, Message(failure).English, null, path, position, null));
     }
 
     /// <summary>Where the member a failed path names is in its XAML: in its control's start tag, in the attribute that sets
@@ -177,15 +180,15 @@ public static partial class BindingErrors
         return null;
     }
 
-    /// <summary>The fixes for the failed bindings at an offset of an open XAML file: each nearest member in place of the
-    /// misspelt one, for a failure whose member the offset is on.</summary>
-    public static IReadOnlyList<EditorFix> Fixes(OpenDocument document, int offset, IEnumerable<BindingFailure> failures)
+    /// <summary>The fixes for the failed bindings at an offset of an open XAML file, each placed in the file it names as found
+    /// (<see cref="Problem"/>): each nearest member in place of the misspelt one, for a failure whose member the offset is on.</summary>
+    public static IReadOnlyList<EditorFix> Fixes(OpenDocument document, int offset, IEnumerable<BindingProblem> placed)
     {
         List<EditorFix> fixes = [];
         TextSnapshot? text = null;
-        foreach (BindingFailure failure in failures)
+        foreach ((BindingFailure failure, Problem problem) in placed)
         {
-            if (failure is not { Place: { } place, Member: { } member, Nearest.Count: > 0 } || !PathNames.Same(Canonical(place.File), document.Path))
+            if (failure is not { Place: not null, Member: { } member, Nearest.Count: > 0 } || problem.Path is not { } file || !PathNames.Same(file, document.Path))
             {
                 continue;
             }
@@ -196,7 +199,7 @@ public static partial class BindingErrors
             }
             foreach (string nearest in failure.Nearest)
             {
-                EditorFix fix = new($"Change '{member}' to '{nearest}'", $"a member of {Short(failure.Type)}", range, nearest);
+                EditorFix fix = new(LiveTreeWords.ChangeMemberTo(member, nearest), failure.Type is null ? LiveTreeWords.MemberOf(LiveTreeWords.ItsSource) : LiveTreeWords.MemberOf(TypeNames.Short(failure.Type)), range, nearest);
                 if (!fixes.Contains(fix))
                 {
                     fixes.Add(fix);
@@ -205,9 +208,6 @@ public static partial class BindingErrors
         }
         return fixes;
     }
-
-    /// <summary>A type as Avalonia names it, without its namespace.</summary>
-    private static string Short(string? type) => type is null ? "its source" : TypeNames.Short(type);
 
     /// <summary>An attribute of a start tag and its value, in either quotes.</summary>
     [GeneratedRegex(@"(?<name>[\w:.]+)\s*=\s*(?:""(?<value>[^""]*)""|'(?<value>[^']*)')")]

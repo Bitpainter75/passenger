@@ -16,7 +16,6 @@ namespace Passenger.App.Aspire;
 /// <summary>A loopback implementation of Aspire's 2024-03-03 IDE execution protocol.</summary>
 public sealed class AspireExecutionServer : IAsyncDisposable
 {
-    internal const string FileServiceUnsupported = "File-based Aspire services are not supported by Passenger";
     private const string InstanceHeader = "Microsoft-Developer-DCP-Instance-ID";
     private const string BaselineProtocol = "2024-03-03";
     private const int MaximumInstances = 64;
@@ -121,6 +120,7 @@ public sealed class AspireExecutionServer : IAsyncDisposable
         return accepted;
     }
 
+    [VerbatimWords("DCP's notification connection, which this failure closes with no one reading its words")]
     private bool Publish(string instanceId, string sessionId, AspireNotification notification)
     {
         lock (sync)
@@ -395,7 +395,7 @@ public sealed class AspireExecutionServer : IAsyncDisposable
         }
         if (Path.GetExtension(launch.ProjectPath).Equals(".cs", StringComparison.OrdinalIgnoreCase))
         {
-            await ErrorAsync(context, 400, "UnsupportedProjectType", FileServiceUnsupported).ConfigureAwait(false);
+            await ErrorAsync(context, 400, "UnsupportedProjectType", AspireWords.FileServiceUnsupported.English).ConfigureAwait(false);
             return;
         }
         Instance? instance;
@@ -453,7 +453,7 @@ public sealed class AspireExecutionServer : IAsyncDisposable
                 }
             }
             lifetime.Token.ThrowIfCancellationRequested();
-            await context.CommitCreateAsync($"http://localhost:{Port}/run_session/{sessionId}", lifetime.Token).ConfigureAwait(false);
+            await context.CommitCreateAsync(string.Create(CultureInfo.InvariantCulture, $"http://localhost:{Port}/run_session/{sessionId}"), lifetime.Token).ConfigureAwait(false);
         }
         catch
         {
@@ -785,6 +785,7 @@ public sealed class AspireExecutionServer : IAsyncDisposable
         }
     }
 
+    [VerbatimWords("the sessions' unexpected failures as they were cleaned up, which the IDE's error list and a bug report read in English")]
     private async Task DisposeCoreAsync()
     {
         await shutdown.CancelAsync().ConfigureAwait(false);

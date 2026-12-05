@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Passenger.App.Explorer;
 using Passenger.App.Godot;
 using Passenger.App.Run;
@@ -27,7 +28,7 @@ public partial class MainWindow
             SetPlugin = SetGodotPluginAsync,
             Edit = EditGodotProjectAsync,
         };
-        actions!.Add(new IdeAction(AppActions.GodotProject, "Godot Project", "Godot", c => ShowGodotProject(GodotProjectOf(c)!))
+        actions!.Add(new IdeAction(AppActions.GodotProject, ActionTitles.GodotProject, ActionGroups.Godot, c => ShowGodotProject(GodotProjectOf(c)!))
         {
             WhyNot = c => Folder is null ? Refusals.NoFolder : GodotProjectOf(c) is null ? Refusals.NoGodotProject : null,
             Words = ["project.godot", "Project Settings", "Input Map", "Autoload", "Export Presets", "Plugins"],
@@ -61,7 +62,7 @@ public partial class MainWindow
         string file = Path.Combine(folder, GodotProject.FileName);
         if (OpenFile(file) is { } refused)
         {
-            return refused;
+            return refused.English;
         }
         if (Editors.Find(file) is { } document && Editors.GodotPages?.For(document) is { } page)
         {
@@ -104,9 +105,11 @@ public partial class MainWindow
 
             GodotFound? found = GodotLaunch.Found(setting);
             string? answer = found is null ? null : await GodotExecutables.AnswerAsync(found);
-            string godot = found is null ? Capital(GodotLaunch.NotFound)
+            Words godot = found is null ? Capital(GodotLaunch.NoGodot)
                 : (scripts ? found.WhyNotScripts : found.WhyNot) is { } why ? Capital(why)
-                : $"Godot {(answer is null ? found.Version : GodotExecutables.ReadVersion(answer)?.Version) ?? "of a version unsaid"}{(found.Sharp is null ? string.Empty : ", a .NET build")}: {PathNames.Shown(found.Executable, null)}";
+                : (answer is null ? found.Version : GodotExecutables.ReadVersion(answer)?.Version) is { } said
+                    ? GodotWording.GodotFound(said, found.Sharp is null ? "false" : "true", PathNames.Shown(found.Executable, null))
+                    : GodotWording.GodotFoundUnsaid(found.Sharp is null ? "false" : "true", PathNames.Shown(found.Executable, null));
             bool runs = found is not null && (scripts ? found.WhyNotScripts : found.WhyNot) is null;
             string? version = answer is null ? null : GodotExports.TemplatesVersion(answer);
             string? templates = found is not null && version is not null
@@ -119,28 +122,28 @@ public partial class MainWindow
 
             GodotSetUp setUp = GodotSetUp.Of(found, scripts, folders);
             bool handedOff = setUp.Values is { } now && values.All(v => now.TryGetValue(v.Key, out object? had) && Equals(had, v.Value));
-            string handOff = setUp.Problem is { } problem ? $"Passenger cannot be Godot's script editor: {problem}"
-                : handedOff ? $"Godot {setUp.Version}'s editor opens this project's scripts in this Passenger, at their line"
-                : $"Godot {setUp.Version}'s editor opens its scripts in another editor";
+            Words handOff = setUp.Problem is { } problem ? GodotWording.NotScriptEditor(problem)
+                : handedOff ? GodotWording.OpensScriptsHere(setUp.Version ?? string.Empty)
+                : GodotWording.OpensScriptsElsewhere(setUp.Version ?? string.Empty);
             List<GodotPageLayer> layers = [.. GodotDefinitions.LayerKinds.SelectMany(kind => defined.Layers(kind).Where(l => l.Places.Count > 0)
-                .Select(l => new GodotPageLayer(GodotDefinitions.LayersShown(kind), int.Parse(l.Name, System.Globalization.CultureInfo.InvariantCulture), l.Detail, Line(l.Places[0]), kind)))];
+                .Select(l => new GodotPageLayer(GodotChecks.LayersOf(kind), int.Parse(l.Name, System.Globalization.CultureInfo.InvariantCulture), l.Detail.Shown, Line(l.Places[0]), kind)))];
             List<GodotPageScene> listed = [.. scenes.Files.Where(f => f.Value.Header?.Tag == "gd_scene").OrderBy(f => f.Key, StringComparer.Ordinal)
                 .Select(f => new GodotPageScene(f.Key, f.Value.Header?.Text("uid")))];
             return new GodotPageFacts(folder, project.Name, godot, runs, main, autoloads, inputs, presets, templates, plugins, handOff, handedOff, layers, listed);
         });
 
-        static string Capital(string words) => words.Length == 0 ? words : char.ToUpperInvariant(words[0]) + words[1..];
+        static Words Capital(Words words) => words.Capitalized();
     }
 
     /// <summary>A change of a Godot project's project.godot its page asks for, once the person agrees, through the window's
     /// own writes as one command of Undo; null once written, else why not.</summary>
-    private async Task<string?> EditGodotProjectAsync(string folder, GodotPageEdit edit)
+    private async Task<Words?> EditGodotProjectAsync(string folder, GodotPageEdit edit)
     {
         UiThread.Check();
         string file = Path.Combine(folder, GodotProject.FileName);
         if (edit.Refused is { } refusal)
         {
-            return Told(refusal);
+            return Refused(refusal);
         }
         bool agreed = await ConfirmAsync(edit.Asked, edit.Question, edit.Yes, null);
         // The keys go back to the page the link was on, which the write's reading draws again.
@@ -150,45 +153,35 @@ public partial class MainWindow
         }
         if (!agreed)
         {
-            return Told(edit.Left);
+            return Said(edit.Left);
         }
-        if (SaveBeforeWriting([file]) is { } unsaved)
+        if (!ReadGodotProject(file, out FileText? had, out Words? unread))
         {
-            return Told($"{GodotProject.FileName} could not be saved: {unsaved}");
-        }
-        if (FileText.Load(file) is not { } had)
-        {
-            return Told($"{PathNames.Shown(file, Folder)} could not be read");
+            return Refused(unread);
         }
         if (edit.Change(had.Text) is null)
         {
-            return Told(edit.Unchanged);
+            return Refused(edit.Unchanged);
         }
         if (await ChangeGodotProjectAsync(edit.Command, file, edit.Change) is { } refused)
         {
-            return Told(refused);
+            return Refused(refused);
         }
         Editors.GodotPages?.Refresh();
         status.Text = edit.Done;
         return null;
-
-        string Told(string why)
-        {
-            status.Text = why;
-            return why;
-        }
     }
 
     /// <summary>A plugin enabled or disabled in its project's project.godot once the person agrees: the list of those enabled
     /// written again with it put in or taken out, as one command of Undo; null once written, else why not.</summary>
-    private async Task<string?> SetGodotPluginAsync(string folder, GodotPlugin plugin, bool enable)
+    private async Task<Words?> SetGodotPluginAsync(string folder, GodotPlugin plugin, bool enable)
     {
         UiThread.Check();
         string file = Path.Combine(folder, GodotProject.FileName);
-        string doing = enable ? "Enable" : "Disable";
-        bool agreed = await ConfirmAsync($"{doing} Plugin?",
-            $"{doing} {plugin.Name} ({plugin.Res}) in {PathNames.Shown(file, Folder)}? Passenger writes the plugins it enables there; Godot's editor takes them as it next starts.",
-            doing, null);
+        string doing = enable ? "true" : "false";
+        bool agreed = await ConfirmAsync(GodotWording.PluginAsked(doing),
+            GodotWording.PluginQuestion(doing, plugin.Name, plugin.Res, PathNames.Shown(file, Folder)),
+            GodotWording.PluginYes(doing), null);
         // The keys go back to the page the box was on, which the write's reading draws again without it.
         if (Editors.ActiveGroup.GodotPage is { } shown)
         {
@@ -196,29 +189,19 @@ public partial class MainWindow
         }
         if (!agreed)
         {
-            return Told($"{plugin.Name} was left {(plugin.Enabled ? "enabled" : "disabled")}");
+            return Said(GodotWording.PluginLeft(plugin.Name, plugin.Enabled ? "true" : "false"));
         }
-        if (SaveBeforeWriting([file]) is { } unsaved)
+        if (!ReadGodotProject(file, out FileText? had, out Words? unread))
         {
-            return Told($"{GodotProject.FileName} could not be saved: {unsaved}");
+            return Refused(unread);
         }
-        if (FileText.Load(file) is not { } had)
+        if (Set(had.Text) is not null && await ChangeGodotProjectAsync(GodotWording.PluginCommand(doing, plugin.Name), file, Set) is { } refused)
         {
-            return Told($"{PathNames.Shown(file, Folder)} could not be read");
-        }
-        if (Set(had.Text) is not null && await ChangeGodotProjectAsync($"{doing} Plugin {plugin.Name}", file, Set) is { } refused)
-        {
-            return Told(refused);
+            return Refused(refused);
         }
         Editors.GodotPages?.Refresh();
-        status.Text = $"{plugin.Name} is {(enable ? "enabled" : "disabled")} in {GodotProject.FileName}";
+        status.Text = GodotWording.PluginSet(plugin.Name, doing, GodotProject.FileName);
         return null;
-
-        string Told(string why)
-        {
-            status.Text = why;
-            return why;
-        }
 
         // project.godot's text with the plugin put in the list of those enabled or taken out, or null where it is so already.
         string? Set(string text)
@@ -236,21 +219,35 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Reads project.godot as it is to be changed, the editor's unsaved text saved first; whether it was, else why not.</summary>
+    private bool ReadGodotProject(string file, [NotNullWhen(true)] out FileText? had, [NotNullWhen(false)] out Words? why)
+    {
+        Words? unsaved = SaveBeforeWriting([file]);
+        had = unsaved is null ? FileText.Load(file) : null;
+        if (had is null)
+        {
+            why = unsaved is not null ? GodotWording.NotSaved(GodotProject.FileName, unsaved) : GodotWording.NotRead(PathNames.Shown(file, Folder));
+            return false;
+        }
+        why = null;
+        return true;
+    }
+
     /// <summary>project.godot changed as one command of Undo, its new text worked out by <paramref name="change"/> inside the
     /// change, from the file as it is once the gate is passed; left as it is where the change finds nothing to do then.
     /// Null once done, else why not.</summary>
-    private async Task<string?> ChangeGodotProjectAsync(string command, string file, Func<string, string?> change) =>
+    private async Task<Words?> ChangeGodotProjectAsync(Words command, string file, Func<string, string?> change) =>
         await ChangeFileAsync(command, [file], () =>
         {
             // As it is now, with what Godot's editor or the person saved while the gate asked.
             if (FileText.Load(file) is not { } now)
             {
-                return $"{PathNames.Shown(file, Folder)} could not be read";
+                return GodotWording.NotRead(PathNames.Shown(file, Folder));
             }
             if (change(now.Text) is { } text)
             {
                 _ = FileText.SaveOver(file, now, text);
             }
             return null;
-        }) is { } refused ? $"{GodotProject.FileName} could not be written: {refused}" : null;
+        }) is { } refused ? GodotWording.NotWritten(GodotProject.FileName, refused) : null;
 }

@@ -37,7 +37,7 @@ public sealed class SqlRowsTable(SqlRows rows, SqlTableDesign? written = null) :
 
     public override bool IsNewRow(int row) => Written is not null && row == Rows.Rows.Count;
 
-    public override string? DeleteTitle(int rows) => Written is null ? null : $"Delete {Plural.Noun(rows, "Row")}";
+    public override Words? DeleteTitle(int rows) => Written is null ? null : Database.DatabaseWords.DeleteRows("row", rows);
 
     /// <summary>A written table's cells, but those the server writes itself: a computed one, a rowversion, an identity.</summary>
     public override bool IsEditable(int row, int column) => Written?.Columns[column] is { ReadOnly: false, Identity: false };
@@ -50,7 +50,7 @@ public sealed class SqlRowsTable(SqlRows rows, SqlTableDesign? written = null) :
         {
             if (Written.Columns[column].PrimaryKey)
             {
-                yield return new($"@k{at++}{suffix}", Rows.Rows[row][column] ?? DBNull.Value);
+                yield return new(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"@k{at++}{suffix}"), Rows.Rows[row][column] ?? DBNull.Value);
             }
         }
     }

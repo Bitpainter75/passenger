@@ -7,16 +7,17 @@ using Passenger.Text;
 
 namespace Passenger.App;
 
-/// <summary>Links: the Run, Debug, Build and Unit Tests consoles' stack frames, compiler messages, web addresses and the
-/// folder a publish landed in (a click opens the file at its line, the folder in the file manager, or the address in the
+/// <summary>Links: the Run (each part's of a run of several too), Debug, Build and Unit Tests consoles' stack frames, compiler
+/// messages, web addresses and the folder a publish landed in (a click opens the file at its line, the folder in the file manager, or the address in the
 /// browser) and the terminal's (its file paths on Cmd+click, Ctrl+click elsewhere, and its programs' own links); and Open browser after launch, which
 /// opens a web project's launch URL once its program listens.</summary>
 public partial class MainWindow
 {
     private readonly List<Uri> browsed = [];
 
-    /// <summary>Ends the wait for the last launch's program to listen, once it ended or another launched.</summary>
-    private CancellationTokenSource? browserWait;
+    /// <summary>Each launch's wait to open its browser, by its name: a launch of the same name again (a restart) ends the
+    /// one before, a run's other parts never.</summary>
+    private readonly Dictionary<string, CancellationTokenSource> browserWaits = new(StringComparer.Ordinal);
 
     /// <summary>Every address the window opened in the person's browser, in order, kept since the headless platform's
     /// launcher opens nothing.</summary>
@@ -34,14 +35,16 @@ public partial class MainWindow
         {
             console.LinkClicked += (_, target) => OpenLink(target);
         }
-        // Every debugged program's console, each session's own, as it is made.
+        // Every debugged program's console, each session's own, as it is made, and each part's of a run of several.
         Bottom.Debug.ConsoleLinkClicked += (_, target) => OpenLink(target);
+        Bottom.RunWindow.LinkClicked += (_, target) => OpenLink(target);
         Bottom.Tests.LinkClicked += (_, target) => OpenLink(target);
         // The project folder the Run window's program and the Debug window's came from is looked in first.
-        Bottom.Run.Links.Folders = () => LinkFolders(buildRun.RunProject);
-        Bottom.Debug.Console.Links.Folders = () => LinkFolders(buildRun.DebugProject);
-        Bottom.Build.Links.Folders = () => LinkFolders(null);
-        Bottom.Tests.Links.Folders = () => LinkFolders(null);
+        Bottom.Run.Links.Follow(() => session, () => buildRun.RunProject);
+        Bottom.Debug.Console.Links.Follow(() => session, () => buildRun.DebugProject);
+        Bottom.Build.Links.Follow(() => session, () => null);
+        Bottom.Tests.Links.Follow(() => session, () => null);
+        Bottom.Tests.OpenFolder = () => Folder;
     }
 
     /// <summary>What the terminal's lines link, found as they are drawn; none until the Terminal window is first made.</summary>
@@ -57,7 +60,7 @@ public partial class MainWindow
         TerminalLinks = links;
         System.Runtime.CompilerServices.ConditionalWeakTable<FoundLink[], (int Start, int Length, object Target, bool Hidden)[]> given = [];
         string? shellFolder = null;
-        links.Folders = () => LinkFolders(shellFolder);
+        links.Folders = () => session.ConsoleFolders(shellFolder);
         // Drawn again in a frame of its own: a change of the shell's folder forgets what was found while a frame is drawn.
         links.Changed += (_, _) => UiThread.Post(terminal.View.InvalidateVisual);
         terminal.View.Links = text =>
@@ -129,29 +132,12 @@ public partial class MainWindow
         }
         else
         {
-            Say($"The program's link names {path}, which is not there");
+            Say(WindowWords.LinkNamesMissing(path));
         }
-    }
-
-    /// <summary>Where a relative path in a console is looked for: the project its output came from, the open folder, then
-    /// the folder's projects.</summary>
-    private IReadOnlyList<string> LinkFolders(string? project)
-    {
-        List<string> folders = [];
-        if (project is not null)
-        {
-            folders.Add(project);
-        }
-        if (Folder is not null)
-        {
-            folders.Add(Folder);
-        }
-        folders.AddRange(Projects.Select(p => p.Folder).Where(f => !folders.Contains(f)));
-        return folders;
     }
 
     /// <summary>Opens what a link names: a file at its line and column in the editor, a folder in the person's file
-    /// manager, or an address in the browser.</summary>
+    /// manager, an address in the browser, or a breakpoint in the Breakpoints window.</summary>
     public void OpenLink(LinkTarget target)
     {
         UiThread.Check();
@@ -181,6 +167,9 @@ public partial class MainWindow
             case ProgramFileLink named:
                 IdeErrors.Observe(OpenProgramFileAsync(named.Path));
                 break;
+            case BreakpointLink breakpoint:
+                ShowBreakpoints(breakpoint.Breakpoint);
+                break;
         }
     }
 
@@ -193,20 +182,27 @@ public partial class MainWindow
     private void BrowsePage(Uri page) => Browse(page, PageBrowsers.Of(settings.Browser));
 
     /// <summary>Opens an address in the person's browser: through the system's launcher as every link the IDE opens is, or
-    /// in the browser program a run names (<paramref name="browser"/>), started apart, which a window nobody sees never
-    /// starts. The browser is the person's, never ended with the IDE.</summary>
+    /// in the browser program a run names (<paramref name="browser"/>), started apart; a window nobody sees opens neither.
+    /// The browser is the person's, never ended with the IDE.</summary>
     public void Browse(Uri address, PageBrowser? browser)
     {
         UiThread.Check();
         browsed.Add(address);
-        IdeErrors.Observe(browser is null ? Launcher.LaunchUriAsync(address) : BrowseInAsync(address, browser));
+        if (browser is not null)
+        {
+            IdeErrors.Observe(BrowseInAsync(address, browser));
+        }
+        else if (!Unseen)
+        {
+            IdeErrors.Observe(Launcher.LaunchUriAsync(address));
+        }
     }
 
     /// <summary>Opens an address in a browser program, its command found off the window's thread (a name on the PATH as
     /// the login shell has it); what fails is said in the status bar.</summary>
     private async Task BrowseInAsync(Uri address, PageBrowser browser)
     {
-        (System.Diagnostics.ProcessStartInfo? start, bool bundle, string? whyNot) = await BackgroundWork.Run(() => PageBrowsers.Opening(browser, address));
+        (System.Diagnostics.ProcessStartInfo? start, bool bundle, Words? whyNot) = await BackgroundWork.Run(() => PageBrowsers.Opening(browser, address));
         if (start is null)
         {
             status.Text = PageBrowsers.NotOpened(address, whyNot!);
@@ -225,7 +221,7 @@ public partial class MainWindow
                 ChildResult opened = await ChildProcesses.RunAsync(start, limit: TimeSpan.FromSeconds(30));
                 if (!opened.Succeeded)
                 {
-                    status.Text = PageBrowsers.NotOpened(address, $"{browser.Where} names {browser.Line}, which did not open it: {opened.Said}");
+                    status.Text = PageBrowsers.NotOpened(address, LaunchWords.BrowserDidNotOpen(browser.Where, browser.Line, opened.Worded));
                 }
                 return;
             }
@@ -233,7 +229,7 @@ public partial class MainWindow
         }
         catch (Exception failed) when (ChildFailures.Of(failed))
         {
-            status.Text = PageBrowsers.NotOpened(address, $"{browser.Where} names {browser.Line}, which did not start: {failed.Message}");
+            status.Text = PageBrowsers.NotOpened(address, LaunchWords.BrowserDidNotStart(browser.Where, browser.Line, RefusedException.Of(failed)));
         }
     }
 
@@ -250,11 +246,11 @@ public partial class MainWindow
     /// <summary>Plays a sound file through the system's player (<see cref="Sounds"/>), decoded off the window's thread where
     /// the player takes it only so; why where it cannot, said in the status bar unless not <paramref name="sayWhyNot"/>. A
     /// window nobody sees (<see cref="Unseen"/>) plays nothing.</summary>
-    public async Task<string?> PlaySoundAsync(string file, bool sayWhyNot = true)
+    public async Task<Words?> PlaySoundAsync(string file, bool sayWhyNot = true)
     {
         UiThread.Check();
         played.Add(file);
-        (string? playable, string? whyNot) = await BackgroundWork.Run(() => Sounds.Playable(file, Path.Combine(StateFolder, "cache", "sounds")));
+        (string? playable, Words? whyNot) = await BackgroundWork.Run(() => Sounds.Playable(file, State.StateStore.CacheIn(StateFolder, "sounds")));
         if (playable is null)
         {
             return Said(whyNot);
@@ -266,7 +262,7 @@ public partial class MainWindow
         }
         return Said(await Sounds.PlayAsync(playable));
 
-        string? Said(string? why)
+        Words? Said(Words? why)
         {
             if (sayWhyNot && why is not null)
             {
@@ -293,22 +289,22 @@ public partial class MainWindow
 
     /// <summary>Open browser after launch: the plan's browser URL opens once its program listens there (its port takes
     /// a connection), or a container's service answers HTTP there, the status adding to what it says meanwhile that it
-    /// waits, and saying what it said alone once the page opens; never once the program ended, nor for a launch that came
-    /// after it.</summary>
+    /// waits, and saying what it said alone once the page opens; never once the program ended, nor for a launch of the same
+    /// name that came after it. Each part of a run waits for its own.</summary>
     private void OpenBrowserOnceListening(LaunchPlan plan, Task ended)
     {
-        browserWait?.Cancel();
-        browserWait = null;
         if (BrowserLaunch.Address(plan.BrowserUrl) is not { } address)
         {
             return;
         }
-        CancellationTokenSource waiting = browserWait = new CancellationTokenSource();
+        string name = plan.Name;
+        browserWaits.GetValueOrDefault(name)?.Cancel();
+        CancellationTokenSource waiting = browserWaits[name] = new CancellationTokenSource();
         IdeErrors.Observe(ended.ContinueWith(_ => waiting.Cancel(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default));
         string? service = plan.BrowserService;
         TimeSpan limit = Waits.Of(BrowserLaunch.AnswerLimit);
-        (string? Text, ProblemSeverity? Severity, StatusPlace? Place) before = status.Said;
-        string? saying = service is null ? null : BrowserLaunch.Waiting(before.Text, service, address);
+        (Words? Text, ProblemSeverity? Severity, StatusPlace? Place) before = status.Said;
+        Words? saying = service is null ? null : BrowserLaunch.Waiting(before.Text, service, address);
         if (saying is not null)
         {
             status.Say(saying, before.Severity, before.Place);
@@ -320,9 +316,13 @@ public partial class MainWindow
             UiThread.Post(() =>
             {
                 // The wait's words give way to those before, unless anything since (a later launch's wait too) took their place.
-                if (saying is not null && ReferenceEquals(browserWait, waiting) && status.Text == saying && up != false)
+                if (saying is not null && ReferenceEquals(browserWaits.GetValueOrDefault(name), waiting) && status.Text == saying && up != false)
                 {
                     status.SayAgain(before);
+                }
+                if (ReferenceEquals(browserWaits.GetValueOrDefault(name), waiting))
+                {
+                    browserWaits.Remove(name);
                 }
                 if (up is null || waiting.IsCancellationRequested)
                 {

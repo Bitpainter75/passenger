@@ -1,4 +1,6 @@
 using Passenger.App.LiveTree;
+using Passenger.Core;
+using Passenger.Inspector;
 using Passenger.Text;
 using Passenger.Workspace;
 using Passenger.Workspace.GDScript;
@@ -10,9 +12,15 @@ namespace Passenger.App.Godot;
 /// what the scene sets, else what a scene it is instanced from sets, else its default; its value as Godot's text writes it;
 /// where that comes from; and whether the scene sets it. <see cref="Base"/> is what it is where the scene sets nothing,
 /// which a value set back to removes the scene's line; <see cref="Rank"/> its place in Godot's save of the node.</summary>
-public sealed record GodotSceneProperty(GodotProperty Property, string Text, string Source, bool Set)
+public sealed record GodotSceneProperty(GodotProperty Property, string Text, Words Source, bool Set)
 {
     public string? Base { get; init; }
+
+    /// <summary>The line the scene sets it on, from 1; 0 where the scene sets none.</summary>
+    public int Line { get; init; }
+
+    /// <summary>Whether its value is a scene's it is instanced from, not its default.</summary>
+    public bool Beneath { get; init; }
 
     public int Rank { get; init; } = int.MaxValue;
 }
@@ -27,7 +35,7 @@ public sealed record GodotBeneath(string Name, string Text, GodotSection Section
 /// change of files, one command of Undo: its line replaced, removed where the value is back to what it is unset, or added
 /// where Godot's save puts it; a value typed as text is checked as Godot's variant text first. A value moving is only shown.</summary>
 public sealed class GodotSceneValues(string path, string node, string name, string? type, Func<string, string?> textOf,
-    Func<string, IReadOnlyList<XamlFileChange>, Task<string?>> change, Func<string, IReadOnlyList<GodotSceneProperty>> read, Func<Task<GodotVariantBounds>>? bounds = null) : IGodotValues
+    Func<Words, IReadOnlyList<XamlFileChange>, Task<Words?>> change, Func<string, IReadOnlyList<GodotSceneProperty>> read, Func<Task<GodotVariantBounds>>? bounds = null) : IGodotValues
 {
     /// <summary>The value types a scene's text holds that no value editor here writes.</summary>
     private static readonly HashSet<GodotType> Unwritten = [GodotType.Nil, GodotType.Object, GodotType.Array, GodotType.Dictionary, GodotType.Callable,
@@ -53,10 +61,12 @@ public sealed class GodotSceneValues(string path, string node, string name, stri
     /// <summary>A value was written into the scene, or moved as an editor drags: the rows show what the node holds now.</summary>
     public event EventHandler? Changed;
 
-    public GodotProperty? PropertyOf(long element, string property) => properties.FirstOrDefault(p => p.Property.Name == property)?.Property;
+    public GodotProperty? PropertyOf(long element, PropertyValue shown) => Named(shown.Name);
 
-    public string? WhyNotSet(long element, string property) => PropertyOf(element, property) is not { } known ? $"{name} has no {property}"
-        : Unwritten.Contains(known.Type) ? $"{property} is set in the scene's text" : null;
+    private GodotProperty? Named(string property) => properties.FirstOrDefault(p => p.Property.Name == property)?.Property;
+
+    public Words? WhyNotSet(long element, string property) => Named(property) is not { } known ? GodotWording.HasNoProperty(name, property)
+        : Unwritten.Contains(known.Type) ? GodotWording.SetInSceneText(property) : null;
 
     public GodotTuned? TunedOf(long element, string property) => null;
 
@@ -64,7 +74,7 @@ public sealed class GodotSceneValues(string path, string node, string name, stri
     {
         if (properties.FirstOrDefault(p => p.Property.Name == property) is not { } shown)
         {
-            throw new LiveAppException($"{name} has no {property}");
+            throw new LiveAppException(GodotWording.HasNoProperty(name, property));
         }
         if (!settles)
         {
@@ -82,7 +92,7 @@ public sealed class GodotSceneValues(string path, string node, string name, stri
     {
         if (properties.FirstOrDefault(p => p.Property.Name == property) is not { } shown)
         {
-            throw new LiveAppException($"{name} has no {property}");
+            throw new LiveAppException(GodotWording.HasNoProperty(name, property));
         }
         string trimmed = written.Trim();
         GodotVariantBounds? project = bounds is null ? null : await bounds();
@@ -94,15 +104,25 @@ public sealed class GodotSceneValues(string path, string node, string name, stri
         await WriteAsync(shown, unset ? null : trimmed, null, unset);
     }
 
+    /// <summary>A property the scene sets put back to what it is unset: its line taken out.</summary>
+    public async Task ResetAsync(string property)
+    {
+        if (properties.FirstOrDefault(p => p.Property.Name == property) is not { } shown)
+        {
+            throw new LiveAppException(GodotWording.HasNoProperty(name, property));
+        }
+        await WriteAsync(shown, null, null, unset: true);
+    }
+
     /// <summary>Why text is no value of Godot's variant text for a property of a scene, as Godot's reader reads it, within what
     /// the project's Godot holds it to; null where it is.</summary>
-    public static string? WhyNotText(string property, string written, GodotFile scene, GodotVariantBounds? bounds = null)
+    public static Words? WhyNotText(string property, string written, GodotFile scene, GodotVariantBounds? bounds = null)
     {
         if (written.Length == 0 || written.Contains('\n'))
         {
-            return $"{property} takes one value on its line";
+            return GodotWording.OneValueOnLine(property);
         }
-        return GodotVariantText.WhyNot(written, scene, bounds) is { } why ? $"Godot would not load it: {why}" : null;
+        return GodotVariantText.WhyNot(written, scene, bounds) is { } why ? GodotWording.GodotWouldNotLoad(Words.Verbatim(why)) : null;
     }
 
     /// <summary>Writes a property's value as text into the node's section, or set back to what it is unset
@@ -111,18 +131,18 @@ public sealed class GodotSceneValues(string path, string node, string name, stri
     private async Task WriteAsync(GodotSceneProperty shown, string? written, object? value, bool unset)
     {
         string property = shown.Property.Name;
-        string text = textOf(path) ?? throw new LiveAppException($"{System.IO.Path.GetFileName(path)} cannot be read");
+        string text = textOf(path) ?? throw new LiveAppException(GodotWording.NotRead(System.IO.Path.GetFileName(path)));
         if (GodotKeep.NodeIn(GodotFile.Parse(text), node) is not { } section)
         {
-            throw new LiveAppException($"{System.IO.Path.GetFileName(path)} no longer writes {name}");
+            throw new LiveAppException(GodotWording.NoLongerWrites(System.IO.Path.GetFileName(path), name));
         }
         GodotEntry? entry = section.Property(property);
         string lineEnding = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         IReadOnlyList<Passenger.Text.TextEdit> edits;
         if (!unset && written is null)
         {
-            (GodotKept? kept, string? whyNot) = GodotKeep.InScene(path, text, section, property, value, shown.Property);
-            edits = kept?.Edits ?? throw new LiveAppException(whyNot ?? $"{property} cannot be written");
+            (GodotKept? kept, Words? whyNot) = GodotKeep.InScene(path, text, section, property, value, shown.Property);
+            edits = kept?.Edits ?? throw new LiveAppException(whyNot ?? GodotWording.CannotBeWritten(property));
         }
         else if (unset || written is null)
         {
@@ -154,7 +174,7 @@ public sealed class GodotSceneValues(string path, string node, string name, stri
             string line = $"{property} = {written}{lineEnding}";
             edits = [new Passenger.Text.TextEdit(at, 0, at == text.Length && at > 0 && text[^1] != '\n' ? lineEnding + line : line)];
         }
-        if (await change($"Set {name}.{property}", [new XamlFileChange(path, now => now == text ? edits : [])]) is { } refused)
+        if (await change(GodotWording.SetCommand($"{name}.{property}"), [new XamlFileChange(path, now => now == text ? edits : [])]) is { } refused)
         {
             properties = read(textOf(path) ?? string.Empty);
             Changed?.Invoke(this, EventArgs.Empty);
@@ -194,7 +214,7 @@ public sealed class GodotSceneValues(string path, string node, string name, stri
     {
         string named = System.IO.Path.GetFileName(scene);
         IReadOnlyList<GodotBeneath> under = beneath ?? [];
-        List<(GodotProperty Declared, string? Default, string Source)> declared = [];
+        List<(GodotProperty Declared, string? Default, Words Source)> declared = [];
         HashSet<string> listed = new(StringComparer.Ordinal);
         Dictionary<string, int> ranks = new(StringComparer.Ordinal);
         if (type is not null && classes is not null)
@@ -215,7 +235,7 @@ public sealed class GodotSceneValues(string path, string node, string name, stri
         foreach (GodotScriptExport export in exports.Where(e => listed.Add(e.Name)))
         {
             declared.Add((new GodotProperty(export.Name, (GodotType)export.Type, export.Hint, export.HintString, 6, null, export.Inherited ?? script ?? "Script"),
-                export.Default, $"Default of {export.Inherited ?? script ?? "its script"}"));
+                export.Default, (export.Inherited ?? script) is { } of ? GodotWording.DefaultOf(Words.Verbatim(of)) : GodotWording.DefaultOfScript));
         }
         if (type is not null && classes is not null)
         {
@@ -229,30 +249,34 @@ public sealed class GodotSceneValues(string path, string node, string name, stri
                 else if (property.Shown && listed.Add(property.Name))
                 {
                     declared.Add((new GodotProperty(property.Name, (GodotType)property.Type, property.Hint, property.HintString, property.Usage, null,
-                        category.StartsWith(property.Owner + ":", StringComparison.Ordinal) ? category : property.Owner), classes.DefaultOf(type, property.Name), "Default"));
+                        category.StartsWith(property.Owner + ":", StringComparison.Ordinal) ? category : property.Owner), classes.DefaultOf(type, property.Name), GodotWording.DefaultValue));
                 }
             }
         }
         foreach (GodotEntry entry in under.SelectMany(b => b.Section.Properties).Concat(section.Properties).Where(p => p.Key != "script" && listed.Add(p.Key)))
         {
-            declared.Add((new GodotProperty(entry.Key, GodotType.Nil, 0, string.Empty, 6, null, named), null, named));
+            declared.Add((new GodotProperty(entry.Key, GodotType.Nil, 0, string.Empty, 6, null, named), null, Words.Verbatim(named)));
         }
         return [.. declared.Select(d =>
         {
             // What it is unset here: the last scene beneath that sets it, else its default.
-            (string Text, string Source)? instanced = under.Reverse().Select(b => b.Section.Property(d.Declared.Name) is { } set
-                ? (b.Text[set.Value.Start..set.Value.End], $"Set in {b.Name}:{TextLine(b.Text, set.KeyStart) + 1}") : ((string, string)?)null).FirstOrDefault(i => i is not null);
+            (string Text, Words Source)? instanced = under.Reverse().Select(b => b.Section.Property(d.Declared.Name) is { } set
+                ? (b.Text[set.Value.Start..set.Value.End], SetIn(b.Name, b.Text, set.KeyStart)) : ((string, Words)?)null).FirstOrDefault(i => i is not null);
             string? unset = instanced?.Text ?? d.Default;
             GodotProperty typed = d.Declared.Type == GodotType.Nil && (section.Property(d.Declared.Name) is { } own ? text[own.Value.Start..own.Value.End] : unset) is { } guessed
                 ? d.Declared with { Type = GodotVariant.TypeOf(GodotVariant.Guessed(guessed)) } : d.Declared;
             int rank = ranks.GetValueOrDefault(typed.Name, int.MaxValue);
             return section.Property(typed.Name) is { } entry && text[entry.Value.Start..entry.Value.End] is var written
-                ? new GodotSceneProperty(typed with { Value = GodotVariant.OfScene(typed.Type, written).Value }, written, $"Set in {named}:{TextLine(text, entry.KeyStart) + 1}", true)
-                    { Base = unset, Rank = rank }
+                ? new GodotSceneProperty(typed with { Value = GodotVariant.OfScene(typed.Type, written).Value }, written, SetIn(named, text, entry.KeyStart), true)
+                    { Base = unset, Rank = rank, Line = TextLine(text, entry.KeyStart) + 1 }
                 : new GodotSceneProperty(typed with { Value = unset is null ? null : GodotVariant.OfScene(typed.Type, unset).Value }, unset ?? string.Empty,
-                    instanced?.Source ?? d.Source, false) { Base = unset, Rank = rank };
+                    instanced?.Source ?? d.Source, false) { Base = unset, Rank = rank, Beneath = instanced is not null };
         })];
     }
+
+    /// <summary>Where a scene sets a value, as its row says it: the scene's file and the line.</summary>
+    private static Words SetIn(string scene, string text, int offset) =>
+        GodotWording.SetIn(Words.Verbatim(scene), Words.Verbatim((TextLine(text, offset) + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
     private static int TextLine(string text, int offset) => text.AsSpan(0, Math.Min(offset, text.Length)).Count('\n');
 }

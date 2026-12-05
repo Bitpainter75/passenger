@@ -30,10 +30,10 @@ internal sealed class GodotSceneMarks(GodotSceneIndex index, Func<string, string
     /// <summary>How long a change waits for the next before the open scenes are read again.</summary>
     private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(300);
 
-    /// <summary>Who checks a scene, as an agent is told while a check is under way.</summary>
-    private const string Checker = "Passenger's reading of its scene";
+    /// <summary>Who checks a scene, as an agent is told while a check is under way (in English) and the wait for its code says.</summary>
+    private static Words Checker => GodotWording.SceneChecker;
 
-    protected override (string Checker, Scene Kept)? Follow(OpenDocument document) => GodotFileKinds.IsText(document.Path) ? (Checker, new Scene()) : null;
+    protected override (string Checker, Scene Kept)? Follow(OpenDocument document) => GodotFileKinds.IsText(document.Path) ? (Checker.English, new Scene()) : null;
 
     /// <summary>A C# file of a project was written on disk: each open scene read again now, once the server has read it.</summary>
     public void CodeWritten() => CheckAll();
@@ -65,7 +65,7 @@ internal sealed class GodotSceneMarks(GodotSceneIndex index, Func<string, string
                 ? GodotChecks.EngineAnswers(asked, GodotEngineClasses.Of(api)) : GodotCodeFound.None);
         IReadOnlyList<GodotChecks.SceneFinding> findings = await BackgroundWork.Run(() => GodotChecks.SceneFindings(scenes, res, asked, found, path => File.Exists(path) || Directory.Exists(path)));
         IReadOnlyList<Marker> shaders = await ShaderMarksAsync(scenes, res, file);
-        if (Show(document, version, [.. findings.Select(f => new Marker(TextRange.FromBounds(f.Start, Math.Max(f.Start, f.End)), f.Error ? MarkerKind.Error : MarkerKind.Warning, f.Message)), .. shaders]))
+        if (Show(document, version, [.. findings.Select(f => new Marker(TextRange.FromBounds(f.Start, Math.Max(f.Start, f.End)), f.Error ? MarkerKind.Error : MarkerKind.Warning, f.Message) { Worded = f.Said }), .. shaders]))
         {
             kept.Offers = findings.Where(f => f.Offer is { Any: true }).DistinctBy(f => f.Message).ToDictionary(f => f.Message, f => f.Offer!, StringComparer.Ordinal);
         }
@@ -81,7 +81,7 @@ internal sealed class GodotSceneMarks(GodotSceneIndex index, Func<string, string
         {
             // Behind's words are only told while time is left: once it is spent, the code is asked of as the server holds it.
             if (service.Session is { } session && session.Server.WatchedFiles.Changing().Paths.Where(scripts.Contains).ToList() is { Count: > 0 } unread
-                && patience.Behind(unread, paths => session.HeldTextsAsync(paths), Checker, string.Empty).Length > 0)
+                && !patience.Behind(unread, paths => session.HeldTextsAsync(paths), Checker, string.Empty).IsEmpty)
             {
                 return ((GodotCodeFound?)null, Behind: true);
             }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Styling;
@@ -38,7 +39,8 @@ internal sealed class MauiPreviewHost : ChildPreviewHost
         ProjectInputs inputs = builder.Current.Inputs;
         if (MauiOf(inputs) is { } older && older.Major < FirstMaui)
         {
-            preview.Say($"MAUI previews need .NET MAUI {FirstMaui}: {Path.GetFileNameWithoutExtension(inputs.ProjectPath)} is on MAUI {older.Major}");
+            preview.Say(XamlWords.MauiTooOld(Words.Verbatim(FirstMaui.ToString(CultureInfo.InvariantCulture)), Words.Verbatim(Path.GetFileNameWithoutExtension(inputs.ProjectPath)),
+                Words.Verbatim(older.Major.ToString(CultureInfo.InvariantCulture))));
             return null;
         }
         if (await BackgroundWork.Run(() => Newest(inputs)) is not { } built)
@@ -46,12 +48,7 @@ internal sealed class MauiPreviewHost : ChildPreviewHost
             preview.SayUnbuilt(inputs);
             return null;
         }
-        if (!File.Exists(Previewer))
-        {
-            preview.Say("MAUI's previewer is missing from Passenger's folder (mauipreview/)");
-            return null;
-        }
-        if (await CopyAsync(preview, built) is not { } copied)
+        if (await ShadowedAsync(preview, built, Previewer, "MAUI", "mauipreview") is not { } copied)
         {
             return null;
         }
@@ -67,7 +64,7 @@ internal sealed class MauiPreviewHost : ChildPreviewHost
         catch (Exception error) when (ChildFailures.Of(error) || error is FileNotFoundException)
         {
             started.Dispose();
-            preview.Say($"The previewer could not start: {error.Message}");
+            preview.Say(XamlWords.CouldNotStart(RefusedException.Of(error)));
             return null;
         }
     }
@@ -139,11 +136,11 @@ internal sealed class MauiPreviewHost : ChildPreviewHost
         {
             arguments.AddRange(["--images", images]);
         }
-        foreach (string cache in inputs.PackageFolders.Values.Select(f => Path.GetDirectoryName(Path.GetDirectoryName(f))).OfType<string>().Distinct(StringComparer.Ordinal))
+        foreach (string cache in PackageCaches(inputs))
         {
             arguments.AddRange(["--packages", cache]);
         }
-        await StartAsync(ChildProcesses.HelperCommand(Previewer, arguments, Shadow), $"Starting the previewer on {Path.GetFileName(Assembly)}…");
+        await StartAsync(ChildProcesses.HelperCommand(Previewer, arguments, Shadow), XamlWords.StartingPreviewerOn(Words.Verbatim(Path.GetFileName(Assembly))));
     }
 
     protected override Func<(string Path, string Xaml)?, string> Request(int sequence, TextSnapshot text)
@@ -189,10 +186,10 @@ internal sealed class MauiPreviewHost : ChildPreviewHost
 }
 
 /// <summary>A screen a MAUI preview is drawn on: its size in device-independent units and the idiom OnIdiom reads there.</summary>
-public sealed record MauiScreen(string Name, double Width, double Height, string Idiom)
+public sealed record MauiScreen(Words Name, double Width, double Height, string Idiom)
 {
     /// <summary>The screen as the chooser names it.</summary>
-    public string Shown => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Name} ({Width:0} × {Height:0})");
+    public Words Shown => XamlWords.Screen(Name, Words.Verbatim(Width.ToString("0", CultureInfo.InvariantCulture)), Words.Verbatim(Height.ToString("0", CultureInfo.InvariantCulture)));
 }
 
 /// <summary>What a MAUI preview is drawn as: its screen, the platform OnPlatform reads (as MAUI names it) and the theme
@@ -205,9 +202,9 @@ public sealed record MauiLook(MauiScreen? Screen, string? Platform, string? Them
     /// <summary>The screens offered, in the chooser's order.</summary>
     public static IReadOnlyList<MauiScreen> Screens { get; } =
     [
-        new("Phone", 390, 844, MauiPreviewDevices.Phone),
-        new("Tablet", 820, 1180, MauiPreviewDevices.Tablet),
-        new("Desktop", 1280, 800, MauiPreviewDevices.Desktop),
+        new(XamlWords.Phone, 390, 844, MauiPreviewDevices.Phone),
+        new(XamlWords.Tablet, 820, 1180, MauiPreviewDevices.Tablet),
+        new(XamlWords.Desktop, 1280, 800, MauiPreviewDevices.Desktop),
     ];
 
     /// <summary>The platforms offered, each as the chooser names it and as MAUI does.</summary>

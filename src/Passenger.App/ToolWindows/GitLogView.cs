@@ -6,18 +6,19 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Passenger.App.Vcs;
 using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Vcs;
 
 namespace Passenger.App.ToolWindows;
 
 /// <summary>The Git window's Log: every branch's commits newest first beside the graph that joins them, each with its
 /// branches and tags, author and date, narrowed by text or hash; the chosen commit's files and its message beside the
-/// list. A double-click on a file shows what the commit did to it. Given a <see cref="HistoryScope"/> it is a Show
-/// History tab: the commits from HEAD that changed a file (under each name it had), a folder or some lines, each listing
-/// what it did there; for a file or lines, a double-click or Enter on a commit shows what it did to the file. The Log has
-/// the branches panel at its left, a branch chosen there filtering it to that branch's commits (its Branch filter,
-/// cleared by its x); given a <see cref="LogRange"/> it lists the commits of one branch another lacks (Compare with
-/// Current).</summary>
+/// list, HEAD's commit chosen as it opens. A double-click on a file shows what the commit did to it. Given a
+/// <see cref="HistoryScope"/> it is a Show History tab: the commits from HEAD that changed a file (under each name it had),
+/// a folder or some lines, each listing what it did there; for a file or lines, a double-click or Enter on a commit shows
+/// what it did to the file. The Log has the branches panel at its left, a branch chosen there filtering it to that
+/// branch's commits (its Branch filter, cleared by its x); given a <see cref="LogRange"/> it lists the commits of one
+/// branch another lacks (Compare with Current).</summary>
 public sealed class GitLogView : DockPanel, IOwnKeys
 {
     private const double LaneWidth = 12;
@@ -30,6 +31,14 @@ public sealed class GitLogView : DockPanel, IOwnKeys
     private readonly TextBox details;
     private readonly TextBox filter;
     private readonly EmptyState placeholder;
+
+    /// <summary>The chosen commit's files and message, and what stands in their place while no commit is chosen.</summary>
+    private readonly Grid chosen;
+    private readonly EmptyState noCommit = new(ToolWindowWords.ChooseCommitToSee) { IsVisible = false };
+
+    /// <summary>The commit HEAD named as the Log last chose it, which it chooses again where HEAD moves while the person has
+    /// chosen no other (<see cref="ChooseHead"/>).</summary>
+    private string? chosenHead;
     private readonly FilterChip branchFilter;
     private readonly EventHandler onHistoryChanged;
     private readonly EventHandler onSignatures;
@@ -82,26 +91,28 @@ public sealed class GitLogView : DockPanel, IOwnKeys
         [
             .. FileChangeOf(commit) is { } change ? new Control[]
             {
-                ListMenus.Open("Show Diff", () => DiffRequested?.Invoke(this, (commit, change))),
-                ListMenus.Item("Compare with Local", () => CompareRequested?.Invoke(this, (Scope!.Path, commit, change))),
+                ListMenus.Open(ActionTitles.ShowDiff, () => DiffRequested?.Invoke(this, (commit, change))),
+                ListMenus.Item(ToolWindowWords.CompareWithLocal, () => CompareRequested?.Invoke(this, (Scope!.Path, commit, change))),
                 new Separator(),
             } : [],
-            ListMenus.Item("Copy Revision Number", () => IdeErrors.Observe(ListMenus.CopyAsync(this, commit.Hash))),
+            ListMenus.Item(ToolWindowWords.CopyRevisionNumber, () => IdeErrors.Observe(ClipboardText.CopyAsync(this, commit.Hash))),
             new Separator(),
-            ListMenus.Item("Checkout Revision", () => IdeErrors.Observe(vcs.CheckoutRevisionAsync(commit.Hash))),
-            ListMenus.Item("New Branch…", () => NewBranchRequested?.Invoke(this, commit)),
+            ListMenus.Item(ToolWindowWords.CheckoutRevision, () => CheckoutRequested?.Invoke(this, commit)),
+            ListMenus.Item(ActionTitles.NewBranch, () => NewBranchRequested?.Invoke(this, commit)),
+            ListMenus.Item(ActionTitles.NewTag, () => NewTagRequested?.Invoke(this, commit)),
             new Separator(),
-            ListMenus.Item("Cherry-Pick", () => IdeErrors.Observe(vcs.CherryPickAsync(commit.Hash))),
-            ListMenus.Item("Revert Commit", () => IdeErrors.Observe(vcs.RevertAsync(commit.Hash))),
-            ListMenus.Sub("Reset Current Branch to Here",
-                ListMenus.Item("Soft: the changes since kept staged", () => ResetRequested?.Invoke(this, (commit, ResetMode.Soft))),
-                ListMenus.Item("Mixed: the changes since kept in the files", () => ResetRequested?.Invoke(this, (commit, ResetMode.Mixed))),
-                ListMenus.Item("Hard: the changes since dropped…", () => ResetRequested?.Invoke(this, (commit, ResetMode.Hard)))),
+            ListMenus.Item(ToolWindowWords.CherryPick, () => IdeErrors.Observe(vcs.CherryPickAsync(commit.Hash))),
+            ListMenus.Item(ToolWindowWords.RevertCommit, () => IdeErrors.Observe(vcs.RevertAsync(commit.Hash))),
+            ListMenus.Item(ActionTitles.InteractiveRebase, () => InteractiveRebaseRequested?.Invoke(this, commit), vcs.WhyNotInteractiveRebase),
+            ListMenus.Sub(ToolWindowWords.ResetToHere,
+                ListMenus.Item(ToolWindowWords.ResetSoft, () => ResetRequested?.Invoke(this, (commit, ResetMode.Soft))),
+                ListMenus.Item(ToolWindowWords.ResetMixed, () => ResetRequested?.Invoke(this, (commit, ResetMode.Mixed))),
+                ListMenus.Item(ToolWindowWords.ResetHard, () => ResetRequested?.Invoke(this, (commit, ResetMode.Hard)))),
         ]);
         // A commit's file offers what the Commit window's changed files do.
         files = new ChangedFileList(() => vcs.Repository, change => Selected is not { } commit ? [] :
         [
-            ListMenus.Item("Compare with Local", () => CompareRequested?.Invoke(this, (change.Path, commit, change)), change.Kind is ChangeKind.Deleted ? Refusals.DeletedByCommit : null),
+            ListMenus.Item(ToolWindowWords.CompareWithLocal, () => CompareRequested?.Invoke(this, (change.Path, commit, change)), change.Kind is ChangeKind.Deleted ? Refusals.DeletedByCommit : null),
         ]);
         files.DiffRequested += (_, change) =>
         {
@@ -113,7 +124,7 @@ public sealed class GitLogView : DockPanel, IOwnKeys
         files.OpenRequested += (_, path) => OpenRequested?.Invoke(this, path);
         details = new TextBox
         {
-            [Avalonia.Automation.AutomationProperties.NameProperty] = "Commit details",
+            [ShownWords.NameProperty] = ToolWindowWords.CommitDetails,
             IsReadOnly = true,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
@@ -125,23 +136,23 @@ public sealed class GitLogView : DockPanel, IOwnKeys
         placeholder = new EmptyState();
         placeholder.ActionRequested += (_, action) => ActionRequested?.Invoke(this, action);
 
-        filter = SearchBox.Of("Filter commits");
-        filter.Margin = new Thickness(0, 0, Gaps.Small, 0);
-        ToolTip.SetTip(filter, "Commits whose message, author or branch holds the words, or whose hash starts with them");
-        filter.TextChanged += (_, _) => Filter();
-        Button refresh = ToolButtons.Of(AppActions.GitLogRefresh, IconKeys.Rerun, "Refresh", action => ActionRequested?.Invoke(this, action));
+        filter = SearchBox.Of(ToolWindowWords.FilterCommits);
+        ShownWords.Set(filter, ToolTip.TipProperty, ToolWindowWords.FilterCommitsTip);
+        TypedText.Hear(filter, Filter);
+        Button refresh = ToolButtons.Of(AppActions.GitLogRefresh, IconKeys.Rerun, ActionTitles.GitLogRefresh, action => ActionRequested?.Invoke(this, action));
         // The Branch filter, shown while the log is filtered to a branch, its x showing every branch again.
-        branchFilter = new FilterChip("Clear Branch Filter") { Margin = new Thickness(0, 0, Gaps.Normal, 0) };
+        branchFilter = new FilterChip(ToolWindowWords.ClearBranchFilter) { Margin = new Thickness(0, 0, Gaps.Normal, 0) };
         branchFilter.Cleared += (_, _) => FilterBranch(null, all: true);
-        Border top = ToolBars.Top(new ToolFlow { Margin = new Thickness(Gaps.Normal, Gaps.Hair), Children = { filter, branchFilter, refresh } });
+        Border top = ToolBars.Top(ToolBars.Flow(filter, branchFilter, refresh));
+        ListFilter.Over(filter, list);
 
-        Grid right = new() { RowDefinitions = new RowDefinitions("*,1,*") };
+        chosen = new() { RowDefinitions = new RowDefinitions("*,1,*") };
         HairlineDivider between = new(GridResizeDirection.Rows) { [Grid.RowProperty] = 1 };
         Grid.SetRow(details, 2);
-        right.Children.Add(files.List);
-        right.Children.Add(between);
-        right.Children.Add(details);
-        PaneSplit split = new(new Panel { Children = { list, placeholder } }, right, "3*,1,2*");
+        chosen.Children.Add(files.List);
+        chosen.Children.Add(between);
+        chosen.Children.Add(details);
+        PaneSplit split = new(new Panel { Children = { list, placeholder } }, new Panel { Children = { chosen, noCommit } }, "3*,1,2*");
         if (scope is null && range is null)
         {
             Branches = new BranchesPanel(vcs);
@@ -203,7 +214,7 @@ public sealed class GitLogView : DockPanel, IOwnKeys
     private void ShowBranchFilter((string? Revision, string? Name) filter)
     {
         (BranchFilter, BranchFilterName) = filter;
-        branchFilter.Words = BranchFilter is null ? null : $"Branch: {BranchFilterName}";
+        branchFilter.Words = BranchFilter is null ? null : ToolWindowWords.BranchFiltered(BranchFilterName ?? string.Empty);
     }
 
     /// <summary>A history's tab closed: it stops following the history.</summary>
@@ -243,6 +254,15 @@ public sealed class GitLogView : DockPanel, IOwnKeys
     /// <summary>A branch to make at a commit, its name to be asked for.</summary>
     public event EventHandler<CommitInfo>? NewBranchRequested;
 
+    /// <summary>A commit to check out on its own, which the window asks of where changes are not yet committed.</summary>
+    public event EventHandler<CommitInfo>? CheckoutRequested;
+
+    /// <summary>The commits from one up to HEAD to plan an interactive rebase of.</summary>
+    public event EventHandler<CommitInfo>? InteractiveRebaseRequested;
+
+    /// <summary>A tag to make at a commit, asked for in the New Tag dialog.</summary>
+    public event EventHandler<CommitInfo>? NewTagRequested;
+
     /// <summary>The current branch to move to a commit, in a mode (a hard reset to be agreed to first).</summary>
     public event EventHandler<(CommitInfo Commit, ResetMode Mode)>? ResetRequested;
 
@@ -272,7 +292,7 @@ public sealed class GitLogView : DockPanel, IOwnKeys
             ShowBranchFilter((null, null));
             await ReachAsync(hash);
         }
-        FilterText = string.Empty;
+        TypedText.Set(filter, string.Empty);
         Filter();
         if (rows.FirstOrDefault(r => r.Commit.Hash == hash) is { } row)
         {
@@ -354,18 +374,50 @@ public sealed class GitLogView : DockPanel, IOwnKeys
         readFor = filterRead;
         Filter();
         string name = Scope is null ? string.Empty : Path.GetFileName(Path.TrimEndingDirectorySeparator(Scope.Path));
-        placeholder.Text = repository is null ? vcs.NoRepository
-            : Range is { } compared ? $"{compared.From} contains all commits from {compared.To}"
-            : Scope is null ? "No commits yet"
-            : Scope.IsLines ? $"No commit changed these lines of {name}"
-            : $"Git has no history of {name}";
+        placeholder.Say(repository is null ? vcs.NoRepository
+            : Range is { } compared ? ToolWindowWords.ContainsAll(compared.From, compared.To)
+            : Scope is null ? ToolWindowWords.NoCommitsYet
+            : Scope.IsLines ? ToolWindowWords.NoCommitChangedLines(name)
+            : ToolWindowWords.NoHistoryOf(name));
         bool creates = repository is null && Scope is null && Range is null && vcs.WhyNotCreate is null;
-        placeholder.Offer(creates ? AppActions.CreateRepository : null, VcsController.CreateRepository);
+        placeholder.Offer(creates ? AppActions.CreateRepository : null, ActionTitles.CreateRepository);
         placeholder.IsVisible = rows.Count == 0;
         if (Scope is not null && list.SelectedIndex < 0 && rows.Count > 0)
         {
             list.SelectedIndex = 0;
         }
+        ChooseHead();
+        SayWhyNoCommit();
+    }
+
+    /// <summary>The Log chooses the commit HEAD names (the current branch's tip, or where a detached HEAD stands) as it is
+    /// first read, so its files and message show where the working tree stands, and again as HEAD moves (a commit, a
+    /// checkout) while the person has chosen no other commit; a commit the person chose stays chosen.</summary>
+    private void ChooseHead()
+    {
+        if (Scope is not null || Range is not null || (Selected is { } now && now.Hash != chosenHead))
+        {
+            return;
+        }
+        string? head = Branches?.Branches.FirstOrDefault(b => b.IsCurrent)?.Hash ?? all.FirstOrDefault(r => r.Commit.Refs.Contains("HEAD"))?.Commit.Hash;
+        if (rows.FirstOrDefault(r => r.Commit.Hash == head) is not { } row)
+        {
+            return;
+        }
+        bool moved = head != chosenHead;
+        chosenHead = head;
+        list.SelectedIndex = IndexOf(rows, row);
+        if (moved)
+        {
+            list.ScrollIntoView(list.SelectedIndex);
+        }
+    }
+
+    /// <summary>Says a commit is to be chosen, in place of its files and message, while none is and there are commits.</summary>
+    private void SayWhyNoCommit()
+    {
+        noCommit.IsVisible = Selected is null && rows.Count > 0;
+        chosen.IsVisible = !noCommit.IsVisible;
     }
 
     /// <summary>Gives the commits the keys on the chosen one, the first chosen where none is, as a click on it does.</summary>
@@ -421,6 +473,7 @@ public sealed class GitLogView : DockPanel, IOwnKeys
     private async Task ShowCommitAsync()
     {
         int reading = ++showing;
+        SayWhyNoCommit();
         if (Selected is not { } commit || vcs.Repository is not { } repository)
         {
             files.Files.Clear();
@@ -443,8 +496,8 @@ public sealed class GitLogView : DockPanel, IOwnKeys
             files.Files.Add(change);
         }
         string refs = commit.Refs.Count > 0 ? $"\n{string.Join(", ", commit.Refs)}" : string.Empty;
-        string signed = signature is null ? string.Empty : $"\n{signature.Said}";
-        details.Text = $"{message}\n\n{commit.Hash}{refs}\n{commit.Author} <{commit.Email}>\n{commit.Time.ToLocalTime():f}{signed}";
+        string signed = signature is null ? string.Empty : $"\n{signature.Said.Shown}";
+        details.Text = $"{message}\n\n{commit.Hash}{refs}\n{commit.Author} <{commit.Email}>\n{Moments.Words(commit.Time, MomentParts.Long).Shown}{signed}";
     }
 
     /// <summary>Show Diff's keys, as the log's list of a commit's files takes them (<see cref="ChangedFileList.TakesKey"/>).</summary>
@@ -507,7 +560,6 @@ public sealed class GitLogView : DockPanel, IOwnKeys
             {
                 tags[i].Tag.IsVisible = i < refs.Count;
                 tags[i].Text.Text = i < refs.Count ? refs[i] : null;
-                ToolTip.SetTip(tags[i].Text, i < refs.Count ? refs[i] : null);
             }
             // Under another name then: the path the commit had the file at.
             string? moved = FileChangeOf(row.Commit) is { } change && change.Path != Scope!.Path && vcs.Repository is { } repository ? repository.Relative(change.Path) : null;
@@ -515,7 +567,7 @@ public sealed class GitLogView : DockPanel, IOwnKeys
             then.Text = moved;
             words.Text = row.Commit.Subject;
             author.Text = row.Commit.Author;
-            date.Text = When(row.Commit.Time);
+            ShownWords.Set(date, TextBlock.TextProperty, Moments.Words(row.Commit.Time, MomentParts.Recent));
             marked = row.Commit.Hash;
             Mark();
         });
@@ -537,7 +589,7 @@ public sealed class GitLogView : DockPanel, IOwnKeys
                 SignatureState.Unverified => (IconKeys.SignatureUnverified, TokenKeys.Vcs_Signature_Unverified),
                 _ => (null, null),
             };
-            ToolTip.SetTip(mark, signature?.Said);
+            ShownWords.Set(mark, ToolTip.TipProperty, signature?.Said);
         }
 
         static TextBlock Muted()
@@ -546,19 +598,6 @@ public sealed class GitLogView : DockPanel, IOwnKeys
             block.Margin = new Thickness(Gaps.Normal, 0);
             return block;
         }
-    }
-
-    /// <summary>Dates: Today and Yesterday by the time, older ones by the date.</summary>
-    internal static string When(DateTimeOffset time)
-    {
-        DateTime local = time.ToLocalTime().DateTime;
-        string clock = local.ToString("t", CultureInfo.CurrentCulture);
-        return (DateTime.Today - local.Date).Days switch
-        {
-            0 => $"Today {clock}",
-            1 => $"Yesterday {clock}",
-            _ => local.ToString("d", CultureInfo.CurrentCulture) + " " + clock,
-        };
     }
 
     /// <summary>The lanes' colours as a theme gives them, and a pen of each.</summary>

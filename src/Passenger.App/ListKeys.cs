@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -24,6 +25,9 @@ public static class ListKeys
     /// <inheritdoc cref="OpenKey"/>
     public const Key EditKey = Key.F2;
 
+    /// <summary>Each list's acts, as <see cref="Act"/> gave them.</summary>
+    private static readonly ConditionalWeakTable<ListBox, ListActs> given = new();
+
     /// <summary>The key Remove is shown by: Delete, or on a Mac keyboard the Delete key over Return, which is Backspace.
     /// <see cref="Act"/> hears both.</summary>
     public static Key RemoveKey => OperatingSystem.IsMacOS() ? Key.Back : Key.Delete;
@@ -35,6 +39,7 @@ public static class ListKeys
     /// double click in a field or box inside a row stays that control's.</summary>
     public static void Act(ListBox list, ListActs acts)
     {
+        given.AddOrUpdate(list, acts);
         list.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (!ReferenceEquals(e.Source, list) && !(e.Source is Control row && ItemsControl.ItemsControlFromItemContainer(row) == list))
@@ -70,6 +75,16 @@ public static class ListKeys
                     e.Handled = true;
                 }
             });
+        }
+    }
+
+    /// <summary>Does on the list's chosen row what its Enter does (<see cref="ListActs.Enter"/>, else
+    /// <see cref="ListActs.Open"/>), as a filter's Enter does over it; nothing where its rows do nothing by Enter.</summary>
+    public static void Enter(ListBox list)
+    {
+        if (list.SelectedItem is not null && given.TryGetValue(list, out ListActs? acts) && (acts.Enter ?? acts.Open) is { } act)
+        {
+            act();
         }
     }
 

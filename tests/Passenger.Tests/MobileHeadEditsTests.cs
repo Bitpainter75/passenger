@@ -46,13 +46,15 @@ public sealed partial class MobileHeadEditsTests
         string head = $"{Name}.iOS";
         string project = Path.Combine(folder, head, $"{head}.csproj");
         string manifest = Path.Combine(folder, head, "Info.plist");
+        MadeBeforeScenes(project, manifest);
         string projectMade = File.ReadAllText(project);
         string manifestMade = File.ReadAllText(manifest);
         MainWindow window = Opened(folder, project);
         try
         {
             HeadEdits edits = Edits(window, head);
-            string sdk = Assert.Single(edits.Manifests).SceneSdk ?? throw Skipped($"This Mac's Xcode SDK asks no scene manifest of an app, as Xcode 27's does: {edits.Said}");
+            Assert.True(edits.Manifests.Count == 1, $"The banner named no edit of {head}'s Info.plist: {window.MobileSaid}");
+            string sdk = edits.Manifests[0].SceneSdk ?? throw Skipped($"This Mac's Xcode SDK asks no scene manifest of an app, as Xcode 27's does: {edits.Said}");
             string sentence = $"{head} needs edits to build and run here: {Moved("ios", "iOS")}; iOS 15.0 at the least, the least .NET 11's iOS workload builds for, in place "
                 + $"of 13.0 in its project and Info.plist; and a scene manifest (UIApplicationSceneManifest) in Info.plist, which the iOS {sdk} SDK asks of every app";
             Assert.True(window.MobileSaid?.Contains(sentence, StringComparison.Ordinal) == true, $"The banner did not name each edit of {head}: {window.MobileSaid}");
@@ -69,7 +71,7 @@ public sealed partial class MobileHeadEditsTests
             Assert.Equal(AppManifests.WithSceneManifest(manifestMade.Replace("<string>13.0</string>", "<string>15.0</string>", StringComparison.Ordinal)), manifestEdited);
             Assert.True(window.MobileSaid?.Contains($"{head} needs", StringComparison.Ordinal) != true, $"Once made, the banner still names {head}'s edits: {window.MobileSaid}");
 
-            Assert.Equal($"Make the Mobile Edits of {named}", window.EditorArea.Commands.ToUndo(null)?.Name);
+            Assert.Equal($"Make the Mobile Edits of {named}", window.EditorArea.Commands.ToUndo(null)?.Name.English);
             MigrationsTests.UndoFromExplorer(window, project);
             Ui.WaitFor(() => File.ReadAllText(project) == projectMade && File.ReadAllText(manifest) == manifestMade,
                 () => $"one Undo to put back the project and Info.plist as the template made them: {window.Status}\n{File.ReadAllText(project)}\n{File.ReadAllText(manifest)}");
@@ -129,7 +131,7 @@ public sealed partial class MobileHeadEditsTests
                 Choose(window, project, "net11.0-maccatalyst", "Keep .NET's Assemblies Whole in Debug");
                 Ui.WaitFor(() => File.ReadAllText(project).Contains("== 'maccatalyst'\">None</MtouchLink>", StringComparison.Ordinal),
                     () => $"the fix to keep the Mac Catalyst head's Debug build whole: {Ui.Said(window)}\n{File.ReadAllText(project)}", Slow);
-                Assert.Equal(MobileHeads.Whole("M10"), window.Status);
+                Assert.Equal(MobileHeads.Whole("M10").English, window.Status);
             }
             Builds(window, project, "net11.0-ios");
             Builds(window, project, "net11.0-maccatalyst");
@@ -198,11 +200,26 @@ public sealed partial class MobileHeadEditsTests
         return (folder, app, Path.Combine(app, "M10.csproj"));
     }
 
+    /// <summary>An Avalonia app's iOS head as Avalonia's templates made it before 12.2.1, as an app made then stands: iOS
+    /// 13.0 in its project and its Info.plist, which has no scene manifest.</summary>
+    private static void MadeBeforeScenes(string project, string manifest)
+    {
+        string text = File.ReadAllText(project);
+        string older = text.Replace("<SupportedOSPlatformVersion>15.0<", "<SupportedOSPlatformVersion>13.0<", StringComparison.Ordinal);
+        Assert.True(older != text, $"The template's iOS head no longer sets iOS 15.0:\n{text}");
+        File.WriteAllText(project, older);
+        string plist = File.ReadAllText(manifest);
+        string taken = SceneManifest().Replace(plist.Replace("<string>15.0</string>", "<string>13.0</string>", StringComparison.Ordinal), string.Empty, 1);
+        Assert.True(!taken.Contains(AppManifests.SceneManifest, StringComparison.Ordinal) && taken.Contains("<string>13.0</string>", StringComparison.Ordinal),
+            $"The template's iOS Info.plist no longer has iOS 15.0 and a scene manifest:\n{plist}");
+        File.WriteAllText(manifest, taken);
+    }
+
     private static void SkipOffMac()
     {
         if (!OperatingSystem.IsMacOS())
         {
-            Assert.Skip(Refusals.IosOnMacAlone);
+            Assert.Skip(Refusals.IosOnMacAlone.Shown);
         }
     }
 

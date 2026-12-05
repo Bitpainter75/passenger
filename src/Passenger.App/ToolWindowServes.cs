@@ -1,5 +1,6 @@
 using Passenger.App.Migrations;
 using Passenger.App.Run;
+using Passenger.Core;
 using Passenger.Workspace;
 
 namespace Passenger.App;
@@ -29,19 +30,22 @@ public enum FolderHolds
     /// <summary>A Reqnroll or SpecFlow project.</summary>
     StepDefinitions = 32,
 
-    /// <summary>An app Passenger's inspector looks into (an Avalonia, WPF or .NET MAUI app), or one it looks into now.</summary>
+    /// <summary>An app Passenger's inspector looks into (an Avalonia, WPF, Windows Forms or .NET MAUI app), or one it looks into now.</summary>
     InspectedApp = 64,
+
+    /// <summary>A project that builds with Windows Forms, whose forms the Toolbox adds to.</summary>
+    WindowsForms = 128,
 }
 
 /// <summary>What a tool window serves, declared as each is made (<see cref="Docking.ToolWindow.Serves"/>): every folder, or
 /// kinds of project the open folder must hold one of. Such a window shows (its stripe icon, its tab, its place in a layout)
-/// only while the folder holds one, and View › Tool Windows and its action grey it saying why (<see cref="WhyNot"/>); its
+/// only while the folder holds one, and View | Tool Windows and its action grey it saying why (<see cref="WhyNot"/>); its
 /// place in a kept or a theme's layout stays meanwhile, so it comes back where it stood.</summary>
 public sealed class ToolWindowServes
 {
-    private readonly string? why;
+    private readonly Words? why;
 
-    private ToolWindowServes(FolderHolds kinds, string? why)
+    private ToolWindowServes(FolderHolds kinds, Words? why)
     {
         Kinds = kinds;
         this.why = why;
@@ -71,12 +75,19 @@ public sealed class ToolWindowServes
     /// <summary>A Reqnroll or SpecFlow project, whose step definitions the Step Library lists.</summary>
     public static ToolWindowServes StepDefinitions { get; } = new(FolderHolds.StepDefinitions, Refusals.NoStepDefinitions);
 
-    /// <summary>An app Live Visual Tree looks into: an Avalonia, WPF or .NET MAUI app, a Godot game, or one inspected now.</summary>
+    /// <summary>An app Live Visual Tree looks into: an Avalonia, WPF, Windows Forms or .NET MAUI app, a Godot game, or one inspected now.</summary>
     public static ToolWindowServes InspectedApps { get; } = new(FolderHolds.InspectedApp | FolderHolds.GodotProject, Refusals.NoInspectedApp);
+
+    /// <summary>A Windows Forms project, whose forms' designs the Toolbox adds to.</summary>
+    public static ToolWindowServes FormsProjects { get; } = new(FolderHolds.WindowsForms, Refusals.NoFormsProject);
+
+    /// <summary>What Passenger designs, whose chosen element the Properties window shows: a Windows Forms form, an Avalonia,
+    /// WPF or .NET MAUI app's XAML, a Godot scene.</summary>
+    public static ToolWindowServes Designs { get; } = new(FolderHolds.WindowsForms | FolderHolds.InspectedApp | FolderHolds.GodotProject, Refusals.NoDesigns);
 
     /// <summary>Why it serves nothing in a folder holding <paramref name="holds"/>, in Refusals' words; null where it serves
     /// it. With no folder open (null), only a window of every folder serves.</summary>
-    public string? WhyNot(FolderHolds? holds) => Kinds == FolderHolds.None ? null
+    public Words? WhyNot(FolderHolds? holds) => Kinds == FolderHolds.None ? null
         : holds is not { } held ? Refusals.NoFolder
         : (held & Kinds) != 0 ? null
         : why;
@@ -123,6 +134,10 @@ public static class FolderHolding
         if (projects.Any(p => p.IsRunnable && DesktopPrograms.Inspected(p, projects)))
         {
             holds |= FolderHolds.InspectedApp;
+        }
+        if (projects.Any(p => DesktopPrograms.TakesForms(p, projects)))
+        {
+            holds |= FolderHolds.WindowsForms;
         }
         return holds;
     }

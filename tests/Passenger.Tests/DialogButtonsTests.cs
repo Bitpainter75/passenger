@@ -300,7 +300,7 @@ public sealed class DialogButtonsTests : IDisposable
         }
     }
 
-    /// <summary>A popup's default button and Cancel stand as a dialog's do: Add CLR Exception Breakpoints' Add and the
+    /// <summary>A popup's default button and Cancel stand as a dialog's do: Add .NET Exception Breakpoints' Add and the
     /// colour picker's Choose after Cancel on macOS, before it on Windows and Linux.</summary>
     [AvaloniaFact]
     public void A_popups_default_and_Cancel_stand_in_the_platforms_order_as_a_dialogs_do()
@@ -311,8 +311,9 @@ public sealed class DialogButtonsTests : IDisposable
         {
             Ui.Run(window, AppActions.ViewBreakpoints);
             BreakpointsWindow breakpoints = Assert.IsType<BreakpointsWindow>(window.Popup);
-            Ui.Click(breakpoints.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == "Add CLR Exception Breakpoints"));
-            InPlatformOrder(window, "Add CLR Exception Breakpoints", Shown(breakpoints, "Add"), Shown(breakpoints, "Cancel"));
+            Ui.Click(breakpoints.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == "Add Breakpoint"));
+            Ui.Choose(breakpoints.AddMenu, BreakpointsWindow.AddExceptions.English);
+            InPlatformOrder(window, "Add .NET Exception Breakpoints", Shown(breakpoints, "Add"), Shown(breakpoints, "Cancel"));
             breakpoints.Close();
             Ui.Settle();
 

@@ -1,20 +1,68 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Editing;
+using Microsoft.CodeAnalysis.Formatting;
+using Microsoft.CodeAnalysis.Simplification;
 using Microsoft.CodeAnalysis.Text;
 using static Passenger.Roslyn.Extension.SyntaxReads;
 
 namespace Passenger.Roslyn.Extension;
 
+/// <summary>One editor for each document a change edits, made as the change first reaches the document, so each of its
+/// edits there lands in the one editor.</summary>
+internal sealed class DocumentEditors(CancellationToken cancel)
+{
+    private readonly Dictionary<DocumentId, DocumentEditor> editors = [];
+
+    /// <summary>Each document edited, with its editor.</summary>
+    public IReadOnlyDictionary<DocumentId, DocumentEditor> Edited => editors;
+
+    public async Task<DocumentEditor> OfAsync(Document document)
+    {
+        if (!editors.TryGetValue(document.Id, out DocumentEditor? editor))
+        {
+            editors[document.Id] = editor = await DocumentEditor.CreateAsync(document, cancel).ConfigureAwait(false);
+        }
+        return editor;
+    }
+
+    /// <summary>A solution with each edited document's root as its editor changed it.</summary>
+    public Solution Into(Solution solution)
+    {
+        foreach ((DocumentId id, DocumentEditor editor) in editors)
+        {
+            solution = solution.WithDocumentSyntaxRoot(id, editor.GetChangedRoot());
+        }
+        return solution;
+    }
+}
+
 /// <summary>What every refactoring shares: a place as an offset and back, the answer that says why not, and the changed
 /// solution as each file's edits, since a handler may read the server's workspace but never change it.</summary>
 internal static class Changes
 {
-    public static Refactored Refused(string problem) => new(problem, []);
-
-    public static async Task<int> OffsetAsync(Document document, Place at, CancellationToken cancel)
+    /// <summary>A document made or rewritten given the usings its names need, those names shortened by them, and formatted:
+    /// whole, or where <paramref name="formatted"/> marks it.</summary>
+    public static async Task<Document> TidiedAsync(Document document, CancellationToken cancel, SyntaxAnnotation? formatted = null)
     {
-        SourceText text = await document.GetTextAsync(cancel).ConfigureAwait(false);
+        document = await ImportAdder.AddImportsAsync(document, Simplifier.AddImportsAnnotation, cancellationToken: cancel).ConfigureAwait(false);
+        document = await Simplifier.ReduceAsync(document, Simplifier.Annotation, cancellationToken: cancel).ConfigureAwait(false);
+        return formatted is null
+            ? await Formatter.FormatAsync(document, cancellationToken: cancel).ConfigureAwait(false)
+            : await Formatter.FormatAsync(document, formatted, cancellationToken: cancel).ConfigureAwait(false);
+    }
+
+    public static Refactored Refused(Wording problem) => new(problem, []);
+
+    /// <summary>A place a message names in a document, as an offset into the text the server holds of it (<see cref="OffsetIn"/>).</summary>
+    public static async Task<int> OffsetAsync(Document document, Place at, CancellationToken cancel) =>
+        OffsetIn(await document.GetTextAsync(cancel).ConfigureAwait(false), at);
+
+    /// <summary>A place as an offset into a text, held to the text: a line past its last is its last, a character past a
+    /// line's end that end, as a caret sent before the server read the text's last change can be.</summary>
+    public static int OffsetIn(SourceText text, Place at)
+    {
         int line = Math.Clamp(at.Line, 0, text.Lines.Count - 1);
         TextLine row = text.Lines[line];
         return Math.Min(row.Start + Math.Max(0, at.Character), row.End);
@@ -61,10 +109,11 @@ internal static class Changes
     }
 
     /// <summary>The type declared at an offset of a file: the one the caret names, else the innermost one around it.</summary>
+    [VerbatimWords("a call made wrongly, which only a bug reaches and a bug report reads")]
     public static async Task<(INamedTypeSymbol? Type, BaseTypeDeclarationSyntax? Declaration)> TypeAtAsync(Document document, int offset, CancellationToken cancel)
     {
-        SyntaxNode root = (await document.GetSyntaxRootAsync(cancel).ConfigureAwait(false))!;
-        SemanticModel model = (await document.GetSemanticModelAsync(cancel).ConfigureAwait(false))!;
+        (SyntaxNode root, SemanticModel model) = await BoundAsync(document, cancel).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"{document.FilePath} has no syntax tree or semantic model");
         SyntaxToken token = TokenAt(root, offset);
         foreach (BaseTypeDeclarationSyntax declaration in token.Parent?.AncestorsAndSelf().OfType<BaseTypeDeclarationSyntax>() ?? [])
         {
@@ -83,6 +132,15 @@ internal static class Changes
         return text.Length == 0 || text[text.Length - 1] == '\n'
             ? document
             : document.WithText(text.WithChanges(new TextChange(new TextSpan(text.Length, 0), "\n")));
+    }
+
+    /// <summary>A document's syntax root and semantic model, with the token at an offset (<see cref="TokenAt"/>).</summary>
+    [VerbatimWords("a call made wrongly, which only a bug reaches and a bug report reads")]
+    public static async Task<(SyntaxNode Root, SemanticModel Model, SyntaxToken Token)> TokenAtAsync(Document document, int offset, CancellationToken cancel)
+    {
+        (SyntaxNode root, SemanticModel model) = await BoundAsync(document, cancel).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"{document.FilePath} has no syntax tree or semantic model");
+        return (root, model, TokenAt(root, offset));
     }
 
     /// <summary>The token at an offset, the name just before it when the caret ends one ("Ord|" in "Ord;").</summary>

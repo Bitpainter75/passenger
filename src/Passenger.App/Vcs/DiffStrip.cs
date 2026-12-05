@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Rendering;
+using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Text;
 using Passenger.Vcs;
@@ -17,8 +19,9 @@ public readonly record struct DiffBand(int Index, double LeftTop, double LeftBot
 /// it the one whose X ignores it, or whose plus stages it and minus unstages it, while what made the strip allows them,
 /// each named by its tip, which names the keys of the action doing its work at the caret where one does. Only the changes
 /// in view have buttons, so a diff of thousands scrolls as lightly as one of a few; <see cref="Refresh"/> follows a scroll
-/// or a change of the bands.</summary>
-public sealed class DiffStrip : Control
+/// or a change of the bands. It takes no press but on its buttons, so a drag anywhere else on it moves the divider it
+/// stands over (<see cref="DiffLines.Divide"/>).</summary>
+public sealed class DiffStrip : Control, ICustomHitTest
 {
     private const double IconSize = 9;
 
@@ -33,7 +36,7 @@ public sealed class DiffStrip : Control
     private readonly CodeEditor pane;
     private readonly Func<bool> takes;
     private readonly bool ignores;
-    private readonly Func<DiffBand, bool, (string Words, string? Keys)> tip;
+    private readonly Func<DiffBand, bool, (Words Words, Words? Keys)> tip;
     private readonly Action<DiffBand, bool, KeyModifiers> pressed;
     private readonly string? arrowAction;
     private readonly Func<DiffBand, bool?>? staged;
@@ -46,7 +49,7 @@ public sealed class DiffStrip : Control
     /// <param name="staged">In place of the X, a stage button: whether the index holds the change (a minus), or null for none.</param>
     /// <param name="arrowAction">The action doing an arrow's work at the caret, whose keys its tip names; <paramref name="stageAction"/> a stage button's.</param>
     public DiffStrip(Func<IEnumerable<DiffBand>> bands, MergeSide iconSide, CodeEditor pane, Func<bool> takes, bool ignores,
-        Func<DiffBand, bool, (string Words, string? Keys)> tip, Action<DiffBand, bool, KeyModifiers> pressed,
+        Func<DiffBand, bool, (Words Words, Words? Keys)> tip, Action<DiffBand, bool, KeyModifiers> pressed,
         string? arrowAction = null, Func<DiffBand, bool?>? staged = null, string? stageAction = null)
     {
         this.arrowAction = arrowAction;
@@ -62,6 +65,8 @@ public sealed class DiffStrip : Control
         ClipToBounds = true;
         SizeChanged += (_, _) => Place();
     }
+
+    public bool HitTest(Point point) => false;
 
     /// <summary>The bands drawn again and their buttons put beside them, after a scroll or a change of the bands.</summary>
     public void Refresh()
@@ -245,7 +250,7 @@ public sealed class DiffStrip : Control
 
         /// <summary>Stands beside a change's icon at <paramref name="at"/> drawn as <paramref name="mark"/> says, named for
         /// that change and drawn in its colour, its tip naming <paramref name="action"/>'s keys where it does that action's work.</summary>
-        public void Show(DiffBand shown, bool ignore, int mark, string edge, Rect at, Func<DiffBand, bool, (string Words, string? Keys)> tip, string? action)
+        public void Show(DiffBand shown, bool ignore, int mark, string edge, Rect at, Func<DiffBand, bool, (Words Words, Words? Keys)> tip, string? action)
         {
             band = shown;
             if (Index != shown.Index || Ignore != ignore || Mark != mark)
@@ -253,7 +258,7 @@ public sealed class DiffStrip : Control
                 Index = shown.Index;
                 Ignore = ignore;
                 Mark = mark;
-                (string words, string? keys) = tip(shown, ignore);
+                (Words words, Words? keys) = tip(shown, ignore);
                 if (action is not null)
                 {
                     ActionTips.Set(Button, action, words);

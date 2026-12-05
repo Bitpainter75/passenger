@@ -1,9 +1,11 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Passenger.App.ToolWindows;
 using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Profiler;
 
 namespace Passenger.App.Profiling;
@@ -52,28 +54,22 @@ public sealed class FramesView : DockPanel
         chart = new FrameChart();
         chart.Chosen += (_, _) => Fill();
         ScrollViewer strip = FramesTable.Strip(chart);
-        StackPanel legend = FramesTable.Legend([("Measure", TokenKeys.Graph_0), ("Arrange", TokenKeys.Graph_1), ("Render", TokenKeys.Graph_2), ("Other UI work", TokenKeys.TextMuted),
-            ("Compositor", TokenKeys.Graph_3)]);
-        summary = FramesTable.Muted(string.Empty);
+        StackPanel legend = FramesTable.Legend([(ProfilingWords.MeasureLegend, TokenKeys.Graph_0), (ProfilingWords.ArrangeLegend, TokenKeys.Graph_1),
+            (ProfilingWords.RenderLegend, TokenKeys.Graph_2), (ProfilingWords.OtherUiWorkLegend, TokenKeys.TextMuted), (ProfilingWords.CompositorLegend, TokenKeys.Graph_3)]);
+        summary = MutedText.CaptionWrapped(Words.Verbatim(string.Empty));
         summary.Margin = new Thickness(Gaps.Wide, Gaps.Small, Gaps.Wide, Gaps.Small);
-        summary.TextWrapping = TextWrapping.Wrap;
-        ColumnTitles titles = ColumnTitles.OfNumbers(("Control", 0), ("Own time", NumberWidth), ("Measures", NumberWidth), ("Measure time", NumberWidth),
-            ("Arranges", NumberWidth), ("Arrange time", NumberWidth + 16));
+        ColumnTitles titles = ColumnTitles.OfNumbers((ProfilingWords.ControlColumn, 0), (ProfilingWords.OwnTimeColumn, NumberWidth), (ProfilingWords.MeasuresColumn, NumberWidth),
+            (ProfilingWords.MeasureTimeColumn, NumberWidth), (ProfilingWords.ArrangesColumn, NumberWidth), (ProfilingWords.ArrangeTimeColumn, NumberWidth + 16));
         table = FramesTable.Table(rows, () => RowOf(titles));
         TreeKeys.Attach<LayoutRow>(table, Toggle, OpenControl);
         shown = new BandOverTable(new StackPanel { Children = { legend, strip, summary } }, titles, table);
-        placeholder = FramesTable.Placeholder(NoFrames);
+        placeholder = FramesTable.Placeholder(ProfilingWords.NoAvaloniaFrames);
         Children.Add(new Panel { Children = { shown, placeholder } });
         Show([], 0);
     }
 
-    /// <summary>What the page says of a run with no frames.</summary>
-    private const string NoFrames = "No Avalonia frames in this run. Passenger records an Avalonia app's frames, layout and rendering when it profiles one it launched (Profile) or one Run or Debug started (Attach Profiler).";
-
     /// <summary>Why a run in a container has no frames: Passenger puts its inspector, which records them, in no container.</summary>
-    public static string InContainer(string where) =>
-        $"No Avalonia frames in this run: it ran in container {where}, where Passenger puts no inspector to record an Avalonia app's frames, layout and rendering. "
-        + "Profile the app on this machine (Profile, or Attach Profiler to what Run or Debug started there) for them.";
+    public static Words InContainer(string where) => ProfilingWords.AvaloniaFramesInContainer(where);
 
     /// <summary>A control's row opened (double-click, Enter): its XAML, or its place in the Live Visual Tree.</summary>
     public event EventHandler<UiControl>? ControlOpened;
@@ -103,14 +99,14 @@ public sealed class FramesView : DockPanel
 
     /// <summary>Shows some frames, all of them chosen; <paramref name="start"/> is where the run began, which their times are
     /// said from. With none, the page says why: <paramref name="why"/>, else how a run gets them.</summary>
-    public void Show(IReadOnlyList<UiFrame> shownFrames, double start, string? why = null)
+    public void Show(IReadOnlyList<UiFrame> shownFrames, double start, Words? why = null)
     {
         frames = shownFrames;
         origin = start;
         chart.Frames = [.. shownFrames.Select(Parts)];
         shown.IsVisible = shownFrames.Count > 0;
         placeholder.IsVisible = shownFrames.Count == 0;
-        placeholder.Text = why ?? NoFrames;
+        placeholder.Say(why ?? ProfilingWords.NoAvaloniaFrames);
         Fill();
     }
 
@@ -128,15 +124,10 @@ public sealed class FramesView : DockPanel
     /// <summary>Opens or closes a type's row, as a click on its chevron does.</summary>
     public void Toggle(LayoutRow row)
     {
-        if (row.IsExpanded)
+        if (row.IsExpanded || row.Expands)
         {
-            row.IsExpanded = false;
-            rows.Close(row);
-        }
-        else if (row.Expands)
-        {
-            row.IsExpanded = true;
-            rows.Open(row, row.Controls);
+            row.IsExpanded = !row.IsExpanded;
+            rows.Follow(row, () => row.Controls);
         }
     }
 
@@ -144,7 +135,7 @@ public sealed class FramesView : DockPanel
     private void Fill()
     {
         IReadOnlyList<UiFrame> over = Chosen is { } frame ? [frame] : frames;
-        summary.Text = Chosen is { } one ? Said(one) : Said(frames);
+        ShownWords.Set(summary, TextBlock.TextProperty, Chosen is { } one ? Said(one) : Said(frames));
         rows.Clear();
         foreach (LayoutCost type in UiFrames.ByType(over))
         {
@@ -157,22 +148,23 @@ public sealed class FramesView : DockPanel
         }
     }
 
-    private string Said(IReadOnlyList<UiFrame> all)
+    private static Words Said(IReadOnlyList<UiFrame> all)
     {
         if (all.Count == 0)
         {
-            return string.Empty;
+            return Words.Verbatim(string.Empty);
         }
         UiFrame longest = all.MaxBy(f => f.DurationMs)!;
-        return $"{Numbers.Said(all.Count)} {Plural.Noun(all.Count, "frame")}: {Numbers.Fixed(UiFrames.MedianMs(all), 1)} ms on the UI thread at the median, {Numbers.Fixed(longest.DurationMs, 1)} ms at the longest (frame {longest.Number}); "
-            + $"measuring {Numbers.Fixed(all.Sum(f => f.MeasureMs), 1)} ms, arranging {Numbers.Fixed(all.Sum(f => f.ArrangeMs), 1)} ms, rendering {Numbers.Fixed(all.Sum(f => f.RecordMs), 1)} ms, the compositor {Numbers.Fixed(all.Sum(f => f.CompositeMs), 1)} ms in all. "
-            + "Choose a frame for its own.";
+        return ProfilingWords.AvaloniaFramesSummary(all.Count, Numbers.Column(UiFrames.MedianMs(all), 1), Numbers.Column(longest.DurationMs, 1), FrameNumber(longest.Number),
+            Numbers.Column(all.Sum(f => f.MeasureMs), 1), Numbers.Column(all.Sum(f => f.ArrangeMs), 1), Numbers.Column(all.Sum(f => f.RecordMs), 1), Numbers.Column(all.Sum(f => f.CompositeMs), 1));
     }
 
-    private string Said(UiFrame frame) =>
-        $"Frame {frame.Number} at {Numbers.Fixed(frame.StartMs - origin, 0)} ms: {Numbers.Fixed(frame.DurationMs, 1)} ms on the UI thread, {Numbers.Said(frame.MeasurePasses)} {Plural.Noun(frame.MeasurePasses, "measure pass", "measure passes")} and "
-        + $"{Numbers.Said(frame.ArrangePasses)} {Plural.Noun(frame.ArrangePasses, "arrange pass", "arrange passes")} ({Numbers.Said(frame.Measures)} {Plural.Noun(frame.Measures, "measure")}, {Numbers.Said(frame.Arranges)} {Plural.Noun(frame.Arranges, "arrange")}); "
-        + $"measuring {Numbers.Fixed(frame.MeasureMs, 1)} ms, arranging {Numbers.Fixed(frame.ArrangeMs, 1)} ms, rendering {Numbers.Fixed(frame.RecordMs, 1)} ms, then the compositor {Numbers.Fixed(frame.CompositeMs, 1)} ms.";
+    private Words Said(UiFrame frame) =>
+        ProfilingWords.AvaloniaFrameSummary(FrameNumber(frame.Number), Numbers.Column(frame.StartMs - origin, 0), Numbers.Column(frame.DurationMs, 1), frame.MeasurePasses, frame.ArrangePasses,
+            frame.Measures, frame.Arranges, Numbers.Column(frame.MeasureMs, 1), Numbers.Column(frame.ArrangeMs, 1), Numbers.Column(frame.RecordMs, 1), Numbers.Column(frame.CompositeMs, 1));
+
+    /// <summary>A frame's number as the page names it, written plain.</summary>
+    internal static string FrameNumber(long number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
 
     /// <summary>A control's row opened: its XAML, or its place in the Live Visual Tree; false for a type's row.</summary>
@@ -190,8 +182,8 @@ public sealed class FramesView : DockPanel
     /// time and counts in their columns.</summary>
     private Control RowOf(ColumnTitles titles)
     {
-        (StackPanel named, RowExpander chevron, TextBlock name) = FramesTable.Named<LayoutRow>(Toggle);
-        TextBlock[] numbers = [FramesTable.Number(), FramesTable.Number(), FramesTable.Number(), FramesTable.Number(), FramesTable.Number()];
+        (ShrinkingRow named, RowExpander chevron, TextBlock name) = FramesTable.Named<LayoutRow>(Toggle);
+        TextBlock[] numbers = [ColumnTitles.Number(), ColumnTitles.Number(), ColumnTitles.Number(), ColumnTitles.Number(), ColumnTitles.Number()];
         Grid row = titles.Row([named, .. numbers]);
         return row.Showing<LayoutRow>(shown =>
         {
@@ -199,16 +191,16 @@ public sealed class FramesView : DockPanel
             chevron.IsOpen = shown.IsExpanded;
             name.Text = shown.Cost.Name;
             name.Classes.Set(StyleClasses.Strong, shown.Depth == 0);
-            ToolTip.SetTip(name, shown.Cost.Control is { } control
-                ? $"{control.FullType}{(control.File is { } file ? $"\n{Path.GetFileName(file)}:{LineOf?.Invoke(control) ?? control.Line}" : string.Empty)}"
-                : Plural.Of(shown.Cost.Controls.Count, "control"));
-            named.Margin = new Thickness(shown.Depth * Gaps.Indent, 0, 0, 0);
+            ShownWords.Set(name, ToolTip.TipProperty, shown.Cost.Control is { } control
+                ? Words.Verbatim($"{control.FullType}{(control.File is { } file ? string.Create(CultureInfo.InvariantCulture, $"\n{Path.GetFileName(file)}:{LineOf?.Invoke(control) ?? control.Line}") : string.Empty)}")
+                : ProfilingWords.ControlsOfType(shown.Cost.Controls.Count));
+            named.Margin = ListRow.Indent(shown.Depth);
             LayoutWork work = shown.Cost.Work;
-            FramesTable.Put(numbers[0], $"{Numbers.Fixed(work.SelfMs, 1)} ms");
-            FramesTable.Put(numbers[1], Numbers.Said(work.Measures));
-            FramesTable.Put(numbers[2], $"{Numbers.Fixed(work.MeasureMs, 1)} ms");
-            FramesTable.Put(numbers[3], Numbers.Said(work.Arranges));
-            FramesTable.Put(numbers[4], $"{Numbers.Fixed(work.ArrangeMs, 1)} ms");
+            FramesTable.PutMs(numbers[0], work.SelfMs);
+            FramesTable.PutCount(numbers[1], work.Measures);
+            FramesTable.PutMs(numbers[2], work.MeasureMs);
+            FramesTable.PutCount(numbers[3], work.Arranges);
+            FramesTable.PutMs(numbers[4], work.ArrangeMs);
         });
     }
 }

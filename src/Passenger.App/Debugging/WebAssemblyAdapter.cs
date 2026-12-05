@@ -8,7 +8,8 @@ namespace Passenger.App.Debugging;
 /// <summary>A Blazor app's WebAssembly half's debugger: a debug adapter inside the IDE speaking Passenger's protocol to its
 /// session (over an <see cref="InProcessEnd"/>) and the Chrome DevTools Protocol to the app's page in a Chromium browser,
 /// through .NET's browser debug proxy (<see cref="BrowserRun"/>), so the Debug window, Variables, the gutter and agents'
-/// debug tools show a stop in the browser as they show any. Breakpoints go by file and line, their conditions, hit counts
+/// debug tools show a stop in the browser as they show any, a frame outside the user's code marked so as every debugger
+/// marks one (<see cref="WebAssemblyModules"/>). Breakpoints go by file and line, their conditions, hit counts
 /// and messages read here at each hit, as every debugger reads them (<see cref="BreakpointHits"/>). Beside a Blazor Web
 /// App's server it attaches once the server listens; for a standalone app it launches the development server itself, its
 /// output the session's. Requests and the page's events are taken one at a time.</summary>
@@ -18,10 +19,10 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
     private const int PageThread = 1;
 
     /// <summary>Why no value is set in the browser.</summary>
-    public const string NoSet = ".NET's browser debug proxy sets no values";
+    public static Words NoSet => DebuggerWords.ProxySetsNoValues;
 
     /// <summary>What a pause says that stopped the page in the browser's own code, between its .NET code's turns.</summary>
-    public const string OutsideDotnet = "The page paused in the browser's own code, outside its .NET code: Continue lets it go on";
+    public static Words OutsideDotnet => DebuggerWords.OutsideDotnet;
 
     /// <summary>How long the app has to listen at its page's address before the browser is given up.</summary>
     private static readonly TimeSpan ListenLimit = TimeSpan.FromMinutes(3);
@@ -33,6 +34,9 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
     /// <summary>What ends the program a Stop of this session ends: the server's session beside it; null where this adapter
     /// launched the development server, which it ends itself.</summary>
     private readonly Func<Task>? terminate;
+
+    /// <summary>The modules of the page's .NET code, each the user's or not, as the proxy tells their sources.</summary>
+    private readonly WebAssemblyModules modules;
 
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly CancellationTokenSource ending = new();
@@ -74,27 +78,28 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
     }
 
     /// <summary>The adapter of a WebAssembly app's page over <paramref name="end"/>, its browser's profile kept under
-    /// <paramref name="profiles"/>; <paramref name="terminate"/> ends the app's server, as a Stop of this session asks, null
-    /// where the session launches the development server itself.</summary>
-    public WebAssemblyAdapter(BrowserDebugging debugging, string profiles, string name, InProcessEnd end, Func<Task>? terminate) : base(end)
+    /// <paramref name="profiles"/>, <paramref name="own"/> the user's code; <paramref name="terminate"/> ends the app's
+    /// server, as a Stop of this session asks, null where the session launches the development server itself.</summary>
+    public WebAssemblyAdapter(BrowserDebugging debugging, string profiles, string name, InProcessEnd end, OwnCode own, Func<Task>? terminate) : base(end)
     {
         this.debugging = debugging;
         this.profiles = profiles;
         this.name = name;
         this.terminate = terminate;
+        modules = new WebAssemblyModules(own, module => WebAssemblyModules.BuiltUnoptimized(debugging.Built, module));
         Register();
     }
 
-    protected override string Debuggee => "page";
+    protected override Words StopGone => DebuggerWords.PageStopGone;
 
-    protected override string NoInput => "The page reads no input from the console";
+    protected override Words NoInput => DebuggerWords.PageReadsNoInput;
 
-    protected override string LaunchedName => "The development server";
+    protected override Words InputEnded(Words why) => DebuggerWords.ServerTakesNoMoreInput(why);
 
     /// <summary>Whether a file's breakpoints go to a browser session of these projects: one in their own folders.</summary>
     public static bool Takes(IReadOnlyList<string> projects, string path) => projects.Any(p => ProjectFolders.Holds(Path.GetDirectoryName(p)!, path));
 
-    private static DapCapabilities Answered => Capabilities(".NET's browser debug proxy watches no data") with { SupportsExceptionOptions = true };
+    private static DapCapabilities Answered => Capabilities(DebuggerWords.ProxyWatchesNoData) with { SupportsExceptionOptions = true };
 
     private void Register()
     {
@@ -105,7 +110,7 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
         Connection.Handle<SetBreakpointsArguments, SetBreakpointsResponse>(DapCommands.SetBreakpoints, arguments => Held(() => SetBreakpointsAsync(arguments)));
         Connection.Handle<SetExceptionBreakpointsArguments, SetExceptionBreakpointsResponse>(DapCommands.SetExceptionBreakpoints,
             arguments => Held(() => SetExceptionsAsync(arguments)));
-        Connection.Handle<DapEmpty, ThreadsResponse>(DapCommands.Threads, _ => Task.FromResult(new ThreadsResponse([new DapThread(PageThread, "Browser") { IsMain = true }])));
+        Connection.Handle<DapEmpty, ThreadsResponse>(DapCommands.Threads, _ => Task.FromResult(new ThreadsResponse([DapThread.Named(PageThread, DebuggerWords.BrowserThread) with { IsMain = true }])));
         Connection.Handle<StackTraceArguments, StackTraceResponse>(DapCommands.StackTrace, arguments => Held(() => Task.FromResult(StackTrace(arguments))));
         Connection.Handle<ScopesArguments, ScopesResponse>(DapCommands.Scopes, arguments => Held(() => Task.FromResult(Scopes(arguments.FrameId))));
         Connection.Handle<VariablesArguments, VariablesResponse>(DapCommands.Variables, arguments => Held(() => VariablesAsync(arguments.VariablesReference)));
@@ -144,7 +149,7 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
     /// its end the session's, then opens its page in the browser.</summary>
     private async Task<bool> LaunchAsync(LaunchArguments arguments)
     {
-        string program = arguments.Program ?? throw new DapException(DapCommands.Launch, "No program to launch");
+        string program = arguments.Program ?? throw new DapException(DapCommands.Launch, DebuggerWords.NoProgramToLaunch);
         ProcessStartInfo start = ChildProcesses.Command(program, arguments.Args ?? [], arguments.Cwd, arguments.Env);
         start.RedirectStandardOutput = true;
         start.RedirectStandardError = true;
@@ -157,7 +162,7 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
         }
         catch (Exception error) when (ChildFailures.Of(error))
         {
-            throw new DapException(DapCommands.Launch, $"Could not start {Path.GetFileName(start.FileName)}: {error.Message}");
+            throw new DapException(DapCommands.Launch, DebuggerWords.CouldNotStart(Path.GetFileName(start.FileName), RefusedException.Of(error)));
         }
         Launched = process;
         Tell(DapEvents.Process, new ProcessEvent(name, process.Id, IsLocalProcess: true, StartMethod: DapCommands.Launch));
@@ -187,7 +192,7 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
         if (await Run.BrowserLaunch.ListeningAsync(debugging.Page, waiting.Token) != true)
         {
             throw new DapException(command, ending.IsCancellationRequested ? DebugSession.StoppedStarting
-                : $"Nothing listened at {debugging.Page} within {Durations.Said(Waits.Of(ListenLimit))}, so there was no page to debug in the browser");
+                : DebuggerWords.NothingListened(debugging.Page.ToString(), Durations.Words(Waits.Of(ListenLimit))));
         }
         BrowserRun run;
         try
@@ -196,7 +201,7 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
         }
         catch (InvalidOperationException failed)
         {
-            throw new DapException(command, failed.Message);
+            throw new DapException(command, RefusedException.Of(failed));
         }
         browser = run;
         run.Page.Events = HeardAsync;
@@ -282,7 +287,7 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
         IReadOnlyList<DapSourceBreakpoint> asked = arguments.Breakpoints ?? [];
         if (arguments.Source.Path is not { } path || browser is not { } run)
         {
-            return new SetBreakpointsResponse([.. asked.Select(_ => new DapBreakpoint { Verified = false, Reason = BreakpointReasons.Failed, Message = "The browser is not debugged" })]);
+            return new SetBreakpointsResponse([.. asked.Select(_ => new DapBreakpoint { Verified = false, Reason = BreakpointReasons.Failed, MessageWords = DebuggerWords.BrowserNotDebugged })]);
         }
         List<DapSourceBreakpoint> taken = [.. asked.Where(b => Refused(b) is null)];
         (Placed? Kept, int Hits)[] matched = BreakpointHits.Reconcile(taken, placed.GetValueOrDefault(path) ?? [], p => p.Request,
@@ -307,7 +312,7 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
             {
                 JsonElement set = await run.Page.SendAsync(CdpCommands.SetBreakpointByUrl, new BreakpointByUrl(
                     breakpoint.Line - 1, WebAssemblyValues.PatternOf(path, ignoreCase: !OperatingSystem.IsLinux()), breakpoint.Column is int column ? column - 1 : 0));
-                string browserId = JsonMembers.Text(set, "breakpointId") ?? throw new DapException(DapCommands.SetBreakpoints, "The browser gave the breakpoint no id");
+                string browserId = JsonMembers.Text(set, "breakpointId") ?? throw new DapException(DapCommands.SetBreakpoints, DebuggerWords.BrowserGaveNoId);
                 kept = new Placed(++lastId, breakpoint, path, browserId)
                 {
                     Bound = JsonMembers.Items(set, "locations") is [var location, ..] ? (JsonMembers.Number(location, "lineNumber") ?? breakpoint.Line - 1) + 1 : null,
@@ -329,17 +334,18 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
     private static DapBreakpoint Said(Placed breakpoint, DapSource source) => breakpoint.Bound is int line
         ? new DapBreakpoint { Id = breakpoint.Id, Verified = true, Line = line, Source = source }
         : new DapBreakpoint { Id = breakpoint.Id, Verified = false, Reason = BreakpointReasons.Pending, Line = breakpoint.Request.Line, Source = source,
-            Message = "The page has not loaded this code yet: it binds as the browser loads it" };
+            MessageWords = DebuggerWords.PageNotLoadedCode };
 
     /// <summary>A breakpoint by its file, for the proxy: its line and column from zero, the file matched whole by a pattern. It
     /// carries no condition: the proxy drops a breakpoint's condition as the page loads, so one is read here at each hit.</summary>
     private sealed record BreakpointByUrl(int LineNumber, string UrlRegex, int ColumnNumber);
 
-    /// <summary>Exceptions stop in the browser as a whole (every one, or every one left unhandled), never by type.</summary>
+    /// <summary>Exceptions stop in the browser as a whole (every one, or every one left unhandled), never by type: an option
+    /// for every type but some, as Any exception is, stops at those too.</summary>
     private async Task<SetExceptionBreakpointsResponse> SetExceptionsAsync(SetExceptionBreakpointsArguments arguments)
     {
         IReadOnlyList<DapExceptionOptions> options = arguments.ExceptionOptions ?? [];
-        static bool Typed(DapExceptionOptions option) => option.Path is { Count: > 1 };
+        static bool Typed(DapExceptionOptions option) => option.Path is { Count: > 1 } path && path[1].Negate != true;
         string state = options.Any(o => !Typed(o) && o.BreakMode == DapBreakModes.Always) ? "all"
             : options.Any(o => !Typed(o) && o.BreakMode != DapBreakModes.Never) ? "uncaught" : "none";
         if (browser is { } run)
@@ -347,7 +353,7 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
             await run.Page.SendAsync(CdpCommands.SetPauseOnExceptions, new { state });
         }
         return new SetExceptionBreakpointsResponse([.. options.Select(o => Typed(o)
-            ? new DapBreakpoint { Verified = false, Reason = BreakpointReasons.Failed, Message = "In the browser, .NET's debug proxy stops at every exception or every one left unhandled, never by type" }
+            ? new DapBreakpoint { Verified = false, Reason = BreakpointReasons.Failed, MessageWords = DebuggerWords.ProxyStopsNotByType }
             : new DapBreakpoint { Verified = true })]);
     }
 
@@ -355,10 +361,11 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
         : new StackTraceResponse([.. frames.Select((f, level) => new DapStackFrame
         {
             Id = FrameId(level),
-            Name = f.Method,
+            Name = modules.ModuleOf(f) is { } module ? $"{module}!{f.Method}" : f.Method,
             Source = f.Path is { } path ? new DapSource { Path = path, Name = Path.GetFileName(path) } : null,
             Line = f.Line + 1,
             Column = f.Column + 1,
+            PresentationHint = modules.IsOwn(f) ? null : FrameHints.Subtle,
         })]);
 
     /// <summary>A frame's id at this stop: its level, and the stop it is of, so a frame of a stop gone is told apart.</summary>
@@ -369,7 +376,7 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
     {
         int level = (frameId & 0xFFF) - 1;
         return stop is not null && frameId >> 12 == generation % 0x10000 && level >= 0 && level < frames.Count ? frames[level]
-            : throw new DapException(command, "That frame is of a stop the page has gone on from");
+            : throw new DapException(command, DebuggerWords.PageFrameGone);
     }
 
     private ScopesResponse Scopes(int frameId)
@@ -380,15 +387,18 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
     }
 
     /// <summary>An object's members as the proxy reads them, fields and properties alike; a property it reads only by its
-    /// getter is read as its row is opened. <paramref name="expression"/> names the object, null for a frame's locals.</summary>
+    /// getter is read as its row is opened; a RootHidden collection's elements by their indices, as an array's are, a long
+    /// run's in ranges. <paramref name="expression"/> names the object, null for a frame's locals.</summary>
     private async Task<IReadOnlyList<DapVariable>> PropertiesAsync(string objectId, string? expression, WebAssemblyFrame frame)
     {
         JsonElement read = await browser!.Page.SendAsync(CdpCommands.GetProperties, new { objectId, ownProperties = false });
         List<DapVariable> rows = [];
-        foreach (JsonElement property in JsonMembers.Items(read, "result").Concat(JsonMembers.Items(read, "privateProperties")).Concat(JsonMembers.Items(read, "internalProperties")))
+        foreach ((string member, JsonElement property, IReadOnlyList<WebAssemblyElement>? run) in WebAssemblyValues.Members(read))
         {
-            if (JsonMembers.Text(property, "name") is not { } member || rows.Any(r => r.Name == member))
+            if (run is not null)
             {
+                rows.AddRange(InRanges(0, run.Count, at => run[at].Index,
+                    at => Row($"[{run[at].Index}]", expression is null ? null : $"{expression}.{run[at].Member}", run[at].Value, frame)));
                 continue;
             }
             string named = expression is null ? member : $"{expression}.{member}";
@@ -396,7 +406,7 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
             {
                 rows.Add(Row(member, named, value, frame));
             }
-            else if (JsonMembers.Object(property, "get") is not null)
+            else
             {
                 rows.Add(new DapVariable
                 {
@@ -420,7 +430,7 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
             ? await browser!.Page.SendAsync(CdpCommands.EvaluateOnCallFrame, new { callFrameId = frame.Id, expression })
             : await browser!.Page.SendAsync(CdpCommands.CallFunctionOn, new { objectId = owner, functionDeclaration = "function(e){return this[e]}", arguments = new[] { new { value = member } } });
         return JsonMembers.Object(evaluated, "exceptionDetails") is { } failed
-            ? new DapVariable { Name = member, Value = WebAssemblyValues.Failure(failed), EvaluateName = expression, PresentationHint = new DapPresentationHint(Attributes: [DapAttributes.FailedEvaluation]) }
+            ? new DapVariable { Name = member, ValueWords = WebAssemblyValues.Failure(failed), EvaluateName = expression, PresentationHint = new DapPresentationHint(Attributes: [DapAttributes.FailedEvaluation]) }
             : Row(member, expression, JsonMembers.Object(evaluated, "result") ?? default, frame);
     }
 
@@ -430,15 +440,26 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
         Value = WebAssemblyValues.Shown(value),
         Type = WebAssemblyValues.TypeOf(value),
         EvaluateName = expression,
-        VariablesReference = WebAssemblyValues.Inside(value) is { } id ? Reference(() => PropertiesAsync(id, expression, frame)) : 0,
+        VariablesReference = WebAssemblyValues.Inside(value) is not { } id ? 0
+            : WebAssemblyValues.IsArray(id) ? Reference(() => ElementsAsync(id, expression, frame))
+            : Reference(() => PropertiesAsync(id, expression, frame)),
         Unsettable = NoSet,
     };
+
+    /// <summary>An array's elements, each by its index between brackets as C# reaches it from <paramref name="expression"/>,
+    /// a long array's in ranges.</summary>
+    private async Task<IReadOnlyList<DapVariable>> ElementsAsync(string arrayId, string? expression, WebAssemblyFrame frame)
+    {
+        IReadOnlyList<(string Index, JsonElement Value)> elements = WebAssemblyValues.Elements(await browser!.Page.SendAsync(CdpCommands.GetProperties, new { objectId = arrayId, ownProperties = false }));
+        return InRanges(0, elements.Count, at => elements[at].Index,
+            at => Row($"[{elements[at].Index}]", expression is null ? null : $"{expression}[{elements[at].Index}]", elements[at].Value, frame));
+    }
 
     private async Task<EvaluateResponse> EvaluateAsync(EvaluateArguments arguments)
     {
         if (stop is null || browser is not { } run || frames.Count == 0)
         {
-            throw new DapException(DapCommands.Evaluate, "The page is running: its .NET code is read only while it is paused there");
+            throw new DapException(DapCommands.Evaluate, DebuggerWords.PageRunning);
         }
         WebAssemblyFrame frame = arguments.FrameId is int frameId ? Frame(frameId, DapCommands.Evaluate) : frames[0];
         JsonElement evaluated = await run.Page.SendAsync(CdpCommands.EvaluateOnCallFrame, new { callFrameId = frame.Id, expression = arguments.Expression });
@@ -462,7 +483,7 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
                 TypeName = JsonMembers.Text(JsonMembers.Object(paused, "data"), "className"),
             },
         }
-        : throw new DapException(DapCommands.ExceptionInfo, "The page did not stop at an exception");
+        : throw new DapException(DapCommands.ExceptionInfo, DebuggerWords.PageNotAtException);
 
     private async Task<bool> ResumeAsync(string command, Going how)
     {
@@ -524,6 +545,12 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
                 return Held(() => Task.FromResult(OnResumed()));
             case CdpEvents.BreakpointResolved:
                 return Held(() => Task.FromResult(Resolved(parameters)));
+            case CdpEvents.ScriptParsed:
+                return Held(() =>
+                {
+                    modules.Heard(parameters);
+                    return Task.FromResult(true);
+                });
             case CdpEvents.RuntimeReady:
                 runtimeReady = true;
                 break;
@@ -535,7 +562,7 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
                 Console(parameters);
                 break;
             case CdpEvents.ExceptionThrown:
-                Tell(DapEvents.Output, new OutputEvent($"{WebAssemblyValues.Failure(JsonMembers.Object(parameters, "exceptionDetails") ?? default)}\n", DapOutputCategories.Stderr));
+                Tell(DapEvents.Output, new OutputEvent($"{WebAssemblyValues.Failure(JsonMembers.Object(parameters, "exceptionDetails") ?? default).English}\n", DapOutputCategories.Stderr));
                 break;
         }
         return Task.CompletedTask;
@@ -582,12 +609,15 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
         WebAssemblyFrame top = stack[0];
         if (await BreakpointHits.StopsAsync(at, new HitReading
         {
-            Named = "the breakpoint",
+            Named = DebuggerWords.TheBreakpoint,
             Holds = condition => HoldsAsync(condition, top),
             Logged = message => LoggedAsync(message, top),
             Reached = () => BreakpointHits.Reached(at.File, top.Line + 1),
             Say = Say,
+            SayLogged = SayLogged,
             Told = told => Told(told, at.File, at.Bound ?? at.Request.Line),
+            Session = Hits,
+            Removed = Removed,
         }))
         {
             Stopped(StopReasons.Breakpoint, null, [at.Id]);
@@ -617,14 +647,14 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
             return new ConditionRead(true, WebAssemblyValues.Failure(failed));
         }
         JsonElement? value = JsonMembers.Object(evaluated, "result");
-        return JsonMembers.Text(value, "type") == "boolean" && JsonMembers.Bool(value, "value") is bool holds ? new ConditionRead(holds) : new ConditionRead(true, "it is not a bool");
+        return JsonMembers.Text(value, "type") == "boolean" && JsonMembers.Bool(value, "value") is bool holds ? new ConditionRead(holds) : new ConditionRead(true, DebuggerWords.ConditionNotABool);
     }
 
     /// <summary>A tracepoint's message with each expression in it read in the frame it stopped in.</summary>
     private Task<string> LoggedAsync(string message, WebAssemblyFrame frame) => BreakpointHits.LoggedAsync(message, async expression =>
     {
         JsonElement evaluated = await browser!.Page.SendAsync(CdpCommands.EvaluateOnCallFrame, new { callFrameId = frame.Id, expression });
-        return JsonMembers.Object(evaluated, "exceptionDetails") is { } failed ? DisplayValue.Said($"<{WebAssemblyValues.Failure(failed)}>")
+        return JsonMembers.Object(evaluated, "exceptionDetails") is { } failed ? DisplayValue.Said($"<{WebAssemblyValues.Failure(failed).English}>")
             : WebAssemblyValues.Displayed(JsonMembers.Object(evaluated, "result") ?? default);
     });
 
@@ -679,7 +709,7 @@ public sealed class WebAssemblyAdapter : InProcessAdapter
         Tell(DapEvents.Output, new OutputEvent($"{words}\n", category));
     }
 
-    private void Stopped(string reason, string? text, IReadOnlyList<int>? hit) => Stopped(reason, text, hit, PageThread, allThreads: true);
+    private void Stopped(string reason, Words? text, IReadOnlyList<int>? hit) => Stopped(reason, text, hit, PageThread, allThreads: true);
 
     /// <summary>The stop is over: what was read of it goes.</summary>
     protected override void Left()

@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Passenger.App.Docking;
 using Passenger.App.Run;
+using Passenger.App.Settings;
 using Passenger.App.ToolWindows;
 using Passenger.App.Workspace;
 using Passenger.Core;
@@ -13,14 +14,14 @@ namespace Passenger.App;
 
 /// <summary>Where what the status bar says has more to see, and the way there: a click on the words goes, while they are
 /// said. <see cref="Name"/> is what the click does, as the tooltip words it after "Click to".</summary>
-public sealed record StatusPlace(string Name, Action Go)
+public sealed record StatusPlace(Words Name, Action Go)
 {
     /// <summary>A tool window, shown in its place.</summary>
-    public static StatusPlace Window(DockHost dock, string id) => new($"open the {dock[id].Title} window", () => dock.Show(id));
+    public static StatusPlace Window(DockHost dock, string id) => new(SharedWords.OpenWindow(dock[id].Title), () => dock.Show(id));
 
     /// <summary>Problems on one of its tabs, the first problem <paramref name="which"/> picks chosen.</summary>
     public static StatusPlace Problems(DockHost dock, ProblemsModel problems, ProblemsTab tab, Func<Problem, bool>? which = null) =>
-        new($"see it in Problems, {ProblemsModel.TitleOf(tab)}", () =>
+        new(SharedWords.SeeInProblems(ProblemsModel.TitleOf(tab)), () =>
         {
             dock.Show(ToolWindowIds.Problems);
             problems.Reveal(tab, which);
@@ -29,7 +30,7 @@ public sealed record StatusPlace(string Name, Action Go)
 }
 
 /// <summary>Says something in the window's status bar, with where a click on it shows more (none when null).</summary>
-public delegate void StatusSay(string said, StatusPlace? more = null);
+public delegate void StatusSay(Words said, StatusPlace? more = null);
 
 /// <summary>The window's status bar: what the last action came to (an error's or a warning's marked with its icon until
 /// something else is said, and a link to where it has more to see while it has a place, its whole text on hover), and
@@ -58,12 +59,12 @@ public sealed class StatusBar
     private readonly TextBlock frameworkText;
     private readonly Announcer announcer;
 
-    /// <summary>What was said through <see cref="Say(string, ProblemSeverity?, StatusPlace?, Urgency)"/>, with its mark and place;
+    /// <summary>What was said through <see cref="Say(Words, ProblemSeverity?, StatusPlace?, Urgency)"/>, with its mark and place;
     /// anything else said takes the icon and the place away.</summary>
-    private (string Text, StatusPlace? Place)? standing;
+    private (Words Said, StatusPlace? Place)? standing;
 
-    /// <summary>The file and folder the message line last followed (<see cref="ShowFile"/>); null before the first.</summary>
-    private (OpenDocument? File, string? Folder)? shownFile;
+    /// <summary>The file and the folder's name the message line last followed (<see cref="ShowFile"/>); null before the first.</summary>
+    private (OpenDocument? File, string? Named)? shownFile;
 
     public StatusBar(Button message, TextBlock text, PathIcon icon, WorkingRing working, TextBlock vimMode, Button caretButton, TextBlock caret, Button indentButton,
         TextBlock indent, TextBlock language, Button lineSeparator, TextBlock lineEnding, Button encoding, TextBlock encodingText, Button framework,
@@ -75,6 +76,7 @@ public sealed class StatusBar
         this.icon = icon;
         this.working = working;
         this.vimMode = vimMode;
+        ShownWords.Set(vimMode, ToolTip.TipProperty, WindowWords.VimModeTip(SettingsDialog.PlaceOf(SettingsDialog.TypingPage, SettingsWords.VimModeLabel)));
         this.caretButton = caretButton;
         this.caret = caret;
         this.indentButton = indentButton;
@@ -93,7 +95,7 @@ public sealed class StatusBar
             {
                 return;
             }
-            if (text.Text != standing?.Text)
+            if (text.Text != standing?.Said.Shown)
             {
                 standing = null;
                 icon.IsVisible = false;
@@ -103,19 +105,27 @@ public sealed class StatusBar
         message.Click += (_, _) => Place?.Go();
     }
 
-    /// <summary>What the status bar says now, for the person: told by whatever finished last, and heard.</summary>
-    public string? Text
+    /// <summary>What the status bar says now: told by whatever finished last, heard, and said again in the language a change
+    /// puts in force; words it shows of its own accord (a folder's name, Vim's command line) verbatim.</summary>
+    public Words? Text
     {
-        get => text.Text;
+        get => text.Text is not { } shown ? null
+            : ShownWords.Of(text, TextBlock.TextProperty) is { } said && said.Shown == shown ? said : Words.Verbatim(shown);
         set => Tell(value, Urgency.Polite);
     }
 
-    /// <summary>Says something, heard the way <paramref name="urgency"/> says; the same words said again keep their mark
-    /// and place.</summary>
-    public void Tell(string? said, Urgency urgency)
+    /// <summary>What the status bar shows now, as the person reads it.</summary>
+    public string? Shown => text.Text;
+
+    /// <summary>Says something, heard the way <paramref name="urgency"/> says; the same words said again keep their mark and
+    /// place, and verbatim words it shows already keep the words they were given, said again as the language changes.</summary>
+    public void Tell(Words? said, Urgency urgency)
     {
-        text.Text = said;
-        Heard(said, urgency);
+        if (text.Text != said?.Shown || said is { IsVerbatim: false })
+        {
+            ShownWords.Set(text, TextBlock.TextProperty, said);
+        }
+        Heard(said?.Shown, urgency);
     }
 
     /// <summary>Whether what it says is an error, a warning or neither, as its icon shows it.</summary>
@@ -125,11 +135,11 @@ public sealed class StatusBar
     public StatusPlace? Place => standing?.Place;
 
     /// <summary>Says something, an error or a warning with its icon, and where a click on it shows more: heard at once for
-    /// an error, else the way <paramref name="urgency"/> says.</summary>
-    public void Say(string said, ProblemSeverity? severity, StatusPlace? more = null, Urgency urgency = Urgency.Polite)
+    /// an error, else the way <paramref name="urgency"/> says; said again in the language a change puts in force.</summary>
+    public void Say(Words said, ProblemSeverity? severity, StatusPlace? more = null, Urgency urgency = Urgency.Polite)
     {
         Show(said, severity, more);
-        Heard(said, severity == ProblemSeverity.Error ? Urgency.Assertive : urgency);
+        Heard(said.Shown, severity == ProblemSeverity.Error ? Urgency.Assertive : urgency);
     }
 
     /// <summary>What is said heard, the status bar's words marked as read so.</summary>
@@ -140,10 +150,11 @@ public sealed class StatusBar
     }
 
     /// <summary>Shows something said, unheard: words put back, or a stage heard only where it is not a tick.</summary>
-    private void Show(string said, ProblemSeverity? severity, StatusPlace? more)
+    private void Show(Words said, ProblemSeverity? severity, StatusPlace? more)
     {
         standing = (said, more);
-        text.Text = said;
+        // Set whether or not these words were given last, as the same words said again show over others said since.
+        ShownWords.Set(text, TextBlock.TextProperty, said);
         Placed();
         if (severity is not { } kind)
         {
@@ -158,14 +169,14 @@ public sealed class StatusBar
     }
 
     /// <summary>What it says now, with its mark and place, for what covers it a while and puts it back (a chord's prompt).</summary>
-    public (string? Text, ProblemSeverity? Severity, StatusPlace? Place) Said => (Text, Severity, Place);
+    public (Words? Text, ProblemSeverity? Severity, StatusPlace? Place) Said => (Text, Severity, Place);
 
     /// <summary>Puts back what <see cref="Said"/> gave.</summary>
-    public void SayAgain((string? Text, ProblemSeverity? Severity, StatusPlace? Place) said)
+    public void SayAgain((Words? Text, ProblemSeverity? Severity, StatusPlace? Place) said)
     {
         if (said.Text is not { } words)
         {
-            text.Text = null;
+            ShownWords.Set(text, TextBlock.TextProperty, null);
             return;
         }
         Show(words, said.Severity, said.Place);
@@ -190,11 +201,13 @@ public sealed class StatusBar
         StatusPlace? place = Place;
         message.Classes.Set(StyleClasses.Place, place is not null);
         string? said = text.Text;
-        ToolTip.SetTip(message, string.IsNullOrEmpty(said) ? null : place is null ? said : $"{said}\n\nClick to {place.Name}");
+        message[ShownWords.TipProperty] = string.IsNullOrEmpty(said) ? null : place is null ? Words.Verbatim(said) : WindowWords.ClickTo(Words.Verbatim(said), place.Name);
     }
 
     /// <summary>An action's work begun, at a new stage, or ended: its stage said beside the turning ring while it is under
-    /// way, the ring there while any work is, and once none is, whatever was said last left standing.</summary>
+    /// way, the ring there while any work is. An ended work's stage still standing gives way to the stage of the work still
+    /// under way, else to what it told it came to (unheard, as the window heard that as it was told), else to nothing; words
+    /// said since it began stand.</summary>
     public void ShowWork(WorkChange change, Working? latest)
     {
         working.IsVisible = latest is not null;
@@ -202,25 +215,38 @@ public sealed class StatusBar
         {
             Show(change.Work.Stage, null, null);
             Announcer.Live(text, Urgency.Polite);
-            announcer.TellStage(change.Work.Stage);
+            announcer.TellStage(change.Work.Stage.Shown);
+        }
+        else if (standing is { } stood && ReferenceEquals(stood.Said, change.Work.Stage))
+        {
+            if ((latest?.Stage ?? change.Work.Told) is { } next)
+            {
+                Show(next, null, null);
+            }
+            else
+            {
+                standing = null;
+                ShownWords.Set(text, TextBlock.TextProperty, null);
+            }
         }
     }
 
-    /// <summary>The file shown, or none: with none the message line names the folder (or says there is no solution); with
-    /// one, its path names it, so the message line is left for messages. Only another file or folder shown changes the
-    /// message line: the same one shown again leaves what was said.</summary>
-    public void ShowFile(OpenDocument? active, string? folder, CodeEditor editor, string languageLabel)
+    /// <summary>The file shown, or none: with none the message line names the open folder as the window names it
+    /// (<paramref name="named"/>, its solution's name), or says there is no solution; with one, its path names it, so the
+    /// message line is left for messages. Only another file or name shown changes the message line: the same one shown again
+    /// leaves what was said.</summary>
+    public void ShowFile(OpenDocument? active, string? named, CodeEditor editor, string languageLabel)
     {
-        if (shownFile != (active, folder))
+        if (shownFile != (active, named))
         {
-            shownFile = (active, folder);
-            text.Text = active is not null ? string.Empty : folder is null ? "No solution" : Path.GetFileName(folder);
+            shownFile = (active, named);
+            ShownWords.Set(text, TextBlock.TextProperty, active is not null ? Words.Verbatim(string.Empty) : named is null ? WindowWords.NoSolution : Words.Verbatim(named));
         }
         ShowStorage(active);
         OpenDocument? textual = Textual(active);
         indentButton.IsVisible = textual is not null;
-        indent.Text = textual?.Indentation.Shown ?? "";
-        ToolTip.SetTip(indentButton, textual?.Indentation.Tip(textual.Language.Name));
+        indent[ShownWords.TextProperty] = textual?.Indentation.Shown;
+        indentButton[ShownWords.TipProperty] = textual?.Indentation.Tip(textual.Language.Name);
         ShowContext(textual);
         ShowLanguage(languageLabel);
         ShowCaret(textual is null ? null : editor);
@@ -238,8 +264,8 @@ public sealed class StatusBar
         encoding.IsVisible = active is not null;
         lineEnding.Text = active?.Separator.ToString() ?? string.Empty;
         encodingText.Text = active?.EncodingName ?? string.Empty;
-        ToolTip.SetTip(lineSeparator, active?.SeparatorTip);
-        ToolTip.SetTip(encoding, active?.EncodingTip);
+        lineSeparator[ShownWords.TipProperty] = active?.SeparatorTip;
+        encoding[ShownWords.TipProperty] = active?.EncodingTip;
     }
 
     /// <summary>The context a file in several of the server's projects is analysed in, which a click offers the others of:
@@ -251,15 +277,15 @@ public sealed class StatusBar
         {
             framework.IsVisible = false;
             frameworkText.Text = string.Empty;
-            ToolTip.SetTip(framework, null);
+            framework[ShownWords.TipProperty] = null;
             return;
         }
         string shown = textual.ProjectContexts.Select(ProjectContext.ProjectOf).Distinct(StringComparer.Ordinal).Count() == 1
             && ProjectContext.FrameworkOf(chosen) is { } only ? only : chosen;
         framework.IsVisible = true;
         frameworkText.Text = shown;
-        ToolTip.SetTip(framework, $"{textual.Name} is analysed as {chosen}: click to choose another target framework");
-        Avalonia.Automation.AutomationProperties.SetName(framework, $"Target framework: {shown}");
+        framework[ShownWords.TipProperty] = WindowWords.AnalysedAs(textual.Name, chosen);
+        framework[ShownWords.NameProperty] = WindowWords.TargetFrameworkNamed(shown);
     }
 
     /// <summary>The context the file shown is analysed in, as its widget says it; null while it shows none.</summary>
@@ -276,7 +302,7 @@ public sealed class StatusBar
         caretButton.IsVisible = editor is not null;
         if (editor is null)
         {
-            caret.Text = "";
+            ShownWords.Set(caret, TextBlock.TextProperty, Words.Verbatim(string.Empty));
             shownCaret = default;
             return;
         }
@@ -288,8 +314,9 @@ public sealed class StatusBar
             return;
         }
         shownCaret = (at, carets, selected);
-        string position = $"{at.Line + 1}:{at.Column + 1}";
-        caret.Text = carets > 1 ? $"{Numbers.Said(carets)} carets" : selected > 0 ? $"{position} ({Numbers.Said(selected)} chars)" : position;
+        string line = (at.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string column = (at.Column + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        ShownWords.Set(caret, TextBlock.TextProperty, carets > 1 ? WindowWords.Carets(carets) : selected > 0 ? WindowWords.CaretSelected(line, column, selected) : Words.Verbatim($"{line}:{column}"));
     }
 
     /// <summary>Vim's mode in the editor shown, with the keys of a command typed so far ("NORMAL 2d"); nothing with Vim mode
@@ -304,17 +331,17 @@ public sealed class StatusBar
         }
         shownMode = now;
         vimMode.IsVisible = now.Mode is not null;
-        string words = now.Mode switch
+        Words words = now.Mode switch
         {
-            VimMode.Normal => "NORMAL",
-            VimMode.Insert => "INSERT",
-            VimMode.Visual => "VISUAL",
-            VimMode.VisualLine => "VISUAL LINE",
-            VimMode.VisualBlock => "VISUAL BLOCK",
-            VimMode.Replace => "REPLACE",
-            _ => string.Empty,
+            VimMode.Normal => WindowWords.VimNormal,
+            VimMode.Insert => WindowWords.VimInsert,
+            VimMode.Visual => WindowWords.VimVisual,
+            VimMode.VisualLine => WindowWords.VimVisualLine,
+            VimMode.VisualBlock => WindowWords.VimVisualBlock,
+            VimMode.Replace => WindowWords.VimReplace,
+            _ => Words.Verbatim(string.Empty),
         };
-        vimMode.Text = now.Pending.Length > 0 ? $"{words} {now.Pending}" : words;
+        ShownWords.Set(vimMode, TextBlock.TextProperty, now.Pending.Length > 0 ? WindowWords.VimModeTyping(words, Words.Verbatim(now.Pending)) : words);
     }
 
     /// <summary>Vim mode's command line in the editor shown in the place of what the status bar says, what it said put back
@@ -334,7 +361,7 @@ public sealed class StatusBar
         text.TextTrimming = line is null ? TextTrimming.CharacterEllipsis : TextTrimming.LeadingCharacterEllipsis;
         if (line is not null)
         {
-            text.Text = line;
+            ShownWords.Set(text, TextBlock.TextProperty, Words.Verbatim(line));
             icon.IsVisible = false;
         }
         else if (text.Text == shownLine && coveredBy is { } covered)
@@ -347,7 +374,7 @@ public sealed class StatusBar
     /// <summary>The command line shown, and what the status bar said before it.</summary>
     private string? shownLine;
 
-    private (string? Text, ProblemSeverity? Severity, StatusPlace? Place)? coveredBy;
+    private (Words? Text, ProblemSeverity? Severity, StatusPlace? Place)? coveredBy;
 
     /// <summary>The Vim mode and command the status bar words.</summary>
     private (VimMode? Mode, string Pending) shownMode = (null, string.Empty);

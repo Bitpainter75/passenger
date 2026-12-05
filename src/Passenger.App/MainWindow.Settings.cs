@@ -1,5 +1,6 @@
 using Avalonia.Interactivity;
 using Passenger.App.Settings;
+using Passenger.Core;
 using Passenger.Editor;
 
 namespace Passenger.App;
@@ -46,7 +47,7 @@ public partial class MainWindow
             }
         };
         // macOS has Settings in the application menu.
-        actions!.Add(new IdeAction(AppActions.ShowSettings, "Settings…", "IDE", _ => ShowSettings())
+        actions!.Add(new IdeAction(AppActions.ShowSettings, ActionTitles.ShowSettings, ActionGroups.Ide, _ => ShowSettings())
         {
             Menus = OperatingSystem.IsMacOS() ? [] : [new MenuPlace("File", 3, 0)],
         });
@@ -79,12 +80,22 @@ public partial class MainWindow
     /// person's own reach no Passenger they don't see. The command line's theme stands.</summary>
     public void OpenOnNamedSettings(LaunchOptions launch, AppSettings? named)
     {
+        listsOnNamedState = State.StateStore.Named is { } kept && !State.StateStore.IsPersons(kept);
         if (named is not null)
         {
             OpenOnSettings(named);
             Program.ApplyTheme(Avalonia.Application.Current!, launch);
         }
     }
+
+    /// <summary>Whether the window lists itself for the engines' editors as it holds a folder, which Passenger's plugin in
+    /// Godot's editor and in Unity's reads (<see cref="EditorLinks.EditorLink{TPeer}.Listings"/>): a person's window, and one
+    /// nobody sees whose state folder PASSENGER_SETTINGS names (<see cref="OpenOnNamedSettings"/>), never the person's own
+    /// (<see cref="State.StateStore.IsPersons"/>), so only an editor started on that state links to it and no person's
+    /// editor, which looks in the person's folder, ever finds it.</summary>
+    private bool ListsForEditors => keepsWorkspace || listsOnNamedState;
+
+    private bool listsOnNamedState;
 
     /// <summary>The settings the window follows from now on, the process's share of them put in force; a store of the
     /// window's own it followed before is let go.</summary>
@@ -112,7 +123,13 @@ public partial class MainWindow
     private AppSettings visualSettings = new();
 
     /// <summary>The editors take the theme's code size where the person set none.</summary>
-    private void OnThemeFonts(object? sender, EventArgs args) => Editors.ForEachEditor(editor => ApplyTo(editor, settingsStore.Effective));
+    private void OnThemeFonts(object? sender, EventArgs args)
+    {
+        foreach (Editors.EditorGroup group in Editors.Groups)
+        {
+            ApplyTo(group.Editor, settingsStore.Effective);
+        }
+    }
 
     /// <summary>The window's share of the look follows the settings shown: each editor's, the title bar's, the menu's, the
     /// terminal's.</summary>
@@ -127,18 +144,26 @@ public partial class MainWindow
         FollowViewSettings(visualSettings, next);
         FollowArrangement(next);
         FollowTitleBar(next);
-        // The layout's smallest at the scale shown: SmallestWidth units of content, however large they are drawn.
-        HoldAtLeast(new Avalonia.Size(SmallestWidth * next.DisplayScale, SmallestHeight * next.DisplayScale));
         FollowMainMenu(next);
         if (terminal is { } panel)
         {
             FollowTerminalLook(panel, next, visualSettings);
         }
         session.CSharp?.Hints = (next.ParameterHints, next.TypeHints);
+        signposts?.Follow(next);
+        session.Debug.ShowsElapsed = next.ShowElapsedAtStops;
+        session.Debug.GreysAhead = next.GreyCodeAhead;
         visualSettings = next;
     }
 
-    private void OnSettingsChanged(object? sender, SettingsChange change) => Follow(change.After);
+    private void OnSettingsChanged(object? sender, SettingsChange change)
+    {
+        Follow(change.After);
+        if (started && change.After.DisplayLanguage != change.Before.DisplayLanguage)
+        {
+            SayLanguageFellBack(change.After);
+        }
+    }
 
     /// <summary>The status bar says a chosen theme being fetched, or why it could not be, a click on it opening Appearance;
     /// words said for the themes before go once the theme came.</summary>
@@ -148,7 +173,7 @@ public partial class MainWindow
         {
             themesSaid = said;
             status.Say(said, Themes.SaidProblem ? Run.ProblemSeverity.Warning : null,
-                new StatusPlace($"choose a theme in {SettingsDialog.PlaceOfPage(SettingsDialog.Appearance)}", () => ShowSettings().Page = SettingsDialog.Appearance));
+                new StatusPlace(SettingsWords.ChooseThemeIn(SettingsDialog.PlaceOf(SettingsDialog.Appearance)), () => ShowSettings().Page = SettingsDialog.Appearance));
         }
         else if (themesSaid is not null && status.Text == themesSaid)
         {
@@ -158,7 +183,7 @@ public partial class MainWindow
     }
 
     /// <summary>What the status bar last said of the themes.</summary>
-    private string? themesSaid;
+    private Core.Words? themesSaid;
 
     /// <summary>The window's share of settings come into force: each editor's, the terminal's, the consoles', the menus'
     /// shortcuts and the rest that is this window's.</summary>
@@ -188,6 +213,7 @@ public partial class MainWindow
         chordWait.Interval = TimeSpan.FromSeconds(next.ChordWaitSeconds);
         Explorer.NestFiles = next.NestFiles;
         Explorer.OpensOnClick = next.OpenFilesWithSingleClick;
+        Explorer.OpensProjectFiles = next.OpenProjectFileOnDoubleClick;
         if (next.AlwaysSelectOpenedFile && !before.AlwaysSelectOpenedFile && Editors.Active?.Path is { } shown)
         {
             Explorer.Reveal(shown);
@@ -199,7 +225,9 @@ public partial class MainWindow
         assist.FormatOnType = next.FormatOnType;
         assist.XamlFormat = next.XamlFormat;
         assist.GDScriptFormat = (next.GDScriptFormat, next.GDScriptFormatOnSave);
+        assist.SqlKeywords = next.SqlKeywords;
         assist.ReformatsOnSave = next.ReformatOnSave;
+        assist.OptimizesImportsOnSave = next.OptimizeImportsOnSave;
         assist.CSharpFormatter = next.CSharpFormatter;
         if (terminal is { } panel)
         {
@@ -219,17 +247,42 @@ public partial class MainWindow
             session.Stylesheets.DownloadsChanged();
         }
         session.Web?.Checks.UseBuildKit(next.BuildKitChecks);
+        if (next.ContainerEngine != before.ContainerEngine)
+        {
+            // The engine's CLI chosen anew (SettingsStore's): what the window says of it is read again through it.
+            CheckEngineFor(session.Folder);
+            containersView?.EngineChosen();
+        }
         ListenForAgents(next.McpServer);
         FollowAgentFolders(before, next);
         WatchUpdates(next.CheckForUpdates);
         FollowInDiscord();
+        session.Debug.JustMyCode = next.JustMyCode;
+        session.Debug.CallsASecond = next.RecordedCallsASecond;
+        session.Debug.SetRecording(next.RecordCalls);
+    }
+
+    /// <summary>The language kept last said to be one no installed face draws, by its tag.</summary>
+    private static string? fellBackFrom;
+
+    /// <summary>The status bar and the log say, once in the process for each, that the language the settings keep is one no
+    /// installed face draws, which language is in force in its place and what adds a font, a click opening Settings' Language:
+    /// as the window starts, once what it opens is shown, and as the settings come to keep another.</summary>
+    private void SayLanguageFellBack(AppSettings next)
+    {
+        if (next.DisplayLanguage is { } kept && LanguageSetting.FellBack(kept) is { } said && Interlocked.Exchange(ref fellBackFrom, kept) != kept)
+        {
+            IdeErrors.Write($"Settings: {said.English}");
+            status.Say(said, Run.ProblemSeverity.Warning, new StatusPlace(SettingsWords.ChooseLanguageIn(SettingsDialog.PlaceOf(SettingsDialog.GeneralPage, SettingsWords.Language)),
+                () => ShowSettings().Page = SettingsDialog.GeneralPage));
+        }
     }
 
     /// <summary>Settings (Ctrl+Alt+S, Cmd+, on the Mac), over this window until OK or Cancel.</summary>
     public SettingsDialog ShowSettings()
     {
         SettingsDialog dialog = new(settings, actions!, (from, to) => settingsStore.Apply(from, to), Mcp.AgentSetup.Here(Folder, settings.TerminalShell), settingsStore.BeginPreview(),
-            session.EditorConfigs, keepsWorkspace ? new TrustAnswers(Store().Trust.Value, ApplyTrust) : null);
+            session.EditorConfigs, keepsWorkspace ? new TrustAnswers(Store().Trust.Value, ApplyTrust) : null, Questions);
         IdeErrors.Observe(dialog.ShowDialog(this));
         return dialog;
     }
@@ -246,6 +299,7 @@ public partial class MainWindow
         editor.UsesVim = with.VimMode;
         editor.VimLeavesKeys = Declared.VimKeysToKeymap.Given(with);
         editor.ClosesTags = with.CloseTags;
+        editor.TabStepsOverClosers = with.TabStepsOverClosers;
         editor.WrapIndent = with.SoftWrapIndent;
         editor.ZoomsWithWheel = with.WheelZoom;
         editor.InvalidateVisual();

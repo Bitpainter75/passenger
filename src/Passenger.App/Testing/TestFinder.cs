@@ -1,10 +1,10 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Text;
 using Microsoft.CodeAnalysis.CSharp;
 using Passenger.App.CSharp;
 using Passenger.App.Workspace;
 using Passenger.Core;
+using Passenger.Text;
 using Passenger.Workspace;
 
 namespace Passenger.App.Testing;
@@ -155,9 +155,9 @@ public sealed class TestFinder
     }
 
     /// <summary>Whether a project holds tests: it says it is a test project or references a test adapter, or references
-    /// xUnit, NUnit, MSTest, GdUnit4 or GoDotTest itself.</summary>
+    /// xUnit, NUnit, MSTest, GdUnit4 or GoDotTest itself, or Unity generated it for a test assembly.</summary>
     public static bool HoldsTests(ProjectModel project) =>
-        project.Exists && (project.IsTestProject || project.Packages.Any(p => FrameworkPackages.Contains(p.Name)));
+        project.Exists && (project.IsTestProject || project.IsUnityTests || project.Packages.Any(p => FrameworkPackages.Contains(p.Name)));
 
     /// <summary>Reads the workspace's test projects, and its Godot projects that carry GUT (<paramref name="godot"/> their
     /// folders), those read before again only where their files changed.</summary>
@@ -510,7 +510,7 @@ public sealed class TestFinder
         IReadOnlySet<string> attributes = reading.Project is { } project && own.TryGetValue(project, out IReadOnlySet<string>? derived) ? derived : reading.Attributes;
         if (reading.Gut is { } gut)
         {
-            return GutScripts.Read(File.ReadAllText(file), gut, file, attributes, GutScripts.ConfigOf(gut)).Tests;
+            return GutScripts.Read(FileText.Decoded(File.ReadAllBytes(file)), gut, file, attributes, GutScripts.ConfigOf(gut)).Tests;
         }
         return Parse(file, reading.Project is { } its && readWith.TryGetValue(its, out CSharpParseOptions? symbols) ? symbols : reading.Symbols, attributes, kept);
     });
@@ -527,8 +527,7 @@ public sealed class TestFinder
             return read;
         }
         Interlocked.Increment(ref parsed);
-        using StreamReader text = new(new MemoryStream(bytes), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        FileTests tests = TestsAtCaret.Read(text.ReadToEnd(), symbols, attributes);
+        FileTests tests = TestsAtCaret.Read(FileText.Decoded(bytes), symbols, attributes);
         kept?.Keep(file, stamp, with, tests);
         return tests;
     }
@@ -588,6 +587,7 @@ public sealed class TestFinder
                     Line = (t.Written?.Line ?? t.Line) + 1,
                     Traits = t.Traits,
                     Cases = t.Cases,
+                    Explicit = t.Explicit,
                 }));
             }
             // A file told from before and gone since declares no method: a runner's tests found there leave with it.

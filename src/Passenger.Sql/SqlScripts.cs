@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Passenger.Core;
 
 namespace Passenger.Sql;
 
@@ -7,7 +8,10 @@ namespace Passenger.Sql;
 public readonly record struct SqlBatch(string Text, int Line);
 
 /// <summary>Why a table's design cannot be scripted: said to the person in the designer, nothing run.</summary>
-public sealed class SqlDesignException(string message) : Exception(message);
+public sealed class SqlDesignException(Words why) : Exception(why.English), IWordedFailure
+{
+    public Words Why { get; } = why;
+}
 
 /// <summary>The T-SQL Passenger writes, as text alone: a table made, changed and dropped from its design, a view's
 /// scripts, the rows a table opens with, a row's change by its key, and a script cut into its batches. Every name goes
@@ -76,34 +80,34 @@ public static class SqlScripts
     {
         if (design.Name.Trim().Length == 0 || design.Schema.Trim().Length == 0)
         {
-            throw new SqlDesignException("The table needs a schema and a name");
+            throw new SqlDesignException(SqlWords.NeedsSchemaAndName);
         }
         if (design.Columns.Count == 0)
         {
-            throw new SqlDesignException("A table needs at least one column");
+            throw new SqlDesignException(SqlWords.NeedsColumn);
         }
         foreach (SqlColumn column in design.Columns)
         {
             if (column.Name.Trim().Length == 0)
             {
-                throw new SqlDesignException("Every column needs a name");
+                throw new SqlDesignException(SqlWords.ColumnNeedsName);
             }
             if (column.Type.Trim().Length == 0)
             {
-                throw new SqlDesignException($"{column.Name} needs a type");
+                throw new SqlDesignException(SqlWords.ColumnNeedsType(column.Name));
             }
             if (column.PrimaryKey && column.Nullable)
             {
-                throw new SqlDesignException($"{column.Name} is of the primary key, whose columns take no NULL");
+                throw new SqlDesignException(SqlWords.KeyTakesNoNull(column.Name));
             }
         }
         if (design.Columns.GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
         {
-            throw new SqlDesignException($"Two columns are named {twice.Key}");
+            throw new SqlDesignException(SqlWords.ColumnNamedTwice(twice.Key));
         }
         if (design.Columns.Count(c => c.Identity) > 1)
         {
-            throw new SqlDesignException("Only one column of a table can be its identity");
+            throw new SqlDesignException(SqlWords.OneIdentity);
         }
     }
 
@@ -189,7 +193,7 @@ public static class SqlScripts
         List<SqlColumn> dropped = [.. before.Columns.Where(c => !kept.Any(k => k.Was == c))];
         if (kept.FirstOrDefault(k => k.Was.Identity != k.Now.Identity) is { Now: not null } identity)
         {
-            throw new SqlDesignException($"{identity.Now.Name}: SQL Server cannot make an existing column an identity, or stop it being one");
+            throw new SqlDesignException(SqlWords.IdentityUnchangeable(identity.Now.Name));
         }
         List<string> script = [];
         bool retyped(SqlColumn was, SqlColumn now) => !Same(was.Type, now.Type) || was.Nullable != now.Nullable;
@@ -200,7 +204,7 @@ public static class SqlScripts
         if (rekeyed && before.Key.Any())
         {
             script.Add(before.KeyConstraint is { } constraint ? $"ALTER TABLE {table} DROP CONSTRAINT {Name(constraint)}"
-                : throw new SqlDesignException("The table's primary key was read without its constraint's name, so it cannot be changed"));
+                : throw new SqlDesignException(SqlWords.KeyNameUnread));
         }
         foreach (SqlColumn gone in dropped)
         {
@@ -246,7 +250,7 @@ public static class SqlScripts
             if (column.Default is { Length: > 0 })
             {
                 script.Add(column.DefaultConstraint is { } constraint ? $"ALTER TABLE {table} DROP CONSTRAINT {Name(constraint)}"
-                    : throw new SqlDesignException($"{column.Name}'s default was read without its constraint's name, so it cannot be changed"));
+                    : throw new SqlDesignException(SqlWords.DefaultNameUnread(column.Name)));
             }
         }
     }

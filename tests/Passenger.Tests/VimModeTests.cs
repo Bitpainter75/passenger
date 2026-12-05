@@ -16,7 +16,8 @@ namespace Passenger.Tests;
 /// character as text unless the key was taken): what only the window can show, as what each key does is held to Vim
 /// itself by VimTests. The setting turns it on and off live and the status bar says the mode, an insert session is one step
 /// of the window's undo, + is the system clipboard, a read-only file refuses every change, ex commands save and run in
-/// every file as one command of undo, the mappings file maps keys, and the command line takes an input method's text.</summary>
+/// every file as one command of undo, the mappings file maps keys, the command line takes an input method's text, and
+/// Vim's errors read in the person's language.</summary>
 public sealed class VimModeTests : IDisposable
 {
     private readonly string folder = TestFolders.Create("vim-");
@@ -26,9 +27,11 @@ public sealed class VimModeTests : IDisposable
     [AvaloniaFact]
     public void Vim_mode_takes_its_keys_in_the_window_and_its_changes_are_the_windows_own() => Cases.All(
         ("normal mode's keys move and delete, only insert mode types, and the status bar says the mode", Vim_mode_takes_normal_modes_keys_types_only_in_insert_mode_and_says_its_mode),
-        ("an insert session is one step of undo, and undo leaves the caret on a character", An_insert_session_is_one_step_of_undo_and_undo_leaves_the_caret_on_a_character),
+        ("an insert session is one step of undo, undo and redo leave the caret where Vim's leave the cursor and mark [ ] as Vim's, and a change of nothing is a step, = that lays out nothing too",
+            An_insert_session_is_one_step_of_undo_and_undo_leaves_the_caret_on_a_character),
         ("registers keep what was yanked, and + is the system clipboard", Registers_keep_what_was_yanked_and_plus_is_the_system_clipboard),
-        ("a read-only file refuses Vim's every change, saying why", A_read_only_file_refuses_vims_every_change_saying_why));
+        ("a read-only file refuses Vim's every change, saying why", A_read_only_file_refuses_vims_every_change_saying_why),
+        ("a closed fold is one line to Vim's keys and insert mode opens it", A_closed_fold_is_one_line_to_vims_keys_and_insert_mode_opens_it));
 
     [AvaloniaFact]
     public void Ex_commands_save_and_change_every_file_as_one_command_of_undo() => Cases.All(
@@ -73,7 +76,7 @@ public sealed class VimModeTests : IDisposable
     /// in the status bar, its window opening there, never in the text, and a key it takes runs nothing; what it commits,
     /// a dead key's character that comes with no key of its own, and press and hold's accent over the letter held are
     /// typed on the line, the text left as it was until the command runs; closed, the line leaves the keys to Vim's
-    /// commands again.</summary>
+    /// commands again, a search's error said in the person's language.</summary>
     [AvaloniaFact]
     public void The_command_line_takes_what_an_input_method_composes_and_commits_and_leaves_the_text_alone()
     {
@@ -128,6 +131,68 @@ public sealed class VimModeTests : IDisposable
             Assert.Equal("alpha 日本 cafè\nsecond line\n", Text(editor));
             Keys(window, "x");
             Assert.Equal("lpha 日本 cafè\nsecond line\n", Text(editor));
+
+            // Vim's errors read in the person's language, their numbers kept for a search of Vim's help.
+            UiLanguage.Put(UiLanguage.Of(UiLanguage.PseudoTag, LanguageSetting.Carried)!);
+            Keys(window, "/zzz<CR>");
+            Assert.True(StatusWords(window) is { } said && said.StartsWith('[') && said.Contains("486", StringComparison.Ordinal)
+                && said.Contains("zzz", StringComparison.Ordinal) && !said.Contains("Pattern not found", StringComparison.Ordinal),
+                $"A search Vim mode found nothing for said \"{StatusWords(window)}\" under the pseudo-locale, English in every language");
+        }
+        finally
+        {
+            window.Close();
+            UiLanguage.Put(LanguageSetting.InForce(null));
+        }
+    }
+
+    /// <summary>The editor's closed fold is one line to Vim mode, as VimTests holds it to Vim's: j and k go over it, zo
+    /// and zc open and close it as the editor's own folding does, zr and zm fold it to a level as Expand All to Level
+    /// does, A on it opens it as insert mode begins, Escape standing on its line's last character, o opens a line below
+    /// what it hides, and dd takes it whole.</summary>
+    private void A_closed_fold_is_one_line_to_vims_keys_and_insert_mode_opens_it()
+    {
+        (MainWindow window, CodeEditor editor) = Open("class A\n{\n    void F()\n    {\n        x();\n    }\n    void G()\n}\n");
+        try
+        {
+            TextSnapshot text = editor.Document.Snapshot;
+            editor.SetFoldRegions([new FoldRegion(text.GetLine(2).End, text.GetLine(5).End, "{...}", Folded: true)]);
+            window.ApplySettings(window.Settings with { VimMode = true });
+            editor.GoTo(new TextPosition(2, 4));
+            Ui.Settle();
+            const string Class = "class A\n{\n    void F()\n    {\n        x();\n    }\n    void G()\n}\n";
+            void Stands(string after, TextPosition at, string expected, bool folded = true)
+            {
+                bool isFolded = editor.FoldRegions.Any(r => r.Folded);
+                Assert.True(editor.CaretPosition == at && isFolded == folded && Text(editor) == expected,
+                    $"After {after} the caret is at {editor.CaretPosition}, not {at}, with F {(isFolded ? "folded" : "unfolded")} in:\n{Text(editor)}");
+            }
+            Keys(window, "j");
+            Stands("j over the fold", new TextPosition(6, 0), Class);
+            Keys(window, "k");
+            Stands("k back onto it", new TextPosition(2, 0), Class);
+            Keys(window, "zo");
+            Stands("zo on it", new TextPosition(2, 0), Class, folded: false);
+            Keys(window, "zc");
+            Stands("zc on its first line", new TextPosition(2, 0), Class);
+            Keys(window, "zr");
+            Stands("zr from level 0, where the fold stood at the first z", new TextPosition(2, 0), Class, folded: false);
+            Keys(window, "zm");
+            Stands("zm back to level 0", new TextPosition(2, 0), Class);
+            Keys(window, "A");
+            Assert.False(editor.FoldRegions.Any(r => r.Folded), "A on a closed fold left it closed, so what it types stands beside lines hidden");
+            Keys(window, "<Esc>");
+            Stands("A and Escape on it", new TextPosition(2, 11), Class, folded: false);
+            Keys(window, "j");
+            Stands("j into what it hid", new TextPosition(3, 4), Class, folded: false);
+            editor.SetFoldRegions([new FoldRegion(text.GetLine(2).End, text.GetLine(5).End, "{...}", Folded: true)]);
+            editor.GoTo(new TextPosition(2, 4));
+            Ui.Settle();
+            Keys(window, "o<Esc>");
+            Stands("o on it", new TextPosition(6, 0), "class A\n{\n    void F()\n    {\n        x();\n    }\n\n    void G()\n}\n");
+            Keys(window, "kdd");
+            Assert.Equal("class A\n{\n\n    void G()\n}\n", Text(editor));
+            Assert.Equal(new TextPosition(2, 0), editor.CaretPosition);
         }
         finally
         {
@@ -190,7 +255,9 @@ public sealed class VimModeTests : IDisposable
     }
 
     /// <summary>What insert mode types, Enter and Backspace included, is one step of undo however long it took, from the
-    /// key that began it (o opening its line too) to Escape; the caret undo puts back stands on a character.</summary>
+    /// key that began it (o opening its line too) to Escape; the caret undo puts back stands where Vim's undo leaves the
+    /// cursor, u's and the window's own alike; a change of nothing is a step of its own, and u and CTRL-R say what they took
+    /// back or made again as Vim's do.</summary>
     private void An_insert_session_is_one_step_of_undo_and_undo_leaves_the_caret_on_a_character()
     {
         (MainWindow window, CodeEditor editor) = Open("alpha\nomega\n");
@@ -218,6 +285,69 @@ public sealed class VimModeTests : IDisposable
             Key(window, "U", "u");
             Ui.WaitFor(() => Text(editor) == "alpha\nomega\n", () => $"u left \"{Text(editor)}\"");
             Assert.Equal(("NORMAL", "1:5"), Status(window));
+            // The window's undo and redo of a line put above mark ] as Vim's undo does, on the line after it.
+            Keys(window, "yyPu`]");
+            Assert.Equal(("NORMAL", "2:1"), Status(window));
+            Ui.Press(window, "control R");
+            Keys(window, "`]");
+            Ui.WaitFor(() => Text(editor) == "alpha\nalpha\nomega\n", () => $"CTRL-R left \"{Text(editor)}\"");
+            Assert.Equal(("NORMAL", "3:1"), Status(window));
+            // A change of nothing is a step of undo all the same, as Vim's: u takes it back, not the change before, saying so as Vim does.
+            Keys(window, "A!<Esc>0<<u");
+            Ui.WaitFor(() => Text(editor) == "alpha\nalpha\nomega!\n", () => $"u after a shift of nothing took back the change before it, leaving \"{Text(editor)}\"");
+            Assert.Matches(@"^1 change; before #\d+  \d+ seconds? ago$", StatusWords(window));
+            Keys(window, "uuu");
+            Ui.WaitFor(() => Text(editor) == "alpha\nomega\n", () => $"u left \"{Text(editor)}\"");
+            Assert.Equal("Already at oldest change", StatusWords(window));
+            Ui.Press(window, "control R");
+            Ui.WaitFor(() => Text(editor) == "alpha\nalpha\nomega\n", () => $"CTRL-R left \"{Text(editor)}\"");
+            Assert.Matches(@"^1 more line; after #\d+  \d+ seconds? ago$", StatusWords(window));
+            // The window's own undo takes marks as u does: one on a line it takes away goes with it.
+            Keys(window, "ggoX<Esc>ma");
+            Ui.Press(window, Ui.Shortcut(Passenger.Editor.EditorActions.Undo));
+            Ui.WaitFor(() => Text(editor) == "alpha\nalpha\nomega\n", () => $"the window's undo left \"{Text(editor)}\"");
+            Keys(window, "`a");
+            Assert.Equal("E20: Mark not set", StatusWords(window));
+            // u and the window's own undo and redo leave the caret where Vim's leave the cursor: a line's delete at its first non-blank, an opened line's redo on the line above.
+            Keys(window, "gg2|ddu");
+            Assert.Equal(("NORMAL", "1:1"), Status(window));
+            Keys(window, "gg2|dd");
+            Ui.Press(window, Ui.Shortcut(Passenger.Editor.EditorActions.Undo));
+            Ui.WaitFor(() => Text(editor) == "alpha\nalpha\nomega\n", () => $"the window's undo left \"{Text(editor)}\"");
+            Assert.Equal(("NORMAL", "1:1"), Status(window));
+            Keys(window, "gg3|oX<Esc>u");
+            Ui.Press(window, "control R");
+            Ui.WaitFor(() => Text(editor) == "alpha\nX\nalpha\nomega\n", () => $"CTRL-R left \"{Text(editor)}\"");
+            Assert.Equal(("NORMAL", "1:3"), Status(window));
+            // An uppercase mark on a line deleted at the text's end stays past it, as Vim's, which a jump says.
+            Keys(window, "GmAdd`A");
+            Assert.Equal("E19: Mark has invalid line number", StatusWords(window));
+            // = over a line its layout leaves as it was is a step all the same, as Vim's: u takes back the =, not the r before it.
+            string xml = Path.Combine(folder, "Two.xml");
+            File.WriteAllText(xml, "<a>\n    <b>x</b>\n</a>\n");
+            window.OpenFile(xml);
+            Ui.Settle();
+            CodeEditor laid = window.EditorArea.CodeEditor;
+            laid.Focus();
+            Keys(window, "jfxrXgg==");
+            Ui.Settle();
+            Keys(window, "u");
+            Ui.WaitFor(() => Text(laid) == "<a>\n    <b>X</b>\n</a>\n", () => $"u after = that laid out nothing took back the change before it, leaving \"{Text(laid)}\"");
+            Keys(window, "u");
+            Ui.WaitFor(() => Text(laid) == "<a>\n    <b>x</b>\n</a>\n", () => $"u left \"{Text(laid)}\"");
+            // = at two carets lays out both their lines as one step of undo, as every command of Vim mode is one.
+            string three = Path.Combine(folder, "Three.xml");
+            File.WriteAllText(three, "<a>\n<b>x</b>\n<c/>\n<d>y</d>\n</a>\n");
+            window.OpenFile(three);
+            Ui.Settle();
+            CodeEditor two = window.EditorArea.CodeEditor;
+            two.Focus();
+            TextSnapshot flush = two.Document.Snapshot;
+            two.Selections = SelectionSet.Create([Selection.At(flush.GetLineStart(1)), Selection.At(flush.GetLineStart(3))], 0);
+            Keys(window, "==");
+            Ui.WaitFor(() => Text(two).Split('\n') is [_, { } b, "<c/>", { } d, ..] && b.StartsWith(' ') && d.StartsWith(' '), () => $"= at two carets left \"{Text(two)}\"");
+            Keys(window, "u");
+            Ui.WaitFor(() => Text(two) == "<a>\n<b>x</b>\n<c/>\n<d>y</d>\n</a>\n", () => $"u after = at two carets took back one line's layout alone, leaving \"{Text(two)}\"");
         }
         finally
         {
@@ -382,10 +512,9 @@ public sealed class VimModeTests : IDisposable
         static string Shown(MainWindow window, string path) => window.EditorArea.Find(PathNames.Canonical(path))!.Text.Snapshot.ToString();
     }
 
-    /// <summary>Keys in Vim's notation typed one by one as a keyboard types them: a character with the key that types it,
-    /// Escape, Enter and Backspace by name.</summary>
-    /// <summary>Keys pressed in turn, each let land unless <paramref name="together"/>, where they come as fast as a person
-    /// types a mapping's keys, the last alone let land.</summary>
+    /// <summary>Keys in Vim's notation pressed in turn as a keyboard types them (a character with the key that types it,
+    /// Escape, Enter and Backspace by name), each let land unless <paramref name="together"/>, where they come as fast as a
+    /// person types a mapping's keys, the last alone let land.</summary>
     private static void Keys(TopLevel window, string keys, bool together = false)
     {
         for (int i = 0; i < keys.Length; i++)

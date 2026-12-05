@@ -17,6 +17,7 @@ namespace Passenger.App;
 /// not a re-render into a bitmap, so it shows what a person would see minus the system's window chrome;
 /// <c>--window-buttons</c> draws macOS's traffic lights back in (<see cref="TrafficLights"/>). The window saves nothing
 /// by itself, as it only looks; a file a step wrote (a save, a close or a run that saves first) is said on standard error.</summary>
+[VerbatimWords("the headless screenshot run's words on standard error, which agents and tests drive and read in English")]
 public static class Screenshot
 {
     /// <summary>How long to wait for background work (colouring, indexing) before capturing anyway.</summary>
@@ -27,7 +28,10 @@ public static class Screenshot
 
     public static int Run(LaunchOptions launch, ScreenshotOptions options)
     {
-        Program.SetUpHeadless(launch);
+        if (!Program.SetUpHeadless(launch))
+        {
+            return 2;
+        }
         // Every folder a screenshot opens is trusted, but one it asks to see as a person's window first opens it.
         using IDisposable? asked = options.Untrusted && launch.Folder is { } held ? WorkspaceTrust.Ask(held) : null;
 
@@ -271,14 +275,14 @@ public static class Screenshot
     /// still pending at the limit.</summary>
     private static bool Start(MainWindow window, ConfigurationStart start)
     {
-        Task<string?> starting = window.StartConfigurationAsync(start);
+        Task<Words?> starting = window.StartConfigurationAsync(start);
         BackgroundWork.Track(starting);
         bool settled = Settle();
         if (starting.IsFaulted)
         {
             throw new StepRefused($"{start.Flag}: {starting.Exception!.GetBaseException().Message}");
         }
-        return starting.IsCompletedSuccessfully && (starting.Result ?? window.NotStarted) is { } refused ? throw new StepRefused(refused) : settled;
+        return starting.IsCompletedSuccessfully && (starting.Result ?? window.NotStarted) is { } refused ? throw new StepRefused(refused.English) : settled;
     }
 
     /// <summary>The files the run's saves wrote, heard from any thread.</summary>

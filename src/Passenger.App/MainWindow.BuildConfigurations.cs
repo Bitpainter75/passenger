@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Workspace;
 using A = Passenger.App.AppActions;
 
@@ -14,34 +15,23 @@ public partial class MainWindow
 {
     private void AddBuildConfigurations()
     {
-        actions!.Add(new IdeAction(A.ChooseBuildConfiguration, "Choose Build Configuration…", "Build", _ => ShowBuildConfigurations())
+        actions!.Add(new IdeAction(A.ChooseBuildConfiguration, ActionTitles.ChooseBuildConfiguration, ActionGroups.Build, _ => ShowBuildConfigurations())
         {
             WhyNot = _ => WhyNotChooseBuild(),
         });
     }
 
-    /// <summary>Why no build configuration can be chosen: no folder, or none offered yet, which in a folder not trusted is
-    /// for good until it is, as its projects are never evaluated there.</summary>
+    /// <summary>Why no build configuration can be chosen: no folder, a Unity project, whose code Unity compiles itself, or
+    /// none offered yet, which in a folder not trusted is for good until it is, as its projects are never evaluated there.</summary>
     private string? WhyNotChooseBuild() =>
-        session.Folder is null ? Refusals.NoFolderTo("build") : session.BuildChoices.Offered.Count == 0 ? Untrusted() ?? Refusals.NoBuildConfigurations : null;
+        (session.Folder is null ? Refusals.NoFolderTo("build")
+            : session.UnityCompiles ?? (session.BuildChoices.Offered.Count == 0 ? Untrusted() ?? Refusals.NoBuildConfigurations : null))?.Shown;
 
     /// <summary>The session's choice and offer shown in the widget as they change.</summary>
     private void BindBuildConfigurations(ProjectSession next)
     {
-        next.BuildChoices.Listed += (_, _) =>
-        {
-            if (session == next)
-            {
-                ShowBuildConfiguration();
-            }
-        };
-        next.BuildChosen += (_, _) =>
-        {
-            if (session == next)
-            {
-                ShowBuildConfiguration();
-            }
-        };
+        next.BuildChoices.Listed += (_, _) => WhileBound(next, () => ShowBuildConfiguration());
+        next.BuildChosen += (_, _) => WhileBound(next, () => ShowBuildConfiguration());
         ShowBuildConfiguration();
     }
 
@@ -55,7 +45,7 @@ public partial class MainWindow
             return;
         }
         BuildConfigName.Text = chosen.Shown(offered);
-        ToolTip.SetTip(BuildConfigButton, $"Build configuration: {Named(chosen)}");
+        BuildConfigButton[ShownWords.TipProperty] = WindowWords.BuildConfigurationTip(Named(chosen));
     }
 
     /// <summary>A configuration as a choice and the widget's tip say it: Release (Any CPU).</summary>
@@ -84,24 +74,25 @@ public partial class MainWindow
         UiThread.Check();
         if (session.Folder is not { } folder || session.Workspace is not { } workspace)
         {
-            throw new InvalidOperationException(Refusals.NoFolderTo("build"));
+            throw new RefusedException(Refusals.NoFolderTo("build"));
         }
-        using Working? work = actions!.Work.Begin(A.ChooseBuildConfiguration, $"Reading what {Path.GetFileName(workspace.Solution?.Path ?? folder)} builds as {configuration.Shown(session.BuildChoices.Offered)}…");
+        using Working? work = actions!.Work.Begin(A.ChooseBuildConfiguration, WindowWords.ReadingBuildsAs(Path.GetFileName(workspace.Solution?.Path ?? folder), configuration.Shown(session.BuildChoices.Offered)));
         if (await session.BuildChoices.ChooseAsync(folder, workspace, configuration) is { } why)
         {
             work?.Tell(false, why);
             Say(why);
-            throw new InvalidOperationException(why);
+            throw new RefusedException(why);
         }
-        string said = $"Builds, runs and tests build as {Named(configuration)} from the next build on; the editor and Problems follow it as the projects are read again";
+        Words said = WindowWords.BuildsAs(Named(configuration));
         work?.Tell(true, said);
         Say(said);
-        return said;
+        return said.English;
     }
 
     /// <summary>Choose Build Configuration for an agent, which no menu reaches: <paramref name="input"/> names a configuration
     /// offered (Release, or Release|x64 where several platforms are), chosen as the widget chooses it; with none, what is
     /// chosen, what there is to choose and the input that switches. Why not, thrown.</summary>
+    [VerbatimWords("an agent's answer, English in every language")]
     internal async Task<string> ChooseBuildConfigurationForAgentAsync(string? input)
     {
         UiThread.Check();

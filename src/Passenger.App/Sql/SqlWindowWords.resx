@@ -1,0 +1,503 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="SqlServer" xml:space="preserve">
+    <value>SQL Server</value>
+    <comment>The SQL Server window's title and the group of its actions (a product name).</comment>
+  </data>
+  <data name="NotOpened" xml:space="preserve">
+    <value>The SQL Server window has not been opened</value>
+    <comment>Why one of the SQL Server window's actions cannot run: its window was never shown.</comment>
+  </data>
+  <data name="Connect" xml:space="preserve">
+    <value>Connect to SQL Server…</value>
+    <comment>The action asking for a SQL Server to connect to, and the dialog's title without the ellipsis.</comment>
+  </data>
+  <data name="ConnectTitle" xml:space="preserve">
+    <value>Connect to SQL Server</value>
+    <comment>The dialog's title asking for a SQL Server to connect to.</comment>
+  </data>
+  <data name="Disconnect" xml:space="preserve">
+    <value>Disconnect from SQL Server</value>
+    <comment>The action letting go of the chosen server's connection.</comment>
+  </data>
+  <data name="Forget" xml:space="preserve">
+    <value>Forget SQL Server</value>
+    <comment>The action forgetting the chosen server: its row goes.</comment>
+  </data>
+  <data name="Refresh" xml:space="preserve">
+    <value>Refresh SQL Server</value>
+    <comment>The action reading the chosen server or database again.</comment>
+  </data>
+  <data name="Execute" xml:space="preserve">
+    <value>Execute SQL Script</value>
+    <comment>The action running the script written in the SQL Server window.</comment>
+  </data>
+  <data name="StopScript" xml:space="preserve">
+    <value>Stop SQL Script</value>
+    <comment>The action stopping the SQL Server window's work under way.</comment>
+  </data>
+  <data name="OpenRows" xml:space="preserve">
+    <value>Open Table or View Rows</value>
+    <comment>The action opening the chosen table's or view's first rows.</comment>
+  </data>
+  <data name="NewTable" xml:space="preserve">
+    <value>New SQL Table…</value>
+    <comment>The action designing a new table in the chosen database.</comment>
+  </data>
+  <data name="NewView" xml:space="preserve">
+    <value>New SQL View</value>
+    <comment>The action writing a new view's script in the box.</comment>
+  </data>
+  <data name="Design" xml:space="preserve">
+    <value>Design SQL Table or Edit View…</value>
+    <comment>The action designing the chosen table, or writing the chosen view's script in the box.</comment>
+  </data>
+  <data name="Drop" xml:space="preserve">
+    <value>Drop SQL Table or View…</value>
+    <comment>The action dropping the chosen table or view, after a question.</comment>
+  </data>
+  <data name="Backup" xml:space="preserve">
+    <value>Back Up SQL Database…</value>
+    <comment>The action backing the chosen database up to a file on the server's disk.</comment>
+  </data>
+  <data name="Restore" xml:space="preserve">
+    <value>Restore SQL Database…</value>
+    <comment>The action restoring a database from a backup on the server's disk.</comment>
+  </data>
+  <data name="Export" xml:space="preserve">
+    <value>Export SQL Database to BACPAC…</value>
+    <comment>The action writing the chosen database to a .bacpac (a file format's name) on this machine.</comment>
+  </data>
+  <data name="Import" xml:space="preserve">
+    <value>Import SQL Database from BACPAC…</value>
+    <comment>The action making a database of a .bacpac (a file format's name) on this machine.</comment>
+  </data>
+  <data name="ToolDisconnect" xml:space="preserve">
+    <value>Disconnect</value>
+    <comment>The window's button letting go of the chosen server's connection.</comment>
+  </data>
+  <data name="ToolRefresh" xml:space="preserve">
+    <value>Refresh</value>
+    <comment>The window's button reading the chosen server or database again.</comment>
+  </data>
+  <data name="ToolOpenRows" xml:space="preserve">
+    <value>Open Rows</value>
+    <comment>The window's button opening the chosen table's or view's first rows.</comment>
+  </data>
+  <data name="ToolNewTable" xml:space="preserve">
+    <value>New Table…</value>
+    <comment>The window's button designing a new table.</comment>
+  </data>
+  <data name="ToolDrop" xml:space="preserve">
+    <value>Drop…</value>
+    <comment>The window's button dropping the chosen table or view.</comment>
+  </data>
+  <data name="MenuConnect" xml:space="preserve">
+    <value>Connect…</value>
+    <comment>A server row's menu item connecting to it.</comment>
+  </data>
+  <data name="MenuRestore" xml:space="preserve">
+    <value>Restore Database…</value>
+    <comment>A server or database row's menu item restoring a database from a backup.</comment>
+  </data>
+  <data name="MenuImport" xml:space="preserve">
+    <value>Import BACPAC…</value>
+    <comment>A server row's menu item making a database of a .bacpac.</comment>
+  </data>
+  <data name="MenuForget" xml:space="preserve">
+    <value>Forget Server</value>
+    <comment>A server row's menu item forgetting the server.</comment>
+  </data>
+  <data name="MenuNewView" xml:space="preserve">
+    <value>New View</value>
+    <comment>A database row's menu item writing a new view's script.</comment>
+  </data>
+  <data name="MenuBackup" xml:space="preserve">
+    <value>Back Up Database…</value>
+    <comment>A database row's menu item backing it up.</comment>
+  </data>
+  <data name="MenuExport" xml:space="preserve">
+    <value>Export BACPAC…</value>
+    <comment>A database row's menu item writing it to a .bacpac.</comment>
+  </data>
+  <data name="MenuEditView" xml:space="preserve">
+    <value>Edit View</value>
+    <comment>A view's row's menu item writing its script in the box.</comment>
+  </data>
+  <data name="MenuDesignTable" xml:space="preserve">
+    <value>Design Table…</value>
+    <comment>A table's row's menu item designing it.</comment>
+  </data>
+  <data name="DatabaseTip" xml:space="preserve">
+    <value>The database the script runs in</value>
+    <comment>The tip of the list choosing where the SQL Server window's script runs.</comment>
+  </data>
+  <data name="ScriptName" xml:space="preserve">
+    <value>T-SQL script</value>
+    <comment>The accessible name of the box the T-SQL script is written in.</comment>
+  </data>
+  <data name="WriteHere" xml:space="preserve">
+    <value>Write T-SQL here</value>
+    <comment>The script box's tip, with no keys bound to run it.</comment>
+  </data>
+  <data name="WriteHereKeys" xml:space="preserve">
+    <value>Write T-SQL here: {keys} runs it, or what of it is selected</value>
+    <comment>The script box's tip; {keys} are the keys running it.</comment>
+  </data>
+  <data name="NotConnectedDetail" xml:space="preserve">
+    <value>not connected</value>
+    <comment>Said after a server's row whose connection is not open.</comment>
+  </data>
+  <data name="Tables" xml:space="preserve">
+    <value>Tables</value>
+    <comment>The folder of a database's tables in the SQL Server window's tree.</comment>
+  </data>
+  <data name="Views" xml:space="preserve">
+    <value>Views</value>
+    <comment>The folder of a database's views in the SQL Server window's tree.</comment>
+  </data>
+  <data name="ColumnDetail" xml:space="preserve">
+    <value>{key, select, true {key, } other {}}{type}, {nullable, select, true {null} other {not null}}</value>
+    <comment>Said after a column's row: whether it is of the primary key, its SQL type ({type}, as SQL writes it), whether it takes NULL.</comment>
+  </data>
+  <data name="NoServerChosen" xml:space="preserve">
+    <value>No server is chosen in the SQL Server window</value>
+    <comment>Why an action on a server cannot run.</comment>
+  </data>
+  <data name="NotConnected" xml:space="preserve">
+    <value>The server chosen in the SQL Server window is not connected</value>
+    <comment>Why an action on a server cannot run.</comment>
+  </data>
+  <data name="Busy" xml:space="preserve">
+    <value>The SQL Server window is at work: Stop ends it</value>
+    <comment>Why an action cannot run while a script, a backup or a package runs.</comment>
+  </data>
+  <data name="NoDatabaseChosen" xml:space="preserve">
+    <value>No database is chosen in the SQL Server window</value>
+    <comment>Why an action on a database cannot run.</comment>
+  </data>
+  <data name="NoServerConnected" xml:space="preserve">
+    <value>No SQL Server is connected</value>
+    <comment>Why the script cannot run: there is no server to run it on.</comment>
+  </data>
+  <data name="NoScript" xml:space="preserve">
+    <value>No script is written in the SQL Server window</value>
+    <comment>Why the script cannot run: none is written.</comment>
+  </data>
+  <data name="NotAtWork" xml:space="preserve">
+    <value>The SQL Server window is not at work</value>
+    <comment>Why Stop cannot run: nothing runs.</comment>
+  </data>
+  <data name="NoObjectChosen" xml:space="preserve">
+    <value>No table or view is chosen in the SQL Server window</value>
+    <comment>Why an action on a table or view cannot run.</comment>
+  </data>
+  <data name="NoServerYet" xml:space="preserve">
+    <value>No SQL Server yet</value>
+    <comment>The SQL Server window's tree before any server is connected to.</comment>
+  </data>
+  <data name="Running" xml:space="preserve">
+    <value>Running…</value>
+    <comment>The SQL Server window's status while a script runs.</comment>
+  </data>
+  <data name="BackUpTitle" xml:space="preserve">
+    <value>Back Up {database}</value>
+    <comment>The backup dialog's title; {database} is the database's name.</comment>
+  </data>
+  <data name="BackUpAbout" xml:space="preserve">
+    <value>The backup is written by the server, to its own disk: the path is one of the server's machine, and a file there of that name is written over.</value>
+    <comment>What the backup dialog says of where the file goes.</comment>
+  </data>
+  <data name="BackUpButton" xml:space="preserve">
+    <value>Back Up</value>
+    <comment>The backup dialog's button.</comment>
+  </data>
+  <data name="BackingUp" xml:space="preserve">
+    <value>Backing up…</value>
+    <comment>The SQL Server window's status while a backup runs.</comment>
+  </data>
+  <data name="RestoreTitle" xml:space="preserve">
+    <value>Restore Database</value>
+    <comment>The restore dialog's title.</comment>
+  </data>
+  <data name="RestoreAbout" xml:space="preserve">
+    <value>The backup is read by the server, from its own disk. A database of this name is replaced by the backup, everyone connected to it disconnected first; a new name makes a new database. This cannot be undone.</value>
+    <comment>What the restore dialog says of what restoring does.</comment>
+  </data>
+  <data name="RestoreButton" xml:space="preserve">
+    <value>Restore</value>
+    <comment>The restore dialog's button.</comment>
+  </data>
+  <data name="Restoring" xml:space="preserve">
+    <value>Restoring…</value>
+    <comment>The SQL Server window's status while a restore runs.</comment>
+  </data>
+  <data name="ExportTitle" xml:space="preserve">
+    <value>Export {database}</value>
+    <comment>The export dialog's title; {database} is the database's name.</comment>
+  </data>
+  <data name="ExportAbout" xml:space="preserve">
+    <value>The database's schema and rows are written to a .bacpac on this machine, which Import BACPAC, SQL Server Management Studio and Azure SQL read.</value>
+    <comment>What the export dialog says of the file it writes.</comment>
+  </data>
+  <data name="ExportButton" xml:space="preserve">
+    <value>Export</value>
+    <comment>The export dialog's button.</comment>
+  </data>
+  <data name="Exporting" xml:space="preserve">
+    <value>Exporting…</value>
+    <comment>The SQL Server window's status while an export runs.</comment>
+  </data>
+  <data name="ImportTitle" xml:space="preserve">
+    <value>Import BACPAC</value>
+    <comment>The import dialog's title; BACPAC is the file format's name.</comment>
+  </data>
+  <data name="ImportAbout" xml:space="preserve">
+    <value>A new database is made of a .bacpac on this machine: its schema, then its rows. The name must be one no database with tables of its own has.</value>
+    <comment>What the import dialog says of what importing does.</comment>
+  </data>
+  <data name="ImportButton" xml:space="preserve">
+    <value>Import</value>
+    <comment>The import dialog's button.</comment>
+  </data>
+  <data name="Importing" xml:space="preserve">
+    <value>Importing…</value>
+    <comment>The SQL Server window's status while an import runs.</comment>
+  </data>
+  <data name="MessageLine" xml:space="preserve">
+    <value>Line {line}: {text}</value>
+    <comment>A server's message naming the script's line it is of; {text} is the server's own words.</comment>
+  </data>
+  <data name="Messages" xml:space="preserve">
+    <value>Messages</value>
+    <comment>The tab of the server's messages of the last run.</comment>
+  </data>
+  <data name="Result" xml:space="preserve">
+    <value>Result</value>
+    <comment>The tab of a run's one result.</comment>
+  </data>
+  <data name="ResultNumbered" xml:space="preserve">
+    <value>Result {number}</value>
+    <comment>The tab of one of a run's several results.</comment>
+  </data>
+  <data name="Done" xml:space="preserve">
+    <value>Done, {took} s</value>
+    <comment>The status after work that returns no rows; {took} is the seconds it took.</comment>
+  </data>
+  <data name="Failed" xml:space="preserve">
+    <value>Failed, {took} s</value>
+    <comment>The status after work that failed and returned no rows; {took} is the seconds it took.</comment>
+  </data>
+  <data name="RowsRead" xml:space="preserve">
+    <value>{rows, plural, one {# row} other {# rows}}, {took} s</value>
+    <comment>The status after a script returning rows; {took} is the seconds it took.</comment>
+  </data>
+  <data name="RowsReadCut" xml:space="preserve">
+    <value>{rows, plural, one {# row} other {# rows}}, the first of more, {took} s</value>
+    <comment>The status after a script returning more rows than were read.</comment>
+  </data>
+  <data name="FailedRows" xml:space="preserve">
+    <value>Failed: {rows, plural, one {# row} other {# rows}}, {took} s</value>
+    <comment>The status after a script that failed after returning rows.</comment>
+  </data>
+  <data name="FailedRowsCut" xml:space="preserve">
+    <value>Failed: {rows, plural, one {# row} other {# rows}}, the first of more, {took} s</value>
+    <comment>The status after a script that failed after returning more rows than were read.</comment>
+  </data>
+  <data name="NewRowNotAdded" xml:space="preserve">
+    <value>The new row is not added yet: {why}</value>
+    <comment>Why a new row typed under the table was not added; {why} is the server's own words.</comment>
+  </data>
+  <data name="DeleteRowsTitle" xml:space="preserve">
+    <value>{rows, plural, one {Delete Row?} other {Delete Rows?}}</value>
+    <comment>The question before rows are deleted on the server.</comment>
+  </data>
+  <data name="DeleteRowsText" xml:space="preserve">
+    <value>{rows, plural, one {# row} other {# rows}} of {table} will be deleted on the server. This cannot be undone.</value>
+    <comment>The question before rows are deleted; {table} is the table's name.</comment>
+  </data>
+  <data name="Delete" xml:space="preserve">
+    <value>Delete</value>
+    <comment>The question's button deleting the rows.</comment>
+  </data>
+  <data name="NoScriptOfItsOwn" xml:space="preserve">
+    <value>-- {view} shows no script of its own</value>
+    <comment>A T-SQL comment written in the box for a view with no definition to read.</comment>
+  </data>
+  <data name="DropTitle" xml:space="preserve">
+    <value>Drop {name}?</value>
+    <comment>The question before a table or view is dropped.</comment>
+  </data>
+  <data name="DropTable" xml:space="preserve">
+    <value>The table {name} of {database} will be dropped on the server, with every row in it. This cannot be undone.</value>
+    <comment>The question before a table is dropped.</comment>
+  </data>
+  <data name="DropView" xml:space="preserve">
+    <value>The view {name} of {database} will be dropped on the server. This cannot be undone.</value>
+    <comment>The question before a view is dropped.</comment>
+  </data>
+  <data name="DropButton" xml:space="preserve">
+    <value>Drop</value>
+    <comment>The question's button dropping the table or view.</comment>
+  </data>
+  <data name="Login" xml:space="preserve">
+    <value>SQL Server login</value>
+    <comment>The connect dialog's way of signing in with a user and password SQL Server keeps.</comment>
+  </data>
+  <data name="Integrated" xml:space="preserve">
+    <value>Windows or Kerberos, as you</value>
+    <comment>The connect dialog's way of signing in as the person signed in to the system.</comment>
+  </data>
+  <data name="ServerPlaceholder" xml:space="preserve">
+    <value>host, host,1433 or host\instance</value>
+    <comment>The connect dialog's server box, empty: the forms an address takes.</comment>
+  </data>
+  <data name="NamePlaceholder" xml:space="preserve">
+    <value>Optional: what the window calls it</value>
+    <comment>The connect dialog's name box, empty.</comment>
+  </data>
+  <data name="TrustCertificate" xml:space="preserve">
+    <value>Trust the server's certificate</value>
+    <comment>The connect dialog's choice to trust a certificate no authority signed.</comment>
+  </data>
+  <data name="ConnectButton" xml:space="preserve">
+    <value>Connect</value>
+    <comment>The connect dialog's button.</comment>
+  </data>
+  <data name="User" xml:space="preserve">
+    <value>User</value>
+    <comment>The connect dialog's label of the login's user.</comment>
+  </data>
+  <data name="Password" xml:space="preserve">
+    <value>Password</value>
+    <comment>The connect dialog's label of the login's password.</comment>
+  </data>
+  <data name="Server" xml:space="preserve">
+    <value>Server</value>
+    <comment>The connect dialog's label of the server's address.</comment>
+  </data>
+  <data name="Name" xml:space="preserve">
+    <value>Name</value>
+    <comment>The connect dialog's label of the name the window gives the server.</comment>
+  </data>
+  <data name="SignIn" xml:space="preserve">
+    <value>Sign in</value>
+    <comment>The connect dialog's label of how to sign in.</comment>
+  </data>
+  <data name="Database" xml:space="preserve">
+    <value>Database</value>
+    <comment>The file dialog's label of the database.</comment>
+  </data>
+  <data name="FileOnServer" xml:space="preserve">
+    <value>File on the server</value>
+    <comment>The file dialog's label of a backup's path on the server's own disk.</comment>
+  </data>
+  <data name="File" xml:space="preserve">
+    <value>File</value>
+    <comment>The file dialog's label of a .bacpac on this machine.</comment>
+  </data>
+  <data name="Packages" xml:space="preserve">
+    <value>Data-tier application packages</value>
+    <comment>The file picker's filter of .bacpac files.</comment>
+  </data>
+  <data name="NewTableTitle" xml:space="preserve">
+    <value>New Table</value>
+    <comment>The table designer's title for a new table.</comment>
+  </data>
+  <data name="DesignTitle" xml:space="preserve">
+    <value>Design {table}</value>
+    <comment>The table designer's title for a table that is; {table} is its name.</comment>
+  </data>
+  <data name="Create" xml:space="preserve">
+    <value>Create</value>
+    <comment>The table designer's button for a new table.</comment>
+  </data>
+  <data name="Apply" xml:space="preserve">
+    <value>Apply</value>
+    <comment>The table designer's button for a table that is.</comment>
+  </data>
+  <data name="AddColumn" xml:space="preserve">
+    <value>Add Column</value>
+    <comment>The table designer's button adding a column.</comment>
+  </data>
+  <data name="ColumnTitle" xml:space="preserve">
+    <value>Column</value>
+    <comment>The table designer's heading of the columns' names.</comment>
+  </data>
+  <data name="TypeTitle" xml:space="preserve">
+    <value>Type</value>
+    <comment>The table designer's heading of the columns' types.</comment>
+  </data>
+  <data name="NullTitle" xml:space="preserve">
+    <value>Null</value>
+    <comment>The table designer's heading of whether a column takes NULL.</comment>
+  </data>
+  <data name="KeyTitle" xml:space="preserve">
+    <value>Key</value>
+    <comment>The table designer's heading of whether a column is of the primary key.</comment>
+  </data>
+  <data name="IdentityTitle" xml:space="preserve">
+    <value>Identity</value>
+    <comment>The table designer's heading of whether a column is the identity (SQL Server's word).</comment>
+  </data>
+  <data name="DefaultTitle" xml:space="preserve">
+    <value>Default</value>
+    <comment>The table designer's heading of the columns' defaults.</comment>
+  </data>
+  <data name="Table" xml:space="preserve">
+    <value>Table</value>
+    <comment>The table designer's label of the table's name.</comment>
+  </data>
+  <data name="TypePlaceholder" xml:space="preserve">
+    <value>int, nvarchar(50), date…</value>
+    <comment>A column's type box, empty: SQL types.</comment>
+  </data>
+  <data name="TypeTip" xml:space="preserve">
+    <value>A SQL Server type, as a script writes it: {types}</value>
+    <comment>A column's type box's tip; {types} lists common SQL types.</comment>
+  </data>
+  <data name="RemoveColumn" xml:space="preserve">
+    <value>Remove Column</value>
+    <comment>The table designer's button removing a column.</comment>
+  </data>
+  <data name="Connecting" xml:space="preserve">
+    <value>Connecting…</value>
+    <comment>Why the connect dialog's button is greyed: it is connecting.</comment>
+  </data>
+  <data name="NoServerNamed" xml:space="preserve">
+    <value>No server is named</value>
+    <comment>Why the connect dialog's button is greyed: the server's box is empty.</comment>
+  </data>
+  <data name="NoUserNamed" xml:space="preserve">
+    <value>No user is named</value>
+    <comment>Why the connect dialog's button is greyed: a SQL Server login needs a user.</comment>
+  </data>
+  <data name="Applying" xml:space="preserve">
+    <value>Applying…</value>
+    <comment>Why the table designer's button is greyed: its script runs.</comment>
+  </data>
+  <data name="DesignUnchanged" xml:space="preserve">
+    <value>The design is as the table is</value>
+    <comment>Why the table designer's button is greyed: nothing changed.</comment>
+  </data>
+  <data name="NoDatabaseNamed" xml:space="preserve">
+    <value>No database is named</value>
+    <comment>Why the file dialog's button is greyed: the database's box is empty.</comment>
+  </data>
+  <data name="NoFileNamed" xml:space="preserve">
+    <value>No file is named</value>
+    <comment>Why the file dialog's button is greyed: the file's box is empty.</comment>
+  </data>
+</root>

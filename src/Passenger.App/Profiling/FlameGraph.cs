@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Media.TextFormatting;
 using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Profiler;
 
 namespace Passenger.App.Profiling;
@@ -44,6 +45,21 @@ public sealed class FlameGraph : Control
         ActualThemeVariantChanged += (_, _) => Restyle();
         ResourcesChanged += (_, _) => Restyle();
     }
+
+    /// <summary>Its threads' bars named again in the language put in force, while it is shown.</summary>
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        UiLanguage.Changed += FollowLanguage;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        UiLanguage.Changed -= FollowLanguage;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void FollowLanguage(object? sender, EventArgs e) => Restyle();
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -136,7 +152,7 @@ public sealed class FlameGraph : Control
         bars.Add((bar, node));
         if (!looks.TryGetValue(node, out BarLook? look))
         {
-            looks[node] = look = new BarLook(Colour(node.Name), Short(node.Name));
+            looks[node] = look = new BarLook(Colour(node.Name), node.NameWords is { } words ? words.Shown : Short(node.Name));
         }
         Rect fill = bar.Deflate(new Thickness(0, 0, 1, 0));
         if (colours.Fill(look.Colour, dim) is { } faded)
@@ -192,7 +208,7 @@ public sealed class FlameGraph : Control
             return;
         }
         tipped = node;
-        ToolTip.SetTip(this, node is null ? null : $"{node.Name}\n{Numbers.Fixed(node.Total * SampleMs, 0)} ms ({Percent(node)}), {Numbers.Fixed(node.Self * SampleMs, 0)} ms in itself");
+        ShownWords.Set(this, ToolTip.TipProperty, node is null ? null : ProfilingWords.FlameTip(node.NameWords ?? node.Name, Numbers.Column(node.Total * SampleMs, 0), Percent(node), Numbers.Column(node.Self * SampleMs, 0)));
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -227,7 +243,7 @@ public sealed class FlameGraph : Control
         InvalidateVisual();
     }
 
-    private string Percent(CallNode node) => root is { Total: > 0 } top ? $"{Numbers.Fixed(100.0 * node.Total / top.Total, 1)}%" : "0%";
+    private Words Percent(CallNode node) => Numbers.Percent(root is { Total: > 0 } top ? 100.0 * node.Total / top.Total : 0, 1);
 
     private static int Ancestors(CallNode node)
     {

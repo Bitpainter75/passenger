@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Passenger.Core;
+using Passenger.Languages.Aspire;
 using Passenger.Workspace;
 
 namespace Passenger.App.Workspace;
@@ -32,14 +34,14 @@ public sealed record ConfigurationProject(string Project, string? UserSecretsId,
 public sealed record ConfiguredCode(string Project, IReadOnlyList<ConfigurationProject> Programs)
 {
     /// <summary>The programs by name, as a choice is said: "Shop", "Admin or Shop".</summary>
-    public string Names => Plural.Either([.. Programs.Select(p => p.Name)]);
+    public Words Names => Plural.Either(Words.Names(Programs.Select(p => p.Name)));
 
     /// <summary>Whether a program is another project's than the code's, which what is said of it names.</summary>
     public bool Apart(ConfigurationProject program) => !PathNames.Same(program.Project, Project);
 
     /// <summary>A program's file as said of the code: its name, after the program's where that is another project
     /// ("Shop's appsettings.json").</summary>
-    public string Of(ConfigurationProject program, string file) => Apart(program) ? $"{program.Name}'s {file}" : file;
+    public Words Of(ConfigurationProject program, Words file) => Apart(program) ? WorkspaceWords.ProgramsFile(program.Name, file) : file;
 
     /// <summary>Every key the programs' sources give (<see cref="ConfigurationFiles.Given"/>), each with the program it was
     /// found for, a place two programs share once.</summary>
@@ -128,7 +130,8 @@ public static partial class ConfigurationFiles
         {
             given.AddRange(Variables(text(compose), compose, GivenBy.Compose));
         }
-        foreach (string host in project.AppHostFolders.SelectMany(f => FilesIn(f, "*.cs")))
+        // An AppHost's code: C#, or an AppHost of another language's (TypeScript, Python, Go).
+        foreach (string host in project.AppHostFolders.SelectMany(f => FilesIn(f, "*")).Where(f => PathNames.HasExtension(f, [".cs"]) || AppHostScripts.LanguageOf(f) is not null))
         {
             given.AddRange(Variables(text(host), host, GivenBy.AppHost));
         }
@@ -178,12 +181,7 @@ public static partial class ConfigurationFiles
         {
             return [];
         }
-        JsonText.Node root;
-        try
-        {
-            root = new JsonText.Reader(text).Document();
-        }
-        catch (FormatException)
+        if (JsonText.Read(text) is not { } root)
         {
             return [];
         }
@@ -204,7 +202,7 @@ public static partial class ConfigurationFiles
                 case JsonText.Kind.Array:
                     for (int i = 0; i < node.Items.Count; i++)
                     {
-                        Walk(node.Items[i], $"{prefix}:{i}", node.Items[i].Start, node.Items[i].End);
+                        Walk(node.Items[i], string.Create(CultureInfo.InvariantCulture, $"{prefix}:{i}"), node.Items[i].Start, node.Items[i].End);
                     }
                     break;
                 default:
@@ -225,16 +223,7 @@ public static partial class ConfigurationFiles
         {
             yield break;
         }
-        JsonText.Node root;
-        try
-        {
-            root = new JsonText.Reader(text).Document();
-        }
-        catch (FormatException)
-        {
-            yield break;
-        }
-        if (root.Member("profiles")?.Value is not { Kind: JsonText.Kind.Object } profiles)
+        if (JsonText.Read(text)?.Member("profiles")?.Value is not { Kind: JsonText.Kind.Object } profiles)
         {
             yield break;
         }
@@ -253,8 +242,8 @@ public static partial class ConfigurationFiles
         }
     }
 
-    /// <summary>The variables a compose file or an AppHost's code names as configuration keys (<c>Payments__ApiKey</c>), each a
-    /// key with <c>__</c> read as ':'; their values are the run's, not read here.</summary>
+    /// <summary>The variables a compose file or an AppHost's code names as configuration keys (<c>Payments__ApiKey</c>, in any
+    /// language's quotes), each a key with <c>__</c> read as ':'; their values are the run's, not read here.</summary>
     private static IEnumerable<GivenKey> Variables(string? text, string file, GivenBy by)
     {
         if (string.IsNullOrEmpty(text))
@@ -268,7 +257,7 @@ public static partial class ConfigurationFiles
         }
     }
 
-    [GeneratedRegex(@"(?<![\w.:-])(?<name>[A-Za-z_][\w.-]*__[\w.:-]+?)(?=\s*[:=""])")]
+    [GeneratedRegex(@"(?<![\w.:-])(?<name>[A-Za-z_][\w.-]*__[\w.:-]+?)(?=\s*[:=""'`])")]
     private static partial Regex Variable();
 
     /// <summary>How long a quoted name is from its opening quote, both quotes in.</summary>

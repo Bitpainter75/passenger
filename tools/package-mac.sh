@@ -1,14 +1,14 @@
 #!/bin/sh
 # Passenger's macOS disk image and portable build: `just package-mac [osx-arm64|osx-x64] [--dry-run]` makes
-# artifacts/package/Passenger-macos-arm64.dmg (Apple Silicon) or -x64.dmg (Intel), and beside it the same app zipped in
-# a Passenger folder, Passenger-macos-arm64.zip or -x64.zip, names each release keeps. The Release publish
-# (self-contained, ReadyToRun, the debugger and Roslyn's server beside it) becomes Passenger.app, signed under the
-# hardened runtime with the entitlements below: by PASSENGER_SIGN_IDENTITY (a Developer ID Application identity), else
-# ad hoc, which Apple Silicon needs to run it at all and which a person opens once through System Settings > Privacy &
-# Security > Open Anyway. With PASSENGER_NOTARY_PROFILE (a notarytool keychain profile) the app is notarized and stapled
-# before it is zipped, then the image signed, notarized and stapled too. --dry-run writes the Developer ID's and the
-# notary's commands to a file instead of running them, and signs ad hoc. The image is then mounted read-only and
-# checked, and the zip unpacked and run as a portable copy.
+# artifacts/package/Passenger-macos-arm64.dmg (Apple Silicon) or -x64.dmg, the app zipped in a Passenger folder,
+# Passenger-macos-arm64.zip, and DuckDB's engine, Passenger-duckdb-osx-arm64.tar.gz, names each release keeps. The
+# Release publish (self-contained, ReadyToRun) becomes Passenger.app, signed under the hardened runtime with the
+# entitlements below: by PASSENGER_SIGN_IDENTITY (a Developer ID Application identity), else ad hoc, which Apple Silicon
+# needs to run it at all and which a person opens once through System Settings > Privacy & Security > Open Anyway. With
+# PASSENGER_NOTARY_PROFILE (a notarytool keychain profile) the app is notarized and stapled before it is zipped, then the
+# image signed, notarized and stapled too. --dry-run writes the Developer ID's and the notary's commands to a file
+# instead of running them, and signs ad hoc. The image is then mounted read-only and checked, and the zip unpacked and
+# run as a portable copy.
 set -eu
 . "$(dirname "$0")/release-common.sh"
 rid=osx-arm64
@@ -47,6 +47,7 @@ mount="$work/mount"
 commands="$work/dry-run.txt"
 image="$out/Passenger-macos-$arch.dmg"
 portable="$out/Passenger-macos-$arch.zip"
+duckdb="$out/Passenger-duckdb-$rid.tar.gz"
 version=$(release_version "$root")
 # The build number counts the commits, so each rises.
 if [ "$(git -C "$root" rev-parse --is-shallow-repository)" = true ]; then
@@ -177,12 +178,17 @@ if [ -f "$image" ]; then
         echo "package-mac: ejected $disk, a mount of the image being replaced" >&2
     done
 fi
-rm -rf "$work" "$image" "$portable"
+rm -rf "$work" "$image" "$portable" "$duckdb"
 mkdir -p "$work"
 
 publish_app "$root" "$rid" "$version" -o "$publish" -nologo -v quiet
+# The recorder a recorded program loads, which cargo builds for the package's processor (tools/recorder-rust.sh RID first).
+[ -f "$publish/debugger/recorder/libpassenger_recorder.dylib" ] || fail "the publish has no debugger/recorder/libpassenger_recorder.dylib: cargo builds it for $rid"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp -R "$publish/." "$app/Contents/MacOS/"
+# DuckDB's engine is a release file of its own, downloaded the first time a DuckDB connection opens.
+duckdb_engine=$(duckdb_engine_of "$rid")
+take_duckdb "$app/Contents/MacOS" "$duckdb_engine" "$work/duckdb"
 # The web servers go in Resources, since codesign takes a dotted folder under Contents/MacOS for a nested bundle.
 mv "$app/Contents/MacOS/web" "$app/Contents/Resources/web"
 # The debug relays too, which Passenger copies out: Gatekeeper refuses a notarized app with an iOS simulator's code in it.
@@ -190,6 +196,12 @@ relays="$app/Contents/Resources/debugger/relay"
 if [ -d "$app/Contents/MacOS/debugger/relay" ]; then
     mkdir -p "$(dirname "$relays")"
     mv "$app/Contents/MacOS/debugger/relay" "$relays"
+fi
+# The recorder too, which another program loads: what the app carries for others to load lives in its Resources.
+recorder="$app/Contents/Resources/debugger/recorder"
+if [ -d "$app/Contents/MacOS/debugger/recorder" ]; then
+    mkdir -p "$(dirname "$recorder")"
+    mv "$app/Contents/MacOS/debugger/recorder" "$recorder"
 fi
 # The passenger-ide command's script too, which Passenger links in ~/.local/bin when the person asks (PassengerCommand.cs).
 mv "$app/Contents/MacOS/bin" "$app/Contents/Resources/bin"
@@ -200,6 +212,15 @@ dotted_code() {
 }
 dotted_code "$app"
 cp "$root/src/Passenger.App/Assets/Passenger.icns" "$app/Contents/Resources/Passenger.icns"
+# Each carried language's folder (tools/mac, by just words), so AppKit's panels speak it and Finder names the kinds in it.
+localizations=
+for folder in "$root"/tools/mac/*.lproj; do
+    language=$(basename "$folder" .lproj)
+    mkdir "$app/Contents/Resources/$language.lproj"
+    plutil -convert binary1 -o "$app/Contents/Resources/$language.lproj/InfoPlist.strings" "$folder/InfoPlist.strings"
+    localizations="$localizations<string>$language</string>"
+done
+[ -n "$localizations" ] || fail "tools/mac holds no language's folder: run just words"
 # The document types Open With and the Dock offer Passenger: solutions, C# projects and folders, never as default.
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -214,6 +235,8 @@ cat > "$app/Contents/Info.plist" <<EOF
     <key>CFBundleIconFile</key><string>Passenger</string>
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>$build</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array>$localizations</array>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
@@ -241,6 +264,15 @@ cat > "$app/Contents/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
+# Each document kind is named in every language by its English, the key InfoPlist.strings gives its words by.
+plutil -convert json -o - "$app/Contents/Info.plist" | python3 -I -c '
+import json, subprocess, sys
+named = json.loads(subprocess.run(["plutil", "-convert", "json", "-o", "-", sys.argv[1]], capture_output=True, check=True).stdout)
+for kind in [kind["CFBundleTypeName"] for kind in json.load(sys.stdin)["CFBundleDocumentTypes"]]:
+    if kind not in named:
+        sys.exit(f"package-mac: tools/mac/en.lproj names no document kind {kind!r}: name it in "
+                 "src/Passenger.App/DesktopWords.resx and run just words")
+' "$root/tools/mac/en.lproj/InfoPlist.strings"
 
 # For the JIT and others' natives; no debugger entitlement (the adapter uses the runtime's pipes) nor get-task-allow.
 entitlements="$work/entitlements.plist"
@@ -301,16 +333,26 @@ find "$app/Contents/MacOS" -type f ! -path "$app/Contents/MacOS/Passenger" | whi
         *) sign "$file" ;;
     esac
 done
-# The notary takes a relay's Mach-O only as the Developer ID signed it, though the bundle seals it as a resource.
-if [ -d "$relays" ]; then
-    find "$relays" -type f | while IFS= read -r file; do
+# The notary takes a relay's or the recorder's Mach-O only as the Developer ID signed it, though the bundle seals it as a resource.
+for carried in "$relays" "$recorder"; do
+    [ -d "$carried" ] || continue
+    find "$carried" -type f | while IFS= read -r file; do
         case $(file -b "$file") in
             Mach-O*) sign "$file" ;;
         esac
     done
-fi
+done
 sign --entitlements "$entitlements" "$app"
 codesign --verify --deep --strict "$app"
+# DuckDB's engine for this processor alone (the driver's library holds both), signed as the app's code is.
+engine="$work/duckdb/$duckdb_engine"
+if [ "$(lipo -archs "$engine")" != "$machine" ]; then
+    lipo "$engine" -thin "$machine" -output "$engine.thin"
+    mv "$engine.thin" "$engine"
+fi
+sign "$engine"
+codesign --verify --strict "$engine"
+COPYFILE_DISABLE=1 tar -C "$work/duckdb" --no-xattrs --no-mac-metadata -czf "$duckdb" "$duckdb_engine"
 # Stapled, the app opens with no Gatekeeper warning offline too, once copied out of the image.
 if [ -n "$profile" ]; then
     ditto -c -k --keepParent "$app" "$work/Passenger.zip"
@@ -394,6 +436,8 @@ for part in web/passenger/prettier.cjs web/passenger/docker-hub.cjs web/passenge
 done
 [ -x "$shipped/Contents/Resources/bin/passenger-ide" ] || fail "the app has no passenger-ide command in its Resources"
 [ ! -e "$shipped/Contents/MacOS/bin" ] || fail "the app carries its passenger-ide command among its code"
+[ ! -e "$shipped/Contents/MacOS/libduckdb.dylib" ] || fail "the app carries DuckDB's engine, which a release downloads"
+[ "$(tar -tzf "$duckdb")" = libduckdb.dylib ] || fail "$duckdb holds $(tar -tzf "$duckdb" | tr '\n' ' '), not DuckDB's engine alone"
 # Every headless platform the inspector carries for an older Avalonia is the app's too.
 for part in $(cd "$publish/inspector" && find avalonia -type f); do
     [ -f "$shipped/Contents/MacOS/inspector/$part" ] || fail "the app has no inspector/$part"
@@ -405,10 +449,18 @@ if [ -d "$publish/debugger/relay" ]; then
         [ -f "$shipped/Contents/Resources/debugger/relay/$part" ] || fail "the app has no debug relay ${part#./} in its Resources"
     done
 fi
-find "$shipped/Contents/MacOS" -type f -exec file -F '|' {} + | grep '| *Mach-O' | cut -d'|' -f1 > "$work/mach-o"
-if [ -d "$shipped/Contents/Resources/debugger/relay" ]; then
-    find "$shipped/Contents/Resources/debugger/relay" -type f -exec file -F '|' {} + | grep '| *Mach-O' | cut -d'|' -f1 >> "$work/mach-o"
+# The recorder the build carried is a resource of the app too.
+[ ! -e "$shipped/Contents/MacOS/debugger/recorder" ] || fail "the app carries its recorder among its code"
+if [ -d "$publish/debugger/recorder" ]; then
+    for part in $(cd "$publish/debugger/recorder" && find . -type f); do
+        [ -f "$shipped/Contents/Resources/debugger/recorder/$part" ] || fail "the app has no recorder ${part#./} in its Resources"
+    done
 fi
+find "$shipped/Contents/MacOS" -type f -exec file -F '|' {} + | grep '| *Mach-O' | cut -d'|' -f1 > "$work/mach-o"
+for carried in relay recorder; do
+    [ -d "$shipped/Contents/Resources/debugger/$carried" ] || continue
+    find "$shipped/Contents/Resources/debugger/$carried" -type f -exec file -F '|' {} + | grep '| *Mach-O' | cut -d'|' -f1 >> "$work/mach-o"
+done
 [ -s "$work/mach-o" ] || fail "the app has no Mach-O file"
 while IFS= read -r file; do
     lipo "$file" -verify_arch "$machine" || fail "${file#"$shipped/"} is built for $(lipo -archs "$file"), not $machine"
@@ -497,3 +549,4 @@ else
 fi
 echo "package: $image ($size, Passenger $version build $build for $rid, $signed)"
 echo "package: $portable ($(du -h "$portable" | cut -f1 | tr -d ' '), the same app zipped, its portable build)"
+echo "package: $duckdb ($(du -h "$duckdb" | cut -f1 | tr -d ' '), DuckDB's engine, downloaded the first time a DuckDB connection opens)"

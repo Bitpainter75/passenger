@@ -1,9 +1,11 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using Passenger.Core;
 using Passenger.Debugger.Interop;
+using System.Diagnostics;
 
 namespace Passenger.Debugger.Relay;
 
@@ -32,6 +34,7 @@ internal sealed unsafe partial class RelaySession
     private readonly List<StandIn> _heldForTheStop = [];
     private readonly List<StandIn> _heldForTheCode = [];
     private readonly ConcurrentDictionary<string, int> _tally = new();
+    private readonly ConcurrentDictionary<string, bool> _unsent = new();
     private readonly nint[] _callbackInterfaces = new nint[4];
     private int _stop;
     private int _code;
@@ -252,10 +255,14 @@ internal sealed unsafe partial class RelaySession
             {
                 return recalled;
             }
-            if (standIn.Pointer == 0 || method.Params.Any(each => each.Kind == ParamKind.Pointer))
+            if (standIn.Pointer == 0)
             {
-                // A host address the plan cannot size means nothing in the app, nor does an IUnknown made here.
+                // An IUnknown made here is no object of the app's.
                 return E_NOTIMPL;
+            }
+            if (method.Params.FirstOrDefault(each => each.Kind is ParamKind.Pointer or ParamKind.Wide) is { } unplanned)
+            {
+                return Unsent(standIn.Plan, method, unplanned);
             }
             List<RelayArg> sent = [.. method.Params.Select((each, i) => Sent(each, args[i], args, method))];
             Tally(standIn.Plan, method);
@@ -283,6 +290,17 @@ internal sealed unsafe partial class RelaySession
             _log?.Invoke($"A call through the relay failed: {error.Message}");
             return E_FAIL;
         }
+    }
+
+    /// <summary>A call refused rather than sent, said once for each method: an argument no plan carries, a host address it
+    /// cannot size (which means nothing in the app) or a value wider than a register, would be misread there.</summary>
+    private int Unsent(InterfacePlan plan, MethodPlan method, ParamPlan unplanned)
+    {
+        if (_unsent.TryAdd($"{plan.Type.Name}.{method.Name}", true))
+        {
+            _log?.Invoke($"{plan.Type.Name}.{method.Name} is refused, not sent to the app: no plan carries its {unplanned.Name} there");
+        }
+        return E_NOTIMPL;
     }
 
     /// <summary>Whether a method's answer can be kept by its inputs: numbers in, values and objects out.</summary>
@@ -529,7 +547,7 @@ internal sealed unsafe partial class RelaySession
                 return parameter.ElementType.IsInterface ? RelayArg.Objects(count) : RelayArg.Out(count * parameter.ElementSize);
             }
             default:
-                throw new InvalidOperationException($"No way to send {parameter.Name} of {method.Name}");
+                throw new UnreachableException($"No way to send {parameter.Name} of {method.Name}");
         }
     }
 
@@ -541,7 +559,7 @@ internal sealed unsafe partial class RelaySession
         }
         return RemoteObjects.Of(standIn) is { Pointer: not 0 } known ? known.Pointer
             : RemoteObjects.Of(standIn) is { } unknown ? unknown.Owner.StandIns.Values.FirstOrDefault(each => each.Pointer != 0)?.Pointer ?? 0
-            : throw new InvalidOperationException("An object of the host's own was passed to the app");
+            : throw new UnreachableException("An object of the host's own was passed to the app");
     }
 
     /// <summary>Counts the calls carried to the app by method, and says them at each Continue, the end of a stop.</summary>
@@ -555,7 +573,7 @@ internal sealed unsafe partial class RelaySession
         (int trips, double waited) = _link.TakeTally();
         KeyValuePair<string, int>[] most = [.. _tally.OrderByDescending(each => each.Value).Take(8)];
         _tally.Clear();
-        _log($"Relay since the last Continue: {Numbers.Said(trips)} round trips, {Numbers.Fixed(waited, 0)} ms waiting, {Numbers.Said(ObjectsHeld)} objects held; most carried: {string.Join(", ", most.Select(each => $"{each.Key} {each.Value}"))}");
+        _log($"Relay since the last Continue: {Numbers.Said(trips)} round trips, {Numbers.Fixed(waited, 0)} ms waiting, {Numbers.Said(ObjectsHeld)} objects held; most carried: {string.Join(", ", most.Select(each => string.Create(CultureInfo.InvariantCulture, $"{each.Key} {each.Value}")))}");
     }
 
     // ---- Callbacks ------------------------------------------------------------------------------------------------
@@ -578,21 +596,21 @@ internal sealed unsafe partial class RelaySession
             int taken = kinds[i] switch { 'o' => 16, 'i' => 8, _ => 4 };
             if (body.Length - at < taken)
             {
-                return $"its callback's arguments end at byte {body.Length}, short of its argument {i + 1}";
+                return string.Create(CultureInfo.InvariantCulture, $"its callback's arguments end at byte {body.Length}, short of its argument {i + 1}");
             }
             if (kinds[i] is 's' or 'b')
             {
                 int length = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(at));
                 if (length < 0 || body.Length - at - 4 < length || (kinds[i] == 's' && length % 2 != 0))
                 {
-                    return $"its callback's argument {i + 1} names {length} bytes, in {body.Length - at - 4} left of its frame";
+                    return string.Create(CultureInfo.InvariantCulture, $"its callback's argument {i + 1} names {length} bytes, in {body.Length - at - 4} left of its frame");
                 }
                 taken += length;
                 // The number is a ULONG32 the relay sends in 64 bits: the engine reads its low half alone.
                 if (kinds[i] == 'b' && (i + 1 >= kinds.Length || kinds[i + 1] != 'i' || body.Length - at - taken < 8
                     || (uint)BinaryPrimitives.ReadUInt64LittleEndian(body.AsSpan(at + taken)) != (uint)length))
                 {
-                    return $"its callback's block of {length} bytes is not the size its next argument says";
+                    return string.Create(CultureInfo.InvariantCulture, $"its callback's block of {length} bytes is not the size its next argument says");
                 }
             }
             at += taken;

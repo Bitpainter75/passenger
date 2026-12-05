@@ -50,12 +50,11 @@ public partial class MainWindow
         askingWritable = true;
         try
         {
-            string text = files.Count == 1
-                ? $"{files[0].Name} is read-only, so its changes cannot be saved. Make it writable?"
-                : $"These files are read-only, so their changes cannot be saved:\n{string.Join('\n', files.Select(f => f.Name))}\nMake them writable?";
-            if (!await Confirm("Clear Read-Only Status", text, "Make Writable"))
+            Words text = files.Count == 1 ? WindowWords.MakeWritableAsked(files[0].Name)
+                : WindowWords.MakeWritableManyAsked(files.Select(f => Words.Verbatim(f.Name)).Aggregate(Clauses.Below));
+            if (!await ConfirmAsync(WindowWords.ClearReadOnlyTitle, text, WindowWords.MakeWritable, null))
             {
-                status.Text = files.Count == 1 ? $"{files[0].Name} is read-only: its changes are not saved" : "Read-only files' changes are not saved";
+                status.Text = (files.Count == 1 ? WindowWords.ReadOnlyNotSaved(files[0].Name) : WindowWords.ReadOnlyFilesNotSaved);
                 return false;
             }
             return MakeWritable(files);
@@ -76,7 +75,7 @@ public partial class MainWindow
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                status.Text = $"{document.Name} could not be made writable: {error.Message}";
+                status.Text = WindowWords.NotMadeWritable(document.Name, RefusedException.Of(error));
                 return false;
             }
         }
@@ -109,22 +108,22 @@ public partial class MainWindow
         }
         askingWritable = true;
         ClosesLater = true;
-        string? answer;
+        Words? answer;
         List<OpenDocument> locked = [.. unsaved.Where(d => FileText.IsReadOnly(d.Path))];
         try
         {
-            string names = string.Join('\n', unsaved.Select(d => locked.Contains(d) ? $"{d.Name} (read-only)" : d.Name));
-            answer = await Choose(locked.Count > 0 ? "Clear Read-Only Status" : "Unsaved Changes",
-                $"{Plural.Agreeing(unsaved.Count, "This file's", "These files'")} changes could not be saved:\n{names}",
-                locked.Count > 0 ? ["Make Writable", "Close Without Saving"] : ["Close Without Saving"], locked.Count > 0 ? "Make Writable" : null);
+            Words names = unsaved.Select(d => locked.Contains(d) ? WindowWords.ReadOnlyNamed(d.Name) : Words.Verbatim(d.Name)).Aggregate(Clauses.Below);
+            answer = await new ChoiceDialog(locked.Count > 0 ? WindowWords.ClearReadOnlyTitle : WindowWords.UnsavedChangesTitle, WindowWords.ChangesNotSaved(unsaved.Count, names),
+                locked.Count > 0 ? [WindowWords.MakeWritable, WindowWords.CloseWithoutSaving] : [WindowWords.CloseWithoutSaving], locked.Count > 0 ? WindowWords.MakeWritable : null)
+                .ShowDialog<Words?>(this);
         }
         finally
         {
             askingWritable = false;
             ClosesLater = false;
         }
-        bool closes = answer == "Close Without Saving" || (answer == "Make Writable" && MakeWritable(locked));
-        if (answer == "Close Without Saving")
+        bool closes = answer == WindowWords.CloseWithoutSaving || (answer == WindowWords.MakeWritable && MakeWritable(locked));
+        if (answer == WindowWords.CloseWithoutSaving)
         {
             leftUnsaved.UnionWith(unsaved);
         }

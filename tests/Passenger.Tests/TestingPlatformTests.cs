@@ -4,7 +4,9 @@ using Avalonia.VisualTree;
 using Passenger.App.Editors;
 using Passenger.App;
 using Passenger.App.Debugging;
+using Passenger.App.Settings;
 using Passenger.App.Testing;
+using Passenger.App.ToolWindows;
 using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Text;
@@ -37,14 +39,74 @@ public sealed class TestingPlatformTests : TestingPlatformFolders, IClassFixture
     }
 
     /// <summary>A project on the platform alone shows its tests from code and Run All reports each outcome; a project's run
-    /// settings reach its tests on MSTest's runner and on one that reads none.</summary>
+    /// settings reach its tests on MSTest's runner and on one that reads none; a run with coverage measures a VSTest
+    /// project's and two platform projects' tests over one library as one, xUnit v3's among them; a run says why of each
+    /// test asked that gave no result.</summary>
     [AvaloniaFact]
     public void A_project_on_the_platform_is_shown_from_code_run_whole_and_given_its_run_settings()
     {
+        Flow.StepApart("a run with coverage of a vstest project and an mstest and an xunit v3 project on the platform runs their tests marks the lines they ran in the gutter counts them in the coverage window and exports them",
+            () => new TestingPlatformCoverageTests(restored), t => t.A_run_with_coverage_of_a_vstest_and_two_platform_projects_runs_their_tests_marks_the_lines_they_ran_counts_them_and_exports_them());
+        Flow.StepApart("continuous testing asked once at the first run reruns only the tests that ran a line saved and marks each line with how they ended, and nothing once off",
+            () => new TestingPlatformCoverageTests(restored), t => t.Continuous_testing_asked_once_reruns_only_the_tests_that_ran_a_line_saved_and_nothing_once_off());
         Flow.StepApart("an xUnit v3 project on the platform alone shows its tests from code and Run All reports pass, fail and skip with output and times",
             () => new TestingPlatformTests(restored), t => t.An_xunit_v3_project_on_the_platform_alone_shows_its_tests_from_code_and_run_all_reports_pass_fail_and_skip_with_output_and_times());
         Flow.StepApart("a project's run settings reach its tests on MSTest's runner and their variables those of a runner that reads none",
             () => new TestingPlatformSettingsTests(restored), t => t.A_projects_run_settings_reach_its_tests_on_mstests_runner_and_their_variables_those_of_a_runner_that_reads_none());
+        Flow.StepApart("a run says not run and why of an explicit test a group's run left out and of the tests of a project that gave no result, and the explicit test chosen beside another runs with it",
+            () => new TestingPlatformTests(restored), t => t.A_run_says_not_run_and_why_of_an_explicit_test_a_groups_run_left_out_and_of_a_project_that_gave_no_result());
+    }
+
+    /// <summary>Run All over an xUnit v3 project holding an explicit test and one whose theory's rows are of the process that
+    /// looks for them, so its run finds none of those found: the tally counts and says why of each test asked that gave no
+    /// result, each such row says why; the explicit test chosen by name beside another runs with it, and its project's run
+    /// leaves it out again, saying why, until the project's testconfig.json turns xUnit's explicit option on.</summary>
+    private void A_run_says_not_run_and_why_of_an_explicit_test_a_groups_run_left_out_and_of_a_project_that_gave_no_result()
+    {
+        string solution = NewFolder();
+        WriteUnanswered(solution);
+        Restore.Run(Path.Combine(solution, "Suite.slnx"));
+        MainWindow window = Ui.OpenFolder(solution, languageServer: false);
+        Tree(window);
+        Ui.WaitFor(() => Method(window, "Adds") is not null && Method(window, "Rolls") is not null, "both projects' tests read from the code");
+
+        Assert.True(window.Perform(AppActions.RunAllTests));
+        Ui.WaitFor(() => !window.Tests.IsBusy && Method(window, "Adds")?.State is TestState.Passed or TestState.Failed, "the run of every test", TimeSpan.FromSeconds(240));
+        string tally = System.Text.RegularExpressions.Regex.Replace(window.BottomPanel.Tests.Status, $" in {SaidWhile.Pattern};", ";");
+        Assert.True(tally == $"Tests passed: 1, failed: 0, not run: 3 of 4; Rolls.Tests ({TestProjects.Framework}) gave no result for any of the 2 tests asked of it; " +
+            "Only_when_asked is explicit: it runs only when chosen by name",
+            $"The run did not account for the explicit test and the project that gave no result: '{window.BottomPanel.Tests.Status}'");
+        Assert.Equal(window.Tests.Summary.English, window.BottomPanel.Tests.Status);
+        TestNode explicitly = Method(window, "Only_when_asked")!;
+        Assert.True(explicitly.State == TestState.NotRun && explicitly.Details == "Not run\nThe test is explicit: it runs only when chosen by name",
+            $"The explicit test Run All left out did not say why it was not run ({explicitly.State}):\n{explicitly.Details}");
+        TestNode rolls = Method(window, "Rolls")!;
+        Assert.Equal(2, rolls.Children.Count);
+        Assert.All(rolls.Children, row => Assert.True(row.State == TestState.NotRun
+            && row.Details == $"Not run\nRolls.Tests ({TestProjects.Framework}) gave no result for any of the 2 tests asked of it",
+            $"{row.Name}, a row its run never found, did not say why it was not run ({row.State}):\n{row.Details}"));
+
+        Ui.Launched(window, window.Tests.RunAsync(window.Folder!, [Method(window, "Adds")!, explicitly]), "the run of the explicit test chosen beside another",
+            TimeSpan.FromSeconds(180));
+        string picked = System.Text.RegularExpressions.Regex.Replace(window.BottomPanel.Tests.Status, $" in {SaidWhile.Pattern}$", string.Empty);
+        Assert.True(picked == "Tests passed: 2, failed: 0 of 2" && Method(window, "Only_when_asked")!.State == TestState.Passed,
+            $"The explicit test chosen by name beside another did not run with it: {window.BottomPanel.Tests.Status}\n{Method(window, "Only_when_asked")!.Details}");
+
+        TestNode sums = window.Tests.Tree.Rows.Single(r => r.Kind == TestNodeKind.Project && r.Name == "Sums.Tests");
+        Ui.Launched(window, window.Tests.RunAsync(window.Folder!, [sums]), "the run of the explicit test's project", TimeSpan.FromSeconds(180));
+        string project = System.Text.RegularExpressions.Regex.Replace(window.BottomPanel.Tests.Status, $" in {SaidWhile.Pattern};", ";");
+        Assert.True(project == "Tests passed: 1, failed: 0, not run: 1 of 2; Only_when_asked is explicit: it runs only when chosen by name"
+            && Method(window, "Only_when_asked")!.State == TestState.NotRun,
+            $"Its project's run did not leave the explicit test out, saying why: {window.BottomPanel.Tests.Status}\n{Method(window, "Only_when_asked")!.Details}");
+
+        // The project's own testconfig.json, which its build puts beside its program, turns xUnit's explicit option on (#2582).
+        Write(solution, "Sums.Tests/testconfig.json", "{\n  // the person's own\n  \"xUnit\": { \"explicit\": \"on\" }\n}\n");
+        Ui.Launched(window, window.Tests.RunAsync(window.Folder!), "Run All with xUnit's explicit option on", TimeSpan.FromSeconds(240));
+        string on = System.Text.RegularExpressions.Regex.Replace(window.BottomPanel.Tests.Status, $" in {SaidWhile.Pattern};", ";");
+        Assert.True(on == $"Tests passed: 2, failed: 0, not run: 2 of 4; Rolls.Tests ({TestProjects.Framework}) gave no result for any of the 2 tests asked of it"
+            && Method(window, "Only_when_asked")!.State == TestState.Passed,
+            $"Run All with the project's explicit option on did not run its explicit test: {window.BottomPanel.Tests.Status}\n{Method(window, "Only_when_asked")!.Details}");
+        window.Close();
     }
 
     private void An_xunit_v3_project_on_the_platform_alone_shows_its_tests_from_code_and_run_all_reports_pass_fail_and_skip_with_output_and_times()
@@ -216,6 +278,292 @@ public sealed class TestingPlatformSettingsTests : TestingPlatformFolders
     }
 }
 
+/// <summary>Coverage measured as a run of tests runs, a step of <see cref="TestingPlatformTests"/>' flow: a VSTest project's
+/// tests through Coverlet's collector and platform projects' under Coverlet's console over a copy of their output (an xUnit
+/// v3 project as its template makes it among them, which ids its tests by where its assembly lies), all over one library,
+/// whose branches the runs take together.</summary>
+public sealed class TestingPlatformCoverageTests : TestingPlatformFolders
+{
+    /// <summary>The library the projects test: a method the VSTest and MSTest projects each run, one whose two branches each
+    /// runs one of and whose last line one leaves a branch of untaken, one none runs, and one the xUnit v3 project's alone run.</summary>
+    private const string Measured =
+        "namespace Shapes;\n\npublic static class Measure\n{\n    public static int Twice(int value) => value * 2;\n\n" +
+        "    public static int Sign(int value)\n    {\n        if (value > 0)\n        {\n            return 1;\n        }\n        return value < 0 ? -1 : 0;\n    }\n\n" +
+        "    public static int Never(int value)\n    {\n        return value - 1;\n    }\n\n    public static int Thrice(int value) => value * 3;\n}\n";
+
+    public TestingPlatformCoverageTests(RestoredFolders restored)
+        : base(restored)
+    {
+    }
+
+    /// <summary>The solution of a VSTest project and a Testing Platform project over one library, restored, with an xUnit v3
+    /// project as its template makes it too where <paramref name="xunitV3"/>: its folder and the library's file.</summary>
+    private (string Solution, string Shapes) Suite(bool xunitV3 = false)
+    {
+        string solution = NewFolder();
+        string shapes = Write(solution, "Shapes/Measure.cs", Measured);
+        Write(solution, "Shapes/Shapes.csproj", $"<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>{TestProjects.Framework}</TargetFramework>\n  </PropertyGroup>\n</Project>\n");
+        const string Library = "  <ItemGroup>\n    <ProjectReference Include=\"../Shapes/Shapes.csproj\" />\n  </ItemGroup>\n</Project>";
+        Write(solution, "Vs.Tests/Vs.Tests.csproj",
+            $"<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>{TestProjects.Framework}</TargetFramework>\n  </PropertyGroup>\n" +
+            $"  <ItemGroup>\n    <PackageReference Include=\"Microsoft.NET.Test.Sdk\" Version=\"{TestPackages.TestSdk}\" />\n    <PackageReference Include=\"xunit\" Version=\"{TestPackages.XunitTwo}\" />\n" +
+            $"    <PackageReference Include=\"xunit.runner.visualstudio\" Version=\"{TestPackages.XunitTwoRunner}\" />\n  </ItemGroup>\n{Library}\n");
+        Write(solution, "Vs.Tests/MeasureTests.cs",
+            "using Xunit;\n\nnamespace Vs.Tests;\n\npublic class MeasureTests\n{\n    [Fact]\n    public void Doubles() => Assert.Equal(4, Shapes.Measure.Twice(2));\n\n" +
+            "    [Fact]\n    public void Signs_a_positive() => Assert.Equal(1, Shapes.Measure.Sign(5));\n}\n");
+        Write(solution, "Store.Tests/Store.Tests.csproj",
+            $"<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>{TestProjects.Framework}</TargetFramework>\n    <OutputType>Exe</OutputType>\n" +
+            "    <EnableMSTestRunner>true</EnableMSTestRunner>\n  </PropertyGroup>\n  <ItemGroup>\n" +
+            $"    <PackageReference Include=\"MSTest.TestFramework\" Version=\"{TestPackages.MSTestRunner}\" />\n    <PackageReference Include=\"MSTest.TestAdapter\" Version=\"{TestPackages.MSTestRunner}\" />\n  </ItemGroup>\n{Library}\n");
+        Write(solution, "Store.Tests/SignTests.cs",
+            "using Microsoft.VisualStudio.TestTools.UnitTesting;\n\nnamespace Store.Tests;\n\n[TestClass]\npublic class SignTests\n{\n" +
+            "    [TestMethod]\n    public void Signs_a_negative() => Assert.AreEqual(-1, Shapes.Measure.Sign(-5));\n\n" +
+            "    [TestMethod]\n    public void Doubles_too() => Assert.AreEqual(6, Shapes.Measure.Twice(3));\n}\n");
+        if (xunitV3)
+        {
+            // As xUnit v3's template writes it: its own program, with the test SDK and VSTest adapter beside it.
+            Write(solution, "Sizes.Tests/Sizes.Tests.csproj",
+                $"<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>{TestProjects.Framework}</TargetFramework>\n    <OutputType>Exe</OutputType>\n  </PropertyGroup>\n" +
+                $"  <ItemGroup>\n    <PackageReference Include=\"Microsoft.NET.Test.Sdk\" Version=\"{TestPackages.TestSdk}\" />\n" +
+                $"    <PackageReference Include=\"xunit.v3\" Version=\"{AvaloniaApp.Metadata("XunitVersion")}\" />\n" +
+                $"    <PackageReference Include=\"xunit.runner.visualstudio\" Version=\"{AvaloniaApp.Metadata("XunitRunnerVersion")}\" />\n  </ItemGroup>\n{Library}\n");
+            Write(solution, "Sizes.Tests/ThriceTests.cs",
+                "using Xunit;\n\nnamespace Sizes.Tests;\n\npublic class ThriceTests\n{\n    [Fact]\n    public void Triples() => Assert.Equal(9, Shapes.Measure.Thrice(3));\n\n" +
+                "    [Theory]\n    [InlineData(1, 3)]\n    [InlineData(2, 6)]\n    public void Triples_each(int value, int thrice) => Assert.Equal(thrice, Shapes.Measure.Thrice(value));\n}\n");
+        }
+        Write(solution, "Suite.slnx", "<Solution>\n  <Project Path=\"Shapes/Shapes.csproj\" />\n  <Project Path=\"Vs.Tests/Vs.Tests.csproj\" />\n  <Project Path=\"Store.Tests/Store.Tests.csproj\" />\n" +
+            (xunitV3 ? "  <Project Path=\"Sizes.Tests/Sizes.Tests.csproj\" />\n" : string.Empty) + "</Solution>\n");
+        Restore.Run(Path.Combine(solution, "Suite.slnx"));
+        return (solution, shapes);
+    }
+
+    internal void Continuous_testing_asked_once_reruns_only_the_tests_that_ran_a_line_saved_and_nothing_once_off()
+    {
+        (string solution, string shapes) = Suite();
+        MainWindow window = new() { Width = 1200, Height = 800, StartsLanguageServer = false, Unseen = false };
+        window.Show();
+        window.OpenFolder(solution);
+        Ui.Settle();
+        Tree(window);
+        Ui.WaitFor(() => Method(window, "Signs_a_negative") is not null, "the platform project's tests read from the code");
+
+        // The person's first run of tests in the folder's repository asks, without taking the keys, whether to test continuously.
+        Assert.True(window.Perform(AppActions.RunAllTests));
+        Ui.WaitFor(() => window.Questions.Showing(Declared.ContinuousTesting) is not null, "the question whether to test continuously at the first run of tests");
+        ConfirmDialog asked = window.Questions.Showing(Declared.ContinuousTesting)!;
+        Assert.False(asked.IsActive, "The question took the keys from what the person was doing");
+        Assert.DoesNotContain(asked.GetVisualDescendants().OfType<Button>(), b => b.IsDefault);
+        Ui.ClickButton(asked, "Turn On");
+        Assert.True(window.Questions.Answered(Declared.ContinuousTesting), "Turn On was not kept as the repository's answer");
+        Ui.WaitFor(() => !window.Tests.IsBusy && window.Continuous is { Rounds: > 0, IsRunning: false } && window.Continuous.Map.Tests.Count > 0,
+            () => $"continuous testing's first round, after the person's run: {window.Continuous.Said}", TimeSpan.FromSeconds(300));
+        Assert.Equal(["Doubles", "Doubles_too", "Signs_a_negative", "Signs_a_positive"], window.Continuous.LastRan.Select(t => t.Method[(t.Method.LastIndexOf('.') + 1)..]).Order());
+        // The Unit Tests window's toggle stands pressed while it is on, its tip what the round came to.
+        Avalonia.Controls.Primitives.ToggleButton toggle = window.BottomPanel.Tests.ContinuousToggle;
+        // What the round came to is a run's tally, as a run of the person's says it.
+        Assert.True(toggle.IsChecked == true && ActionTips.Of(toggle) is { } after && after.StartsWith("Testing continuously: Tests passed: 4, failed: 0 of 4 in ", StringComparison.Ordinal),
+            $"Continuous Testing's toggle stood {(toggle.IsChecked == true ? "pressed" : "unpressed")}, its tip {ActionTips.Of(toggle)}, after its first round");
+
+        // Each line of the library shows how the tests that run it ended; a press on one lists them.
+        window.OpenFile(shapes);
+        Passenger.App.Workspace.OpenDocument document = window.EditorArea.Active!;
+        Ui.WaitFor(() => document.Reach is { Count: > 0 }, () => $"the library's lines marked from the map: {window.Continuous.Said}");
+        Assert.True(document.Reach!.At(12) is { State: ReachState.Passed, Tests: [{ } negative] } && negative.EndsWith("Signs_a_negative", StringComparison.Ordinal),
+            $"Sign's last line, which Signs_a_negative alone runs, was marked {document.Reach.At(12)}");
+        Assert.True(document.Reach.At(8) is { State: ReachState.Passed, Tests.Length: 2 }, $"Sign's if, which both projects' tests of Sign run, was marked {document.Reach.At(8)}");
+        Assert.Equal(ReachState.Unreached, document.Reach.At(17)?.State);
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        double x = Enumerable.Range(0, 400).First(x => editor.IsOnGutterColumn(editor.Gutter!.Coverage, new Avalonia.Point(x, 0))) + 3;
+        Ui.Click(editor, new Avalonia.Point(x, editor.PointOf(document.Text.Snapshot.GetLineStart(12)).Y + (editor.LineHeight / 2)));
+        ContextMenu pressed = window.ReachMenu ?? throw new Xunit.Sdk.XunitException("A press on line 13's mark opened no menu of its tests");
+        string[] Said(ContextMenu menu) => [.. menu.Items.OfType<MenuItem>().Select(i => $"{i.Header}{(ToolTip.GetTip(i) is string why ? $" (greyed: {why})" : string.Empty)}")];
+        Assert.Equal(["Line 13, run by 1 test", "Signs_a_negative (passed)", "Run This Test"], Said(pressed));
+        Assert.True(pressed.IsOpen && pressed.Placement == PlacementMode.Pointer, $"The mark's menu opened {(pressed.IsOpen ? $"at {pressed.Placement}" : "shut")}, not at the pointer");
+        pressed.Close();
+        // Tests Running This Line opens the same menu under the caret's line, greyed with why on a line no test runs.
+        editor.GoTo(new TextPosition(17, 8));
+        Assert.Equal("Continuous testing has mapped no test to line 18", window.Actions.WhyNot(AppActions.TestsAtLine, window.Actions.Context())?.Shown);
+        editor.GoTo(new TextPosition(12, 8));
+        Assert.True(window.Perform(AppActions.TestsAtLine));
+        Ui.Settle();
+        Assert.True(window.ReachMenu is { IsOpen: true, Placement: PlacementMode.BottomEdgeAlignedLeft } atCaret && !ReferenceEquals(atCaret, pressed) && Said(atCaret).SequenceEqual(Said(pressed)),
+            $"Tests Running This Line opened [{string.Join(", ", window.ReachMenu is { } shown ? Said(shown) : [])}], not the mark's menu under the caret's line");
+        window.ReachMenu.Close();
+        // An agent's tests_list of the line answers from the same map.
+        string reaching = ((ModelContextProtocol.Protocol.TextContentBlock)Ui.Await(new Passenger.App.Mcp.PassengerTools(window).TestsList(path: shapes, line: 13),
+            "the tests an agent asks run line 13").Content[0]).Text;
+        Assert.True(reaching.Contains("Signs_a_negative", StringComparison.Ordinal) && !reaching.Contains("Doubles", StringComparison.Ordinal),
+            $"tests_list of line 13, which Signs_a_negative alone runs, answered {reaching}");
+
+        // A line saved changed reruns the one test that ran it of either project's, which now fails, and the lines it runs say so.
+        int rounds = window.Continuous.Rounds;
+        Typing.Replace(window, "value < 0 ? -1", "value < 0 ? -2");
+        Assert.True(window.Perform(AppActions.Save));
+        // While the round runs, a ring turns round the toggle, its tip the round's stage.
+        Ui.PumpUntil(() => window.Continuous.ShowsRound, "the round the save brought begun");
+        Assert.True(toggle.Content is Panel { Children: [_, WorkingRing] } && ActionTips.Of(toggle) is { } stage && stage.StartsWith("Testing continuously:", StringComparison.Ordinal),
+            $"Continuous Testing's toggle showed no round under way, its tip {ActionTips.Of(toggle)}");
+        Ui.WaitFor(() => window.Continuous is { IsRunning: false } && window.Continuous.Rounds > rounds && window.Continuous.LastRan.Count > 0,
+            () => $"the round the save brought: {window.Continuous.Said}", TimeSpan.FromSeconds(300));
+        Assert.Equal(["Signs_a_negative"], window.Continuous.LastRan.Select(t => t.Method[(t.Method.LastIndexOf('.') + 1)..]));
+        Ui.WaitFor(() => document.Reach?.At(12)?.State == ReachState.Failed, () => $"Sign's last line marked failed: {document.Reach?.At(12)}");
+        Assert.Equal(ReachState.Passed, document.Reach!.At(4)?.State);
+
+        // A save that breaks the build is built once, and its change waits for the next save, which builds it.
+        rounds = window.Continuous.Rounds;
+        Typing.Replace(window, "value < 0 ? -2", "value < 0 ? -2 +");
+        Assert.True(window.Perform(AppActions.Save));
+        Ui.WaitFor(() => window.Continuous is { IsRunning: false } && window.Continuous.Rounds > rounds,
+            () => $"the round the broken save brought: {window.Continuous.Said}", TimeSpan.FromSeconds(300));
+        Assert.Contains("could not build", window.Continuous.Said.English, StringComparison.Ordinal);
+        int failed = window.Continuous.Rounds;
+        Ui.Hold(TimeSpan.FromSeconds(3), "the second a round given back its changes would wait before it began again");
+        Ui.Settle();
+        Assert.True(window.Continuous.Rounds == failed && !window.Continuous.IsRunning,
+            $"A build that failed was built again {window.Continuous.Rounds - failed} times with no save, saying {window.Continuous.Said}");
+        Typing.Replace(window, "value < 0 ? -2 +", "value < 0 ? -2");
+        Assert.True(window.Perform(AppActions.Save));
+        Ui.WaitFor(() => window.Continuous is { IsRunning: false } && window.Continuous.Rounds > failed,
+            () => $"the round the mended save brought: {window.Continuous.Said}", TimeSpan.FromSeconds(300));
+        Assert.DoesNotContain("could not build", window.Continuous.Said.English, StringComparison.Ordinal);
+
+        // The person's next run asks nothing, and the toggle says continuous testing waits for it.
+        Assert.True(window.Perform(AppActions.RunAllTests));
+        Ui.PumpUntil(() => window.Tests.IsBusy, "the person's second run begun");
+        Assert.True(ActionTips.Of(toggle)?.StartsWith("Continuous testing waits: ", StringComparison.Ordinal) == true,
+            $"Continuous Testing's toggle said {ActionTips.Of(toggle)} as the person's run began, not that it waits for it");
+        Ui.WaitFor(() => !window.Tests.IsBusy, () => $"the person's second run: {window.BottomPanel.Tests.Status}", TimeSpan.FromSeconds(300));
+        Assert.Null(window.Questions.Showing(Declared.ContinuousTesting));
+
+        // Turned off by its toggle, a save runs nothing, and what it built for the folder is gone.
+        Ui.Click(toggle);
+        Assert.True(!window.Continuous.IsOn && toggle.IsChecked == false && ActionTips.Of(toggle) == "Continuous Testing",
+            $"Continuous Testing's toggle left it {(window.Continuous.IsOn ? "on" : "off")}, the toggle {(toggle.IsChecked == true ? "pressed" : "unpressed")}, its tip {ActionTips.Of(toggle)}");
+        Ui.WaitFor(() => !Directory.Exists(window.Continuous.Root!), () => $"the folder's cache, {window.Continuous.Root}, removed as continuous testing was turned off");
+        rounds = window.Continuous.Rounds;
+        Typing.Replace(window, "value < 0 ? -2", "value < 0 ? -1");
+        Assert.True(window.Perform(AppActions.Save));
+        Ui.Hold(TimeSpan.FromSeconds(3), "the folder's watcher hearing the save");
+        Ui.Settle();
+        Assert.Equal(rounds, window.Continuous.Rounds);
+        Assert.Null(document.Reach);
+        window.Close();
+    }
+
+    internal void A_run_with_coverage_of_a_vstest_and_two_platform_projects_runs_their_tests_marks_the_lines_they_ran_counts_them_and_exports_them()
+    {
+        (string solution, string shapes) = Suite(xunitV3: true);
+        MainWindow window = Ui.OpenFolder(solution, languageServer: false);
+        window.OpenFile(shapes);
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        Tree(window);
+        Ui.WaitFor(() => Method(window, "Doubles") is not null && Method(window, "Signs_a_negative") is not null && Method(window, "Triples") is not null,
+            "the three projects' tests read from the code");
+
+        Assert.True(window.Perform(AppActions.CoverAllTests));
+        Ui.WaitFor(() => !window.Tests.IsBusy && window.Tests.Coverage is not null, () => $"the run with coverage: {window.BottomPanel.Tests.Status}", TimeSpan.FromSeconds(300));
+        // The xUnit v3 project's fact and theory rows ran under Coverlet too, where its copy ids them otherwise than the build.
+        Assert.True(System.Text.RegularExpressions.Regex.Replace(window.BottomPanel.Tests.Status, $" in {SaidWhile.Pattern};", ";") == "Tests passed: 7, failed: 0 of 7; 72% of lines (8 of 11), 75% of branches (3 of 4) run",
+            $"The run with coverage did not say it ran the three projects' seven tests and what they ran of the library's eleven lines of code: {window.BottomPanel.Tests.Status}\n{string.Join("\n", window.Tests.Unmeasured)}");
+        Assert.True(Method(window, "Triples")!.State == TestState.Passed && Method(window, "Triples_each")!.Children is { Count: 2 } rows && rows.All(r => r.State == TestState.Passed),
+            $"The xUnit v3 project's tests did not run under Coverlet: Triples {Method(window, "Triples")!.State}, Triples_each's rows [{string.Join(", ", Method(window, "Triples_each")!.Children.Select(r => $"{r.Name} {r.State}"))}]");
+        EditorGutter gutter = editor.Gutter!;
+        CoveredLines lines = gutter.Coverage.Lines!;
+        // Lines from zero: Twice's, Sign's if (one branch each project's), Sign's last (its zero never), Never's and Thrice's.
+        Assert.Equal(CoverageState.Covered, lines.At(20)?.State);
+        Assert.Equal(CoverageState.Covered, lines.At(4)?.State);
+        Assert.True(lines.At(8) is { State: CoverageState.Covered, Branches: 2, BranchesTaken: 2 },
+            $"Sign's if, each of whose branches one project's test took, was not marked whole: {lines.At(8)}, so the two runs' branches were not taken together");
+        Assert.True(lines.At(12) is { State: CoverageState.Partial, Branches: 2, BranchesTaken: 1 }, $"Sign's last line, whose zero no test takes, was marked {lines.At(12)}");
+        Assert.Equal(CoverageState.Missed, lines.At(17)?.State);
+        Assert.Null(lines.At(5));
+        Assert.True(gutter.Coverage.Width(new Passenger.Editor.GutterFont(8, 16)) > 0, "The gutter took no room for the file's coverage");
+
+        // The Coverage window came forward with the run's figures, the library alone measured.
+        Ui.WaitFor(() => window.DockHost.IsShown(ToolWindowIds.Coverage), "the Coverage window brought forward by the run");
+        CoverageView view = window.CoverageWindow;
+        // The window says what the run measured as the run's tally said it.
+        Assert.True(view.Summary == "72% of lines (8 of 11), 75% of branches (3 of 4) run" && window.BottomPanel.Tests.Status.EndsWith($"; {view.Summary}", StringComparison.Ordinal),
+            $"The Coverage window said \"{view.Summary}\" of the run whose tally said \"{window.BottomPanel.Tests.Status}\"");
+        // A person reading French reads each share as French writes a percentage.
+        UiLanguage.Put(UiLanguage.Of("fr", LanguageSetting.Carried)!);
+        try
+        {
+            Ui.Settle();
+            string french = 0.72.ToString("P0", System.Globalization.CultureInfo.GetCultureInfo("fr"));
+            Assert.True(view.Summary.Contains($"{french} des lignes", StringComparison.Ordinal), $"The Coverage window's summary in French does not say {french} of lines, as French writes 72%: \"{view.Summary}\"");
+        }
+        finally
+        {
+            UiLanguage.Put(UiLanguage.English);
+        }
+        Ui.Settle();
+        view.ExpandAll();
+        Ui.Settle();
+        Assert.Equal(["Shapes 72% 8 of 11 75%", "  Shapes 72% 8 of 11 75%", "    Measure 72% 8 of 11 75%", "      Never 0% 0 of 3 —", "      Sign 100% 6 of 6 75%",
+                "      Thrice 100% 1 of 1 —", "      Twice 100% 1 of 1 —"],
+            view.Rows.Select(r => $"{new string(' ', r.Depth * 2)}{r.Node.Name} {CoverageCounts.Shown(r.Node.Counts.LineRate).English} {r.Node.Counts.LinesRun} of {r.Node.Counts.Lines} {CoverageCounts.Shown(r.Node.Counts.BranchRate).English}"));
+        view.Sort(1);
+        Assert.Equal("Never", view.Rows[3].Node.Name);
+        view.Filter = "Twice";
+        Ui.Settle();
+        Assert.Equal(["Shapes", "Shapes", "Measure", "Twice"], view.Rows.Select(r => r.Node.Name));
+        view.Filter = string.Empty;
+
+        // The marks keep to their code as lines are typed above it.
+        editor.Focus();
+        Ui.PlaceAfter(editor, "public static class Measure\n{");
+        Ui.Press(window, "ENTER");
+        Assert.Null(lines.At(4));
+        Assert.Equal(CoverageState.Covered, lines.At(5)?.State);
+        Assert.Equal(CoverageState.Missed, lines.At(18)?.State);
+
+        // Exported as one Cobertura report, where the person names.
+        string exported = Path.Combine(solution, "coverage.cobertura.xml");
+        window.PickCoverageExport = () => Task.FromResult<string?>(exported);
+        Assert.True(window.Perform(AppActions.ExportCoverage));
+        Ui.WaitFor(() => File.Exists(exported), () => $"the coverage exported: the window said {window.Status}");
+        System.Xml.Linq.XElement report = System.Xml.Linq.XDocument.Load(exported).Root!;
+        Assert.Equal(("0.7273", "0.75"), ((string?)report.Attribute("line-rate"), (string?)report.Attribute("branch-rate")));
+        Assert.Equal(shapes, (string?)report.Descendants("class").Single(c => (string?)c.Attribute("name") == "Shapes.Measure").Attribute("filename"));
+
+        Assert.True(window.Perform(AppActions.ClearCoverage));
+        Assert.Null(gutter.Coverage.Lines);
+        Assert.Empty(view.Rows);
+
+        // Coverlet measures a copy of each platform project's output, so a run stopped partway leaves none of the build's instrumented.
+        List<string> started = [];
+        EventHandler<ChildStart> heard = (_, child) =>
+        {
+            lock (started)
+            {
+                started.Add(child.Command);
+            }
+        };
+        ChildProcesses.Started += heard;
+        window.ApplySettings(window.Settings with { LogEveryProgram = true });
+        try
+        {
+            Assert.True(window.Perform(AppActions.CoverAllTests));
+            Ui.WaitFor(() => !window.Tests.IsBusy && window.Tests.Coverage is not null, () => $"the second run with coverage: {window.BottomPanel.Tests.Status}", TimeSpan.FromSeconds(300));
+        }
+        finally
+        {
+            ChildProcesses.Started -= heard;
+            window.ApplySettings(window.Settings with { LogEveryProgram = false });
+        }
+        string[] measured;
+        lock (started)
+        {
+            measured = [.. started.Where(c => c.Contains("coverlet.console", StringComparison.Ordinal))];
+        }
+        string[] outputs = [$"Store.Tests{Path.DirectorySeparatorChar}bin", $"Sizes.Tests{Path.DirectorySeparatorChar}bin"];
+        Assert.True(measured.Length == 2 && !measured.Any(m => outputs.Any(o => m.Contains(o, StringComparison.Ordinal))),
+            $"Coverlet measured a platform project's build output in place, where it measures a copy: {string.Join(" | ", measured)}");
+        window.Close();
+    }
+}
+
 /// <summary>Debug Tests on Microsoft.Testing.Platform: a breakpoint inside a test stops it, and Stop as the test host
 /// starts under the debugger ends the run saying why. Debugged through the window, so the class runs alone.</summary>
 [Collection(Alone.Name)]
@@ -227,14 +575,20 @@ public sealed class TestingPlatformDebuggingTests : TestingPlatformFolders, ICla
     public TestingPlatformDebuggingTests(RestoredFolders restored)
         : base(restored) => this.restored = restored;
 
-    /// <summary>Debug Tests at the caret stops at a breakpoint inside a test on the Testing Platform, and Stop as a
-    /// debugged run's test host starts leaves no test running and says why.</summary>
+    /// <summary>Debug Tests at the caret stops at a breakpoint inside a test on the Testing Platform, a debugged run stops at a
+    /// test's breakpoint and its own exception but never at a skip, and Stop as a debugged run's test host starts leaves no
+    /// test running and says why.</summary>
     [AvaloniaFact]
     public void Debug_Tests_on_the_Testing_Platform_stops_inside_a_test_and_Stop_as_its_host_starts_leaves_none_running()
     {
         Flow.StepApart<TestingPlatformDebuggingTests>("debug tests at the caret stops at a breakpoint inside a test on the platform", () => new TestingPlatformDebuggingTests(restored), t =>
         {
             t.Debug_tests_at_the_caret_stops_at_a_breakpoint_inside_a_test_on_the_platform();
+            OpenWindows.CloseAll();
+        });
+        Flow.StepApart<TestingPlatformDebuggingTests>("a debugged run stops at a test's breakpoint and its own exception but never at a skip", () => new TestingPlatformDebuggingTests(restored), t =>
+        {
+            t.A_debugged_run_stops_at_a_tests_breakpoint_and_its_own_exception_but_never_at_a_skip();
             OpenWindows.CloseAll();
         });
         Flow.StepApart<TestingPlatformDebuggingTests>("stop as a debugged run's test host starts leaves no test running and says why", () => new TestingPlatformDebuggingTests(restored), t =>
@@ -261,6 +615,51 @@ public sealed class TestingPlatformDebuggingTests : TestingPlatformFolders, ICla
         Assert.Equal(TestState.Passed, Method(window, "Two_and_two_make_four")!.State);
         Assert.Equal(TestState.NotRun, Method(window, "Two_and_two_make_five")!.State);
         Ui.WaitFor(() => window.Debugger.Session is null || window.Debugger.Session.State == DebugState.Ended, "the test host to end once its run was done");
+        window.Close();
+    }
+
+    /// <summary>A class's tests debugged with Any exception on, as every folder has it, in whatever order xUnit runs them: the
+    /// run stops at one's breakpoint and at the exception another's own code leaves to xUnit, each once, and never at a third's
+    /// Assert.Skip, which xUnit catches to tell the test skipped (TestOutcomeSignals); then the run ends, each test told.</summary>
+    private void A_debugged_run_stops_at_a_tests_breakpoint_and_its_own_exception_but_never_at_a_skip()
+    {
+        string tests = Write(folder, "OutcomeTests.cs", "using Xunit;\n\nnamespace Sums.Tests;\n\npublic class OutcomeTests\n{\n" +
+            "    [Fact]\n    public void Skips_as_it_runs() => Assert.Skip(\"not on this machine\");\n\n" +
+            "    [Fact]\n    public void Throws_its_own() => throw new InvalidOperationException(\"its own\");\n\n" +
+            "    [Fact]\n    public void Stops_at_its_breakpoint()\n    {\n        int reached = 1;\n        Assert.Equal(1, reached);\n    }\n}\n");
+        MainWindow window = Open();
+        window.OpenFile(tests);
+        Ui.Settle();
+        Ui.WaitFor(() => Method(window, "Skips_as_it_runs") is not null, "the outcome tests read from the code");
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        editor.GoTo(new TextPosition(15, 8));
+        Ui.Run(window, AppActions.ToggleBreakpoint);
+        editor.GoTo(new TextPosition(4, 13));
+        Ui.Run(window, AppActions.DebugTests);
+        List<string> stops = [];
+        // The stops taken so far, counted as each is taken: the next may come while Resume settles.
+        int taken = 0;
+        while (true)
+        {
+            Ui.WaitFor(() => !window.Tests.IsBusy || (window.Debugger.Session is { State: DebugState.Paused, Stops: int now } && now > taken && window.Debugger.Stop is not null),
+                () => $"the debugged run to stop or end after {(stops.Count == 0 ? "no stop" : Plural.Listed(stops))}: {window.BottomPanel.Tests.Status}\n{Ui.Said(window)}", TimeSpan.FromSeconds(180));
+            if (!window.Tests.IsBusy)
+            {
+                break;
+            }
+            taken = window.Debugger.Session!.Stops;
+            string top = window.Debugger.Stop!.Top?.Name ?? "no frame";
+            stops.Add(window.Debugger.Session!.StopReason == "exception" ? $"{window.Debugger.Stop.Exception} in {top}" : $"{window.Debugger.Session.StopReason} in {top}");
+            Assert.True(stops.Count <= 2 && !top.Contains("Skips_as_it_runs", StringComparison.Ordinal),
+                $"The debugged run stopped at {Plural.Listed(stops)}, where it stops at the breakpoint and the test's own exception alone, never at a skip xUnit tells");
+            Ui.Run(window, AppActions.Resume);
+        }
+        Assert.True(stops.Count == 2 && stops.Any(s => s.StartsWith("breakpoint in ", StringComparison.Ordinal) && s.Contains("Stops_at_its_breakpoint", StringComparison.Ordinal))
+                && stops.Any(s => s.Contains("InvalidOperationException", StringComparison.Ordinal) && s.Contains("Throws_its_own", StringComparison.Ordinal)),
+            $"The debugged run stopped at {Plural.Listed(stops)}, not once at the breakpoint and once at the test's own exception");
+        Assert.True(Method(window, "Skips_as_it_runs")!.State == TestState.Skipped, $"The test that skips as it runs is {Method(window, "Skips_as_it_runs")!.State}, not skipped");
+        Assert.Equal(TestState.Failed, Method(window, "Throws_its_own")!.State);
+        Assert.Equal(TestState.Passed, Method(window, "Stops_at_its_breakpoint")!.State);
         window.Close();
     }
 
@@ -293,7 +692,7 @@ public sealed class TestingPlatformDebuggingTests : TestingPlatformFolders, ICla
             Assert.Equal(TestState.NotRun, four.State);
             Assert.DoesNotContain(editor.TestMarks, m => m.Kind == TestMarkKind.Running);
             string? why = window.BottomPanel.Tests.Status;
-            Assert.True(why is not null && System.Text.RegularExpressions.Regex.IsMatch(why, $@"^Tests passed: 0, failed: 0 of 0 in {SaidWhile.Pattern}, stopped$"),
+            Assert.True(why is not null && System.Text.RegularExpressions.Regex.IsMatch(why, $@"^Tests passed: 0, failed: 0, not run: 1 of 1 in {SaidWhile.Pattern}, stopped$"),
                 $"A debugged run Stop ended as its test host started did not say it was stopped, but '{why}' (the status bar '{window.Status}')");
             Assert.True(window.Status == why, $"The status bar's last word on the stopped run is '{window.Status}', where the Unit Tests window says '{why}'");
             string debugged = window.BottomPanel.Debug.Console.Document.Snapshot.ToString();
@@ -363,6 +762,20 @@ public abstract class TestingPlatformFolders : IDisposable
         return window;
     }
 
+    /// <summary>A solution of two xUnit v3 projects on the platform alone: Sums.Tests, a fact and an explicit one beside it, and
+    /// Rolls.Tests, a theory whose rows are of the process that looks for them, so a run in another finds none of them.</summary>
+    internal static void WriteUnanswered(string solution)
+    {
+        Write(solution, "Sums.Tests/Sums.Tests.csproj", XunitProject);
+        Write(solution, "Sums.Tests/SumTests.cs", "using Xunit;\n\nnamespace Sums.Tests;\n\npublic class SumTests\n{\n    [Fact]\n    public void Adds() => Assert.Equal(4, 2 + 2);\n\n" +
+            "    [Fact(Explicit = true)]\n    public void Only_when_asked() => Assert.Equal(1, 1);\n}\n");
+        Write(solution, "Rolls.Tests/Rolls.Tests.csproj", XunitProject);
+        Write(solution, "Rolls.Tests/RollTests.cs", "using Xunit;\n\nnamespace Rolls.Tests;\n\npublic class RollTests\n{\n" +
+            "    public static TheoryData<int> Seeds => [Environment.ProcessId, Environment.ProcessId + 1];\n\n" +
+            "    [Theory]\n    [MemberData(nameof(Seeds))]\n    public void Rolls(int seed) => Assert.True(seed > 0);\n}\n");
+        Write(solution, "Suite.slnx", "<Solution>\n  <Project Path=\"Sums.Tests/Sums.Tests.csproj\" />\n  <Project Path=\"Rolls.Tests/Rolls.Tests.csproj\" />\n</Solution>\n");
+    }
+
     protected string NewFolder()
     {
         string made = PathNames.Canonical(TestFolders.Create("mtp-"));
@@ -424,7 +837,7 @@ public sealed class TestHostLastWordsTests
                 {
                     lock (said)
                     {
-                        said.Add(line);
+                        said.Add(line.English);
                     }
                 }, cancel);
                 string failure;
@@ -456,7 +869,7 @@ public sealed class TestHostLastWordsTests
         {
             lock (said)
             {
-                said.Add(line);
+                said.Add(line.English);
             }
         }, cancel);
         string failure;

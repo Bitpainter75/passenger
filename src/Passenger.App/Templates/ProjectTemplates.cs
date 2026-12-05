@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -22,8 +23,8 @@ public sealed record TemplateCatalog(string Sdk, IReadOnlyList<TemplateFamily> F
     private static string ShapeOf(string sdk, IReadOnlyList<TemplateFamily> families, IReadOnlyList<string> formats, string format, IReadOnlyList<ProjectTemplate> items)
     {
         static string Variant(TemplateVariant v) =>
-            $"{v.Identity}:{v.Language}:{string.Join(',', v.Frameworks)}:{v.DefaultFramework}:{v.OutputType}:{v.Description}:"
-            + string.Join(',', v.Options.Select(o => $"{o.Name}={o.Default}/{o.Label}/{o.Kind}/{o.Choices.Count}/{o.EnabledWhen}/{o.Through}"));
+            $"{v.Identity}:{v.Language}:{string.Join(',', v.Frameworks)}:{v.DefaultFramework}:{v.OutputType}:{v.Description.English}:"
+            + string.Join(',', v.Options.Select(o => string.Create(CultureInfo.InvariantCulture, $"{o.Name}={o.Default}/{o.Label}/{o.Kind}/{o.Choices.Count}/{o.EnabledWhen}/{o.Through}")));
         static string Type(string family, ProjectTemplate t) =>
             $"{family}|{t.TypeName}|{t.Name}|{string.Join(',', t.ShortNames)}|{t.IsSolution}|{t.Pack?.Id}|{t.DefaultName}|{string.Join(';', t.Variants.Select(Variant))}";
         IEnumerable<string> types = families.SelectMany(f => f.Types.Select(t => Type(f.Name, t)));
@@ -58,14 +59,29 @@ public sealed record ProjectTemplate(string Name, IReadOnlyList<string> ShortNam
     /// <summary>Whether it is Passenger's own Godot 4 game, whose files the IDE writes itself (<see cref="OwnTemplates.GodotGame"/>).</summary>
     public bool GodotGame { get; init; }
 
+    /// <summary>Whether it is a project template of Passenger's own whose files the IDE writes in dotnet new's place, the rest of
+    /// a creation as dotnet new's (<see cref="OwnTemplates.WinUIApp"/>).</summary>
+    public bool OwnProject { get; init; }
+
+    /// <summary>Whether Passenger makes it rather than dotnet new, so no list of dotnet new's has it: an item template of
+    /// its own, its Godot game or a project template of its own.</summary>
+    public bool PassengersOwn => Own is not null || GodotGame || OwnProject;
+
     /// <summary>Whether it makes what it makes by the name given: false for one whose name has no default (.gitignore).</summary>
     public bool TakesName { get; init; } = true;
 
-    /// <summary>Off Windows, the Windows desktop UI its app is made with (WPF, Windows Forms), which builds here but runs only
-    /// on Windows; null on Windows and for any other template.</summary>
+    /// <summary>The systems it is made on, as a template's os constraint names them (Windows, Linux, OSX); null for every one.</summary>
+    public IReadOnlyList<string>? Systems { get; init; }
+
+    /// <summary>Whether it is made on this system (<see cref="ProjectTemplates.MadeOn"/>), and so listed.</summary>
+    public bool MadeHere => ProjectTemplates.MadeOn(Systems);
+
+    /// <summary>Off Windows, the Windows desktop UI its app is made with (WPF, Windows Forms, WinUI), which restores here but
+    /// runs only on Windows; null on Windows and for any other template.</summary>
     public string? WindowsOnly => OperatingSystem.IsWindows() ? null
         : Classifications.Contains("WPF", StringComparer.OrdinalIgnoreCase) ? "WPF"
         : Classifications.Contains("WinForms", StringComparer.OrdinalIgnoreCase) ? "Windows Forms"
+        : Classifications.Contains("WinUI", StringComparer.OrdinalIgnoreCase) ? "WinUI"
         : null;
 
     /// <summary>Its languages, C# first, as <c>dotnet new list</c> lists them.</summary>
@@ -86,7 +102,7 @@ public sealed record ProjectTemplate(string Name, IReadOnlyList<string> ShortNam
 
 /// <summary>One template of a group: its language, the frameworks it targets (with the option that sets them) and the
 /// options an IDE shows for it.</summary>
-public sealed record TemplateVariant(string Identity, string? Language, int Precedence, string Description, string? FrameworkOption,
+public sealed record TemplateVariant(string Identity, string? Language, int Precedence, Words Description, string? FrameworkOption,
     IReadOnlyList<string> Frameworks, string? DefaultFramework, IReadOnlyList<TemplateOption> Options)
 {
     /// <summary>The option that keeps dotnet new from restoring what it made (skipRestore's), when the template restores.</summary>
@@ -110,10 +126,10 @@ public enum TemplateOptionKind
     Float,
 }
 
-/// <summary>One of a template's options, as an IDE shows it: its label, kind, default and choices, the command line's
-/// name for it, whether the checkbox means its opposite (ide.host.json's <c>invertBoolean</c>), and when it is
-/// enabled.</summary>
-public sealed record TemplateOption(string Name, string Option, string Label, string? Description, TemplateOptionKind Kind, string Default,
+/// <summary>One of a template's options, as an IDE shows it: its label, what it is for (the template's own words, or
+/// Passenger's for a template of its own), kind, default and choices, the command line's name for it, whether the checkbox
+/// means its opposite (ide.host.json's <c>invertBoolean</c>), and when it is enabled.</summary>
+public sealed record TemplateOption(string Name, string Option, string Label, Words? Description, TemplateOptionKind Kind, string Default,
     IReadOnlyList<TemplateChoice> Choices, bool Inverted, bool Required, string? EnabledWhen)
 {
     /// <summary>Whether the template's ide.host.json shows it (HTTPS too), as against one of the rest of its parameters,
@@ -188,7 +204,7 @@ public static partial class ProjectTemplates
     /// <summary><c>dotnet restore</c> of a project a template made, run in a folder, with EnableWindowsTargeting for one that
     /// targets Windows off it (<paramref name="windowsTargeting"/>), as its builds have it: null once restored, else what
     /// dotnet said why not, or why it was not run (in a folder not trusted, whose MSBuild files it would run).</summary>
-    public static async Task<string?> RestoreAsync(string project, string folder, CancellationToken cancel = default, bool windowsTargeting = false)
+    public static async Task<Words?> RestoreAsync(string project, string folder, CancellationToken cancel = default, bool windowsTargeting = false)
     {
         if (!WorkspaceTrust.Trusts(project))
         {
@@ -198,7 +214,7 @@ public static partial class ProjectTemplates
         Task<ChildResult> restore = ChildProcesses.RunAsync(ChildProcesses.DotnetCommand(arguments, folder), limit: TimeSpan.FromMinutes(10), cancel: cancel);
         BackgroundWork.Track(restore);
         ChildResult restored = await restore;
-        return restored.Succeeded ? null : restored.Said;
+        return restored.Succeeded ? null : restored.Worded;
     }
 
     /// <summary>Lets go of the templates read, once a package is installed, so the next read lists its templates.</summary>
@@ -244,11 +260,11 @@ public static partial class ProjectTemplates
         ChildResult listed = await ChildProcesses.RunAsync(NewCommand(["list", "--type", "project"], folder), limit: TimeSpan.FromMinutes(3));
         if (!listed.Succeeded)
         {
-            throw new InvalidOperationException($"dotnet new list failed: {listed.Said}");
+            throw new RefusedException(TemplateWords.ListFailed(listed.Worded));
         }
         string root = TemplateRoot(custom)
-            ?? throw new InvalidOperationException("Neither DOTNET_CLI_HOME nor the home folder is set, so dotnet new keeps no templates to read");
-        string cache = CacheFile(root, sdk) ?? throw new InvalidOperationException($"dotnet new keeps no templates at {Path.Combine(root, "dotnetcli", sdk, "templatecache.json")}");
+            ?? throw new RefusedException(TemplateWords.NoTemplateHome);
+        string cache = CacheFile(root, sdk) ?? throw new RefusedException(TemplateWords.NoTemplateCache(Path.Combine(root, "dotnetcli", sdk, "templatecache.json")));
         return await ParseAsync(cache, sdk, folder);
     }
 
@@ -269,7 +285,7 @@ public static partial class ProjectTemplates
         using JsonDocument document = await ReadSharedAsync(cache);
         List<JsonElement> all = JsonMembers.Value(document.RootElement, "TemplateInfo") is { ValueKind: JsonValueKind.Array } listed
             ? [.. listed.EnumerateArray()]
-            : throw new InvalidOperationException($"dotnet new's template cache {cache} lists no templates");
+            : throw new RefusedException(TemplateWords.CacheListsNone(cache));
         using HostFiles ide = new();
         List<ProjectTemplate> templates = Groups(all.Where(t => Tag(t, "type") is "project" or "solution" && Usable(t)), ide);
         List<ProjectTemplate> items = Groups(all.Where(t => Tag(t, "type") == "item" && Usable(t)), ide);
@@ -327,7 +343,8 @@ public static partial class ProjectTemplates
     }
 
     /// <summary>Whether dotnet new makes a template's project here: a template that says which systems it runs on (its os
-    /// constraint) only on those. WPF and Windows Forms are made everywhere, marked off Windows (<see cref="ProjectTemplate.WindowsOnly"/>).</summary>
+    /// constraint) only on those (<see cref="MadeOn"/>). WPF and Windows Forms are made everywhere, marked off Windows
+    /// (<see cref="ProjectTemplate.WindowsOnly"/>).</summary>
     private static bool Usable(JsonElement template)
     {
         foreach (JsonElement constraint in JsonMembers.Items(template, "Constraints"))
@@ -336,7 +353,7 @@ public static partial class ProjectTemplates
             {
                 using JsonDocument parsed = JsonDocument.Parse(args.TrimStart().StartsWith('[') || args.TrimStart().StartsWith('"') ? args : $"\"{args}\"", LenientJson.Document);
                 string[] systems = parsed.RootElement.ValueKind == JsonValueKind.Array ? [.. parsed.RootElement.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!)] : [parsed.RootElement.GetString() ?? string.Empty];
-                if (!systems.Any(s => OperatingSystem.IsOSPlatform(s.Equals("OSX", StringComparison.OrdinalIgnoreCase) ? "macOS" : s)))
+                if (!MadeOn(systems))
                 {
                     return false;
                 }
@@ -344,6 +361,11 @@ public static partial class ProjectTemplates
         }
         return true;
     }
+
+    /// <summary>Whether a template made only on <paramref name="systems"/>, as a template's os constraint names them
+    /// (Windows, Linux, OSX), is made on this one, so New Project lists it: dotnet new's and Passenger's own alike; any for none.</summary>
+    public static bool MadeOn(IReadOnlyList<string>? systems) =>
+        systems is null || systems.Any(s => OperatingSystem.IsOSPlatform(s.Equals("OSX", StringComparison.OrdinalIgnoreCase) ? "macOS" : s));
 
     /// <summary>One template as a variant of its group: null when every framework it targets is .NET Framework, or
     /// Windows' alone off Windows, which Passenger does not build.</summary>
@@ -415,7 +437,7 @@ public static partial class ProjectTemplates
                 options.Add(option with { More = folds && !option.Required });
             }
         }
-        return new TemplateVariant(JsonMembers.Scalar(template, "Identity", AnyCase)!, Tag(template, "language") is { Length: > 0 } language ? language : null, Int(template, "Precedence"), JsonMembers.Scalar(template, "Description", AnyCase) ?? string.Empty,
+        return new TemplateVariant(JsonMembers.Scalar(template, "Identity", AnyCase)!, Tag(template, "language") is { Length: > 0 } language ? language : null, Int(template, "Precedence"), Words.Verbatim(JsonMembers.Scalar(template, "Description", AnyCase) ?? string.Empty),
             frameworkOption, frameworks, defaultFramework, options)
         {
             SkipRestoreOption = parameters.ContainsKey("skipRestore") ? LongName(cli, "skipRestore") : null,

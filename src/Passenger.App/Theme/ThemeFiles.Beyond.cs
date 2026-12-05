@@ -1,6 +1,6 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Passenger.App.Theme;
 using Passenger.Core;
 
 namespace Passenger.App;
@@ -59,8 +59,8 @@ public sealed record ThemeFonts(string? CodeFamily, double? CodeSize, string? Wi
 public sealed record LanguageColours(IReadOnlyDictionary<string, TokenValue> Both, IReadOnlyDictionary<string, TokenValue> Dark,
     IReadOnlyDictionary<string, TokenValue> Light);
 
-/// <summary>A theme's members beyond its tokens: <c>fonts</c>, <c>background</c>, <c>languages</c>, <c>layout</c> and <c>vscode</c>
-/// (docs/themes.md).</summary>
+/// <summary>A theme's members beyond its tokens: <c>fonts</c>, <c>background</c>, <c>languages</c>, <c>layout</c>, <c>icons</c>,
+/// <c>iconTheme</c>, and its base, <c>vscode</c> or <c>base</c> (docs/themes.md).</summary>
 public static partial class ThemeFiles
 {
     /// <summary>The most of a background picture that shows: every glyph keeps at least the rest of its difference from its
@@ -82,21 +82,28 @@ public static partial class ThemeFiles
     /// <summary>The largest size of the code's font, in points.</summary>
     public const double MostFontSize = 48;
 
+    /// <summary>The most an icon's SVG may hold.</summary>
+    public const int MostIconBytes = 256 * 1024;
+
     private const double OwnOpacity = 0.15;
     private const int LongestLanguage = 40;
 
-    private static readonly string[] Beyond = ["fonts", "background", "languages", "layout", Member.VsCode];
+    private static readonly string[] Beyond = ["fonts", "background", "languages", "layout", "icons", Member.IconTheme, Member.VsCode, Member.Base];
     private static readonly string[] PictureTypes = [".png", ".jpg", ".jpeg", ".webp"];
     private static readonly (string Word, BackgroundPlaces Place)[] PlaceWords =
         [("editor", BackgroundPlaces.Editor), ("toolWindows", BackgroundPlaces.ToolWindows), ("frame", BackgroundPlaces.Frame), ("welcome", BackgroundPlaces.Welcome)];
     private static readonly (string Word, BackgroundFit Fit)[] FitWords =
         [("cover", BackgroundFit.Cover), ("contain", BackgroundFit.Contain), ("tile", BackgroundFit.Tile), ("centre", BackgroundFit.Centre)];
 
+    /// <summary>The keys of the icons a theme may give in Passenger's place, as the App's icon sets name them; a key outside
+    /// them is passed over and named. Empty, any key shaped as one (<c>Icon.Run</c>, <c>FileIcon.CSharp</c>) is taken.</summary>
+    public static IReadOnlySet<string> IconNames { get; set; } = new HashSet<string>(StringComparer.Ordinal);
+
     /// <summary>The language ids a theme may give the code's colours for, as the App's languages name them; a language
     /// outside them is passed over and named. Empty, any id is taken.</summary>
     public static IReadOnlySet<string> LanguageIds { get; set; } = new HashSet<string>(StringComparer.Ordinal);
 
-    private static ThemeFonts Fonts(string file, JsonElement? fonts, List<string> problems)
+    private static ThemeFonts Fonts(Words file, JsonElement? fonts, List<Words> problems)
     {
         if (fonts is null)
         {
@@ -104,27 +111,26 @@ public static partial class ThemeFiles
         }
         if (fonts.Value.ValueKind != JsonValueKind.Object)
         {
-            throw new FormatException($"gives fonts as {ThemeJson.Shown(fonts.Value)}: fonts is {{\"code\": {{\"family\": …, \"size\": …}}, \"window\": {{\"family\": …}}}}");
+            throw new ThemeRefusedException(ThemeWords.FontsNoObject(ThemeJson.Shown(fonts.Value)));
         }
-        PassOver(file, fonts.Value, ["code", "window"], "fonts", problems);
-        JsonElement? code = Holder(fonts.Value, "code", "fonts");
-        JsonElement? window = Holder(fonts.Value, "window", "fonts");
-        PassOver(file, code ?? default, ["family", "size"], "fonts' code", problems);
-        PassOver(file, window ?? default, ["family"], "fonts' window", problems);
+        PassOver(file, fonts.Value, ["code", "window"], Words.Verbatim("fonts"), problems);
+        JsonElement? code = Holder(fonts.Value, "code", ThemeWords.FontsCode);
+        JsonElement? window = Holder(fonts.Value, "window", ThemeWords.FontsWindow);
+        PassOver(file, code ?? default, ["family", "size"], ThemeWords.FontsCode, problems);
+        PassOver(file, window ?? default, ["family"], ThemeWords.FontsWindow, problems);
         double? size = null;
         if (JsonMembers.Value(code, "size") is { } given)
         {
             size = Number(given, LeastFontSize, MostFontSize)
-                ?? throw new FormatException(string.Create(CultureInfo.InvariantCulture,
-                    $"gives fonts' code size as {ThemeJson.Shown(given)}: a size is a number of points, {LeastFontSize} to {MostFontSize}"));
+                ?? throw new ThemeRefusedException(ThemeWords.FontSizeOutside(ThemeJson.Shown(given), Written(LeastFontSize), Written(MostFontSize)));
         }
         return new ThemeFonts(Family(code, "code"), size, Family(window, "window"));
 
         static string? Family(JsonElement? holder, string what) =>
-            holder is { } held && JsonMembers.Value(held, "family") is not null ? Words(held, "family", LongestName, needed: true) : null;
+            holder is { } held && JsonMembers.Value(held, "family") is not null ? OneLine(held, "family", LongestName, needed: true) : null;
     }
 
-    private static (BackgroundValue? Dark, BackgroundValue? Light) Background(string file, JsonElement? background, List<string> problems)
+    private static (BackgroundValue? Dark, BackgroundValue? Light) Background(Words file, JsonElement? background, List<Words> problems)
     {
         if (background is null)
         {
@@ -132,10 +138,10 @@ public static partial class ThemeFiles
         }
         if (background.Value.ValueKind != JsonValueKind.Object)
         {
-            throw new FormatException($"gives background as {ThemeJson.Shown(background.Value)}: background is an object naming its image beside the theme's file");
+            throw new ThemeRefusedException(ThemeWords.BackgroundNoObject(ThemeJson.Shown(background.Value)));
         }
         string[] members = ["image", "opacity", "tint", "places", "fit", "align"];
-        PassOver(file, background.Value, [.. members, "dark", "light"], "background", problems);
+        PassOver(file, background.Value, [.. members, "dark", "light"], Words.Verbatim("background"), problems);
         BackgroundValue? Variant(string name)
         {
             JsonElement? own = JsonMembers.Value(background.Value, name);
@@ -145,9 +151,9 @@ public static partial class ThemeFiles
             }
             if (own is { } given && given.ValueKind != JsonValueKind.Object)
             {
-                throw new FormatException($"gives background's {name} as {ThemeJson.Shown(given)}: it is an object of what differs under {name}, or \"none\"");
+                throw new ThemeRefusedException(ThemeWords.BackgroundVariantNoObject(name, ThemeJson.Shown(given)));
             }
-            PassOver(file, own ?? default, members, $"background's {name}", problems);
+            PassOver(file, own ?? default, members, ThemeWords.BackgroundOf(name), problems);
             JsonElement? Of(string member) => JsonMembers.Value(own, member) ?? JsonMembers.Value(background.Value, member);
             return Picture(file, name, Of, problems);
         }
@@ -155,12 +161,12 @@ public static partial class ThemeFiles
         BackgroundValue? light = Variant("light");
         if (dark is null && light is null && JsonMembers.Value(background.Value, "image") is null)
         {
-            throw new FormatException("gives a background with no image: background's image is a picture's file beside the theme's (.png, .jpg or .webp)");
+            throw new ThemeRefusedException(ThemeWords.BackgroundNoImage);
         }
         return (dark, light);
     }
 
-    private static BackgroundValue? Picture(string file, string variant, Func<string, JsonElement?> of, List<string> problems)
+    private static BackgroundValue? Picture(Words file, string variant, Func<string, JsonElement?> of, List<Words> problems)
     {
         if (of("image") is not { } image)
         {
@@ -168,24 +174,22 @@ public static partial class ThemeFiles
         }
         if (image.ValueKind != JsonValueKind.String || !Inside(image.GetString()!, PictureTypes))
         {
-            throw new FormatException($"gives background's image under {variant} as {ThemeJson.Shown(image)}: it is a picture's file beside the theme's, "
-                + "its folders joined by /, with no .., ending .png, .jpg, .jpeg or .webp");
+            throw new ThemeRefusedException(ThemeWords.BackgroundImageOutside(variant, ThemeJson.Shown(image)));
         }
         double opacity = OwnOpacity;
         if (of("opacity") is { } shown)
         {
             opacity = Number(shown, 0, MostOpacity)
-                ?? throw new FormatException(string.Create(CultureInfo.InvariantCulture,
-                    $"gives background's opacity under {variant} as {ThemeJson.Shown(shown)}: it is 0 to {MostOpacity}, so the code over the picture stays readable"));
+                ?? throw new ThemeRefusedException(ThemeWords.BackgroundOpacityOutside(variant, ThemeJson.Shown(shown), Written(MostOpacity)));
         }
         (uint tint, double strength) = (0, 0);
         if (of("tint") is { } washed)
         {
-            PassOver(file, washed, ["colour", "strength"], "background's tint", problems);
+            PassOver(file, washed, ["colour", "strength"], ThemeWords.BackgroundTint, problems);
             if (washed.ValueKind != JsonValueKind.Object || JsonMembers.Text(washed, "colour") is not { } colour || Hex(colour) is not { } argb
                 || (JsonMembers.Value(washed, "strength") is not { } given ? 0.5 : Number(given, 0, 1)) is not { } how)
             {
-                throw new FormatException($"gives background's tint under {variant} as {ThemeJson.Shown(washed)}: a tint is {{\"colour\": \"#RRGGBB\", \"strength\": 0 to 1}}");
+                throw new ThemeRefusedException(ThemeWords.BackgroundTintOther(variant, ThemeJson.Shown(washed)));
             }
             (tint, strength) = (argb, how);
         }
@@ -195,14 +199,14 @@ public static partial class ThemeFiles
             places = BackgroundPlaces.None;
             if (where.ValueKind != JsonValueKind.Array || where.GetArrayLength() == 0)
             {
-                throw new FormatException($"gives background's places under {variant} as {ThemeJson.Shown(where)}: places is a list of one or more of {Listed(PlaceWords.Select(p => p.Word))}");
+                throw new ThemeRefusedException(ThemeWords.BackgroundPlacesNoList(variant, ThemeJson.Shown(where), Listed(PlaceWords.Select(p => p.Word))));
             }
             foreach (JsonElement item in where.EnumerateArray())
             {
                 int found = item.ValueKind == JsonValueKind.String ? Array.FindIndex(PlaceWords, p => p.Word == item.GetString()) : -1;
                 if (found < 0)
                 {
-                    throw new FormatException($"lists {ThemeJson.Shown(item)} in background's places under {variant}: a place is {Listed(PlaceWords.Select(p => p.Word))}");
+                    throw new ThemeRefusedException(ThemeWords.BackgroundPlaceUnknown(ThemeJson.Shown(item), variant, Listed(PlaceWords.Select(p => p.Word))));
                 }
                 places |= PlaceWords[found].Place;
             }
@@ -212,14 +216,13 @@ public static partial class ThemeFiles
         {
             int found = fills.ValueKind == JsonValueKind.String ? Array.FindIndex(FitWords, f => f.Word == fills.GetString()) : -1;
             fit = found >= 0 ? FitWords[found].Fit
-                : throw new FormatException($"gives background's fit under {variant} as {ThemeJson.Shown(fills)}: it is {Listed(FitWords.Select(f => f.Word))}");
+                : throw new ThemeRefusedException(ThemeWords.BackgroundFitUnknown(variant, ThemeJson.Shown(fills), Listed(FitWords.Select(f => f.Word))));
         }
         (double x, double y) = (0.5, 0.5);
         if (of("align") is { } align)
         {
             (x, y) = Aligned(align.ValueKind == JsonValueKind.String ? align.GetString()! : null)
-                ?? throw new FormatException($"gives background's align under {variant} as {ThemeJson.Shown(align)}: it is \"centre\", or \"top\", \"bottom\", \"left\", \"right\" "
-                    + "or one of each, \"bottom right\"");
+                ?? throw new ThemeRefusedException(ThemeWords.BackgroundAlignUnknown(variant, ThemeJson.Shown(align)));
         }
         return new BackgroundValue(image.GetString()!, opacity, tint, strength, places, fit, x, y);
     }
@@ -253,8 +256,50 @@ public static partial class ThemeFiles
         return (x ?? 0.5, y ?? 0.5);
     }
 
-    private static Dictionary<string, LanguageColours> Languages(string file, JsonElement? languages, IReadOnlyDictionary<string, ThemeTokenKind> tokens, bool plain,
-        List<string> problems)
+    /// <summary>The icons a theme gives in Passenger's place under Dark and under Light, each key's SVG beside the theme's
+    /// file, the same under both or <c>{"dark": …, "light": …}</c>, either of which may be left out.</summary>
+    private static (Dictionary<string, string>? Dark, Dictionary<string, string>? Light) Icons(Words file, JsonElement? icons, List<Words> problems)
+    {
+        if (icons is null)
+        {
+            return (null, null);
+        }
+        if (icons.Value.ValueKind != JsonValueKind.Object || icons.Value.EnumerateObject().Count() > MostEntries)
+        {
+            throw new ThemeRefusedException(ThemeWords.IconsNoObject(ThemeJson.Shown(icons.Value), MostEntries));
+        }
+        Dictionary<string, string> dark = new(StringComparer.Ordinal);
+        Dictionary<string, string> light = new(StringComparer.Ordinal);
+        foreach (JsonProperty icon in icons.Value.EnumerateObject())
+        {
+            if (!(IconNames.Count == 0 ? IconKey().IsMatch(icon.Name) : IconNames.Contains(icon.Name)))
+            {
+                problems.Add(ThemeWords.IconPassedOver(file, icon.Name));
+                continue;
+            }
+            if (icon.Value.ValueKind == JsonValueKind.Object)
+            {
+                PassOver(file, icon.Value, ["dark", "light"], ThemeWords.IconsOf(icon.Name), problems);
+                foreach ((string variant, Dictionary<string, string> into) in ((string, Dictionary<string, string>)[])[("dark", dark), ("light", light)])
+                {
+                    if (JsonMembers.Value(icon.Value, variant) is { } given)
+                    {
+                        into[icon.Name] = Svg(ThemeWords.IconsOfUnder(icon.Name, variant), given);
+                    }
+                }
+                continue;
+            }
+            dark[icon.Name] = light[icon.Name] = Svg(ThemeWords.IconsOf(icon.Name), icon.Value);
+        }
+        return (dark, light);
+
+        static string Svg(Words where, JsonElement value) =>
+            value.ValueKind == JsonValueKind.String && Inside(value.GetString()!, [".svg"]) ? value.GetString()!
+            : throw new ThemeRefusedException(ThemeWords.IconOutside(where, ThemeJson.Shown(value)));
+    }
+
+    private static Dictionary<string, LanguageColours> Languages(Words file, JsonElement? languages, IReadOnlyDictionary<string, ThemeTokenKind> tokens, bool plain,
+        List<Words> problems)
     {
         Dictionary<string, LanguageColours> read = new(StringComparer.Ordinal);
         if (languages is null)
@@ -263,27 +308,71 @@ public static partial class ThemeFiles
         }
         if (languages.Value.ValueKind != JsonValueKind.Object)
         {
-            throw new FormatException($"gives languages as {ThemeJson.Shown(languages.Value)}: languages is an object of a language's id (\"csharp\") and its code's tokens");
+            throw new ThemeRefusedException(ThemeWords.LanguagesNoObject(ThemeJson.Shown(languages.Value)));
         }
         foreach (JsonProperty language in languages.Value.EnumerateObject())
         {
             if (language.Name.Length > LongestLanguage || language.Name.Any(char.IsControl) || (LanguageIds.Count > 0 && !LanguageIds.Contains(language.Name)))
             {
-                problems.Add($"{file}: {language.Name} in languages is no language this Passenger knows, so it was passed over");
+                problems.Add(ThemeWords.LanguagePassedOver(file, language.Name));
                 continue;
             }
             if (language.Value.ValueKind != JsonValueKind.Object)
             {
-                throw new FormatException($"gives languages' {language.Name} as {ThemeJson.Shown(language.Value)}: a language's are tokens, dark and light, as a theme's");
+                throw new ThemeRefusedException(ThemeWords.LanguageNoObject(language.Name, ThemeJson.Shown(language.Value)));
             }
-            PassOver(file, language.Value, Sections, $"languages' {language.Name}", problems);
+            PassOver(file, language.Value, Sections, ThemeWords.LanguagesOf(language.Name), problems);
             Dictionary<string, TokenValue>[] sections = TokenSections(file, language.Value, tokens, code: true, language.Name, plain, problems);
             read[language.Name] = new LanguageColours(sections[0], sections[1], sections[2]);
         }
         return read;
     }
 
-    private static VsCodeBase? Base(string file, JsonElement? named, List<string> problems)
+    /// <summary>The theme Passenger carries a file names as its <c>base</c>, or null where it names none or Passenger's own,
+    /// which is under every theme; refused where it names another or a VS Code theme too.</summary>
+    private static string? BuiltInBase(JsonElement root)
+    {
+        if (JsonMembers.Value(root, Member.Base) is not { } named)
+        {
+            return null;
+        }
+        string[] carried = [ThemeSource.Own, .. ThemeSource.Carried];
+        string? name = named.ValueKind == JsonValueKind.String ? named.GetString() : null;
+        if (name is null || !carried.Contains(name, StringComparer.Ordinal))
+        {
+            throw new ThemeRefusedException(name is not null && ThemeSource.FormerlyCarried.Contains(name, StringComparer.Ordinal)
+                ? ThemeWords.BaseNoLongerCarried(ThemeJson.Shown(named), name, Listed(carried)) : ThemeWords.BaseNotCarried(ThemeJson.Shown(named), Listed(carried)));
+        }
+        if (JsonMembers.Value(root, Member.VsCode) is not null)
+        {
+            throw new ThemeRefusedException(ThemeWords.TwoBases);
+        }
+        return name == ThemeSource.Own ? null : name;
+    }
+
+    private static VsCodeBase? Base(Words file, JsonElement? named, List<Words> problems) =>
+        Extension(file, named, Member.VsCode, ThemeWords.VsCodeThemeJson, problems);
+
+    /// <summary>The VS Code file icon theme a theme draws its files and folders with under Dark and under Light: one for both,
+    /// or <c>{"dark": …, "light": …}</c>, either of which may be left out.</summary>
+    private static (VsCodeBase? Dark, VsCodeBase? Light) IconTheme(Words file, JsonElement? named, List<Words> problems)
+    {
+        if (named is { ValueKind: JsonValueKind.Object } given && (JsonMembers.Value(given, "dark") is not null || JsonMembers.Value(given, "light") is not null))
+        {
+            PassOver(file, given, ["dark", "light"], Words.Verbatim(Member.IconTheme), problems);
+            return (IconThemeOf("dark"), IconThemeOf("light"));
+        }
+        VsCodeBase? both = IconThemeOf(null);
+        return (both, both);
+
+        VsCodeBase? IconThemeOf(string? variant) =>
+            Extension(file, variant is null ? named : JsonMembers.Value(named!.Value, variant), variant is null ? Words.Verbatim(Member.IconTheme) : ThemeWords.IconThemeOf(Member.IconTheme, variant),
+                ThemeWords.VsCodeIconThemeJson, problems);
+    }
+
+    /// <summary>A VS Code extension's theme a theme names under <paramref name="member"/>: by its extension's Open VSX id, its
+    /// label (an icon theme's id too) and the version pinned, or by its JSON's file beside the theme's.</summary>
+    private static VsCodeBase? Extension(Words file, JsonElement? named, Words member, Words json, List<Words> problems)
     {
         if (named is null)
         {
@@ -291,29 +380,27 @@ public static partial class ThemeFiles
         }
         if (named.Value.ValueKind != JsonValueKind.Object)
         {
-            throw new FormatException($"gives vscode as {ThemeJson.Shown(named.Value)}: vscode is {{\"id\": \"publisher.extension\", \"theme\": \"its label\"}}, its version optional, "
-                + "or {\"file\": \"a VS Code theme's JSON beside the theme's\"}");
+            throw new ThemeRefusedException(ThemeWords.ExtensionNoObject(member, ThemeJson.Shown(named.Value), json));
         }
-        PassOver(file, named.Value, [Member.Id, Member.Theme, Member.Version, Member.File], Member.VsCode, problems);
+        PassOver(file, named.Value, [Member.Id, Member.Theme, Member.Version, Member.File], member, problems);
         if (JsonMembers.Value(named.Value, Member.File) is { } beside)
         {
             if (beside.ValueKind != JsonValueKind.String || !Inside(beside.GetString()!, [".json"]) || JsonMembers.Value(named.Value, Member.Id) is not null)
             {
-                throw new FormatException($"gives vscode's file as {ThemeJson.Shown(beside)}: it is a VS Code theme's JSON beside the theme's file, its folders joined by /, "
-                    + "with no .., ending .json, given instead of an id");
+                throw new ThemeRefusedException(ThemeWords.ExtensionFileOutside(member, ThemeJson.Shown(beside), json));
             }
             return new VsCodeBase(null, null, null, beside.GetString());
         }
-        string id = Words(named.Value, Member.Id, LongestName * 4, needed: true);
+        string id = OneLine(named.Value, Member.Id, LongestName * 4, needed: true);
         if (!ExtensionId().IsMatch(id))
         {
-            throw new FormatException($"gives vscode's id as \"{id}\": it is an extension's Open VSX id, publisher.extension");
+            throw new ThemeRefusedException(ThemeWords.ExtensionIdOther(member, id));
         }
-        string theme = Words(named.Value, Member.Theme, LongestName * 2, needed: true);
-        string? version = JsonMembers.Value(named.Value, Member.Version) is null ? null : Words(named.Value, Member.Version, LongestName, needed: true);
+        string theme = OneLine(named.Value, Member.Theme, LongestName * 2, needed: true);
+        string? version = JsonMembers.Value(named.Value, Member.Version) is null ? null : OneLine(named.Value, Member.Version, LongestName, needed: true);
         if (version is not null && !IsVersion(version))
         {
-            throw new FormatException($"gives vscode's version as \"{version}\": it is the extension's version, as 2.25.1");
+            throw new ThemeRefusedException(ThemeWords.ExtensionVersionOther(member, version));
         }
         return new VsCodeBase(id, theme, version);
     }
@@ -385,24 +472,72 @@ public static partial class ThemeFiles
         public const string Theme = "theme";
         public const string Version = "version";
         public const string File = "file";
+        public const string Base = "base";
+        public const string IconTheme = "iconTheme";
+        public const string Descriptions = "descriptions";
     }
 
-    /// <summary>A theme laid over another, as over its VS Code base: the one under giving every token the one over leaves
-    /// out, the one over its name, words, tokens, fonts, pictures, languages and layout; a token the one over gives one
-    /// variant alone keeps the one under's value for the other.</summary>
+    /// <summary>A theme laid over another, as over its base: the one under giving every token the one over leaves out, and
+    /// its fonts, pictures, layout, languages' tokens and icons where the one over gives none; the one over its name, words
+    /// and what it gives; a token the one over gives one variant alone keeps the one under's value for the other.</summary>
     public static ThemeFile Over(ThemeFile under, ThemeFile over)
     {
-        Dictionary<string, TokenValue> both = new(under.Both, StringComparer.Ordinal);
-        Dictionary<string, TokenValue> dark = new(under.Dark, StringComparer.Ordinal);
-        Dictionary<string, TokenValue> light = new(under.Light, StringComparer.Ordinal);
-        foreach ((string token, TokenValue value) in over.Both)
+        (Dictionary<string, TokenValue> both, Dictionary<string, TokenValue> dark, Dictionary<string, TokenValue> light) =
+            Laid(under.Both, under.Dark, under.Light, over.Both, over.Dark, over.Light);
+        Dictionary<string, LanguageColours> languages = new(under.Languages, StringComparer.Ordinal);
+        foreach ((string language, LanguageColours given) in over.Languages)
+        {
+            (Dictionary<string, TokenValue> Both, Dictionary<string, TokenValue> Dark, Dictionary<string, TokenValue> Light) laid = languages.TryGetValue(language, out LanguageColours? beneath)
+                ? Laid(beneath.Both, beneath.Dark, beneath.Light, given.Both, given.Dark, given.Light)
+                : (new(given.Both, StringComparer.Ordinal), new(given.Dark, StringComparer.Ordinal), new(given.Light, StringComparer.Ordinal));
+            languages[language] = new LanguageColours(laid.Both, laid.Dark, laid.Light);
+        }
+        bool pictured = over.DarkBackground is not null || over.LightBackground is not null;
+        return over with
+        {
+            Both = both,
+            Dark = dark,
+            Light = light,
+            Shows = under.Shows,
+            Fonts = new ThemeFonts(over.Fonts.CodeFamily ?? under.Fonts.CodeFamily, over.Fonts.CodeSize ?? under.Fonts.CodeSize, over.Fonts.WindowFamily ?? under.Fonts.WindowFamily),
+            DarkBackground = pictured ? over.DarkBackground : under.DarkBackground,
+            LightBackground = pictured ? over.LightBackground : under.LightBackground,
+            Languages = languages,
+            Layout = over.Layout ?? under.Layout,
+            DarkIcons = Merged(under.DarkIcons, over.DarkIcons),
+            LightIcons = Merged(under.LightIcons, over.LightIcons),
+            DarkIconTheme = over.DarkIconTheme ?? under.DarkIconTheme,
+            LightIconTheme = over.LightIconTheme ?? under.LightIconTheme,
+        };
+
+        static Dictionary<string, string> Merged(IReadOnlyDictionary<string, string> beneath, IReadOnlyDictionary<string, string> given)
+        {
+            Dictionary<string, string> icons = new(beneath, StringComparer.Ordinal);
+            foreach ((string key, string path) in given)
+            {
+                icons[key] = path;
+            }
+            return icons;
+        }
+    }
+
+    /// <summary>Tokens for both variants, Dark and Light, laid over others: a value for both variants the one over gives
+    /// takes either variant's under it away, and one variant's moves a value for both under it to the other variant.</summary>
+    private static (Dictionary<string, TokenValue> Both, Dictionary<string, TokenValue> Dark, Dictionary<string, TokenValue> Light) Laid(
+        IReadOnlyDictionary<string, TokenValue> underBoth, IReadOnlyDictionary<string, TokenValue> underDark, IReadOnlyDictionary<string, TokenValue> underLight,
+        IReadOnlyDictionary<string, TokenValue> overBoth, IReadOnlyDictionary<string, TokenValue> overDark, IReadOnlyDictionary<string, TokenValue> overLight)
+    {
+        Dictionary<string, TokenValue> both = new(underBoth, StringComparer.Ordinal);
+        Dictionary<string, TokenValue> dark = new(underDark, StringComparer.Ordinal);
+        Dictionary<string, TokenValue> light = new(underLight, StringComparer.Ordinal);
+        foreach ((string token, TokenValue value) in overBoth)
         {
             both[token] = value;
             dark.Remove(token);
             light.Remove(token);
         }
         foreach ((Dictionary<string, TokenValue> variant, Dictionary<string, TokenValue> other, IReadOnlyDictionary<string, TokenValue> given) in
-            ((Dictionary<string, TokenValue>, Dictionary<string, TokenValue>, IReadOnlyDictionary<string, TokenValue>)[])[(dark, light, over.Dark), (light, dark, over.Light)])
+            ((Dictionary<string, TokenValue>, Dictionary<string, TokenValue>, IReadOnlyDictionary<string, TokenValue>)[])[(dark, light, overDark), (light, dark, overLight)])
         {
             foreach ((string token, TokenValue value) in given)
             {
@@ -414,15 +549,24 @@ public static partial class ThemeFiles
                 variant[token] = value;
             }
         }
-        return over with { Both = both, Dark = dark, Light = light, Shows = under.Shows };
+        return (both, dark, light);
     }
 
-    private static JsonElement? Holder(JsonElement root, string member, string within)
+    /// <summary>The code's colours of a theme as a code colour scheme: its <c>Editor.*</c>, <c>Syntax.*</c>, <c>SyntaxStyle.*</c>
+    /// and <c>Diff.*</c> tokens and its languages', nothing else of it.</summary>
+    public static ThemeFile CodeOf(ThemeFile theme)
+    {
+        static Dictionary<string, TokenValue> Code(IReadOnlyDictionary<string, TokenValue> tokens) =>
+            new(tokens.Where(t => IsCode(t.Key)), StringComparer.Ordinal);
+        return new ThemeFile(theme.Name, theme.Description, Code(theme.Both), Code(theme.Dark), Code(theme.Light)) { Languages = theme.Languages, Descriptions = theme.Descriptions };
+    }
+
+    private static JsonElement? Holder(JsonElement root, string member, Words where)
     {
         JsonElement? value = JsonMembers.Value(root, member);
         if (value is { } given && given.ValueKind != JsonValueKind.Object)
         {
-            throw new FormatException($"gives {within}' {member} as {ThemeJson.Shown(given)}: {member} is an object");
+            throw new ThemeRefusedException(ThemeWords.MemberNoObject(where, ThemeJson.Shown(given), member));
         }
         return value;
     }
@@ -439,5 +583,9 @@ public static partial class ThemeFiles
     [GeneratedRegex(@"^[0-9A-Za-z.+-]{1,64}$")]
     private static partial Regex VersionWords();
 
-    private static string Listed(IEnumerable<string> words) => Plural.Either([.. words.Select(w => $"\"{w}\"")]);
+    // An icon's key as Passenger's icon sets name it.
+    [GeneratedRegex(@"^(?:Icon|FileIcon)\.[A-Za-z0-9]{1,64}$")]
+    private static partial Regex IconKey();
+
+    private static Words Listed(IEnumerable<string> words) => Plural.Either([.. words.Select(w => Words.Verbatim($"\"{w}\""))]);
 }

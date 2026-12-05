@@ -6,6 +6,85 @@ namespace Passenger.Workspace.GodotShader;
 /// break and continue, and expressions, each as Godot checks it.</summary>
 public sealed partial class GodotShaderLanguage
 {
+    /// <summary>A switch's case (its label read) or default after the label: its ':' and the block it runs.</summary>
+    private Err ParseSwitchBranch(BlockNode pBlock, FunctionInfo pFunctionInfo, FlowOperation op, BlockType type, Node? label)
+    {
+        if (GetToken().Type != Tk.Colon)
+        {
+            SetExpectedError(":");
+            return Err.ParseError;
+        }
+
+        ControlFlowNode cf = new ControlFlowNode();
+        cf.FlowOp = op;
+
+        BlockNode block = new BlockNode();
+        block.BlockType = type;
+        block.ParentBlock = pBlock;
+        if (label is not null)
+        {
+            cf.Expressions.Add(label);
+        }
+        cf.Blocks.Add(block);
+        pBlock.Statements.Add(cf);
+
+        return ParseBlock(block, pFunctionInfo, false, true, false) != Err.Ok ? Err.ParseError : Err.Ok;
+    }
+
+    /// <summary>Whether a block is within a switch's case or default.</summary>
+    private static bool InCase(BlockNode? block)
+    {
+        for (; block != null; block = block.ParentBlock)
+        {
+            if (block.BlockType == BlockType.Case || block.BlockType == BlockType.Default)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>A break or a continue: its ';' read and its flow added to the block; false where the ';' is missing,
+    /// said.</summary>
+    private bool FlowStatement(BlockNode block, FlowOperation op, string keyword)
+    {
+        if (!EndsStatement(GetToken(), keyword))
+        {
+            return false;
+        }
+        block.Statements.Add(new ControlFlowNode { FlowOp = op });
+        return true;
+    }
+
+    /// <summary>Where a case or a default stands: within a switch's block, null to read on; ending the case before it, the
+    /// token put back and Ok; anywhere else an error, said.</summary>
+    private Err? SwitchBranchAt(BlockNode block, TkPos pos, string keyword)
+    {
+        if (block.BlockType == BlockType.Case)
+        {
+            SetTkPos(pos);
+            return Err.Ok;
+        }
+        if (block.BlockType != BlockType.Switch)
+        {
+            SetError(Format(("'%s' must be placed within a '%s' block."), keyword, "switch"));
+            return Err.ParseError;
+        }
+        return null;
+    }
+
+    /// <summary>Whether a statement <paramref name="keyword"/> begins ends at <paramref name="tk"/>, its ';', the error said where
+    /// it does not.</summary>
+    private bool EndsStatement(Token tk, string keyword)
+    {
+        if (tk.Type == Tk.Semicolon)
+        {
+            return true;
+        }
+        SetExpectedAfterError(";", keyword);
+        return false;
+    }
+
     private Err ParseBlock(BlockNode pBlock, FunctionInfo pFunctionInfo, bool pJustOne = false, bool pCanBreak = false, bool pCanContinue = false)
     {
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
@@ -276,34 +355,9 @@ public sealed partial class GodotShaderLanguage
 
                                     fullDef = true;
 
-                                    DataPrecision precision2 = DataPrecision.Default;
-                                    if (IsTokenPrecision(tk.Type))
+                                    if (!ArrayElementType(ref tk, out DataPrecision precision2, out DataType type2, out string structName2))
                                     {
-                                        precision2 = GetTokenPrecision(tk.Type);
-                                        tk = GetToken();
-                                        if (!IsTokenNonvoidDatatype(tk.Type))
-                                        {
-                                            SetError(("Expected data type after precision modifier."));
-                                            return Err.ParseError;
-                                        }
-                                    }
-
-                                    DataType type2;
-                                    string structName2 = "";
-
-                                    if (shader.Structs.ContainsKey(tk.Text))
-                                    {
-                                        type2 = DataType.Struct;
-                                        structName2 = tk.Text;
-                                    }
-                                    else
-                                    {
-                                        if (!IsTokenVariableDatatype(tk.Type))
-                                        {
-                                            SetError(("Invalid data type for the array."));
-                                            return Err.ParseError;
-                                        }
-                                        type2 = GetTokenDatatype(tk.Type);
+                                        return Err.ParseError;
                                     }
 
                                     if (precision2 != DataPrecision.Default && ValidatePrecision(type2, precision2) != Err.Ok)
@@ -314,22 +368,8 @@ public sealed partial class GodotShaderLanguage
                                     int arraySize2 = 0;
 
                                     tk = GetToken();
-                                    if (tk.Type == Tk.BracketOpen)
+                                    if (!ArraySizeAfter(ref tk, pBlock, pFunctionInfo, variable.ArraySize, ref arraySize2))
                                     {
-                                        bool isUnknownSize = false;
-                                        if (ParseArraySize(pBlock, pFunctionInfo, false, ref arraySize2, ref isUnknownSize, out _) != Err.Ok)
-                                        {
-                                            return Err.ParseError;
-                                        }
-                                        if (isUnknownSize)
-                                        {
-                                            arraySize2 = variable.ArraySize;
-                                        }
-                                        tk = GetToken();
-                                    }
-                                    else
-                                    {
-                                        SetExpectedError("[");
                                         return Err.ParseError;
                                     }
 
@@ -378,24 +418,9 @@ public sealed partial class GodotShaderLanguage
 
                                 bool curly = tk.Type == Tk.CurlyBracketOpen;
 
-                                if (unknownSize)
+                                if (!InitializerOpens(curly, unknownSize, fullDef))
                                 {
-                                    if (!curly)
-                                    {
-                                        SetExpectedError("{");
-                                        return Err.ParseError;
-                                    }
-                                }
-                                else
-                                {
-                                    if (fullDef)
-                                    {
-                                        if (curly)
-                                        {
-                                            SetExpectedError("(");
-                                            return Err.ParseError;
-                                        }
-                                    }
+                                    return Err.ParseError;
                                 }
 
                                 if (tk.Type == Tk.ParenthesisOpen || curly)
@@ -419,33 +444,14 @@ public sealed partial class GodotShaderLanguage
                                             return Err.ParseError;
                                         }
 
-                                        tk = GetToken();
-                                        if (tk.Type == Tk.Comma)
+                                        decl.Initializer.Add(n);
+                                        if (AnotherElement(curly) is not { } another)
                                         {
-                                            decl.Initializer.Add(n);
-                                            continue;
-                                        }
-                                        else if (!curly && tk.Type == Tk.ParenthesisClose)
-                                        {
-                                            decl.Initializer.Add(n);
-                                            break;
-                                        }
-                                        else if (curly && tk.Type == Tk.CurlyBracketClose)
-                                        {
-                                            decl.Initializer.Add(n);
-                                            break;
-                                        }
-                                        else
-                                        {
-                                            if (curly)
-                                            {
-                                                SetExpectedError("}", ",");
-                                            }
-                                            else
-                                            {
-                                                SetExpectedError(")", ",");
-                                            }
                                             return Err.ParseError;
+                                        }
+                                        if (!another)
+                                        {
+                                            break;
                                         }
                                     }
                                     if (unknownSize)
@@ -493,17 +499,9 @@ public sealed partial class GodotShaderLanguage
                         {
                             return Err.ParseError;
                         }
-                        if (isConst && n.Type == NodeType.Operator && ((OperatorNode)n).Op == Operator.Call)
+                        if (isConst && n.Type == NodeType.Operator && ((OperatorNode)n).Op == Operator.Call && !ConstantArguments((OperatorNode)n))
                         {
-                            OperatorNode op = ((OperatorNode)n);
-                            for (int i = 1; i < op.Arguments.Count; i++)
-                            {
-                                if (!CheckNodeConstness(op.Arguments[i]))
-                                {
-                                    SetError(Format(("Expected constant expression for argument %d of function call after '='."), i - 1));
-                                    return Err.ParseError;
-                                }
-                            }
+                            return Err.ParseError;
                         }
 
                         if (isConst)
@@ -714,16 +712,9 @@ public sealed partial class GodotShaderLanguage
             {
                 // case x : break; | return;
 
-                if (pBlock.BlockType == BlockType.Case)
+                if (SwitchBranchAt(pBlock, pos, "case") is { } ended)
                 {
-                    SetTkPos(pos);
-                    return Err.Ok;
-                }
-
-                if (pBlock.BlockType != BlockType.Switch)
-                {
-                    SetError(Format(("'%s' must be placed within a '%s' block."), "case", "switch"));
-                    return Err.ParseError;
+                    return ended;
                 }
 
                 tk = GetToken();
@@ -845,69 +836,17 @@ public sealed partial class GodotShaderLanguage
                     n = cn;
                 }
 
-                tk = GetToken();
-
-                if (tk.Type != Tk.Colon)
-                {
-                    SetExpectedError(":");
-                    return Err.ParseError;
-                }
-
-                ControlFlowNode cf = new ControlFlowNode();
-                cf.FlowOp = FlowOperation.Case;
-
-                BlockNode caseBlock = new BlockNode();
-                caseBlock.BlockType = BlockType.Case;
-                caseBlock.ParentBlock = pBlock;
-                cf.Expressions.Add(n);
-                cf.Blocks.Add(caseBlock);
-                pBlock.Statements.Add(cf);
-
-                if (ParseBlock(caseBlock, pFunctionInfo, false, true, false) != Err.Ok)
-                {
-                    return Err.ParseError;
-                }
-
-                return Err.Ok;
+                return ParseSwitchBranch(pBlock, pFunctionInfo, FlowOperation.Case, BlockType.Case, n);
 
             }
             else if (tk.Type == Tk.CfDefault)
             {
-                if (pBlock.BlockType == BlockType.Case)
+                if (SwitchBranchAt(pBlock, pos, "default") is { } ended)
                 {
-                    SetTkPos(pos);
-                    return Err.Ok;
+                    return ended;
                 }
 
-                if (pBlock.BlockType != BlockType.Switch)
-                {
-                    SetError(Format(("'%s' must be placed within a '%s' block."), "default", "switch"));
-                    return Err.ParseError;
-                }
-
-                tk = GetToken();
-
-                if (tk.Type != Tk.Colon)
-                {
-                    SetExpectedError(":");
-                    return Err.ParseError;
-                }
-
-                ControlFlowNode cf = new ControlFlowNode();
-                cf.FlowOp = FlowOperation.Default;
-
-                BlockNode defaultBlock = new BlockNode();
-                defaultBlock.BlockType = BlockType.Default;
-                defaultBlock.ParentBlock = pBlock;
-                cf.Blocks.Add(defaultBlock);
-                pBlock.Statements.Add(cf);
-
-                if (ParseBlock(defaultBlock, pFunctionInfo, false, true, false) != Err.Ok)
-                {
-                    return Err.ParseError;
-                }
-
-                return Err.Ok;
+                return ParseSwitchBranch(pBlock, pFunctionInfo, FlowOperation.Default, BlockType.Default, null);
 
             }
             else if (tk.Type == Tk.CfDo || tk.Type == Tk.CfWhile)
@@ -1113,9 +1052,8 @@ public sealed partial class GodotShaderLanguage
                     }
 
                     tk = GetToken();
-                    if (tk.Type != Tk.Semicolon)
+                    if (!EndsStatement(tk, "return"))
                     {
-                        SetExpectedAfterError(";", "return");
                         return Err.ParseError;
                     }
 
@@ -1125,14 +1063,9 @@ public sealed partial class GodotShaderLanguage
 
                 pBlock.Statements.Add(flow);
 
-                BlockNode? block = pBlock;
-                while (block != null)
+                if (InCase(pBlock))
                 {
-                    if (block.BlockType == BlockType.Case || block.BlockType == BlockType.Default)
-                    {
-                        return Err.Ok;
-                    }
-                    block = block.ParentBlock;
+                    return Err.Ok;
                 }
             }
             else if (tk.Type == Tk.CfDiscard)
@@ -1169,9 +1102,8 @@ public sealed partial class GodotShaderLanguage
 
                 callsInfo[discardFunction.Name].UsesRestrictedItems.Add(("discard", new CallItem(CallItemType.Builtin, pos)));
 
-                if (tk.Type != Tk.Semicolon)
+                if (!EndsStatement(tk, "discard"))
                 {
-                    SetExpectedAfterError(";", "discard");
                     return Err.ParseError;
                 }
 
@@ -1185,27 +1117,14 @@ public sealed partial class GodotShaderLanguage
                     return Err.ParseError;
                 }
 
-                ControlFlowNode flow = new ControlFlowNode();
-                flow.FlowOp = FlowOperation.Break;
-
-                pos = GetTkPos();
-                tk = GetToken();
-                if (tk.Type != Tk.Semicolon)
+                if (!FlowStatement(pBlock, FlowOperation.Break, "break"))
                 {
-                    SetExpectedAfterError(";", "break");
                     return Err.ParseError;
                 }
 
-                pBlock.Statements.Add(flow);
-
-                BlockNode? block = pBlock;
-                while (block != null)
+                if (InCase(pBlock))
                 {
-                    if (block.BlockType == BlockType.Case || block.BlockType == BlockType.Default)
-                    {
-                        return Err.Ok;
-                    }
-                    block = block.ParentBlock;
+                    return Err.Ok;
                 }
 
             }
@@ -1217,19 +1136,10 @@ public sealed partial class GodotShaderLanguage
                     return Err.ParseError;
                 }
 
-                ControlFlowNode flow = new ControlFlowNode();
-                flow.FlowOp = FlowOperation.Continue;
-
-                pos = GetTkPos();
-                tk = GetToken();
-                if (tk.Type != Tk.Semicolon)
+                if (!FlowStatement(pBlock, FlowOperation.Continue, "continue"))
                 {
-                    //all is good
-                    SetExpectedAfterError(";", "continue");
                     return Err.ParseError;
                 }
-
-                pBlock.Statements.Add(flow);
 
             }
             else

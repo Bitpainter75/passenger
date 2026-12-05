@@ -32,10 +32,18 @@
          built once for every platform, as the server's own assemblies it is compiled against are the same on each. -->
     <ProjectReference Include="../Passenger.Roslyn.Extension/Passenger.Roslyn.Extension.csproj" ReferenceOutputAssembly="false" Private="false"
                       GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishReadyToRun" />
+    <!-- Built first and carried beside the extension under roslyn-extension/, never linked: the extension gives it to a Unity
+         project as an analyzer (ProjectLoader.cs). -->
+    <ProjectReference Include="../Passenger.Unity.Analyzers/Passenger.Unity.Analyzers.csproj" ReferenceOutputAssembly="false" Private="false"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishReadyToRun" />
     <!-- The extension's messages, one definition for both ends. -->
     <Compile Include="../Passenger.Roslyn.Extension/Messages.cs" Link="RefactoringMessages.cs" />
     <Compile Include="../Passenger.Roslyn.Extension/ProjectMessages.cs" Link="ProjectMessages.cs" />
     <Compile Include="../Passenger.Roslyn.Extension/HotReloadMessages.cs" Link="HotReloadMessages.cs" />
+    <Compile Include="../Passenger.Roslyn.Extension/DependencyMessages.cs" Link="DependencyMessages.cs" />
+    <Compile Include="../Passenger.Roslyn.Extension/CodeMetricsMessages.cs" Link="CodeMetricsMessages.cs" />
+    <Compile Include="../Passenger.Roslyn.Extension/TestDoubleMessages.cs" Link="TestDoubleMessages.cs" />
+    <Compile Include="../Passenger.Roslyn.Extension/LayerRules.cs" Link="LayerRules.cs" />
     <Compile Include="../Passenger.Roslyn.Extension/CompletionPriorities.cs" Link="CompletionPriorities.cs" />
     <Compile Include="../Passenger.Roslyn.Extension/CompletionKinds.cs" Link="CompletionKinds.cs" />
   </ItemGroup>
@@ -97,18 +105,18 @@
     </MSBuild>
   </Target>
 
-  <!-- Passenger's own extension to the server becomes this project's output under roslyn-extension/: a folder of its own,
-       since the server loads an extension's folder into a context of its own and Roslyn's assemblies must come from the
-       server's. -->
+  <!-- Passenger's own extension to the server, and the analyzers it gives Unity's projects, become this project's output
+       under roslyn-extension/: a folder of its own, since the server loads an extension's folder into a context of its own
+       and Roslyn's assemblies must come from the server's. -->
   <Target Name="IncludeRoslynExtension" BeforeTargets="AssignTargetPaths">
-    <MSBuild Projects="../Passenger.Roslyn.Extension/Passenger.Roslyn.Extension.csproj" Targets="GetTargetPath"
-             RemoveProperties="RuntimeIdentifier;SelfContained;PublishReadyToRun" BuildInParallel="$(BuildInParallel)">
+    <MSBuild Projects="../Passenger.Roslyn.Extension/Passenger.Roslyn.Extension.csproj;../Passenger.Unity.Analyzers/Passenger.Unity.Analyzers.csproj"
+             Targets="GetTargetPath" RemoveProperties="RuntimeIdentifier;SelfContained;PublishReadyToRun" BuildInParallel="$(BuildInParallel)">
       <Output TaskParameter="TargetOutputs" ItemName="RoslynExtensionAssembly" />
     </MSBuild>
     <ItemGroup>
-      <RoslynExtensionFile Include="@(RoslynExtensionAssembly->'%(RootDir)%(Directory)%(Filename).dll');@(RoslynExtensionAssembly->'%(RootDir)%(Directory)%(Filename).pdb')" />
+      <RoslynExtensionFile Include="@(RoslynExtensionAssembly);@(RoslynExtensionAssembly->'%(RootDir)%(Directory)%(Filename).pdb')" />
       <None Include="@(RoslynExtensionFile)" Link="roslyn-extension/%(RoslynExtensionFile.Filename)%(RoslynExtensionFile.Extension)"
-            CopyToOutputDirectory="PreserveNewest" Visible="false" />
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
     </ItemGroup>
   </Target>
 </Project>

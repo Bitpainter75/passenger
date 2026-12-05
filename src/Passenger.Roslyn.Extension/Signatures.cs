@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -22,25 +23,25 @@ internal static class Signatures
 {
     public static async Task<Signature> DescribeAsync(Document document, Place at, CancellationToken cancel)
     {
-        (IMethodSymbol? method, string? problem) = await FindAsync(document, at, cancel).ConfigureAwait(false);
+        (IMethodSymbol? method, Wording? problem) = await FindAsync(document, at, cancel).ConfigureAwait(false);
         if (method is not null && (await DeclarationsAsync(method, cancel).ConfigureAwait(false)).FirstOrDefault() is { } declaration)
         {
             return SignatureOf(method, declaration);
         }
-        problem ??= $"Unable to change signature of {Describe(method!)}: it is declared as a record's or a type's parameters";
+        problem ??= Wordings.SignatureOfParameters(Describe(method!));
         return new Signature(problem, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, [], false);
     }
 
     public static async Task<Refactored> ChangeAsync(Document document, SignatureChange change, CancellationToken cancel)
     {
-        (IMethodSymbol? method, string? problem) = await FindAsync(document, change.At, cancel).ConfigureAwait(false);
+        (IMethodSymbol? method, Wording? problem) = await FindAsync(document, change.At, cancel).ConfigureAwait(false);
         if (method is null)
         {
             return Changes.Refused(problem!);
         }
         if ((await DeclarationsAsync(method, cancel).ConfigureAwait(false)).FirstOrDefault() is not { } declaration)
         {
-            return Changes.Refused($"Unable to change signature of {Describe(method)}: it is declared as a record's or a type's parameters");
+            return Changes.Refused(Wordings.SignatureOfParameters(Describe(method)));
         }
         Signature was = SignatureOf(method, declaration);
         if (RefactoringChecks.WhyNotSignature(was, change.Name, change.ReturnType, change.Parameters) is { } wrong)
@@ -52,15 +53,15 @@ internal static class Signatures
         List<IMethodSymbol> family = await FamilyAsync(method, before, cancel).ConfigureAwait(false);
         if (family.FirstOrDefault(m => !m.Locations.Any(l => l.IsInSource)) is { } outside)
         {
-            bool implements = outside.ContainingType.TypeKind == TypeKind.Interface;
-            return Changes.Refused($"Change Signature is applied to {Describe(method)} that also {(implements ? "implements" : "overrides")} {Describe(outside)} "
-                + $"that will not be {(implements ? "converted" : "changed")}. Please resolve the conflict manually.");
+            return Changes.Refused(outside.ContainingType.TypeKind == TypeKind.Interface
+                ? Wordings.SignatureImplementsOutside(Describe(method), Describe(outside))
+                : Wordings.SignatureOverridesOutside(Describe(method), Describe(outside)));
         }
         foreach (IMethodSymbol member in family)
         {
             if ((await DeclarationsAsync(member, cancel).ConfigureAwait(false)).Count == 0)
             {
-                return Changes.Refused($"Unable to change signature of {Describe(member)}: it is declared as a record's or a type's parameters");
+                return Changes.Refused(Wordings.SignatureOfParameters(Describe(member)));
             }
         }
         if (await ClashAsync(before, family, change, cancel).ConfigureAwait(false) is { } clash)
@@ -80,12 +81,10 @@ internal static class Signatures
 
     /// <summary>The method or constructor at a place: the one named there, declared or called (a constructor by the type
     /// a new names, or by base and this), else the one whose declaration holds the caret.</summary>
-    private static async Task<(IMethodSymbol? Method, string? Problem)> FindAsync(Document document, Place at, CancellationToken cancel)
+    private static async Task<(IMethodSymbol? Method, Wording? Problem)> FindAsync(Document document, Place at, CancellationToken cancel)
     {
         int offset = await Changes.OffsetAsync(document, at, cancel).ConfigureAwait(false);
-        SyntaxNode root = (await document.GetSyntaxRootAsync(cancel).ConfigureAwait(false))!;
-        SemanticModel model = (await document.GetSemanticModelAsync(cancel).ConfigureAwait(false))!;
-        SyntaxToken token = Changes.TokenAt(root, offset);
+        (SyntaxNode root, SemanticModel model, SyntaxToken token) = await Changes.TokenAtAsync(document, offset, cancel).ConfigureAwait(false);
         ISymbol? found = null;
         if (token.Parent is { } parent)
         {
@@ -101,12 +100,12 @@ internal static class Signatures
         found ??= token.Parent?.AncestorsAndSelf().OfType<BaseMethodDeclarationSyntax>().FirstOrDefault() is { } around ? model.GetDeclaredSymbol(around, cancel) : null;
         if (found is not IMethodSymbol method || method.MethodKind is not (MethodKind.Ordinary or MethodKind.Constructor or MethodKind.ReducedExtension))
         {
-            return (null, "Change Signature changes a method or a constructor: put the caret on one, or on a call of one");
+            return (null, Wordings.NoMethodHere);
         }
         method = (method.ReducedFrom ?? method).OriginalDefinition;
         if (!method.Locations.Any(l => l.IsInSource))
         {
-            return (null, $"Unable to change signature of {Describe(method)}: it is not declared in this solution's code");
+            return (null, Wordings.SignatureOutsideSolution(Describe(method)));
         }
         return (method, null);
     }
@@ -217,19 +216,19 @@ internal static class Signatures
     /// <summary>Why a method of the hierarchy cannot take the signature asked: another member of its type has the name and
     /// parameter types it would have (a member not a method, the name alone), or has its own now, which leaves the two
     /// apart by nothing the change could find again; null when none has.</summary>
-    private static async Task<string?> ClashAsync(Solution solution, IReadOnlyList<IMethodSymbol> family, SignatureChange change, CancellationToken cancel)
+    private static async Task<Wording?> ClashAsync(Solution solution, IReadOnlyList<IMethodSymbol> family, SignatureChange change, CancellationToken cancel)
     {
         foreach (IMethodSymbol member in family)
         {
             string type = member.ContainingType.Name;
             if (Twin(member, member.Name, [.. member.Parameters.Select(p => (p.Type, p.RefKind != RefKind.None))]) is { } now)
             {
-                return $"{type} already has {now.ToDisplayString(Shown)} with the parameter types of {Describe(member)}: Change Signature cannot tell the two apart, so change one by hand first";
+                return Wordings.SameParameterTypes(type, now.ToDisplayString(Shown), Describe(member));
             }
             string name = member.MethodKind == MethodKind.Constructor ? member.Name : change.Name.Trim();
             if (name != member.Name && member.ContainingType.GetMembers(name).FirstOrDefault(m => m is not IMethodSymbol && !m.IsImplicitlyDeclared) is { } named)
             {
-                return $"{type} already has the {KindOf(named)} {named.ToDisplayString(Shown)}, whose name the new signature of {Describe(member)} would take";
+                return Wordings.NameTaken(type, KindOf(named), named.ToDisplayString(Shown), Describe(member));
             }
             BaseMethodDeclarationSyntax declaration = (await DeclarationsAsync(member, cancel).ConfigureAwait(false))[0];
             SemanticModel model = (await solution.GetDocument(declaration.SyntaxTree)!.GetSemanticModelAsync(cancel).ConfigureAwait(false))!;
@@ -244,8 +243,9 @@ internal static class Signatures
             }
             if (parameters.Count == change.Parameters.Count && Twin(member, name, parameters) is { } other)
             {
-                string what = member.MethodKind == MethodKind.Constructor ? "parameter types" : "name and parameter types";
-                return $"{type} already has {other.ToDisplayString(Shown)}, whose {what} the new signature of {Describe(member)} would take";
+                return member.MethodKind == MethodKind.Constructor
+                    ? Wordings.ParameterTypesTaken(type, other.ToDisplayString(Shown), Describe(member))
+                    : Wordings.NameAndParameterTypesTaken(type, other.ToDisplayString(Shown), Describe(member));
             }
         }
         return null;
@@ -264,13 +264,13 @@ internal static class Signatures
         || (one is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method } first && other is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method } second
             && first.Ordinal == second.Ordinal);
 
-    private static string KindOf(ISymbol member) => member switch
+    private static Wordings.TakenKind KindOf(ISymbol member) => member switch
     {
-        IFieldSymbol => "field",
-        IPropertySymbol => "property",
-        IEventSymbol => "event",
-        INamedTypeSymbol => "type",
-        _ => "member",
+        IFieldSymbol => Wordings.TakenKind.Field,
+        IPropertySymbol => Wordings.TakenKind.Property,
+        IEventSymbol => Wordings.TakenKind.Event,
+        INamedTypeSymbol => Wordings.TakenKind.Type,
+        _ => Wordings.TakenKind.Member,
     };
 
     /// <summary>A member as a clash names it: its type's name, its own and its parameters ("Calc.Scale(int value, int factor)").</summary>
@@ -322,7 +322,7 @@ internal static class Signatures
                     continue;
                 }
                 // The same passing name for a parameter in every declaration, so a rename Roslyn carries to another finds it done.
-                string to = final ? name : $"passenger__{ordinal}__{name}";
+                string to = final ? name : string.Create(CultureInfo.InvariantCulture, $"passenger__{ordinal}__{name}");
                 if (method.Parameters[ordinal].Name != to)
                 {
                     solution = await Renamer.RenameSymbolAsync(solution, method.Parameters[ordinal], options, to, cancel).ConfigureAwait(false);
@@ -340,16 +340,7 @@ internal static class Signatures
     private static async Task<(Solution Solution, IReadOnlyList<UseLeft> Left)> RestructureAsync(Solution before, Solution solution, IReadOnlyList<MethodId> members,
         MethodId main, IReadOnlyList<Parameter> original, SignatureChange change, SyntaxAnnotation marker, CancellationToken cancel)
     {
-        Dictionary<DocumentId, DocumentEditor> editors = [];
-        async Task<DocumentEditor> EditorOf(Document document)
-        {
-            if (!editors.TryGetValue(document.Id, out DocumentEditor? editor))
-            {
-                editor = await DocumentEditor.CreateAsync(document, cancel).ConfigureAwait(false);
-                editors[document.Id] = editor;
-            }
-            return editor;
-        }
+        DocumentEditors editors = new(cancel);
 
         HashSet<(DocumentId, TextSpan)> seen = [];
         List<(Document Document, BaseMethodDeclarationSyntax Declaration, bool Marked)> declarations = [];
@@ -381,8 +372,8 @@ internal static class Signatures
                     {
                         continue;
                     }
-                    SyntaxNode root = (await place.Document.GetSyntaxRootAsync(cancel).ConfigureAwait(false))!;
-                    SemanticModel model = (await place.Document.GetSemanticModelAsync(cancel).ConfigureAwait(false))!;
+                    (SyntaxNode root, SemanticModel model) = await BoundAsync(place.Document, cancel).ConfigureAwait(false)
+                        ?? throw new InvalidOperationException($"{place.Document.FilePath} has no syntax tree or semantic model");
                     int at = place.Location.SourceSpan.Start;
                     if (root.FindToken(at, findInsideTrivia: true).Parent?.AncestorsAndSelf().OfType<NameMemberCrefSyntax>().FirstOrDefault() is { } cref)
                     {
@@ -402,35 +393,35 @@ internal static class Signatures
                         }
                         int errors = Errors(model, around, cancel);
                         held.Add(new Held(place.Document, around, at, (now, it) =>
-                            Errors(now, it, cancel) > errors ? $"{Named(method, change)}, called here without its name, which the new signature no longer fits" : null));
+                            Errors(now, it, cancel) > errors ? Wordings.CalledUnnamed(Named(method, change)) : null));
                     }
                     else if (Called(node) is { } call)
                     {
-                        (List<Passed>? plan, string? unpassed) = Plan(model, call, method, change, cancel);
+                        (List<Passed>? plan, Wording? unpassed) = Plan(model, call, method, change, cancel);
                         if (plan is not null)
                         {
                             calls.Add((place.Document, call, plan));
                         }
                         else if (unpassed is not null)
                         {
-                            left.Add(await LeftAsync(before, place.Document, at, $"a call of {Named(method, change)} {unpassed}", cancel).ConfigureAwait(false));
+                            left.Add(await LeftAsync(before, place.Document, at, Wordings.CallLeft(Named(method, change), unpassed), cancel).ConfigureAwait(false));
                         }
                         else if (!sameCalls)
                         {
-                            string why = model.GetOperation(call, cancel) is IDynamicInvocationOperation or IDynamicObjectCreationOperation
-                                ? $"a call of {Named(method, change)} bound as the program runs, whose arguments are dynamic"
-                                : $"a call of {Named(method, change)} whose arguments do not all match its parameters";
+                            Wording why = model.GetOperation(call, cancel) is IDynamicInvocationOperation or IDynamicObjectCreationOperation
+                                ? Wordings.CallDynamic(Named(method, change))
+                                : Wordings.CallUnmatched(Named(method, change));
                             left.Add(await LeftAsync(before, place.Document, at, why, cancel).ConfigureAwait(false));
                         }
                     }
                     else if (Grouped(node) is var group && !IsNameOf(model, group, cancel))
                     {
-                        string made = DelegateOf(model, group, cancel);
-                        string what = $"{Named(method, change)} as {made}";
+                        Wording made = DelegateOf(model, group, cancel);
+                        Wording what = Wordings.GroupAs(Named(method, change), made);
                         held.Add(new Held(place.Document, group, at, (now, it) =>
-                            !Binds(now, it, cancel) ? $"{what}, which the new signature no longer fits"
-                            : DelegateOf(now, it, cancel) is var remade && remade != made ? $"{what}, which it now makes {remade} instead"
-                            : !samePlaces ? $"{what}, whose calls would pass their arguments to other parameters"
+                            !Binds(now, it, cancel) ? Wordings.GroupNoLongerFits(what)
+                            : DelegateOf(now, it, cancel) is var remade && remade.English != made.English ? Wordings.GroupMakesOther(what, remade)
+                            : !samePlaces ? Wordings.GroupPassesElsewhere(what)
                             : null));
                     }
                 }
@@ -440,7 +431,7 @@ internal static class Signatures
         // Marked first, so a call made after whose argument holds one carries the mark, or drops it with the argument.
         foreach (Held use in held)
         {
-            (await EditorOf(use.Document).ConfigureAwait(false)).ReplaceNode(use.Node, (current, _) => current.WithAdditionalAnnotations(use.Mark));
+            (await editors.OfAsync(use.Document).ConfigureAwait(false)).ReplaceNode(use.Node, (current, _) => current.WithAdditionalAnnotations(use.Mark));
         }
         HashSet<DocumentId> edited = [.. declarations.Select(d => d.Document.Id), .. calls.Select(c => c.Document.Id)];
         foreach ((Document document, NameMemberCrefSyntax cref, IMethodSymbol method) in crefs)
@@ -448,16 +439,16 @@ internal static class Signatures
             if (CrefParameters(cref.Parameters!, change) is { } made)
             {
                 edited.Add(document.Id);
-                (await EditorOf(document).ConfigureAwait(false)).ReplaceNode(cref, (current, _) => ((NameMemberCrefSyntax)current).WithParameters(made));
+                (await editors.OfAsync(document).ConfigureAwait(false)).ReplaceNode(cref, (current, _) => ((NameMemberCrefSyntax)current).WithParameters(made));
             }
             else
             {
-                left.Add(await LeftAsync(before, document, cref.SpanStart, $"a documentation comment's cref of {Named(method, change)}, whose new parameter types it could not write", cancel).ConfigureAwait(false));
+                left.Add(await LeftAsync(before, document, cref.SpanStart, Wordings.CrefUnwritten(Named(method, change)), cancel).ConfigureAwait(false));
             }
         }
         foreach ((Document document, BaseMethodDeclarationSyntax declaration, bool marked) in declarations)
         {
-            (await EditorOf(document).ConfigureAwait(false)).ReplaceNode(declaration, (current, _) =>
+            (await editors.OfAsync(document).ConfigureAwait(false)).ReplaceNode(declaration, (current, _) =>
             {
                 BaseMethodDeclarationSyntax now = (BaseMethodDeclarationSyntax)current;
                 now = now.WithParameterList(Parameters(now.ParameterList, original, change));
@@ -471,11 +462,11 @@ internal static class Signatures
         // The last first, so a call inside another's argument is changed before the argument is moved or dropped.
         foreach ((Document document, SyntaxNode call, List<Passed> plan) in calls.OrderByDescending(c => c.Call.SpanStart))
         {
-            (await EditorOf(document).ConfigureAwait(false)).ReplaceNode(call, (current, _) => WithArguments(current, plan));
+            (await editors.OfAsync(document).ConfigureAwait(false)).ReplaceNode(call, (current, _) => WithArguments(current, plan));
         }
         // A file only marked is checked as changed but answered as it was, so it is no file the change makes.
         Solution checking = solution;
-        foreach ((DocumentId id, DocumentEditor editor) in editors)
+        foreach ((DocumentId id, DocumentEditor editor) in editors.Edited)
         {
             SyntaxNode root = editor.GetChangedRoot();
             checking = checking.WithDocumentSyntaxRoot(id, root);
@@ -500,15 +491,15 @@ internal static class Signatures
 
     /// <summary>A use that is no call to change, marked to be found again once the signature changed, and why the new
     /// signature leaves it wrong there (null when it does not); <paramref name="At"/> is its name's offset.</summary>
-    private sealed record Held(Document Document, SyntaxNode Node, int At, Func<SemanticModel, SyntaxNode, string?> Why)
+    private sealed record Held(Document Document, SyntaxNode Node, int At, Func<SemanticModel, SyntaxNode, Wording?> Why)
     {
         public SyntaxAnnotation Mark { get; } = new();
     }
 
     /// <summary>A method of the hierarchy as its words name it, by the name the change gives it.</summary>
-    private static string Named(IMethodSymbol method, SignatureChange change) => method.MethodKind == MethodKind.Constructor
-        ? $"{method.ContainingType.Name}'s constructor"
-        : $"{method.ContainingType.Name}.{(IsName(change.Name) ? change.Name : method.Name)}";
+    private static Wording Named(IMethodSymbol method, SignatureChange change) => method.MethodKind == MethodKind.Constructor
+        ? Wordings.ConstructorOf(method.ContainingType.Name)
+        : Wordings.Verbatim($"{method.ContainingType.Name}.{(IsName(change.Name) ? change.Name : method.Name)}");
 
     /// <summary>The expression a method's name stands in as a method group: the name, or the member access it ends.</summary>
     private static SyntaxNode Grouped(SyntaxNode name)
@@ -527,17 +518,21 @@ internal static class Signatures
         group.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax invocation } && model.GetOperation(invocation, cancel) is INameOfOperation;
 
     /// <summary>The delegate or function pointer a method group is made into, as its words say it ("a Func&lt;int, int&gt;").</summary>
-    private static string DelegateOf(SemanticModel model, SyntaxNode group, CancellationToken cancel)
+    private static Wording DelegateOf(SemanticModel model, SyntaxNode group, CancellationToken cancel)
     {
         for (IOperation? operation = model.GetOperation(group, cancel); operation is not null; operation = operation.Parent)
         {
             if (operation.Type is { TypeKind: TypeKind.Delegate or TypeKind.FunctionPointer } type)
             {
-                string name = type.IsAnonymousType ? "delegate" : type.ToMinimalDisplayString(model, group.SpanStart);
-                return ("AEIOUaeiou".Contains(name[0], StringComparison.Ordinal) ? "an " : "a ") + name;
+                if (type.IsAnonymousType)
+                {
+                    return Wordings.AnonymousDelegate;
+                }
+                string name = type.ToMinimalDisplayString(model, group.SpanStart);
+                return Wordings.DelegateTyped(name, "AEIOUaeiou".Contains(name[0], StringComparison.Ordinal));
             }
         }
-        return "a method group";
+        return Wordings.MethodGroup;
     }
 
     /// <summary>Whether a method group still makes the delegate it stands for: it names a method, with no error in it.</summary>
@@ -572,7 +567,7 @@ internal static class Signatures
     }
 
     /// <summary>A use left as it was, at its place in the file as it was before its parameters were renamed.</summary>
-    private static async Task<UseLeft> LeftAsync(Solution before, Document renamed, int offset, string why, CancellationToken cancel)
+    private static async Task<UseLeft> LeftAsync(Solution before, Document renamed, int offset, Wording why, CancellationToken cancel)
     {
         Document was = before.GetDocument(renamed.Id) ?? renamed;
         int delta = 0;
@@ -618,17 +613,20 @@ internal static class Signatures
             {
                 made = Parse(asked.Modifier, asked.Type, asked.Name, asked.DefaultValue);
             }
-            int at = parameters.Count;
-            made = made.WithLeadingTrivia(at < list.Parameters.Count ? list.Parameters[at].GetLeadingTrivia() : default)
-                .WithTrailingTrivia(at < list.Parameters.Count ? list.Parameters[at].GetTrailingTrivia() : default);
             parameters.Add(made);
         }
-        return list.WithParameters(SyntaxFactory.SeparatedList(parameters, Separators(list.Parameters.GetSeparators().ToList(), parameters.Count)));
+        return list.WithParameters(LaidAs(list.Parameters, parameters));
     }
 
     /// <summary>A parameter as asked, which <see cref="RefactoringChecks.WhyNotSignature"/> read whole before.</summary>
     private static ParameterSyntax Parse(string modifier, string type, string name, string defaultValue) =>
         RefactoringChecks.Declared(modifier, type, name, defaultValue) ?? throw new InvalidOperationException("A parameter is nested too deeply to read");
+
+    /// <summary>A list's items laid where its own stood: each with the trivia of the item at its place before (none past
+    /// their count), between the list's own separators.</summary>
+    private static SeparatedSyntaxList<T> LaidAs<T>(SeparatedSyntaxList<T> was, List<T> items) where T : SyntaxNode =>
+        SyntaxFactory.SeparatedList(items.Select((item, at) => item.WithLeadingTrivia(at < was.Count ? was[at].GetLeadingTrivia() : default)
+            .WithTrailingTrivia(at < was.Count ? was[at].GetTrailingTrivia() : default)), Separators(was.GetSeparators().ToList(), items.Count));
 
     /// <summary>A list's commas: those it had, then new ones followed by a space.</summary>
     private static IEnumerable<SyntaxToken> Separators(List<SyntaxToken> had, int items)
@@ -644,7 +642,7 @@ internal static class Signatures
     /// takes, or a new parameter's value; named after a parameter left to its default, or all named in the order written
     /// where the new one would run them otherwise (<see cref="RunsOtherwise"/>). No plan for a call whose arguments do not
     /// all bind, nor for one passing an argument the parameter can no longer take as it is passed now, said why.</summary>
-    private static (List<Passed>? Plan, string? Unpassed) Plan(SemanticModel model, SyntaxNode call, IMethodSymbol method, SignatureChange change, CancellationToken cancel)
+    private static (List<Passed>? Plan, Wording? Unpassed) Plan(SemanticModel model, SyntaxNode call, IMethodSymbol method, SignatureChange change, CancellationToken cancel)
     {
         if (ArgumentsOf(call) is not { } list || model.GetOperation(call, cancel) is not { } operation)
         {
@@ -712,11 +710,11 @@ internal static class Signatures
                     ArgumentSyntax argument = list.Arguments[passed[0]];
                     if (Keyword(model, argument, passing, cancel) is not { } given)
                     {
-                        return (null, $"whose argument {argument.Expression} cannot be passed {Passing(passing)} to '{parameter.Name}'");
+                        return (null, Wordings.ArgumentNotPassable(argument.Expression.ToString(), Passing(passing), parameter.Name));
                     }
                     if (passing != RefKind.Out && method.Parameters[parameter.From].RefKind == RefKind.Out && Unassigned(model, argument.Expression, cancel))
                     {
-                        return (null, $"whose argument {argument.Expression} may have no value yet, which '{parameter.Name}' passed {Passing(passing)} would read");
+                        return (null, Wordings.ArgumentUnassigned(argument.Expression.ToString(), parameter.Name, Passing(passing)));
                     }
                     keyword = given;
                 }
@@ -796,12 +794,12 @@ internal static class Signatures
         _ => RefKind.None,
     };
 
-    private static string Passing(RefKind kind) => kind switch
+    private static Wording Passing(RefKind kind) => kind switch
     {
-        RefKind.None => "by value",
-        RefKind.Out => "as out",
-        RefKind.Ref => "by ref",
-        _ => "as in",
+        RefKind.None => Wordings.PassedByValue,
+        RefKind.Out => Wordings.PassedAsOut,
+        RefKind.Ref => Wordings.PassedByRef,
+        _ => Wordings.PassedAsIn,
     };
 
     /// <summary>The keyword an argument takes for a parameter passed anew: none by value; out, ref or in before a variable,
@@ -877,12 +875,9 @@ internal static class Signatures
                 argument = argument.WithNameColon(SyntaxFactory.NameColon(SyntaxFactory.IdentifierName(name)).WithTrailingTrivia(SyntaxFactory.Space))
                     .WithExpression(argument.Expression.WithoutLeadingTrivia());
             }
-            int at = arguments.Count;
-            argument = argument.WithLeadingTrivia(at < list.Arguments.Count ? list.Arguments[at].GetLeadingTrivia() : default)
-                .WithTrailingTrivia(at < list.Arguments.Count ? list.Arguments[at].GetTrailingTrivia() : default);
             arguments.Add(argument);
         }
-        SeparatedSyntaxList<ArgumentSyntax> made = SyntaxFactory.SeparatedList(arguments, Separators(list.Arguments.GetSeparators().ToList(), arguments.Count));
+        SeparatedSyntaxList<ArgumentSyntax> made = LaidAs(list.Arguments, arguments);
         return call switch
         {
             InvocationExpressionSyntax invocation => invocation.WithArgumentList(invocation.ArgumentList.WithArguments(made)),
@@ -914,7 +909,7 @@ internal static class Signatures
         return solution;
     }
 
-    private static string Describe(IMethodSymbol method) => method.MethodKind == MethodKind.Constructor
-        ? $"constructor '{method.ContainingType.Name}'"
-        : $"method '{method.ContainingType.Name}.{method.Name}'";
+    private static Wording Describe(IMethodSymbol method) => method.MethodKind == MethodKind.Constructor
+        ? Wordings.ConstructorNamed(method.ContainingType.Name)
+        : Wordings.MethodNamed(method.ContainingType.Name, method.Name);
 }

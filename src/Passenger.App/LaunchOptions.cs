@@ -8,7 +8,7 @@ using Passenger.Workspace;
 
 namespace Passenger.App;
 
-/// <summary>The command line: <c>passenger [PATH] [--file F]... [--caret L:C [--zero-based]] [--theme T] [--look L|SOURCE::NAME] [--scheme S|SOURCE::NAME]
+/// <summary>The command line: <c>passenger [PATH] [--file F]... [--caret L:C [--zero-based]] [--theme T] [--look L|SOURCE::NAME] [--scheme S|SOURCE::NAME] [--language TAG]
 /// [--run [NAME] | --debug [NAME]]</c>, PATH a folder, a file, or a solution or project opened as the workspace, whose run
 /// configuration NAME (as Edit Configurations names it; the one chosen without) Run or Debug starts once its projects are
 /// read, a name none has fatal; a screenshot with the steps before it, <c>--run</c> and <c>--debug</c> steps too; or the
@@ -30,10 +30,10 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
         string name = text[(split + SourceAndName.Length)..].Trim();
         if (split <= 0 || name.Length == 0)
         {
-            throw new FormatException($"{flag} takes SOURCE::NAME, a source and a theme's name, not '{text}'");
+            throw new MalformedException(CommandLineWords.SourceAndNameTaken(Words.Verbatim(flag), Words.Verbatim(text)));
         }
-        ThemeSource source = ThemeSource.Of(text[..split], out string? why)
-            ?? throw new FormatException($"{flag} '{text}' names no source Passenger reads: {why}");
+        ThemeSource source = ThemeSource.Of(text[..split], out Words? why)
+            ?? throw new MalformedException(CommandLineWords.NoSourceNamed(Words.Verbatim(flag), Words.Verbatim(text), why ?? Words.Verbatim(string.Empty)));
         return new NamedTheme(new SourcedTheme(source.Name, name));
     }
 
@@ -72,6 +72,11 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
     /// scheme Passenger carried before, read from its themes repository, or any by <c>SOURCE::NAME</c>.</summary>
     public NamedTheme? Scheme { get; init; }
 
+    /// <summary>The language <c>--language</c> names over the one kept, or null for that one: English (<c>en</c>), a language
+    /// Passenger carries, or a pseudo-locale (<c>qps-ploc</c>, <c>qps-plocm</c>), which shows every word extracted. One no
+    /// installed face draws is refused as Avalonia is set up, which alone can tell (<see cref="ScriptFonts.Lacking"/>).</summary>
+    public UiLanguage? Language { get; init; }
+
     /// <summary>The run configuration <c>--run</c> or <c>--debug</c> starts in the window once the folder opened has read
     /// its projects (<see cref="MainWindow.StartedRun"/>), or null; a screenshot's is one of its steps.</summary>
     public ConfigurationStart? Starts { get; init; }
@@ -85,9 +90,16 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
 
     public static LaunchOptions Empty { get; } = new(null, [], null, null, null);
 
+    /// <summary>Whether the argument at <paramref name="at"/> is, on macOS, a key of AppKit's argument domain before its value
+    /// (<c>-AppleLanguages (de)</c>, as <c>open --args</c> gives it), which the system reads from the process's own
+    /// arguments: one dash and a key of Apple's or AppKit's, never one of Passenger's flags.</summary>
+    private static bool IsAppKitArgument(IReadOnlyList<string> args, int at) => OperatingSystem.IsMacOS() && at + 1 < args.Count
+        && args[at] is ['-', 'A', 'p', 'p', 'l', 'e', >= 'A' and <= 'Z', ..] or ['-', 'N', 'S', >= 'A' and <= 'Z', ..]
+        && args[at].Skip(1).All(char.IsAsciiLetterOrDigit);
+
     /// <summary>The options the arguments ask for, the folder and files among them paths that exist, as the disk names
-    /// them; anything malformed, out of range or not for the chosen mode is a <see cref="FormatException"/> whose message
-    /// names it.</summary>
+    /// them; anything malformed, out of range or not for the chosen mode is a <see cref="MalformedException"/> whose words
+    /// name it.</summary>
     public static LaunchOptions Parse(IReadOnlyList<string> args)
     {
         // Every flag and path as given, in order, so the first one the mode does not take is the one named.
@@ -100,6 +112,7 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
         ThemeChoice? theme = null;
         NamedTheme? look = null;
         NamedTheme? scheme = null;
+        UiLanguage? language = null;
         string? shot = null;
         LogicalSize size = new(1600, 1000);
         double scale = 2;
@@ -125,19 +138,24 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
                 // Names nothing: Godot's editor fills in an empty project for a script outside its project.
                 continue;
             }
+            if (IsAppKitArgument(args, i))
+            {
+                i++;
+                continue;
+            }
             given.Add(flag);
             if (!flag.StartsWith('-'))
             {
                 if (path is not null)
                 {
-                    throw new FormatException($"'{flag}' would be a second folder or file after '{path}'; Passenger opens one, and more files with --file");
+                    throw new MalformedException(CommandLineWords.SecondPath(Words.Verbatim(flag), Words.Verbatim(path)));
                 }
                 path = flag;
                 continue;
             }
             if (!Repeatable.Contains(flag) && !once.Add(flag))
             {
-                throw new FormatException($"{flag} is given twice");
+                throw new MalformedException(CommandLineWords.GivenTwice(Words.Verbatim(flag)));
             }
             switch (flag)
             {
@@ -151,7 +169,7 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
                         i++;
                         attachTo = int.TryParse(args[i], NumberStyles.None, CultureInfo.InvariantCulture, out int pid) && pid > 0
                             ? pid
-                            : throw new FormatException($"--mcp-attach takes the process id of a running Passenger, not '{args[i]}'");
+                            : throw new MalformedException(CommandLineWords.AttachTakesProcess(Words.Verbatim(args[i])));
                     }
                     break;
                 case "--headless":
@@ -181,8 +199,8 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
                         : ThemeSource.Carried.FirstOrDefault(n => n.ToLowerInvariant() == lookText) is { } own ? new NamedTheme(SourcedTheme.BuiltIn(own))
                         : ThemeSource.FormerlyCarried.FirstOrDefault(n => n.ToLowerInvariant() == lookText) is { } carried ? new NamedTheme(SourcedTheme.Repository(carried))
                         : lookText.Contains(SourceAndName, StringComparison.Ordinal) ? Sourced(flag, lookText)
-                        : throw new FormatException($"--look takes passenger, {string.Join(", ", ThemeSource.Carried.Concat(ThemeSource.FormerlyCarried).Select(n => n.ToLowerInvariant()))} "
-                            + $"or SOURCE::NAME, not '{lookText}'");
+                        : throw new MalformedException(CommandLineWords.LookTakes(
+                            Words.Verbatim(string.Join(", ", ThemeSource.Carried.Concat(ThemeSource.FormerlyCarried).Select(n => n.ToLowerInvariant()))), Words.Verbatim(lookText)));
                     break;
                 case "--scheme":
                     string schemeText = Value(args, ref i, flag);
@@ -190,7 +208,13 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
                     scheme = schemeText == "theme" ? new NamedTheme(null)
                         : schemeText == ThemeSource.FormerScheme.ToLowerInvariant() || schemeText == "rider" ? new NamedTheme(SourcedTheme.Repository(ThemeSource.FormerScheme))
                         : schemeText.Contains(SourceAndName, StringComparison.Ordinal) ? Sourced(flag, schemeText)
-                        : throw new FormatException($"--scheme takes theme, {ThemeSource.FormerScheme.ToLowerInvariant()} or SOURCE::NAME, not '{schemeText}'");
+                        : throw new MalformedException(CommandLineWords.SchemeTakes(Words.Verbatim(ThemeSource.FormerScheme.ToLowerInvariant()), Words.Verbatim(schemeText)));
+                    break;
+                case "--language":
+                    string tag = Value(args, ref i, flag);
+                    // The pseudo-locales are taken but never offered: they are a translator's check, not a language to read.
+                    language = UiLanguage.Of(tag, Settings.LanguageSetting.Carried) ?? throw new MalformedException(CommandLineWords.LanguageTakes(
+                        Words.Verbatim(string.Join(", ", Settings.LanguageSetting.Values.OfType<string>())), Words.Verbatim(tag)));
                     break;
                 case "--screenshot":
                     shot = Value(args, ref i, flag);
@@ -200,19 +224,19 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
                     double[] wh = Numbers(flag, sizeText, 'x', 2, "WIDTHxHEIGHT");
                     if (wh[0] < MainWindow.SmallestWidth || wh[1] < MainWindow.SmallestHeight)
                     {
-                        throw new FormatException(FormattableString.Invariant($"--size is at least the window's smallest, {MainWindow.SmallestWidth}x{MainWindow.SmallestHeight}, not '{sizeText}'"));
+                        throw new MalformedException(CommandLineWords.SizeAtLeast(Words.Verbatim(FormattableString.Invariant($"{MainWindow.SmallestWidth}x{MainWindow.SmallestHeight}")), Words.Verbatim(sizeText)));
                     }
                     size = new LogicalSize(wh[0], wh[1]);
                     break;
                 case "--scale":
-                    scale = Number(flag, Value(args, ref i, flag), "a number", 0.5, 8);
+                    scale = Number(flag, Value(args, ref i, flag), milliseconds: false, 0.5, 8);
                     break;
                 case "--crop":
                     cropText = Value(args, ref i, flag);
                     double[] box = Numbers(flag, cropText, ',', 4, "X,Y,WIDTH,HEIGHT");
                     if (box[2] == 0 || box[3] == 0)
                     {
-                        throw new FormatException($"--crop keeps nothing of the window with a width or height of 0: '{cropText}'");
+                        throw new MalformedException(CommandLineWords.CropKeepsNothing(Words.Verbatim(cropText)));
                     }
                     crop = new Rect(box[0], box[1], box[2], box[3]);
                     break;
@@ -232,19 +256,19 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
                     steps.Add(new ScriptStep.Key(ParseKey(Value(args, ref i, flag))));
                     break;
                 case "--wait":
-                    steps.Add(new ScriptStep.Wait(TimeSpan.FromMilliseconds(Number(flag, Value(args, ref i, flag), "milliseconds", 1, 600_000))));
+                    steps.Add(new ScriptStep.Wait(TimeSpan.FromMilliseconds(Number(flag, Value(args, ref i, flag), milliseconds: true, 1, 600_000))));
                     break;
                 case "--open":
                     string opened = Value(args, ref i, flag);
                     // As the window opens what it is handed: a solution, project or folder as the workspace, a file in a tab.
                     steps.Add(new ScriptStep.Open(Directory.Exists(opened) || File.Exists(opened)
                         ? PathNames.Canonical(opened)
-                        : throw new FormatException($"--open takes a file or folder that is there, not '{opened}'")));
+                        : throw new MalformedException(CommandLineWords.OpenTakes(Words.Verbatim(opened)))));
                     break;
                 case "--run" or "--debug":
                     if (start is not null)
                     {
-                        throw new FormatException("--run and --debug each start a run configuration; give one of them");
+                        throw new MalformedException(CommandLineWords.RunOrDebug);
                     }
                     openedFirst = steps.Any(s => s is ScriptStep.Open);
                     start = ConfigurationStart.Read(args, ref i);
@@ -261,7 +285,7 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
                     KeyModifiers holding = KeyModifiers.None;
                     foreach (string word in held[..^1])
                     {
-                        holding |= Keystroke.ModifierOf(word) ?? throw new FormatException($"--hover takes the keys held before its point, such as meta+400,300, not '{hoverText}'");
+                        holding |= Keystroke.ModifierOf(word) ?? throw new MalformedException(CommandLineWords.HoverTakes(Words.Verbatim(hoverText)));
                     }
                     double[] at = Numbers(flag, held[^1], ',', 2, "[KEYS+]X,Y");
                     points.Add((flag, hoverText, new Point(at[0], at[1])));
@@ -278,9 +302,9 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
                     break;
                 case "--click-name":
                     string controlName = Value(args, ref i, flag);
-                    steps.Add(controlName.Length > 0 && controlName.All(c => char.IsLetterOrDigit(c) || c == '_')
+                    steps.Add(controlName.Length > 0 && controlName.All(CSharp.AssistContext.IsIdentifierChar)
                         ? new ScriptStep.ClickNamed(controlName)
-                        : throw new FormatException($"--click-name takes a control's x:Name, not '{controlName}'"));
+                        : throw new MalformedException(CommandLineWords.ClickNameTakes(Words.Verbatim(controlName))));
                     break;
                 case "--drag" or "--drag-hold":
                     string dragText = Value(args, ref i, flag);
@@ -290,38 +314,38 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
                     steps.Add(new ScriptStep.Drag(new Point(line[0], line[1]), new Point(line[2], line[3]), Release: flag == "--drag"));
                     break;
                 default:
-                    throw new FormatException($"unknown flag '{flag}'");
+                    throw new MalformedException(CommandLineWords.UnknownFlag(Words.Verbatim(flag)));
             }
         }
 
         CheckMode(given, mcp, shot is not null, listen);
         TextPosition? caret = caretText is not null ? ParseCaret(caretText, zeroBased)
-            : zeroBased ? throw new FormatException("--zero-based says --caret counts its line and column from 0, and no --caret is given") : null;
+            : zeroBased ? throw new MalformedException(CommandLineWords.ZeroBasedAlone) : null;
         if (headless && (mcp != McpMode.None || shot is not null || !listen))
         {
-            throw new FormatException("--headless is a person's window with nobody at it, a test run's: it takes a path, files and a caret, not --mcp, --mcp-attach, --screenshot or --no-mcp");
+            throw new MalformedException(CommandLineWords.HeadlessTakes);
         }
         if (newWindow && given.FirstOrDefault(g => g != NewWindowFlag) is { } more)
         {
-            throw new FormatException($"{NewWindowFlag} opens a window with nothing open, and takes nothing else, not {more}");
+            throw new MalformedException(CommandLineWords.NewWindowAlone(Words.Verbatim(NewWindowFlag), Words.Verbatim(more)));
         }
         (string? folder, string? workspace, List<string> files) = Opened(path, named);
         if (mcp == McpMode.Attach && files.Count > 0)
         {
-            throw new FormatException($"--mcp-attach finds the window by its folder, and '{path}' is a file");
+            throw new MalformedException(CommandLineWords.AttachFile(Words.Verbatim(path!)));
         }
         if (caret is not null && files.Count == 0)
         {
-            throw new FormatException("--caret needs a file to put the caret in, the PATH or a --file");
+            throw new MalformedException(CommandLineWords.CaretNeedsFile);
         }
         if (start is not null && folder is null && !(shot is not null && openedFirst))
         {
-            throw new FormatException(start.NoFolder);
+            throw new MalformedException(start.NoFolder);
         }
         ScreenshotOptions? screenshot = shot is null ? null : Checked(new ScreenshotOptions(shot, size, scale, steps, crop) { WindowButtons = windowButtons, Untrusted = untrusted }, cropText, points);
         return new LaunchOptions(folder, files, caret, theme, screenshot)
         {
-            Workspace = workspace, Mcp = mcp, AttachTo = attachTo, ListenForAgents = listen, Headless = headless, Look = look, Scheme = scheme, NewWindow = newWindow,
+            Workspace = workspace, Mcp = mcp, AttachTo = attachTo, ListenForAgents = listen, Headless = headless, Look = look, Scheme = scheme, Language = language, NewWindow = newWindow,
             Starts = shot is null ? start : null,
         };
     }
@@ -333,29 +357,27 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
     {
         if (given.Contains("--mcp") && given.Contains("--mcp-attach"))
         {
-            throw new FormatException("--mcp starts a Passenger of its own and --mcp-attach joins a running one; give one of them");
+            throw new MalformedException(CommandLineWords.McpOrAttach);
         }
         if (mcp == McpMode.Attach && given.FirstOrDefault(g => g != "--mcp-attach" && g.StartsWith('-')) is { } extra)
         {
-            throw new FormatException($"--mcp-attach joins a running Passenger's window and takes only its process id and a folder, not {extra}");
+            throw new MalformedException(CommandLineWords.AttachTakesOnly(Words.Verbatim(extra)));
         }
         if (mcp == McpMode.Stdio && screenshot)
         {
-            throw new FormatException("--mcp does not take --screenshot; its agent takes one with the screenshot tool");
+            throw new MalformedException(CommandLineWords.McpNoScreenshot);
         }
         if (mcp == McpMode.Stdio && given.FirstOrDefault(g => g is "--run" or "--debug") is { } starting)
         {
-            throw new FormatException($"--mcp does not take {starting}; its agent starts a configuration with its {(global::Passenger.App.Mcp.McpTools.Run)} and {(global::Passenger.App.Mcp.McpTools.DebugStart)} tools");
+            throw new MalformedException(CommandLineWords.McpNoStart(Words.Verbatim(starting), Words.Verbatim(global::Passenger.App.Mcp.McpTools.Run), Words.Verbatim(global::Passenger.App.Mcp.McpTools.DebugStart)));
         }
         if (!listen && (mcp == McpMode.Stdio || screenshot))
         {
-            throw new FormatException(screenshot
-                ? "--no-mcp stops a window listening for agents, and --screenshot's lets in only its own --agent"
-                : "--no-mcp stops a window listening for agents, and --mcp's never does");
+            throw new MalformedException(screenshot ? CommandLineWords.NoMcpScreenshot : CommandLineWords.NoMcpMcp);
         }
         if (!screenshot && given.FirstOrDefault(ScreenshotOnly.Contains) is { } step)
         {
-            throw new FormatException($"{step} is for a --screenshot, and none is asked for");
+            throw new MalformedException(CommandLineWords.ScreenshotOnly(Words.Verbatim(step)));
         }
     }
 
@@ -388,7 +410,7 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
             }
             else
             {
-                throw new FormatException($"'{path}' is neither a folder nor a file");
+                throw new MalformedException(CommandLineWords.NeitherFolderNorFile(Words.Verbatim(path)));
             }
         }
         foreach (string file in named)
@@ -397,9 +419,9 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
             string full = PathNames.Canonical(Path.GetFullPath(file, folder ?? Environment.CurrentDirectory));
             if (!File.Exists(full))
             {
-                throw new FormatException(Directory.Exists(full)
-                    ? $"--file '{file}' is a folder; a folder to open is the PATH"
-                    : $"--file '{file}' does not exist ({full})");
+                throw new MalformedException(Directory.Exists(full)
+                    ? CommandLineWords.FileIsFolder(Words.Verbatim(file))
+                    : CommandLineWords.FileMissing(Words.Verbatim(file), Words.Verbatim(full)));
             }
             files.Add(full);
         }
@@ -414,26 +436,27 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
         string full = Path.GetFullPath(shot.Path);
         if (Directory.Exists(full))
         {
-            throw new FormatException($"--screenshot takes the PNG file to write, and '{shot.Path}' is a folder");
+            throw new MalformedException(CommandLineWords.ScreenshotIsFolder(Words.Verbatim(shot.Path)));
         }
         if (!Directory.Exists(Path.GetDirectoryName(full)))
         {
-            throw new FormatException($"--screenshot '{shot.Path}' would be written to a folder that does not exist");
+            throw new MalformedException(CommandLineWords.ScreenshotNoFolder(Words.Verbatim(shot.Path)));
         }
         (double width, double height) = shot.Size;
         if (width * shot.Scale > LargestSide || height * shot.Scale > LargestSide)
         {
-            throw new FormatException(FormattableString.Invariant($"--size {width}x{height} at --scale {shot.Scale} is {width * shot.Scale}x{height * shot.Scale} pixels, more than {LargestSide} a side"));
+            throw new MalformedException(CommandLineWords.TooManyPixels(Words.Verbatim(FormattableString.Invariant($"{width}x{height}")), Words.Verbatim(FormattableString.Invariant($"{shot.Scale}")),
+                Words.Verbatim(FormattableString.Invariant($"{width * shot.Scale}x{height * shot.Scale}")), Words.Verbatim(FormattableString.Invariant($"{LargestSide}"))));
         }
         if (shot.Crop is { } crop && (crop.Right > width || crop.Bottom > height))
         {
-            throw new FormatException(FormattableString.Invariant($"--crop {cropText} reaches past the {width}x{height} window"));
+            throw new MalformedException(CommandLineWords.CropPast(Words.Verbatim(cropText!), Words.Verbatim(FormattableString.Invariant($"{width}x{height}"))));
         }
         foreach ((string flag, string text, Point at) in points)
         {
             if (at.X >= width || at.Y >= height)
             {
-                throw new FormatException(FormattableString.Invariant($"{flag} {text} is outside the {width}x{height} window"));
+                throw new MalformedException(CommandLineWords.PointOutside(Words.Verbatim(flag), Words.Verbatim(text), Words.Verbatim(FormattableString.Invariant($"{width}x{height}"))));
             }
         }
         return shot with { Path = full };
@@ -446,14 +469,14 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
         IReadOnlyList<string> words = Run.CommandLine.Split(text);
         if (words.Count == 0)
         {
-            throw new FormatException($"--agent takes the agent's command line, not '{text}'");
+            throw new MalformedException(CommandLineWords.AgentTakes(Words.Verbatim(text)));
         }
         string program = words[0];
         string? found = program.Contains('/') || program.Contains(Path.DirectorySeparatorChar)
             ? (File.Exists(program) ? Path.GetFullPath(program) : null)
             : Core.Programs.Command(program);
         return found is null
-            ? throw new FormatException($"--agent's program '{program}' is neither a file nor on the PATH")
+            ? throw new MalformedException(CommandLineWords.AgentProgram(Words.Verbatim(program)))
             : [found, .. words.Skip(1)];
     }
 
@@ -461,7 +484,7 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
     {
         if (i + 1 >= args.Count || args[i + 1].Length == 0)
         {
-            throw new FormatException($"{flag} needs a value");
+            throw new MalformedException(CommandLineWords.NeedsValue(Words.Verbatim(flag)));
         }
         i++;
         return args[i];
@@ -469,12 +492,13 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
 
     /// <summary>One number from the least to the most. "NaN" and "Infinity" parse as numbers, and digits past a double's
     /// range as infinity, so a number is also checked to be finite.</summary>
-    private static double Number(string flag, string text, string what, double least, double most)
+    private static double Number(string flag, string text, bool milliseconds, double least, double most)
     {
         if (!double.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double value)
             || !double.IsFinite(value) || value < least || value > most)
         {
-            throw new FormatException(FormattableString.Invariant($"{flag} takes {what} from {least} to {most}, not '{text}'"));
+            Words from = Words.Verbatim(FormattableString.Invariant($"{least}")), to = Words.Verbatim(FormattableString.Invariant($"{most}"));
+            throw new MalformedException(milliseconds ? CommandLineWords.MillisecondsFrom(Words.Verbatim(flag), from, to, Words.Verbatim(text)) : CommandLineWords.NumberFrom(Words.Verbatim(flag), from, to, Words.Verbatim(text)));
         }
         return value;
     }
@@ -489,18 +513,17 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
         {
             if (!double.TryParse(parts[i], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out values[i]) || !double.IsFinite(values[i]))
             {
-                throw new FormatException($"{flag} takes {shape}, each a number of 0 or more, not '{text}'");
+                throw new MalformedException(CommandLineWords.NumbersEach(Words.Verbatim(flag), Words.Verbatim(shape), Words.Verbatim(text)));
             }
         }
         if (values.Length != count)
         {
-            throw new FormatException($"{flag} takes {shape}, not '{text}'");
+            throw new MalformedException(CommandLineWords.NumbersShape(Words.Verbatim(flag), Words.Verbatim(shape), Words.Verbatim(text)));
         }
         return values;
     }
 
-    /// <summary>"12:5" is line 12, column 5, as the status bar shows them (from one).</summary>
-    /// <summary>A caret's line and column, counted from 1, or from 0 as Godot's editor fills them in for a C# script
+    /// <summary>A caret's line and column ("12:5"), counted from 1, or from 0 as Godot's editor fills them in for a C# script
     /// (<c>--zero-based</c>).</summary>
     private static TextPosition ParseCaret(string text, bool zeroBased)
     {
@@ -509,7 +532,7 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
         int column = first;
         if (parts.Length > 2 || !Counted(parts[0], first, out int line) || (parts.Length == 2 && !Counted(parts[1], first, out column)))
         {
-            throw new FormatException($"--caret takes LINE or LINE:COLUMN from {first}{(zeroBased ? " with --zero-based" : string.Empty)}, not '{text}'");
+            throw new MalformedException(zeroBased ? CommandLineWords.CaretTakesZeroBased(Words.Verbatim(text)) : CommandLineWords.CaretTakes(Words.Verbatim(text)));
         }
         return new TextPosition(line - first, column - first);
 
@@ -527,7 +550,7 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
         }
         catch (FormatException error)
         {
-            throw new FormatException($"--key takes a keystroke such as cmd+shift+L, not '{text}': {error.Message}");
+            throw new MalformedException(CommandLineWords.KeyTakes(Words.Verbatim(text), SystemFailures.Of(error)), error);
         }
     }
 
@@ -536,7 +559,7 @@ public sealed record LaunchOptions(string? Folder, IReadOnlyList<string> Files, 
         "dark" => ThemeChoice.Dark,
         "light" => ThemeChoice.Light,
         "system" => ThemeChoice.System,
-        _ => throw new FormatException($"--theme takes dark, light or system, not '{text}'"),
+        _ => throw new MalformedException(CommandLineWords.ThemeTakes(Words.Verbatim(text))),
     };
 }
 

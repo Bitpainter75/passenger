@@ -14,7 +14,7 @@ public partial class MainWindow
     /// alone: the project holding them all named, else the solution holding them, else each project with its own, the files
     /// on --include from the open folder; <paramref name="whitespace"/> for its layout alone, else all it fixes. Null once
     /// it ran, else why not.</summary>
-    private async Task<string?> DotnetFormatAsync(IReadOnlyList<string> files, bool whitespace, CancellationToken cancel)
+    private async Task<Words?> DotnetFormatAsync(IReadOnlyList<string> files, bool whitespace, CancellationToken cancel)
     {
         if (session.Folder is not { } folder)
         {

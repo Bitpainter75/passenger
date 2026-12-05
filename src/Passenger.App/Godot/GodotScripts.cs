@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Passenger.App.Run;
 using Passenger.App.Settings;
 using Passenger.Core;
@@ -47,9 +48,11 @@ public static class GodotScripts
     }
 
     /// <summary>Why GDScript has no server: no project.godot above the file, or no Godot to run its editor.</summary>
-    public sealed class Unavailable(string problem, string label) : Exception(problem)
+    public sealed class Unavailable(Words problem, Words label) : Exception(problem.English), IWordedFailure
     {
-        public string Label { get; } = label;
+        public Words Why { get; } = problem;
+
+        public Words Label { get; } = label;
     }
 
     /// <summary>No editor of the person's serves the project, and none was to be started: its scripts are Passenger's own
@@ -65,17 +68,16 @@ public static class GodotScripts
     {
         if (project is null)
         {
-            throw new Unavailable($"it is in no Godot project (no {GodotProject.FileName} above it), whose editor answers for GDScript", "no Godot project");
+            throw new Unavailable(GodotWording.NoGodotProjectAbove(GodotProject.FileName), GodotWording.NoGodotProjectLabel);
         }
         GodotFound found = GodotLaunch.Found(setting) is { Exists: true } godot ? godot
-            : throw new Unavailable("no Godot was found to answer for it: install Godot, then choose its executable in "
-                + $"{SettingsDialog.PlaceOfPage(SettingsDialog.GodotPage)}, set {GodotExecutables.Variable} to it, or put it on the PATH", "no Godot");
+            : throw new Unavailable(GodotWording.NoGodotToAnswer(SettingsDialog.PlaceOf(SettingsDialog.GodotPage), GodotExecutables.Variable), GodotWording.NoGodotLabel);
         Directory.CreateDirectory(logFolder);
         if (GodotServerWords.EditorPort(found.Executable, found.Version ?? await GodotExecutables.VersionAsync(found, cancel), name => GodotUserFolders.Variable(environment, name),
                 File.Exists, File.ReadAllText) is { } port
             && await OwnEditorAsync(project, port, logFolder, cancel) is { } own)
         {
-            IdeErrors.Write($"GDScript: the Godot editor open on {project} answers on port {port}");
+            IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"GDScript: the Godot editor open on {project} answers on port {port}"));
             return own;
         }
         if (!headless)
@@ -130,7 +132,7 @@ public static class GodotScripts
         }
         if (session.Server.OtherFolder is { } other)
         {
-            IdeErrors.Write($"GDScript: the Godot editor on port {port} is open on {other}, not {project}, so Passenger starts its own");
+            IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"GDScript: the Godot editor on port {port} is open on {other}, not {project}, so Passenger starts its own"));
             await session.DisposeAsync();
             return null;
         }
@@ -190,7 +192,7 @@ public static class GodotScripts
     /// start of Godot (<paramref name="leading"/>), through <see cref="PuttingBackAsync"/>, its files written over put back and its
     /// .uid files taken away, the .import files it makes left for what runs next. Null where it imported or none was needed,
     /// else why Godot could not.</summary>
-    internal static async Task<string?> ImportIfNeededAsync(string godot, IReadOnlyList<string> leading, string project, IReadOnlyDictionary<string, string> environment,
+    internal static async Task<Words?> ImportIfNeededAsync(string godot, IReadOnlyList<string> leading, string project, IReadOnlyDictionary<string, string> environment,
         CancellationToken cancel)
     {
         if (!await BackgroundWork.Run(() => NeedsImport(project), cancel))
@@ -201,7 +203,7 @@ public static class GodotScripts
         ProcessStartInfo start = ChildProcesses.Command(godot, arguments, project, GodotExecutables.EnvironmentOf(arguments, environment));
         ChildResult imported = await PuttingBackAsync(project, () => ChildProcesses.RunAsync(start, cancel: cancel), MadeFiles.Uids);
         return imported.Succeeded ? null
-            : $"Godot could not import {PathNames.Shown(project, null)} as its editor does: it ended with {imported.Ended}";
+            : GodotWording.NotImported(PathNames.Shown(project, null), imported.Ended);
     }
 
     /// <summary>Whether Godot has yet to import a project as a run without its editor reads it, of the files Godot's editor scans
@@ -863,7 +865,7 @@ public static class GodotScripts
                     unmade.Clear();
                     pending.Clear();
                 }
-                IdeErrors.Write($"GDScript: the person's own Godot editor (process {editor}) runs on {Project}, so {Plural.Listed([.. made.Select(p => Path.GetRelativePath(Project, p))])} "
+                IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"GDScript: the person's own Godot editor (process {editor}) runs on {Project}, so {Plural.Listed([.. made.Select(p => Path.GetRelativePath(Project, p))])} ")
                     + "and what else is made there are its, kept");
                 return;
             }

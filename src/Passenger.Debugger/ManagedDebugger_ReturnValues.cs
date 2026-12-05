@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Reflection.Metadata;
+using Passenger.Core;
 using Passenger.Dap;
 using Passenger.Debugger.Interop;
 using Passenger.Debugger.Models.Response;
@@ -18,7 +20,7 @@ public partial class ManagedDebugger
     /// <summary>A value a call returned: the label of the method, a handle to the value (none for null, for one not kept, or
     /// for a primitive no expression has named), a primitive's bytes, which its row shows, its type's name for an
     /// expression's alias, and why one was not kept.</summary>
-    private sealed record ReturnedValue(string Method, ICorDebugHandleValue? Value, string TypeName, string AliasType, string? Lost, Unboxed? Primitive = null);
+    private sealed record ReturnedValue(string Method, ICorDebugHandleValue? Value, string TypeName, string AliasType, Words? Lost, Unboxed? Primitive = null);
 
     /// <summary>The values the last step's calls returned, in the order they returned, shown at that step's stop on the
     /// thread that stepped and forgotten when the program goes on.</summary>
@@ -42,7 +44,7 @@ public partial class ManagedDebugger
 
     /// <summary>A returned row the runtime gave no value for, on the thread that stepped, with why, shown at the step's stop
     /// with the values.</summary>
-    private (int ThreadId, StepBegan Method, string Why)? _unshown;
+    private (int ThreadId, StepBegan Method, Words Why)? _unshown;
 
     /// <summary>Watches the calls a step over of [start, end) of a frame will make for the values they return.</summary>
     private void WatchReturns(ICorDebugThread thread, ICorDebugILFrame frame, int start, int end)
@@ -55,12 +57,12 @@ public partial class ManagedDebugger
         }
         (int ip, CorDebugMappingResult mapping) = frame.IP;
         List<WatchedCall> calls = [];
-        foreach (ModuleMetadataReader.CallSite call in module.MetadataReader.CallSites(frame.Function.Token, start, end, ModuleMetadataReader.VersionOf(frame)))
+        foreach (ModuleMetadataReader.CallSite call in module.MetadataReader.CallSites(frame.Function.Token, start, end, module.MetadataReader.VersionOf(frame)))
         {
             // A call before the stop has run already: the one the stop is right after (a step out's) included.
             bool toCome = call.Offset > ip || (call.Offset == ip && mapping.HasFlag(CorDebugMappingResult.MAPPING_EXACT));
             if (call.Kind != ModuleMetadataReader.CallKind.Call || !toCome || module.MetadataReader.DescribeCall(call.Token) is not { ReturnType: not "void" } called
-                || IsCompilersOwn(called))
+                || IsCompilersOwn(called) || IsCompilersAccessor(module, called, call.Token))
             {
                 continue;
             }
@@ -76,7 +78,7 @@ public partial class ManagedDebugger
             {
                 ICorDebugFunctionBreakpoint breakpoint = code.CreateBreakpoint(checked((int)offset));
                 breakpoint.Activate(true);
-                calls.Add(new WatchedCall(breakpoint, call.Offset, MethodLabel(called.Name)));
+                calls.Add(new WatchedCall(breakpoint, call.Offset, MethodLabel(called)));
             }
         }
         _returnWatch = calls.Count == 0 ? null : new ReturnWatch(thread.Id, range, calls);
@@ -108,7 +110,7 @@ public partial class ManagedDebugger
         if (_returnWatch is not { } watch || thread.Id != watch.ThreadId || TopFrame(thread) is not ICorDebugILFrame frame
             || RangeOf(frame) != watch.Frame || Read(frame, call.CallOffset) is not { } value)
         {
-            _logger?.Invoke($"The breakpoint after the call at IL_{call.CallOffset:X4} on thread {thread.Id} is not the step's: another frame's, or no value is there");
+            _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The breakpoint after the call at IL_{call.CallOffset:X4} on thread {thread.Id} is not the step's: another frame's, or no value is there"));
             return;
         }
         if (value is ICorDebugReferenceValue || IsPrimitive(value.ExactType) || _stepper is not { } stepper)
@@ -142,7 +144,7 @@ public partial class ManagedDebugger
         }
         int token = frame.Function.Token;
         (int ip, CorDebugMappingResult mapping) = frame.IP;
-        int? version = ModuleMetadataReader.VersionOf(frame);
+        int? version = module.MetadataReader.VersionOf(frame);
         if (module.MetadataReader.GetStartAndEndSequencePointIlOffsetsForIlOffset(token, ip, version) is not var (start, end))
         {
             return;
@@ -151,7 +153,7 @@ public partial class ManagedDebugger
         foreach (ModuleMetadataReader.CallSite call in module.MetadataReader.CallSites(token, start, end > start ? end : int.MaxValue, version).Reverse())
         {
             if (call.Kind == ModuleMetadataReader.CallKind.Call && module.MetadataReader.DescribeCall(call.Token) is { ReturnType: not "void" } called
-                && !IsCompilersOwn(called) && await ReadReturnedValue(thread, frame, call.Offset, MethodLabel(called.Name)))
+                && !IsCompilersOwn(called) && await ReadReturnedValue(thread, frame, call.Offset, MethodLabel(called)))
             {
                 return;
             }
@@ -161,7 +163,7 @@ public partial class ManagedDebugger
             && frame.Function.Module.Module2.TryGetJITCompilerFlags(out CorDebugJITCompilerFlags flags) is Cor.S_OK && flags == CorDebugJITCompilerFlags.CORDEBUG_JIT_DEFAULT)
         {
             // Code compiled for running, not debugging (an optimized build's): the JIT marks no place where a call's value is.
-            _unshown = (thread.Id, began, $"Not shown: {module.ModuleName} is built optimized, and the runtime keeps no value a call returns in its code");
+            _unshown = (thread.Id, began, DebuggerWords.ReturnedNotShownOptimized(module.ModuleName));
         }
     }
 
@@ -170,7 +172,7 @@ public partial class ManagedDebugger
     internal string? AsyncMethodGivingValue(ICorDebugILFrame frame) =>
         FindModule(frame.Function.Module) is { } module && module.MetadataReader.GetStateMachineKickoffMethodToken(frame.Function.Token) is int kickoff
         && module.MetadataReader.DescribeCall(kickoff) is { ReturnType: not ("void" or "Task" or "ValueTask") } method
-            ? MethodLabel(method.Name)
+            ? MethodLabel(method)
             : null;
 
     /// <summary>What a step out of an async method lists, read where its caller's await is told the method's task has
@@ -236,7 +238,7 @@ public partial class ManagedDebugger
     /// read where it returns (<see cref="ModuleMetadataReader.ReturnsOfLocals"/>).</summary>
     internal string? RuntimeAsyncMethodGivingValue(ICorDebugILFrame frame) =>
         FindModule(frame.Function.Module) is { } module && module.MetadataReader.DescribeCall(frame.Function.Token) is { ReturnType: not ("void" or "Task" or "ValueTask") } method
-            ? MethodLabel(method.Name)
+            ? MethodLabel(method)
             : null;
 
     /// <summary>A task's result, the m_result its Task&lt;TResult&gt; holds; null for a task without one.</summary>
@@ -245,7 +247,7 @@ public partial class ManagedDebugger
         for (ICorDebugType? type = task.ExactType; type is not null; type = type.Base)
         {
             ICorDebugClass declaring = type.Class;
-            mdFieldDef field = declaring.Module.GetMetaDataInterface<IMetaDataImport>().EnumFieldsWithName(declaring.Token, "m_result").FirstOrDefault();
+            mdFieldDef field = declaring.FieldNamed("m_result");
             if (field.IsNil)
             {
                 continue;
@@ -264,7 +266,7 @@ public partial class ManagedDebugger
         ICorDebugILFrame[] frames = [.. EnumerateFramesForThread(thread).OfType<ICorDebugILFrame>().Take(2)];
         return frames is [var top, var caller] && RangeOf(caller) is { } range && FindModule(top.Function.Module) is { } module
             && module.MetadataReader.DescribeCall(top.Function.Token) is { ReturnType: not "void" } method
-            ? new StepBegan(thread.Id, range, MethodLabel(method.Name), method.ReturnType)
+            ? new StepBegan(thread.Id, range, MethodLabel(method), method.ReturnType)
             : null;
     }
 
@@ -329,7 +331,7 @@ public partial class ManagedDebugger
                     ? new ReturnedValue(method, null, typeName, aliasType, null)
                     : new ReturnedValue(method, ((ICorDebugHeapValue2)reference.Dereference()).CreateHandle(CorDebugHandleType.HANDLE_STRONG), typeName, aliasType, null), null);
             }
-            byte[] bytes = (value.UnwrapDebugValue() as ICorDebugGenericValue ?? throw new InvalidOperationException($"The {typeName} returned cannot be read whole")).GetValueAsBytes();
+            byte[] bytes = (value.UnwrapDebugValue() as ICorDebugGenericValue ?? throw new DebuggerException(DebuggerWords.ReturnedNotWhole(typeName))).GetValueAsBytes();
             Unboxed read = new(method, type, bytes, typeName, aliasType);
             // A primitive's bytes hold no reference a collection could move, so they stay good however the program runs.
             return IsPrimitive(type) ? (new ReturnedValue(method, null, typeName, aliasType, null, read), null) : (null, read);
@@ -337,7 +339,7 @@ public partial class ManagedDebugger
         catch (Exception error) when (Failures.OfRuntime(error))
         {
             _logger?.Invoke($"What {method} returned could not be kept: {error.Message}");
-            return (new ReturnedValue(method, null, typeName, aliasType, $"Not kept: {error.Message}"), null);
+            return (new ReturnedValue(method, null, typeName, aliasType, DebuggerWords.ReturnedNotKept(DebuggerException.Of(error))), null);
         }
     }
 
@@ -354,7 +356,7 @@ public partial class ManagedDebugger
         catch (Exception error) when (error is EvalException || Failures.OfRuntime(error))
         {
             _logger?.Invoke($"What {value.Method} returned could not be kept: {error.Message}");
-            return new ReturnedValue(value.Method, null, value.TypeName, value.AliasType, $"Not kept: the program could not make the box it is kept in. {error.Message}");
+            return new ReturnedValue(value.Method, null, value.TypeName, value.AliasType, DebuggerWords.ReturnedBoxUnmade(DebuggerException.Of(error)));
         }
     }
 
@@ -364,14 +366,14 @@ public partial class ManagedDebugger
         (_, ICorDebugType type, byte[] bytes, string typeName, _) = value;
         if (HoldsBoxes)
         {
-            await HoldForInput(thread, "the box");
+            await HoldForInput(thread, DebuggerWords.HeldTheBox);
         }
         ICorDebugClass boxClass = type.Type is CorElementType.VALUETYPE
             ? type.Class
-            : CorElementToValueClassMap.GetValueOrDefault(type.Type) ?? throw new InvalidOperationException($"No class to box a {typeName} in");
+            : CorElementToValueClassMap.GetValueOrDefault(type.Type) ?? throw new DebuggerException(DebuggerWords.NoBoxClass(typeName));
         ICorDebugType[] typeArguments = type.TypeParameters;
         ICorDebugValue boxed = await thread.CreateEval().NewParameterizedObjectNoConstructorAsync(ProcessRuntimeEventsUntilEvalEvent, EvalStatus, boxClass,
-            typeArguments.Length, typeArguments.Length == 0 ? null : typeArguments, throwOnException: true) ?? throw new InvalidOperationException($"No box was made for the {typeName} returned");
+            typeArguments.Length, typeArguments.Length == 0 ? null : typeArguments, throwOnException: true) ?? throw new DebuggerException(DebuggerWords.ReturnedNotBoxed(typeName));
         ICorDebugHandleValue handle = boxed as ICorDebugHandleValue ?? ((ICorDebugHeapValue2)boxed.UnwrapDebugValue()).CreateHandle(CorDebugHandleType.HANDLE_STRONG);
         ((ICorDebugGenericValue)handle.UnwrapDebugValue()).SetValue(bytes);
         return handle;
@@ -379,14 +381,14 @@ public partial class ManagedDebugger
 
     /// <summary>A test's hold's wait (<see cref="HoldsBoxes"/>, <see cref="HoldsAsyncSteps"/>), before <paramref name="what"/>
     /// runs code in the program: System.Console's Read run on the thread, which returns only once the program is given input.</summary>
-    internal async Task HoldForInput(ICorDebugThread thread, string what)
+    internal async Task HoldForInput(ICorDebugThread thread, Words what)
     {
         ModuleInfo console = _modules.Values.FirstOrDefault(module => module.ModuleName == "System.Console.dll")
-            ?? throw new InvalidOperationException($"The program has not loaded System.Console, whose Read {what} waits in for its hold");
+            ?? throw new DebuggerException(DebuggerWords.ConsoleNotLoaded(what));
         IMetaDataImport metadata = console.Module.GetMetaDataInterface<IMetaDataImport>();
-        mdTypeDef type = metadata.FindTypeDefByNameOrNull("System.Console", mdToken.Nil) ?? throw new InvalidOperationException("System.Console has no Console type");
+        mdTypeDef type = metadata.FindTypeDefByNameOrNull("System.Console", mdToken.Nil) ?? throw new DebuggerException(DebuggerWords.ConsoleTypeMissing);
         ICorDebugFunction read = console.Module.GetFunctionFromToken(metadata.FindMethod(type, "Read", 0, 0));
-        _logger?.Invoke($"Held: {what} on thread {thread.Id} waits for the program's input first");
+        _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Held: {what.English} on thread {thread.Id} waits for the program's input first"));
         ICorDebugValue? got = await thread.CreateEval().CallParameterizedFunctionAsync(ProcessRuntimeEventsUntilEvalEvent, EvalStatus, read, 0, null, 0, [], throwOnException: true);
         if (got is ICorDebugHandleValue handle)
         {
@@ -403,29 +405,31 @@ public partial class ManagedDebugger
             || type.EndsWith("MethodBuilder", StringComparison.Ordinal) || type is "DefaultInterpolatedStringHandler" or "AsyncHelpers";
     }
 
+    /// <summary>A call of a property's getter the compiler wrote (an auto-property's, a record's), whose value is its field's,
+    /// which the value's own row shows: no one asked for it, as a recording leaves it out.</summary>
+    private bool IsCompilersAccessor(ModuleInfo module, ModuleMetadataReader.CalledMethod called, int token) =>
+        called.Name.StartsWith("get_", StringComparison.Ordinal) && ResolveCalledMethod(module, token) is var (owner, method) && owner.MetadataReader.IsCompilerGenerated(method);
+
     /// <summary>The method a call names as its row names it: a property's accessor by the property, a local function by its
     /// own name, anything else by its name and "()".</summary>
-    private static string MethodLabel(string name)
+    private static string MethodLabel(ModuleMetadataReader.CalledMethod called)
     {
+        string name = called.Name;
         if (name.StartsWith("get_", StringComparison.Ordinal) || name.StartsWith("set_", StringComparison.Ordinal))
         {
             return name[4..];
         }
-        // A local function: <Containing>g__Name|0_0.
-        int local = name.IndexOf(">g__", StringComparison.Ordinal);
-        if (local >= 0 && name.IndexOf('|', local) is int end and > 0)
-        {
-            name = name[(local + 4)..end];
-        }
-        return $"{name}()";
+        return $"{FrameNames.WrittenName(name, called.WrittenIn)}()";
     }
 
     /// <summary>The return values' rows, at the top of the frame a step stopped in.</summary>
     private async Task AddReturnedValues(List<VariableInfo> result, ThreadId threadId, FrameStackDepth stackDepth)
     {
-        if (stackDepth.Value == 0 && _unshown is (int unshownThread, StepBegan method, string why) && unshownThread == threadId.Value)
+        if (stackDepth.Value == 0 && _unshown is (int unshownThread, StepBegan method, Words why) && unshownThread == threadId.Value)
         {
-            result.Add(FailedRow(ReturnedRow(method.Method), why, method.ReturnType));
+            Words unshownName = ReturnedRow(method.Method);
+            result.Add(FailedRow(unshownName.English, why, method.ReturnType));
+            NameRows(result, result.Count - 1, unshownName);
         }
         if (stackDepth.Value != 0 || _returnedThread != threadId.Value)
         {
@@ -434,32 +438,50 @@ public partial class ManagedDebugger
         for (int i = 0; i < _returned.Count; i++)
         {
             ReturnedValue returned = _returned[i];
-            string name = ReturnedRow(returned.Method);
+            Words named = ReturnedRow(returned.Method);
+            string name = named.English;
             string evaluateName = ReturnValueName(i);
-            if (returned.Lost is { } lost)
-            {
-                // Never kept, so running anything again cannot bring it back: the row offers no run with every thread let go.
-                result.Add(new VariableInfo { Name = name, EvaluateName = evaluateName, Value = lost, Type = returned.TypeName, PresentationHint = FailedRead, VariablesReference = 0 });
-                continue;
-            }
-            if (returned.Primitive is { } primitive)
-            {
-                // Its bytes, written as a local of its type is: no code runs for it.
-                result.Add(new VariableInfo { Name = name, EvaluateName = evaluateName, Value = PrimitiveText(primitive.Type.Type, primitive.Bytes), Type = returned.TypeName, VariablesReference = 0 });
-                continue;
-            }
-            if (returned.Value is not { } handle)
-            {
-                result.Add(new VariableInfo { Name = name, EvaluateName = evaluateName, Value = "null", Type = returned.TypeName, VariablesReference = 0 });
-                continue;
-            }
-            // Opening to the object itself, not the handle, which is the step's to let go, not the stop's.
-            await WithFailureHandling(result, name, async () => result.Add(await ValueRow(name, evaluateName, handle, threadId, stackDepth, opens: handle.Dereference)));
+            int first = result.Count;
+            await AddReturnedValue(result, returned, name, evaluateName, threadId, stackDepth);
+            NameRows(result, first, named);
         }
     }
 
-    /// <summary>The row of what a call returned, named by its method's label (<see cref="MethodLabel"/>).</summary>
-    private static string ReturnedRow(string method) => $"{method} returned";
+    /// <summary>The row of one value a step's calls returned, named <paramref name="name"/>, reached by <paramref name="evaluateName"/>.</summary>
+    private async Task AddReturnedValue(List<VariableInfo> result, ReturnedValue returned, string name, string evaluateName, ThreadId threadId, FrameStackDepth stackDepth)
+    {
+        if (returned.Lost is { } lost)
+        {
+            // Never kept, so running anything again cannot bring it back: the row offers no run with every thread let go.
+            result.Add(new VariableInfo { Name = name, EvaluateName = evaluateName, Value = lost.English, Failure = lost, Type = returned.TypeName, PresentationHint = FailedRead, VariablesReference = 0 });
+            return;
+        }
+        if (returned.Primitive is { } primitive)
+        {
+            // Its bytes, written as a local of its type is: no code runs for it.
+            result.Add(new VariableInfo { Name = name, EvaluateName = evaluateName, Value = PrimitiveText(primitive.Type.Type, primitive.Bytes), Type = returned.TypeName, VariablesReference = 0 });
+            return;
+        }
+        if (returned.Value is not { } handle)
+        {
+            result.Add(new VariableInfo { Name = name, EvaluateName = evaluateName, Value = "null", Type = returned.TypeName, VariablesReference = 0 });
+            return;
+        }
+        // Opening to the object itself, not the handle, which is the step's to let go, not the stop's.
+        await WithFailureHandling(result, name, async () => result.Add(await ValueRow(name, evaluateName, handle, threadId, stackDepth, opens: handle.Dereference)));
+    }
+
+    /// <summary>The name of the row of what a call returned, by its method's label (<see cref="MethodLabel"/>), in words.</summary>
+    private static Words ReturnedRow(string method) => DebuggerWords.ReturnedRow(Words.Verbatim(method));
+
+    /// <summary>Gives the rows from <paramref name="from"/> on the debugger's words for their name, its English theirs already.</summary>
+    private static void NameRows(List<VariableInfo> rows, int from, Words name)
+    {
+        for (int at = from; at < rows.Count; at++)
+        {
+            rows[at].NameWords = name;
+        }
+    }
 
     /// <summary>Whether a stopped thread's top frame has return values to show.</summary>
     private bool HasReturnedValues(ThreadId threadId, FrameStackDepth stackDepth) =>
@@ -467,7 +489,7 @@ public partial class ManagedDebugger
 
     /// <summary>An expression's name for the i-th value returned (from zero): $ReturnValue for the last, $ReturnValue1 on
     /// for the others, in the order they returned.</summary>
-    private string ReturnValueName(int index) => index == _returned.Count - 1 ? DapRows.ReturnValue : $"{DapRows.ReturnValue}{index + 1}";
+    private string ReturnValueName(int index) => index == _returned.Count - 1 ? DapRows.ReturnValue : string.Create(CultureInfo.InvariantCulture, $"{DapRows.ReturnValue}{index + 1}");
 
     /// <summary>The value an expression's $ReturnValue (0: the last) or $ReturnValueN (from one) names on a thread, and
     /// whether there is one: a null value is there, with no handle. A primitive is boxed the first time an expression names
@@ -501,7 +523,7 @@ public partial class ManagedDebugger
     /// <summary>The return values' names and types, for the expression compiler's aliases: $ReturnValue, then $ReturnValue1 on.</summary>
     internal IReadOnlyList<(string Name, string Type)> ReturnValueAliases(ThreadId threadId) => _returnedThread != threadId.Value || _returned.Count == 0
         ? []
-        : [(DapRows.ReturnValue, _returned[^1].AliasType), .. _returned.Select((returned, i) => ($"{DapRows.ReturnValue}{i + 1}", returned.AliasType))];
+        : [(DapRows.ReturnValue, _returned[^1].AliasType), .. _returned.Select((returned, i) => (string.Create(CultureInfo.InvariantCulture, $"{DapRows.ReturnValue}{i + 1}"), returned.AliasType))];
 
     /// <summary>A $ReturnValue name's index (0 for $ReturnValue), any letter case, as Roslyn's expression compiler reads it.</summary>
     internal static int? ReturnValueIndex(string expression)
@@ -560,7 +582,7 @@ public partial class ManagedDebugger
         string? primitive = MetadataTypeNames.PrimitiveOf(type.Type)?.SystemName;
         if (primitive is not null)
         {
-            ModuleInfo coreLib = CoreLib ?? throw new InvalidOperationException(CoreLibNotLoaded);
+            ModuleInfo coreLib = CoreLib ?? throw new DebuggerException(CoreLibNotLoaded);
             return (primitive, AssemblyName(coreLib));
         }
         if (type.Type is CorElementType.SZARRAY or CorElementType.ARRAY)
@@ -570,7 +592,7 @@ public partial class ManagedDebugger
         }
         if (type.Type is not (CorElementType.CLASS or CorElementType.VALUETYPE))
         {
-            throw new InvalidOperationException($"No reflection name for a {type.Type}");
+            throw new DebuggerException(DebuggerWords.NoReflectionName(Words.Named(type.Type)));
         }
         ICorDebugClass @class = type.Class;
         ModuleInfo module = FindModule(@class.Module) ?? throw new InvalidOperationException(ModuleWithoutMetadata);

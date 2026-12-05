@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Passenger.App.Docking;
 using Passenger.App.Workspace;
+using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.Editors;
 
@@ -241,8 +243,9 @@ public sealed partial class EditorArea
         {
             if (frame.Window is { } window)
             {
-                string? file = frame.Current.Active?.Name;
-                window.Window.Title = file is null ? folderName ?? "Passenger" : folderName is null ? file : $"{folderName} – {file}";
+                Words? file = frame.Current.Active is { } shown ? NameOf(shown) : null;
+                ShownWords.Set(window.Window, Window.TitleProperty, file is null ? Words.Verbatim(folderName ?? "Passenger")
+                    : folderName is null ? file : EditorWords.WindowTitle(Words.Verbatim(folderName), file));
             }
         }
     }

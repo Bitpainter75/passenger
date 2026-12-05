@@ -1,9 +1,12 @@
 using System.Collections.Immutable;
+using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using Passenger.Debugger.ExpressionEvaluator.Cil;
 using Passenger.Debugger.Interop;
 using ZLinq;
+using Passenger.Dap;
 
 namespace Passenger.Debugger;
 
@@ -27,16 +30,170 @@ public partial class ModuleMetadataReader : IDisposable
     internal Guid Mvid => _mvid ??= _peMetadataReader.GetGuid(_peMetadataReader.GetModuleDefinition().Mvid);
     public bool HasSymbols => _pdbMetadataReader is not null;
 
+    /// <summary>The file its symbols were read from, or that they are embedded in the assembly; null with none.</summary>
+    public string? SymbolsFrom { get; private set; }
+
+    /// <summary>What <see cref="SymbolsFrom"/> says of symbols embedded in the assembly.</summary>
+    public const string Embedded = "embedded in the assembly";
+
+    /// <summary>The portable PDB the assembly names, as a symbol server keeps it; null for one naming none, or read from
+    /// metadata alone.</summary>
+    internal Core.SymbolKey? PdbKey
+    {
+        get
+        {
+            try
+            {
+                return _peReader is null ? null : Core.SymbolKey.Of(_peReader);
+            }
+            catch (Exception error) when (Failures.OfReading(error))
+            {
+                return null;
+            }
+        }
+    }
+
     /// <summary>The pointer size the module is built for: CoreLib's is its runtime's.</summary>
     internal int PointerSize => _peReader?.PEHeaders.PEHeader?.Magic == PEMagic.PE32Plus ? 8 : 4;
 
     /// <summary>The methods a module's own code says are not the user's: marked [DebuggerNonUserCode],
     /// [DebuggerStepThrough] or [DebuggerHidden], or declared in a type (or a type nested in one) marked with either of
-    /// the first two. Just My Code leaves them out.</summary>
+    /// the first two; and, where only some files are the user's (<see cref="OwnFilesOnly"/>), those its symbols place in
+    /// none of them. Just My Code leaves them out, and a recording records none.</summary>
     internal HashSet<int> NonUserCodeMethodTokens() => _nonUserCode ??= [.. FindNonUserCodeMethodTokens()];
 
-    /// <summary>Whether the module's own code says a method is not the user's.</summary>
+    /// <summary>Whether a method is not the user's (<see cref="NonUserCodeMethodTokens"/>).</summary>
     internal bool IsNonUserCode(int methodToken) => NonUserCodeMethodTokens().Contains(methodToken);
+
+    /// <summary>The methods whose calls a recording of the user's code takes: those its symbols place in a source file,
+    /// written by the user (a lambda and a local function among them, but none of the compiler's own: a state machine's, a
+    /// record's or an auto-property's accessor), its own code not saying they are not the user's, nor hidden from debuggers.</summary>
+    internal IEnumerable<int> RecordedMethodTokens()
+    {
+        if (_pdbMetadataReader is not { } pdb)
+        {
+            yield break;
+        }
+        foreach (MethodDefinitionHandle method in _peMetadataReader.MethodDefinitions)
+        {
+            int token = MetadataTokens.GetToken(method);
+            MethodDefinition definition = _peMetadataReader.GetMethodDefinition(method);
+            if (definition.RelativeVirtualAddress == 0 || !WrittenByUser(definition)
+                || MetadataTokens.GetRowNumber(method) > pdb.GetTableRowCount(TableIndex.MethodDebugInformation)
+                || pdb.GetMethodDebugInformation(method.ToDebugInformationHandle()).SequencePointsBlob.IsNil
+                || IsNonUserCode(token) || IsHidden(token))
+            {
+                continue;
+            }
+            yield return token;
+        }
+    }
+
+    /// <summary>Whether a method is one the user wrote: no compiler's own, but a lambda, a local function and a top-level
+    /// program's Main, which the compiler names (and marks) as its own.</summary>
+    private bool WrittenByUser(MethodDefinition definition)
+    {
+        string name = _peMetadataReader.GetString(definition.Name);
+        return Microsoft.CodeAnalysis.CSharp.Symbols.GeneratedNameParser.GetKind(name)
+                is Microsoft.CodeAnalysis.CSharp.Symbols.GeneratedNameKind.LocalFunction or Microsoft.CodeAnalysis.CSharp.Symbols.GeneratedNameKind.LambdaMethod
+            || name == "<Main>$"
+            || (!name.Contains('<', StringComparison.Ordinal) && !_peMetadataReader.GetString(_peMetadataReader.GetTypeDefinition(definition.GetDeclaringType()).Name).Contains('<', StringComparison.Ordinal)
+                && !HasAttribute(_peMetadataReader, definition.GetCustomAttributes(), CompilerGenerated));
+    }
+
+    /// <summary>An async method a recording takes: the method the user wrote, which runs none of its code itself; the
+    /// MoveNext its state machine runs that code in; the IL offsets there of its first visible point, which a call passes
+    /// once as it begins, and its last, which a call that completes passes (an expression body's one point both); the local its result is in there, none for a
+    /// method returning no value; its parameters' names, which the state machine keeps as its fields; and for an async
+    /// iterator, where each yield passes, its item in the state machine's current field, and the IL offset of each yield by
+    /// the state it leaves the state machine in, none for any other.</summary>
+    internal sealed record AsyncMethod(int Kickoff, int MoveNext, int Begins, int Ends, int? Result, IReadOnlyList<string> Parameters, int? Yields = null,
+        IReadOnlyDictionary<int, int>? YieldedAt = null);
+
+    /// <summary>The field an async iterator's state machine holds the item it yields in.</summary>
+    internal const string YieldedField = "<>2__current";
+
+    /// <summary>The field a state machine holds its state in.</summary>
+    internal const string StateField = "<>1__state";
+
+    /// <summary>The field an async method's state machine holds its builder in.</summary>
+    internal const string BuilderField = "<>t__builder";
+
+    /// <summary>The field the compiler keeps an auto-property's value in.</summary>
+    internal static string BackingField(string property) => $"<{property}>k__BackingField";
+
+    private static readonly string[] AsyncStateMachine =
+        ["System.Runtime.CompilerServices.AsyncStateMachineAttribute", "System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute"];
+
+    /// <summary>The async methods of the user's code a recording takes, as <see cref="RecordedMethodTokens"/> takes methods.</summary>
+    internal IEnumerable<AsyncMethod> RecordedAsyncMethods()
+    {
+        if (_pdbMetadataReader is null)
+        {
+            yield break;
+        }
+        foreach (MethodDefinitionHandle method in _peMetadataReader.MethodDefinitions)
+        {
+            int token = MetadataTokens.GetToken(method);
+            MethodDefinition definition = _peMetadataReader.GetMethodDefinition(method);
+            // The compiler marks the method it starts the state machine from [DebuggerStepThrough]: its MoveNext says whose it is.
+            if (!HasAttribute(_peMetadataReader, definition.GetCustomAttributes(), AsyncStateMachine) || !WrittenByUser(definition) || IsHidden(token)
+                || GetStateMachineMoveNextToken(token) is not int moveNext || IsNonUserCode(moveNext) || VisibleSequencePoints(moveNext) is not { Count: > 0 } points
+                || MethodIL(moveNext) is not { } il)
+            {
+                continue;
+            }
+            int ends = points[^1].Offset;
+            IReadOnlyList<CilInstruction> instructions = CilInstructionDecoder.Decode(il);
+            int? result = null;
+            int? yields = null;
+            for (int i = 3; i < instructions.Count; i++)
+            {
+                // An async iterator's yields all go on to the promise's SetResult(true), its item already in its current field.
+                if (instructions[i].Code is ILOpCode.Call && instructions[i - 1].Code is ILOpCode.Ldc_i4_1 && instructions[i - 2].Code is ILOpCode.Ldflda
+                    && instructions[i - 3].Code is ILOpCode.Ldarg_0 && DescribeCall(instructions[i].Token) is { Name: "SetResult", Parameters.Count: 1 })
+                {
+                    yields = instructions[i - 3].Offset;
+                }
+            }
+            Dictionary<int, int> yieldedAt = [];
+            for (int i = 0; yields is not null && i + 5 < instructions.Count; i++)
+            {
+                // A yield sets the current item, then the state the state machine goes on from.
+                if (instructions[i].Code is ILOpCode.Stfld && FieldName(instructions[i].Token) == YieldedField && instructions[i + 2].Code is ILOpCode.Ldc_i4_s or ILOpCode.Ldc_i4
+                    && instructions[i + 5].Code is ILOpCode.Stfld && FieldName(instructions[i + 5].Token) == StateField)
+                {
+                    yieldedAt[instructions[i + 2].Index] = instructions[i].Offset;
+                }
+            }
+            for (int i = 1; i < instructions.Count; i++)
+            {
+                // The builder's SetResult after the closing brace, given the local the method's value is in.
+                if (instructions[i].Offset >= ends && instructions[i].Code is ILOpCode.Call or ILOpCode.Callvirt && DescribeCall(instructions[i].Token) is { Name: "SetResult", Parameters.Count: 1 })
+                {
+                    result = instructions[i - 1].Code switch
+                    {
+                        ILOpCode.Ldloc_0 => 0,
+                        ILOpCode.Ldloc_1 => 1,
+                        ILOpCode.Ldloc_2 => 2,
+                        ILOpCode.Ldloc_3 => 3,
+                        ILOpCode.Ldloc_s or ILOpCode.Ldloc => instructions[i - 1].Index,
+                        _ => null,
+                    };
+                    break;
+                }
+            }
+            List<string> parameters = [];
+            foreach (ParameterHandle parameter in definition.GetParameters())
+            {
+                if (_peMetadataReader.GetParameter(parameter) is { SequenceNumber: > 0 } named)
+                {
+                    parameters.Add(_peMetadataReader.GetString(named.Name));
+                }
+            }
+            yield return new AsyncMethod(token, moveNext, points[0].Offset, ends, result, parameters, yields, yields is null ? null : yieldedAt);
+        }
+    }
 
     /// <summary>Whether a method is [DebuggerHidden], which no debugger stops in, Just My Code or not.</summary>
     internal bool IsHidden(int methodToken)
@@ -66,10 +223,22 @@ public partial class ModuleMetadataReader : IDisposable
 
     private static readonly string[] DebuggerHidden = ["System.Diagnostics.DebuggerHiddenAttribute"];
     private static readonly string[] StackTraceHidden = ["System.Diagnostics.StackTraceHiddenAttribute"];
+    private static readonly string[] CompilerGenerated = ["System.Runtime.CompilerServices.CompilerGeneratedAttribute"];
 
     private HashSet<int>? _nonUserCode;
     private HashSet<int>? _hidden;
     private readonly Dictionary<int, bool> _hiddenFrames = [];
+
+    /// <summary>Which source files are the user's, where only those are (<see cref="OwnFilesOnly"/>); null where every one is.</summary>
+    private Func<string, bool>? _ownFile;
+
+    /// <summary>Takes a method its symbols place only in files that are not the user's as not the user's either (a session
+    /// whose own code is its folders' alone: a generator's code its build writes beside them is the build's).</summary>
+    internal void OwnFilesOnly(Func<string, bool> own)
+    {
+        _ownFile = own;
+        _nonUserCode = null;
+    }
 
     private IEnumerable<int> FindNonUserCodeMethodTokens()
     {
@@ -84,6 +253,31 @@ public partial class ModuleMetadataReader : IDisposable
                 {
                     yield return MetadataTokens.GetToken(methodHandle);
                 }
+            }
+        }
+        if (_ownFile is { } own && _pdbMetadataReader is { } pdb)
+        {
+            Dictionary<DocumentHandle, bool> owned = [];
+            foreach (MethodDebugInformationHandle handle in pdb.MethodDebugInformation)
+            {
+                MethodDebugInformation method = pdb.GetMethodDebugInformation(handle);
+                if (!method.SequencePointsBlob.IsNil && !PlacedInOwn(method))
+                {
+                    yield return MetadataTokens.GetToken(handle.ToDefinitionHandle());
+                }
+            }
+
+            // A method spanning several files is the user's where any of them is.
+            bool PlacedInOwn(MethodDebugInformation method) => !method.Document.IsNil ? Owned(method.Document)
+                : method.GetSequencePoints().Any(point => !point.IsHidden && Owned(point.Document));
+
+            bool Owned(DocumentHandle document)
+            {
+                if (!owned.TryGetValue(document, out bool mine))
+                {
+                    owned[document] = mine = own(pdb.GetString(pdb.GetDocument(document).Name));
+                }
+                return mine;
             }
         }
 
@@ -101,36 +295,21 @@ public partial class ModuleMetadataReader : IDisposable
         }
     }
 
+    /// <summary>Whether a method of the module is one the compiler wrote and marked so (an auto-property's or a record's
+    /// accessor), by its token.</summary>
+    internal bool IsCompilerGenerated(int methodToken) => MetadataTokens.EntityHandle(methodToken) is { Kind: HandleKind.MethodDefinition } handle
+        && HasAttribute(_peMetadataReader, _peMetadataReader.GetMethodDefinition((MethodDefinitionHandle)handle).GetCustomAttributes(), CompilerGenerated);
+
     internal static bool HasAttribute(MetadataReader reader, CustomAttributeHandleCollection attributes, string[] names)
     {
         foreach (CustomAttributeHandle handle in attributes)
         {
-            if (AttributeTypeName(reader, reader.GetCustomAttribute(handle)) is { } name && names.Contains(name, StringComparer.Ordinal))
+            if (Core.AssemblyFacts.TypeOf(reader, reader.GetCustomAttribute(handle)) is { } name && names.Contains(name, StringComparer.Ordinal))
             {
                 return true;
             }
         }
         return false;
-    }
-
-    /// <summary>The namespace and name of an attribute's type, null where its constructor names none.</summary>
-    internal static string? AttributeTypeName(MetadataReader reader, CustomAttribute attribute)
-    {
-        EntityHandle constructor = attribute.Constructor;
-        EntityHandle type = constructor.Kind switch
-        {
-            HandleKind.MemberReference => reader.GetMemberReference((MemberReferenceHandle)constructor).Parent,
-            HandleKind.MethodDefinition => reader.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType(),
-            _ => default,
-        };
-        return type.Kind switch
-        {
-            HandleKind.TypeReference when reader.GetTypeReference((TypeReferenceHandle)type) is var reference =>
-                $"{reader.GetString(reference.Namespace)}.{reader.GetString(reference.Name)}",
-            HandleKind.TypeDefinition when reader.GetTypeDefinition((TypeDefinitionHandle)type) is var definition =>
-                $"{reader.GetString(definition.Namespace)}.{reader.GetString(definition.Name)}",
-            _ => null,
-        };
     }
 
     internal (int MethodToken, int ILOffset)? ResolveManagedEntryPoint()
@@ -272,6 +451,7 @@ public partial class ModuleMetadataReader : IDisposable
             provider = MetadataReaderProvider.FromPortablePdbStream(new FileStream(pdbPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete),
                 MetadataStreamOptions.PrefetchMetadata);
             SetPdbProvider(provider);
+            SymbolsFrom = pdbPath;
             return true;
         }
         catch (Exception error) when (Failures.OfReading(error))
@@ -375,6 +555,7 @@ public partial class ModuleMetadataReader : IDisposable
             if (codeViewData.Age == 1 && pdbId == expectedId)
             {
                 SetPdbProvider(provider);
+                SymbolsFrom = pdbPath;
                 return true;
             }
 
@@ -393,6 +574,7 @@ public partial class ModuleMetadataReader : IDisposable
         try
         {
             SetPdbProvider(_peReader!.ReadEmbeddedPortablePdbDebugDirectoryData(embeddedPdbEntry));
+            SymbolsFrom = Embedded;
             return true;
         }
         catch (Exception error) when (Failures.OfReading(error))
@@ -600,15 +782,11 @@ public partial class ModuleMetadataReader : IDisposable
         (int pnOffset, CorDebugMappingResult pMappingResult) ipResult = ilFrame.IP;
         if (ipResult.pMappingResult is CorDebugMappingResult.MAPPING_UNMAPPED_ADDRESS or CorDebugMappingResult.MAPPING_NO_INFO)
         {
-            throw new InvalidOperationException("IL Frame IP is unmapped or has no info");
+            throw new DebuggerException(DebuggerWords.FramePlaceUnmapped);
         }
         int? nextUserCodeIlOffset = GetNextUserCodeIlOffset(methodToken, ipResult.pnOffset, VersionOf(ilFrame));
         return (ipResult.pnOffset, nextUserCodeIlOffset);
     }
-
-    /// <summary>The EnC version of the code a frame runs (1 for the build's), or null when the runtime will not say.</summary>
-    internal static int? VersionOf(ICorDebugFrame frame) =>
-        frame.TryGetCode(out ICorDebugCode code) is Cor.S_OK && code.TryGetVersionNumber(out uint version) is Cor.S_OK ? (int)version : null;
 
     public int? GetNextUserCodeIlOffset(int methodToken, int currentIlOffset, int? version = null)
     {
@@ -660,6 +838,18 @@ public partial class ModuleMetadataReader : IDisposable
             : null;
     }
 
+    /// <summary>Whether the catch whose handler starts at an IL offset is one the compiler wrote rather than the person: a
+    /// catch of no filter whose handler begins at a hidden sequence point (an async method's or async iterator's, faulting
+    /// its task, or one keeping what a try throws until its finally's awaits have run), where the person's begins at its
+    /// clause's line. False where the body is not read (an update's, or a module's with no image).</summary>
+    internal bool IsCompilersCatch(int methodToken, int handlerOffset, int? version = null) =>
+        Body(methodToken, version) is { } body
+        && body.ExceptionRegions.Any(region => region.Kind == ExceptionRegionKind.Catch && region.HandlerOffset == handlerOffset)
+        && BeginsHidden(methodToken, handlerOffset, version);
+
+    /// <summary>Whether a method's code at an IL offset begins at a hidden sequence point.</summary>
+    private bool BeginsHidden(int methodToken, int offset, int? version) => Points(methodToken, version).Any(point => point.Offset == offset && point.IsHidden);
+
     /// <summary>A method's body as built, null where it is not read (an update's, or a module's with no image).</summary>
     private MethodBodyBlock? Body(int methodToken, int? version)
     {
@@ -674,34 +864,77 @@ public partial class ModuleMetadataReader : IDisposable
             : null;
     }
 
-    /// <summary>Whether a catch of a method's, but the one whose handler starts at <paramref name="besides"/>, may take an
-    /// exception thrown at an IL offset inside its try, of <paramref name="thrown"/>'s types (full names, the exception's own
-    /// and each it derives from): a catch of one of them, of a type it cannot name (generic), or a filter, which only
-    /// running it would tell. True where the body is not read (an update's, or a module's with no image).</summary>
-    internal bool MayCatchAt(int methodToken, int ilOffset, int besides, IReadOnlySet<string> thrown, int? version = null)
+    /// <summary>Whether a catch or filter of a method whose handler holds <paramref name="handlerOffset"/> (<see cref="Holds"/>)
+    /// guards the IL offset <paramref name="ilOffset"/>; false where the body is not read (an update's, or a module's with no
+    /// image).</summary>
+    internal bool GuardsAt(int methodToken, int ilOffset, int handlerOffset, int? version = null) =>
+        Body(methodToken, version) is { } body && body.ExceptionRegions.Any(region => Holds(region, handlerOffset)
+            && ilOffset >= region.TryOffset && ilOffset < region.TryOffset + region.TryLength);
+
+    /// <summary>Whether a method has a catch or filter whose handler holds <paramref name="handlerOffset"/> (<see
+    /// cref="Holds"/>); null where its body is not read (an update's, or a module's with no image).</summary>
+    internal bool? CatchesAt(int methodToken, int handlerOffset, int? version = null) =>
+        Body(methodToken, version) is { } body ? body.ExceptionRegions.Any(region => Holds(region, handlerOffset)) : null;
+
+    /// <summary>Whether a catch's or filter's handler holds the IL offset the runtime gives a catch found at: its first in code
+    /// built for debugging, one inside it in optimized code, whose handler's start maps to the IL nearest it (the reflection
+    /// invoker's filter in .NET's own library, at 82 of a handler beginning at 81).</summary>
+    private static bool Holds(ExceptionRegion region, int handlerOffset) => region.Kind is ExceptionRegionKind.Catch or ExceptionRegionKind.Filter
+        && handlerOffset >= region.HandlerOffset && handlerOffset < region.HandlerOffset + region.HandlerLength;
+
+    /// <summary>Whether a catch the person wrote in a method may take an exception thrown at an IL offset inside its try, of
+    /// <paramref name="thrown"/>'s types (full names, the exception's own and each it derives from): a catch of one of them,
+    /// of a type it cannot name (generic), or a filter, which only running it would tell. The compiler's catches
+    /// (<see cref="IsCompilersCatch"/>) and the one at <paramref name="besides"/> pass what they take on, so take nothing.
+    /// True where the body is not read (an update's, or a module's with no image).</summary>
+    internal bool MayCatchAt(int methodToken, int ilOffset, int besides, IReadOnlySet<string> thrown, int? version = null) =>
+        Body(methodToken, version) is not { } body
+        || PersonsCatches(body, methodToken, ilOffset, besides, version).Any(each => each.Region.Kind is ExceptionRegionKind.Filter || each.Caught is null || thrown.Contains(each.Caught));
+
+    /// <summary>The handler's IL offset of the catch the person wrote in a method that takes an exception thrown at an IL
+    /// offset inside its try, of <paramref name="thrown"/>'s types, where it surely does: the first that may take it
+    /// (<see cref="MayCatchAt"/>), a catch of one of them, no filter or type it cannot name. Null where none surely does,
+    /// or the body is not read.</summary>
+    internal int? SurelyCaughtAt(int methodToken, int ilOffset, int besides, IReadOnlySet<string> thrown, int? version = null)
     {
         if (Body(methodToken, version) is not { } body)
         {
-            return true;
+            return null;
         }
+        foreach ((ExceptionRegion region, string? caught) in PersonsCatches(body, methodToken, ilOffset, besides, version))
+        {
+            if (region.Kind is ExceptionRegionKind.Filter || caught is null)
+            {
+                return null;
+            }
+            if (thrown.Contains(caught))
+            {
+                return region.HandlerOffset;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The catches and filters of a method's body whose try holds an IL offset, in the order the runtime tries them
+    /// (nested ones innermost first), each with the full name of the type a catch takes (null for a filter's, or a type it
+    /// cannot name), leaving out the compiler's catches and the one at <paramref name="besides"/>.</summary>
+    private IEnumerable<(ExceptionRegion Region, string? Caught)> PersonsCatches(MethodBodyBlock body, int methodToken, int ilOffset, int besides, int? version)
+    {
         foreach (ExceptionRegion region in body.ExceptionRegions)
         {
-            if (region.HandlerOffset == besides || ilOffset < region.TryOffset || ilOffset >= region.TryOffset + region.TryLength)
+            if (region.Kind is not (ExceptionRegionKind.Catch or ExceptionRegionKind.Filter) || region.HandlerOffset == besides
+                || ilOffset < region.TryOffset || ilOffset >= region.TryOffset + region.TryLength
+                || region.Kind is ExceptionRegionKind.Catch && BeginsHidden(methodToken, region.HandlerOffset, version))
             {
                 continue;
             }
-            string? caught = region.CatchType.Kind switch
+            yield return (region, region.Kind is ExceptionRegionKind.Filter ? null : region.CatchType.Kind switch
             {
                 HandleKind.TypeReference => MetadataTypeNames.Of(_imageMetadataReader, (TypeReferenceHandle)region.CatchType),
                 HandleKind.TypeDefinition => MetadataTypeNames.Of(_imageMetadataReader, (TypeDefinitionHandle)region.CatchType),
                 _ => null,
-            };
-            if (region.Kind is ExceptionRegionKind.Filter || region.Kind is ExceptionRegionKind.Catch && (caught is null || thrown.Contains(caught)))
-            {
-                return true;
-            }
+            });
         }
-        return false;
     }
 
     /// <summary>A method's async stepping information: its awaits' yield and resume offsets, and the last IL offset of

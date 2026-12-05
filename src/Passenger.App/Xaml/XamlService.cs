@@ -41,6 +41,10 @@ public sealed class XamlService : IDisposable
     }
 
     private readonly Dictionary<string, XamlLoading> projects = new(PathNames.Comparer);
+
+    /// <summary>Each library's own XAML being read (a theme's, from its Source Link), by the folder its files are kept in
+    /// (<see cref="LibrarySources.EntryOf"/>).</summary>
+    private readonly Dictionary<string, XamlLoading> libraries = new(PathNames.Comparer);
     private readonly Dictionary<OpenDocument, XamlDocument> documents = [];
 
     /// <summary>The open XAML files no project was found for yet, looked for again as the window lists its projects
@@ -52,6 +56,16 @@ public sealed class XamlService : IDisposable
     /// <summary>Each project's last ask of the language server for what its source generators add (<see cref="AskGenerated"/>),
     /// which its next waits for.</summary>
     private readonly Dictionary<string, Task> generatedAsked = new(PathNames.Comparer);
+
+    /// <summary>The files each project and those it references give their source generators, as the server last told
+    /// (<see cref="AskGenerated"/>): one written asks again what they make.</summary>
+    private readonly Dictionary<string, HashSet<string>> generatorInputs = new(PathNames.Comparer);
+
+    /// <summary>How long a file given to generators is waited for, from its write, until the server holds it as written.</summary>
+    private static TimeSpan InputHeld => Waits.Of(TimeSpan.FromSeconds(10));
+
+    /// <summary>How often the server is asked again whether it holds such a file as written.</summary>
+    private static readonly TimeSpan InputAskedEvery = TimeSpan.FromMilliseconds(50);
 
     /// <summary>The changes of the projects' C# under way off the UI thread (<see cref="UpdateAsync"/>), each one's end awaited by <see cref="CurrentAsync"/>.</summary>
     private Task updating = Task.CompletedTask;
@@ -73,16 +87,19 @@ public sealed class XamlService : IDisposable
     public event EventHandler<XamlProject>? ProjectChanged;
 
     /// <summary>Something to say in the status bar (a project's XAML still loading).</summary>
-    public event EventHandler<string>? Message;
+    public event EventHandler<Words>? Message;
 
-    /// <summary>Where a library's own files come from (a theme's XAML for go to declaration): its Source Link unless
-    /// set.</summary>
-    public ILibraryFiles LibraryFiles { get; set; } = new SourceLink();
+    /// <summary>Where a library's own files come from (a theme's XAML for go to declaration): its Source Link, through the
+    /// symbol servers the window's settings allow, as its session sets it; asking none until set.</summary>
+    public ILibraryFiles LibraryFiles { get; set; } = new SourceLink(() => []);
 
     /// <summary>The C# project the window lists that holds a file (<see cref="ProjectSession.ProjectOf"/>), the project of a
     /// file the walk up from it finds none for: one the person opened, in a folder the walk passes over as another account's.
     /// UI thread.</summary>
     public Func<string, string?>? Listed { get; set; }
+
+    /// <summary>The C# projects the window lists, by their files, one of which a library's own XAML is read for. UI thread.</summary>
+    public Func<IReadOnlyList<string>>? Projects { get; set; }
 
     /// <summary>What MSBuild's evaluation says of a project, by its path, asked from any thread: where its assets file,
     /// packages and build are, which a project's XAML and preview take before what its folders suggest.</summary>
@@ -199,9 +216,11 @@ public sealed class XamlService : IDisposable
         {
             return;
         }
-        if (IsXaml(document.Path) && !PathNames.Within(document.Path, LibrarySources.Folder))
+        // A library's own XAML Passenger keeps (a theme's, from its Source Link) is read for a project referencing it.
+        (string Folder, string Name)? entry = IsXaml(document.Path) ? LibrarySources.EntryOf(document.Path) : null;
+        if (IsXaml(document.Path) && (entry is not null || !PathNames.Within(document.Path, LibrarySources.Folder)))
         {
-            if (ProjectOf(document.Path) is { } loading)
+            if ((entry is { } library ? LibraryOf(library) : ProjectOf(document.Path)) is { } loading)
             {
                 unplaced.Remove(document);
                 XamlDocument xaml = new(this, document, loading);
@@ -235,13 +254,27 @@ public sealed class XamlService : IDisposable
         }
     }
 
-    /// <summary>The window has read its projects, first or again: each open XAML file no project was found for looks again.</summary>
+    /// <summary>The window has read its projects, first or again: each open XAML file no project was found for looks again,
+    /// as does each library's no project was found to read it for.</summary>
     public void ProjectsListed()
     {
         UiThread.Check();
         foreach (OpenDocument document in unplaced.ToList())
         {
             Attach(document);
+        }
+        foreach ((string folder, XamlLoading unread) in libraries.ToList())
+        {
+            if (!(unread.Builder.IsCompletedSuccessfully && unread.Builder.Result is null))
+            {
+                continue;
+            }
+            libraries.Remove(folder);
+            XamlLoading again = LibraryOf((folder, unread.AssemblyName));
+            foreach (XamlDocument document in documents.Values.Where(d => d.Loading == unread))
+            {
+                document.Follow(again);
+            }
         }
     }
 
@@ -293,12 +326,21 @@ public sealed class XamlService : IDisposable
         withoutXaml.RemoveWhere(project => Path.GetDirectoryName(project) is { } folder && named.Any(p => PathNames.Within(p, folder) || PathNames.Within(folder, p)));
     }
 
-    /// <summary>Files changed on disk: a project's C# or XAML read again where it changed, and a project file or restore
-    /// (its assets) loading the whole project again.</summary>
+    /// <summary>Files changed on disk: a project's C# or XAML read again where it changed, a project file or restore (its
+    /// assets) loading the whole project again, and a file given its source generators (a .resx, an additional file) asking
+    /// again what they make once the server holds it as written.</summary>
     public void FilesChanged(IEnumerable<string> paths)
     {
         UiThread.Check();
-        foreach (IGrouping<XamlLoading, string> changed in paths.SelectMany(p => OwnersOf(p).Select(owner => (Path: p, Owner: owner)))
+        IReadOnlyCollection<string> written = paths as IReadOnlyCollection<string> ?? [.. paths];
+        foreach ((string project, HashSet<string> inputs) in generatorInputs)
+        {
+            if (projects.GetValueOrDefault(project) is { } fed && written.Where(inputs.Contains).ToList() is { Count: > 0 } given)
+            {
+                AskGenerated(fed, null, given);
+            }
+        }
+        foreach (IGrouping<XamlLoading, string> changed in written.SelectMany(p => OwnersOf(p).Select(owner => (Path: p, Owner: owner)))
             .GroupBy(p => p.Owner, p => p.Path))
         {
             XamlLoading loading = changed.Key;
@@ -402,6 +444,56 @@ public sealed class XamlService : IDisposable
         (ProjectFile(path) ?? (Listed?.Invoke(path) is { } listed && listed.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ? listed : null)) is { } project
             ? LoadingOf(project)
             : null;
+
+    /// <summary>The load of a library's own XAML (<see cref="XamlProjectBuilder.ForLibrary"/>), by the entry its files are
+    /// kept in, begun if it has not been: read for the project its version was had for, else for the first project the window
+    /// lists that references its assembly, a project whose XAML is read first.</summary>
+    private XamlLoading LibraryOf((string Folder, string Name) entry)
+    {
+        if (libraries.TryGetValue(entry.Folder, out XamlLoading? loading))
+        {
+            return loading;
+        }
+        IReadOnlyList<string> candidates = [.. projects.Values.Where(l => l.Loaded.IsCompletedSuccessfully && l.Loaded.Result is not null).Select(l => l.ProjectPath)
+            .Concat(Projects?.Invoke() ?? []).Distinct(PathNames.Comparer)];
+        Task<XamlProjectBuilder?> builder = LibraryBuilderAsync(entry, candidates, Evaluations);
+        loading = new XamlLoading(Path.Combine(entry.Folder, entry.Name + ".csproj"), builder, LoadAsync(builder, OpenTexts())) { IsLibrary = true };
+        libraries[entry.Folder] = loading;
+        IdeErrors.Observe(AnnounceAsync(loading));
+        return loading;
+    }
+
+    /// <summary>A library's XAML's builder, read for the first of <paramref name="candidates"/> that references its assembly
+    /// at the version its files were had for (a Source Link entry's stamp), else the first that references it; none where no
+    /// project does, or the session ended meanwhile.</summary>
+    private async Task<XamlProjectBuilder?> LibraryBuilderAsync((string Folder, string Name) entry, IReadOnlyList<string> candidates,
+        Func<string, ProjectEvaluation?>? evaluations)
+    {
+        using IDisposable held = BackgroundWork.Scope();
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        if (disposed)
+        {
+            return null;
+        }
+        string stamp = Path.GetFileName(entry.Folder);
+        return await BackgroundWork.Run(async () =>
+        {
+            XamlProjectBuilder? first = null;
+            foreach (string project in candidates)
+            {
+                if (XamlProjectBuilder.ForLibrary(project, entry.Name, entry.Folder, await DotnetAsync(project), CSharpParsing.Default, IdeErrors.Report, evaluations) is not { } builder)
+                {
+                    continue;
+                }
+                if (builder.LibraryAssembly is { } assembly && LibrarySources.Stamp(LibrarySources.Implementation(assembly)) == stamp)
+                {
+                    return builder;
+                }
+                first ??= builder;
+            }
+            return first;
+        });
+    }
 
     /// <summary>The load of a project by its file, begun if it has not been.</summary>
     private XamlLoading LoadingOf(string project)
@@ -568,55 +660,83 @@ public sealed class XamlService : IDisposable
         await updating;
     }
 
-    /// <summary>Asks the language server what its source generators add to a project's types, whichever generator made it
-    /// (<see cref="XamlProjectBuilder.Generated"/>): to all of them (<paramref name="files"/> null), or to those the C# files
-    /// given declare, as they stand in the server now. A project's asks are answered in turn, each after the one before, and
-    /// awaited as its C# changes are (<see cref="CurrentAsync"/>); none while no server has loaded, whose load asks for all
-    /// (<see cref="ServerLoaded"/>).</summary>
-    private void AskGenerated(XamlLoading loading, IReadOnlyList<string>? files)
+    /// <summary>Asks the language server what its generators add to a project's types (<see cref="XamlProjectBuilder.Generated"/>):
+    /// to all of them (<paramref name="files"/> null), or to those the C# files given declare, as they stand in the server
+    /// now; to all once it holds as written the generators' files <paramref name="written"/>. A project's asks are answered
+    /// in turn, and awaited as its C# changes are (<see cref="CurrentAsync"/>); none while no server has loaded, whose load
+    /// asks for all (<see cref="ServerLoaded"/>).</summary>
+    private void AskGenerated(XamlLoading loading, IReadOnlyList<string>? files, IReadOnlyList<string>? written = null)
     {
         if (disposed || Server?.Invoke() is not { IsLoaded: true, Server.ExtensionProblem: null } server)
         {
             return;
         }
-        Task asked = GeneratedAsync(generatedAsked.GetValueOrDefault(loading.ProjectPath) ?? Task.CompletedTask, loading, server, files);
+        Task asked = GeneratedAsync(generatedAsked.GetValueOrDefault(loading.ProjectPath) ?? Task.CompletedTask, loading, server, files, written);
         generatedAsked[loading.ProjectPath] = asked.Ended();
         updating = updating.IsCompleted ? asked.Ended() : Task.WhenAll(updating, asked.Ended());
         IdeErrors.Observe(asked);
     }
 
-    private async Task GeneratedAsync(Task before, XamlLoading loading, Passenger.Lsp.RoslynSession server, IReadOnlyList<string>? files)
+    private async Task GeneratedAsync(Task before, XamlLoading loading, Passenger.Lsp.RoslynSession server, IReadOnlyList<string>? files, IReadOnlyList<string>? written)
     {
         using IDisposable held = BackgroundWork.Scope();
+        Deadline until = Deadline.In(InputHeld);
         await before;
         if (await loading.Loaded is null || await loading.Builder is not { } builder || disposed)
         {
             return;
         }
-        IReadOnlyList<Roslyn.Extension.GeneratedType>? types;
+        Roslyn.Extension.GeneratedMembersFound? found;
         try
         {
-            if (files is null)
+            if (written is not null)
+            {
+                await HeldAsWrittenAsync(server, written, until);
+            }
+            else if (files is null)
             {
                 // A load's generators run a moment after it, before which the server answers with what they made before.
                 await server.GeneratorsRunAsync();
             }
-            types = await server.GeneratedMembersAsync(files is null ? builder.ProjectFiles : [], files ?? []);
+            found = await server.GeneratedMembersAsync(files is null ? builder.ProjectFiles : [], files ?? [], loading.ProjectPath);
         }
         catch (Passenger.Lsp.LanguageServerFailed)
         {
             // A server gone or refusing tells nothing; its next load asks again.
             return;
         }
-        if (types is null || disposed)
+        if (found is null || disposed)
         {
             return;
         }
-        List<Passenger.Xaml.Metadata.GeneratedPart> parts = [.. types.Select(Part)];
+        if (files is null)
+        {
+            generatorInputs[loading.ProjectPath] = new HashSet<string>(found.Inputs ?? [], PathNames.Comparer);
+        }
+        List<Passenger.Xaml.Metadata.GeneratedPart> parts = [.. found.Types.Select(Part)];
         await ChangeAsync(loading, b => b.Generated(parts, files));
     }
 
-    /// <summary>A type's generated members as the language server tells them, as the project's types hold them.</summary>
+    /// <summary>Done once the server holds the files given as the disk has them (one it holds no document of passed over), or
+    /// once <paramref name="until"/> has passed: the folder's watcher tells it of a write a moment after its own hearing.</summary>
+    private static async Task HeldAsWrittenAsync(Passenger.Lsp.RoslynSession server, IReadOnlyList<string> paths, Deadline until)
+    {
+        IReadOnlyList<string> unread = paths;
+        while (true)
+        {
+            IReadOnlyList<Roslyn.Extension.TextHeld> texts = await server.HeldTextsAsync(unread);
+            // Each read off the window's thread, as a file given to generators may be of any size.
+            unread = await BackgroundWork.Run(() => texts.Where(t => t.Hash is { } hash && Passenger.Lsp.HeldTexts.OnDisk(t.Path, hash) == false).Select(t => t.Path).ToList());
+            if (unread.Count == 0 || until.Passed)
+            {
+                return;
+            }
+            await Task.Delay(InputAskedEvery);
+        }
+    }
+
+    /// <summary>A type's generated members as the language server tells them, as the project's types hold them, with its
+    /// shape where generated code alone declares it.</summary>
     private static Passenger.Xaml.Metadata.GeneratedPart Part(Roslyn.Extension.GeneratedType type) =>
         new(type.Name, type.Files, [.. type.Members.Select(m => new Passenger.Xaml.Metadata.GeneratedMember(m.Name, m.Kind switch
         {
@@ -624,9 +744,21 @@ public sealed class XamlService : IDisposable
             "F" => Passenger.Xaml.Metadata.MemberKind.Field,
             "E" => Passenger.Xaml.Metadata.MemberKind.Event,
             _ => Passenger.Xaml.Metadata.MemberKind.Method,
-        }, Reference(m.Type), m.IsStatic, m.CanWrite, [.. m.Parameters.Select(Reference)], m.ParameterNames,
-            [.. m.Attributes.Select(a => new Passenger.Xaml.Metadata.ClrAttribute(a.Name, [.. a.Arguments], []))],
-            new Passenger.Xaml.Metadata.SourcePlace(m.Path, m.At.Line, m.At.Character)))]);
+        }, Reference(m.Type), m.IsStatic, m.CanWrite, [.. m.Parameters.Select(Reference)], m.ParameterNames, [.. m.Attributes.Select(Attribute)],
+            m is { Path: { } path, At: { } at } ? new Passenger.Xaml.Metadata.SourcePlace(path, at.Line, at.Character) : null))],
+            type.Shape is { } shape
+                ? new Passenger.Xaml.Metadata.GeneratedShape(shape.Namespace, shape.Name, shape.DeclaringType, shape.Kind switch
+                {
+                    "struct" => Passenger.Xaml.Metadata.ClrTypeKind.Struct,
+                    "interface" => Passenger.Xaml.Metadata.ClrTypeKind.Interface,
+                    "enum" => Passenger.Xaml.Metadata.ClrTypeKind.Enum,
+                    "delegate" => Passenger.Xaml.Metadata.ClrTypeKind.Delegate,
+                    _ => Passenger.Xaml.Metadata.ClrTypeKind.Class,
+                }, shape.Base is { } baseType ? Reference(baseType) : null, [.. shape.Interfaces.Select(Reference)], [.. shape.Attributes.Select(Attribute)],
+                    shape.IsAbstract, shape.IsStatic, shape.HasDefaultConstructor, shape.GenericParameters)
+                : null);
+
+    private static Passenger.Xaml.Metadata.ClrAttribute Attribute(Roslyn.Extension.MemberAttribute attribute) => new(attribute.Name, [.. attribute.Arguments], []);
 
     /// <summary>A type as the language server names it, nested no deeper than its answer's JSON was read.</summary>
     private static Passenger.Xaml.Metadata.TypeRef Reference(Roslyn.Extension.MemberType type) =>
@@ -681,7 +813,7 @@ public sealed class XamlService : IDisposable
     /// (<see cref="XamlRefactorings.CodeRename"/>), its uses found as <see cref="UsesAsync"/> finds them, each open file's
     /// in the text <paramref name="texts"/> gives (a rename's request's), else as on disk: by file, with the text the edits
     /// are in; or why the rename cannot follow them.</summary>
-    public async Task<(IReadOnlyList<(string Path, TextSnapshot Text, IReadOnlyList<TextEdit> Edits)> Files, string? Problem)> RenamesAsync(
+    public async Task<(IReadOnlyList<(string Path, TextSnapshot Text, IReadOnlyList<TextEdit> Edits)> Files, Words? Problem)> RenamesAsync(
         IEnumerable<string> projectFiles, CodeSymbol symbol, string name, Func<string, TextSnapshot?> texts)
     {
         IReadOnlyList<XamlProject> read = await ReadAsync(projectFiles, symbol);
@@ -692,13 +824,13 @@ public sealed class XamlService : IDisposable
         return await BackgroundWork.Run(() => Renames(read, symbol, name, texts));
     }
 
-    private static (IReadOnlyList<(string Path, TextSnapshot Text, IReadOnlyList<TextEdit> Edits)> Files, string? Problem) Renames(IReadOnlyList<XamlProject> read,
+    private static (IReadOnlyList<(string Path, TextSnapshot Text, IReadOnlyList<TextEdit> Edits)> Files, Words? Problem) Renames(IReadOnlyList<XamlProject> read,
         CodeSymbol symbol, string name, Func<string, TextSnapshot?> texts)
     {
         List<(string, TextSnapshot, IReadOnlyList<TextEdit>)> files = [];
         foreach ((string path, TextSnapshot text, XamlFile file, IReadOnlyList<TextRange> uses) in Uses(read, symbol, texts))
         {
-            (IReadOnlyList<TextEdit> edits, string? problem) = XamlRefactorings.CodeRename(file, symbol, uses, name);
+            (IReadOnlyList<TextEdit> edits, Words? problem) = XamlRefactorings.CodeRename(file, symbol, uses, name);
             if (problem is not null)
             {
                 return ([], problem);
@@ -759,7 +891,7 @@ public sealed class XamlService : IDisposable
             }
             if (!loading.Loaded.IsCompleted)
             {
-                Say($"Reading the types {Path.GetFileNameWithoutExtension(loading.ProjectPath)}'s XAML can use…");
+                Say(XamlWords.ReadingTypes(Words.Verbatim(Path.GetFileNameWithoutExtension(loading.ProjectPath))));
             }
             if (await loading.Loaded is not null)
             {
@@ -833,6 +965,67 @@ public sealed class XamlService : IDisposable
             {
                 found.Add((path, text, [.. uses.Where(u => u.Expression < expressions.Count)
                     .Select(u => TextRange.FromBounds(expressions[u.Expression].ValueStart + u.Start, expressions[u.Expression].ValueStart + u.End))]));
+            }
+        }
+        return found;
+    }
+
+    /// <summary>Where the x:Code of the XAML of the projects that can use a C# symbol names it, its declarations there among
+    /// them, as the language server reads each page's blocks in its class: the files whose blocks write one of the symbol's
+    /// names, asked of the server a file at a time, each open file's in the text <paramref name="texts"/> gives (a rename's
+    /// request's), else as the editor has it now. None with no server loaded.</summary>
+    public async Task<IReadOnlyList<(string Path, TextSnapshot Text, IReadOnlyList<TextRange> Uses)>> CodeBlockUsesAsync(IEnumerable<string> projectFiles,
+        CodeSymbol symbol, string id, Func<string, TextSnapshot?>? texts = null)
+    {
+        if (Server?.Invoke() is not { IsLoaded: true } server)
+        {
+            return [];
+        }
+        IReadOnlyList<XamlProject> read = await ReadAsync(projectFiles, symbol);
+        Func<string, TextSnapshot?> open = texts ?? OpenSnapshots();
+        List<(string Path, TextSnapshot Text, Roslyn.Extension.XamlCode Code)> written = await BackgroundWork.Run(() => BlocksNaming(read, symbol, open));
+        List<(string, TextSnapshot, IReadOnlyList<TextRange>)> found = [];
+        foreach ((string path, TextSnapshot text, Roslyn.Extension.XamlCode code) in written)
+        {
+            IReadOnlyList<Roslyn.Extension.XamlCodeEdit>? uses;
+            try
+            {
+                uses = (await server.XamlCodeUsesAsync(path, code, id))?.Uses;
+            }
+            catch (Passenger.Lsp.LanguageServerFailed)
+            {
+                continue;
+            }
+            if (uses is { Count: > 0 })
+            {
+                found.Add((path, text, [.. uses.Select(u => TextRange.FromBounds(u.Start, u.End))]));
+            }
+        }
+        return found;
+    }
+
+    /// <summary>Each XAML file of the projects whose x:Code writes one of a symbol's names, with its blocks as the extension
+    /// is asked of them.</summary>
+    private static List<(string Path, TextSnapshot Text, Roslyn.Extension.XamlCode Code)> BlocksNaming(IReadOnlyList<XamlProject> read, CodeSymbol symbol,
+        Func<string, TextSnapshot?> open)
+    {
+        List<(string, TextSnapshot, Roslyn.Extension.XamlCode)> found = [];
+        HashSet<string> seen = new(PathNames.Comparer);
+        foreach (XamlProject project in read)
+        {
+            IReadOnlyList<string> names = symbol.NamesIn(project.Types);
+            foreach (string path in project.Files.Keys.Order(StringComparer.Ordinal))
+            {
+                if (!seen.Add(path) || (open(path) ?? EditorArea.Read(path)) is not { } text || !text.ToString().Contains(":Code", StringComparison.Ordinal)
+                    || !names.Any(n => text.ToString().Contains(n, StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+                if (CSharp.XamlAssist.Asked(XamlDocument.Read(path, text.ToString(), project, null)) is { } code
+                    && code.Blocks.Any(b => names.Any(n => b.Code.Contains(n, StringComparison.Ordinal))))
+                {
+                    found.Add((path, text, code));
+                }
             }
         }
         return found;
@@ -939,7 +1132,7 @@ public sealed class XamlService : IDisposable
     }
 
     /// <summary>Says something in the status bar.</summary>
-    internal void Say(string message) => Message?.Invoke(this, message);
+    internal void Say(Words message) => Message?.Invoke(this, message);
 
     /// <summary>Lets go of the open files and every project read, as the folder's session ends.</summary>
     public void Dispose()
@@ -951,6 +1144,7 @@ public sealed class XamlService : IDisposable
         }
         unplaced.Clear();
         projects.Clear();
+        libraries.Clear();
     }
 
     /// <summary>Holds the checks of the open XAML files of the projects a change of their C# reaches, those opened meanwhile
@@ -1028,4 +1222,11 @@ public sealed class XamlService : IDisposable
 public sealed record XamlLoading(string ProjectPath, Task<XamlProjectBuilder?> Builder, Task<XamlProject?> Loaded)
 {
     public string Folder => Path.GetDirectoryName(ProjectPath)!;
+
+    /// <summary>Whether it is a library's own XAML (<see cref="XamlProjectBuilder.ForLibrary"/>), its project file named
+    /// after the library's assembly in the folder its files are kept in.</summary>
+    public bool IsLibrary { get; init; }
+
+    /// <summary>The assembly a library's XAML is of, as its project file is named.</summary>
+    public string AssemblyName => Path.GetFileNameWithoutExtension(ProjectPath);
 }

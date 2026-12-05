@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Passenger.App.Run;
@@ -35,8 +36,30 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// <see cref="SlowLoadVariable"/> gives; a value there that is no whole number of milliseconds above 0 is fatal.</summary>
     public static TimeSpan SlowLoad => EnvironmentValues.Milliseconds(SlowLoadVariable, TimeSpan.FromMinutes(5));
 
+    /// <summary>The variable that turns <see cref="SolutionWideByDefault"/> off.</summary>
+    [IdentifierHome]
+    public const string SolutionWideVariable = "PASSENGER_SOLUTION_ANALYSIS";
+
+    /// <summary>Settings' Solution-wide analysis where no settings.json says otherwise: on, unless <see
+    /// cref="SolutionWideVariable"/> is <c>off</c>, as a test run keeps it for the windows that never look at the
+    /// solution's problems; a value other than <c>off</c> or <c>on</c> is fatal as the IDE starts.</summary>
+    [VerbatimWords("a stand-in variable's value refused as Passenger starts, read in English by the developer or test run that set it")]
+    public static bool SolutionWideByDefault => Environment.GetEnvironmentVariable(SolutionWideVariable) switch
+    {
+        null or "" or "on" => true,
+        "off" => false,
+        string other => throw new FormatException($"{SolutionWideVariable} takes off or on, not '{other}'"),
+    };
+
     private readonly Dictionary<OpenDocument, CSharpDocument> documents = [];
     private readonly ServerRestarts restarts = new();
+
+    /// <summary>How many servers were ended for not responding since C# started or a person started it again: each one
+    /// started in their place waits twice as long as the one before for its check (<see cref="LanguageServer.ResponseLimit"/>).</summary>
+    private int hangs;
+
+    /// <summary>Whether the status bar was told the session's server is busy (<see cref="Busy"/>), not yet told it ended.</summary>
+    private bool busySaid;
     private readonly WarmServer? warm;
     private readonly HeadStart? headStart;
 
@@ -262,9 +285,10 @@ public sealed partial class CSharpService : IAsyncDisposable
 
     /// <summary>The state's cache, where the server runs from a copy when it may not write beside itself in the
     /// app.</summary>
-    public static string ServerCache => Path.Combine(Passenger.App.State.StateStore.DefaultRoot, "cache");
+    public static string ServerCache => Passenger.App.State.StateStore.Cache();
 
-    public string State { get; private set; } = string.Empty;
+    /// <summary>What the server is doing, as the status bar says it (Loading Shop.sln…, C# ready); nothing before it starts.</summary>
+    public Words State { get; private set; } = string.Empty;
     public bool IsReady => session is { IsLoaded: true } && !hearingSaid;
 
     /// <summary>Whether what a server started ahead said before this window took it up, its projects' load and restore among
@@ -289,7 +313,7 @@ public sealed partial class CSharpService : IAsyncDisposable
 
     /// <summary>What an agent's question of a file, or with none of the whole solution, waits for while <see
     /// cref="ReloadingRestored"/> holds, in words; null when it waits for none of it.</summary>
-    public string? ReloadingWhat(string? path)
+    public Words? ReloadingWhat(string? path)
     {
         UiThread.Check();
         if (!ReloadingRestored(path))
@@ -298,21 +322,21 @@ public sealed partial class CSharpService : IAsyncDisposable
         }
         if (RestoredStillToLoad())
         {
-            return $"the C# language server to load {Path.GetFileNameWithoutExtension(restoredToLoad.First())} again with what its restore brought";
+            return AssistWords.ServerToLoadRestored(Path.GetFileNameWithoutExtension(restoredToLoad.First()));
         }
         if (reloadingRestored || restoredLoaded)
         {
-            return "the C# language server to load again the projects its restore brought packages to";
+            return AssistWords.ServerToLoadRestoredProjects;
         }
-        return unreadInputs.Count > 0 ? Reading(unreadInputs[0]) : "the C# language server's source generators to run again after its load";
+        return unreadInputs.Count > 0 ? Reading(unreadInputs[0]) : AssistWords.ServerGeneratorsToRun;
     }
 
     /// <summary>What a question waits for while the server holds a file its builds wrote otherwise than the disk, in words.</summary>
-    private static string Reading(string file) => $"the C# language server to read {Path.GetFileName(file)}, which a design-time build wrote again";
+    private static Words Reading(string file) => AssistWords.ServerToReadRewritten(Path.GetFileName(file));
 
     /// <summary>What the generators' wait last ran out still waiting for (<see cref="Reading"/>), and when, a timestamp of
     /// Stopwatch's: an agent's question waiting for it then is refused, as the server's answer would be of the text before.</summary>
-    public (string What, long At)? RanOutReading { get; private set; }
+    public (Words What, long At)? RanOutReading { get; private set; }
 
     /// <summary>How long after a load the generators are waited for, with no extension to say when they have run.</summary>
     private static readonly TimeSpan GeneratorsRerun = TimeSpan.FromSeconds(5);
@@ -418,7 +442,7 @@ public sealed partial class CSharpService : IAsyncDisposable
                 {
                     if (session is { } replacing)
                     {
-                        IdeErrors.Write($"C# language server (process {asked.Server.ProcessId}) was replaced by process {replacing.Server.ProcessId} as its source generators' run "
+                        IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {asked.Server.ProcessId}) was replaced by process {replacing.Server.ProcessId} as its source generators' run ")
                             + "after its load was waited for: agents' questions wait for the new server's load instead");
                     }
                     return;
@@ -438,7 +462,7 @@ public sealed partial class CSharpService : IAsyncDisposable
                     if (latest)
                     {
                         RanOutReading = (Reading(unread[0]), Stopwatch.GetTimestamp());
-                        IdeErrors.Write($"C# language server (process {asked.Server.ProcessId}) still held {unread[0]} otherwise than the disk {Durations.Said(InputsUnheard)} after its load: "
+                        IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {asked.Server.ProcessId}) still held {unread[0]} otherwise than the disk {Durations.Said(InputsUnheard)} after its load: ")
                             + "agents' questions waiting for it are refused, and those after no longer wait for it");
                     }
                     return;
@@ -492,7 +516,7 @@ public sealed partial class CSharpService : IAsyncDisposable
             {
                 return null;
             }
-            IdeErrors.Write($"C# language server (process {asked.Server.ProcessId}) did not say whether its source generators ran after its load ({refused.Reason}): "
+            IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {asked.Server.ProcessId}) did not say whether its source generators ran after its load ({refused.Reason}): ")
                 + "agents' questions no longer wait for them");
             return null;
         }
@@ -540,12 +564,12 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// cref="AwaitsRestore"/> holds of a file's: one of the restore under way's (the folder's projects while it names none),
     /// else the first it has loaded whose assets file is not yet written; null for none. Only those it loaded, as it
     /// restores no other.</summary>
-    public string? RestoreAwaited()
+    public Words? RestoreAwaited()
     {
         UiThread.Check();
         if (restoringTheirs)
         {
-            return restoring.FirstOrDefault() is { } begun ? Path.GetFileNameWithoutExtension(begun) : "the folder's projects";
+            return restoring.FirstOrDefault() is { } begun ? Path.GetFileNameWithoutExtension(begun) : AssistWords.FolderProjects;
         }
         if (restoreFailed || workspace is not { } opened || session is not { } running || reported.Server != running.Server)
         {
@@ -647,14 +671,14 @@ public sealed partial class CSharpService : IAsyncDisposable
 
     /// <summary>Why the server could not start, in the words of what stopped it, until it is started again; null while it
     /// could.</summary>
-    public string? Unavailable { get; private set; }
+    public Words? Unavailable { get; private set; }
 
     /// <summary>Whether the server could not start, <see cref="Unavailable"/> saying why, until it is started again.</summary>
     public bool IsUnavailable => Unavailable is not null;
 
     /// <summary>The server ended on its own or stopped answering, with what was done about it: started again, or left stopped
     /// (<see cref="IsStopped"/>), saying why. Raised on the UI thread.</summary>
-    public event EventHandler<string>? Stopped;
+    public event EventHandler<Words>? Stopped;
 
     /// <summary>What the server tells the person (<c>window/showMessage</c>, Roslyn's toasts), with what it logged when
     /// it says to see the log (the project and the warning or error it loaded with); raised on the UI thread, for the
@@ -669,6 +693,11 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// server leaving its check unanswered (<see cref="LongWait.Told"/>): what the status bar says of it, a warning with the
     /// log, which says where the conversation stood; raised on the UI thread.</summary>
     public event EventHandler<ServerSaid>? WaitedLong;
+
+    /// <summary>The server's check went unanswered while it worked, so it is waited for (<see cref="LanguageServer.Busy"/>):
+    /// what the status bar says while that lasts, a warning with the log; null once it answers again or is let go of. Raised
+    /// on the UI thread.</summary>
+    public event EventHandler<ServerSaid?>? Busy;
 
     /// <summary>The problems the server met loading the projects changed; raised on the UI thread.</summary>
     public event EventHandler? ProjectProblemsChanged;
@@ -692,7 +721,7 @@ public sealed partial class CSharpService : IAsyncDisposable
 
     /// <summary>The work the server reports under way (its projects loading), as the status bar shows it: its title and how
     /// far it is; null when there is none.</summary>
-    public string? Progress { get; private set; }
+    public Words? Progress { get; private set; }
 
     /// <summary>The first error the server logged since it last showed a message, and when: the reason a message that
     /// says to see the log is about.</summary>
@@ -1338,7 +1367,7 @@ public sealed partial class CSharpService : IAsyncDisposable
         unreadInputs = [];
         generatorsRun = null;
         hearingSaid = false;
-        SetState("Starting C#…");
+        SetState(AssistWords.StartingCSharp);
         BackgroundWork.Begin();
         IdeErrors.Observe(Run(workspace, cancel.Token));
     }
@@ -1376,6 +1405,14 @@ public sealed partial class CSharpService : IAsyncDisposable
         TimeSpan? held = null;
         foreach ((OpenDocument open, CSharpDocument features) in documents)
         {
+            if (features.Lsp is null && Xaml.LibrarySources.EntryOf(open.Path) is { } entry)
+            {
+                if (started.IsLoaded && libraryHolds.Add(open))
+                {
+                    IdeErrors.Observe(HoldLibraryAsync(started, open, features, entry));
+                }
+                continue;
+            }
             if (features.Lsp is null && HeldBack(open.Path, out TimeSpan left))
             {
                 held = held is { } shorter && shorter < left ? shorter : left;
@@ -1390,6 +1427,36 @@ public sealed partial class CSharpService : IAsyncDisposable
         }
         HoldBack(held);
         foreach (OpenDocument open in connected ?? [])
+        {
+            Connected?.Invoke(this, open);
+        }
+    }
+
+    /// <summary>The open files of Passenger's own copies of a library's code the server is being asked to hold.</summary>
+    private readonly HashSet<OpenDocument> libraryHolds = [];
+
+    /// <summary>Opens in the server a file of Passenger's own copy of a library's code once the server holds it as it holds
+    /// its own copies, with the solution's projects loaded to read it for (<see cref="RoslynSession.HoldLibraryAsync"/>), so
+    /// it is never one of its Miscellaneous Files; as one where the server can't hold it.</summary>
+    private async Task HoldLibraryAsync(RoslynSession started, OpenDocument open, CSharpDocument features, (string Folder, string Name) entry)
+    {
+        using (BackgroundWork.Scope())
+        {
+            try
+            {
+                await started.HoldLibraryAsync(open.Path, entry.Folder, entry.Name);
+            }
+            catch (LanguageServerFailed)
+            {
+                // A server that ended is started again, which asks anew.
+                return;
+            }
+            finally
+            {
+                libraryHolds.Remove(open);
+            }
+        }
+        if (session == started && !disposed && documents.GetValueOrDefault(open) == features && features.Connect(started))
         {
             Connected?.Invoke(this, open);
         }
@@ -1439,6 +1506,37 @@ public sealed partial class CSharpService : IAsyncDisposable
     }
 
     public CSharpDocument? For(OpenDocument document) => documents.GetValueOrDefault(document);
+
+    /// <summary>The server's document for an open file once a server has taken the file in (<see cref="Connected"/>), any
+    /// but <paramref name="gone"/>, one whose server ended: at once where one has.</summary>
+    public async Task<LspDocument> TakenInAsync(OpenDocument document, LspDocument? gone, CancellationToken cancel)
+    {
+        UiThread.Check();
+        while (true)
+        {
+            if (For(document)?.Lsp is { } served && served != gone)
+            {
+                return served;
+            }
+            TaskCompletionSource taken = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Heard(object? sender, OpenDocument connected)
+            {
+                if (connected == document)
+                {
+                    taken.TrySetResult();
+                }
+            }
+            Connected += Heard;
+            try
+            {
+                await taken.Task.WaitAsync(cancel);
+            }
+            finally
+            {
+                Connected -= Heard;
+            }
+        }
+    }
 
     /// <summary>A file's features let go of and made again: one gone too deep to give the server, closed there.</summary>
     internal void Reattach(OpenDocument document)
@@ -1539,7 +1637,7 @@ public sealed partial class CSharpService : IAsyncDisposable
             RoslynSession started;
             ServerWatches? handed = null;
             bool loadAgain = false;
-            string loading = solution is not null ? Path.GetFileName(solution) : Plural.Of(projects.Length, "project");
+            Words loading = solution is not null ? Words.Verbatim(Path.GetFileName(solution)) : AssistWords.ProjectsCount(projects.Length);
             Task<RoslynSession?>? takingAhead = null;
             bool late = false;
             if (warm is null && headStart is { } head && head.TakeServer(opening.Folder, solution, projects, options) is { } startedAhead)
@@ -1567,7 +1665,7 @@ public sealed partial class CSharpService : IAsyncDisposable
                 {
                     started.Server.Feed = Feed;
                 }
-                IdeErrors.Write($"C# language server (process {started.Server.ProcessId}) started ahead taken up for {opening.Folder}, {loading} {(started.IsLoaded ? "loaded" : "loading")}");
+                IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {started.Server.ProcessId}) started ahead taken up for {opening.Folder}, {loading.English} {(started.IsLoaded ? "loaded" : "loading")}"));
                 IdeErrors.Observe(TimeFirstColoursAsync(started, began, cancel));
                 IdeErrors.Observe(TimeActiveFileAsync(started, began));
             }
@@ -1579,7 +1677,7 @@ public sealed partial class CSharpService : IAsyncDisposable
                 started.Server.ReplaceOptions(options);
                 loadAgain = taken.LoadAgain;
                 handed = taken.Watches;
-                IdeErrors.Write($"C# language server (process {started.Server.ProcessId}) taken up warm for {opening.Folder}, {loading} loaded{(loadAgain ? ", to load again" : string.Empty)}");
+                IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {started.Server.ProcessId}) taken up warm for {opening.Folder}, {loading.English} loaded{(loadAgain ? ", to load again" : string.Empty)}"));
             }
             else
             {
@@ -1601,7 +1699,7 @@ public sealed partial class CSharpService : IAsyncDisposable
                     if (!cancel.IsCancellationRequested)
                     {
                         string copy = begun.Server.ServerCopy is { } from ? $", run from its copy in {from}" : string.Empty;
-                        IdeErrors.Write($"C# language server (process {begun.Server.ProcessId}) started for {opening.Folder} in {Durations.Said(Stopwatch.GetElapsedTime(began))}{copy}, loading {loading}");
+                        IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {begun.Server.ProcessId}) started for {opening.Folder} in {Durations.Said(Stopwatch.GetElapsedTime(began))}{copy}, loading {loading.English}"));
                     }
                     return begun;
                 }, cancel);
@@ -1637,9 +1735,10 @@ public sealed partial class CSharpService : IAsyncDisposable
                 UiThread.Post(() => OnExited(started));
             };
             EventHandler<string> onHung = (_, why) => UiThread.Post(() => OnNotResponding(started, why));
+            EventHandler<BusySpell> onBusy = (_, spell) => UiThread.Post(() => OnBusy(started, spell));
             EventHandler<LongWait> onWaited = (_, wait) =>
             {
-                IdeErrors.Write($"C# language server (process {started.Server.ProcessId}): {wait.Asked}: {wait.Conversation}");
+                IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {started.Server.ProcessId}): {wait.Asked}: {wait.Conversation}"));
                 UiThread.Post(() => OnWaitedLong(started, wait));
             };
             started.Loaded += onLoaded;
@@ -1650,8 +1749,14 @@ public sealed partial class CSharpService : IAsyncDisposable
             started.Server.ProjectAsked += onAsked;
             started.Server.Exited += onExited;
             started.Server.NotResponding += onHung;
+            started.Server.Busy += onBusy;
             started.Server.Waited += onWaited;
             started.Server.HtmlServer = HtmlServer;
+            if (hangs > 0)
+            {
+                // In place of servers ended for not responding: a stuck spell that would only begin again is given longer.
+                started.Server.ResponseLimit *= Math.Pow(2, hangs);
+            }
             Hook(() =>
             {
                 // A server kept for another window asks that window's HTML server, or none.
@@ -1664,6 +1769,7 @@ public sealed partial class CSharpService : IAsyncDisposable
                 started.Server.ProjectAsked -= onAsked;
                 started.Server.Exited -= onExited;
                 started.Server.NotResponding -= onHung;
+                started.Server.Busy -= onBusy;
                 started.Server.Waited -= onWaited;
             });
             session = started;
@@ -1710,7 +1816,7 @@ public sealed partial class CSharpService : IAsyncDisposable
             {
                 started.Server.SetOptions(ScopeSettings(solutionWide));
             }
-            SetState(started.Solution is { } opened ? $"Loading {Path.GetFileName(opened)}…" : "Loading projects…");
+            SetState(started.Solution is { } opened ? AssistWords.LoadingSolution(Words.Verbatim(Path.GetFileName(opened))) : AssistWords.LoadingProjects);
             ConnectLoaded(started);
             if (!started.IsLoaded)
             {
@@ -1721,8 +1827,8 @@ public sealed partial class CSharpService : IAsyncDisposable
                 if (!loaded.Task.IsCompleted && !gone.Task.IsCompleted && session == started)
                 {
                     late = true;
-                    IdeErrors.Write($"C# language server (process {started.Server.ProcessId}) had not loaded {loading} after {Durations.Said(slow)}, and goes on loading it");
-                    string still = $"Still loading {loading} after {Durations.Said(slow)}; the language server's log says where it is";
+                    IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {started.Server.ProcessId}) had not loaded {loading.English} after {Durations.Said(slow)}, and goes on loading it"));
+                    Words still = AssistWords.StillLoading(loading, Durations.Words(slow));
                     SetState(still);
                     LoadRanLong?.Invoke(this, new ServerSaid(still, ProblemSeverity.Warning));
                     EndHold();
@@ -1736,13 +1842,13 @@ public sealed partial class CSharpService : IAsyncDisposable
                     return;
                 }
             }
-            IdeErrors.Write($"C# language server (process {started.Server.ProcessId}) loaded {loading} in {Durations.Said(Stopwatch.GetElapsedTime(began))}");
+            IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {started.Server.ProcessId}) loaded {loading.English} in {Durations.Said(Stopwatch.GetElapsedTime(began))}"));
             ConnectLoaded(started);
             loadedAt = (started, Stopwatch.GetTimestamp());
-            SetState("C# ready");
+            SetState(AssistWords.CSharpReady);
             if (late)
             {
-                LoadRanLong?.Invoke(this, new ServerSaid($"C# ready: {loading} loaded after {Durations.Said(Stopwatch.GetElapsedTime(began))}", null));
+                LoadRanLong?.Invoke(this, new ServerSaid(AssistWords.CSharpReadyAfter(loading, Durations.Words(Stopwatch.GetElapsedTime(began))), null));
             }
             RefreshAll();
             StartAnalysis();
@@ -1755,15 +1861,15 @@ public sealed partial class CSharpService : IAsyncDisposable
         {
             IdeErrors.Write($"The C# language server ended as it started for {opening.Folder}: {failed}");
             Progress = null;
-            Lost(workspace ?? opening, "The C# language server ended as it started");
+            Lost(workspace ?? opening, AssistWords.ServerEndedAsStarted);
         }
         catch (Exception error)
         {
-            string why = error is LanguageServerFailed failed ? failed.Reason : error.Message;
+            Words why = error is LanguageServerFailed failed ? failed.Why : RefusedException.Of(error);
             IdeErrors.Write($"The C# language server could not start for {opening.Folder}: {error}");
             Progress = null;
             Unavailable = why;
-            SetState($"C# unavailable: {why}");
+            SetState(AssistWords.CSharpUnavailable(why));
         }
         finally
         {
@@ -1784,7 +1890,7 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// <summary>Waits up to <see cref="SlowLoad"/> for the server started ahead, then, unless it has come or its start was
     /// given up, says C# is still starting and what for: its projects' design-time builds, every one of which it waits for
     /// before it loads any, or its own start. Whether it said so; the caller waits on however long the start takes.</summary>
-    private async Task<bool> StillStartingAsync(HeadStart ahead, Task taking, string loading, CancellationToken cancel)
+    private async Task<bool> StillStartingAsync(HeadStart ahead, Task taking, Words loading, CancellationToken cancel)
     {
         TimeSpan slow = SlowLoad;
         // A wait with no fault to leave behind: the start's own is the caller's.
@@ -1794,8 +1900,8 @@ public sealed partial class CSharpService : IAsyncDisposable
             return false;
         }
         string awaited = ahead.Builds.IsCompleted ? "the language server" : "its design-time builds";
-        IdeErrors.Write($"C# language server started ahead for {ahead.Folder} had not begun loading {loading} after {Durations.Said(slow)}: it waits for {awaited}, and C# for it");
-        string still = $"Still starting C# for {loading} after {Durations.Said(slow)}, waiting for {awaited}";
+        IdeErrors.Write($"C# language server started ahead for {ahead.Folder} had not begun loading {loading.English} after {Durations.Said(slow)}: it waits for {awaited}, and C# for it");
+        Words still = AssistWords.StillStarting(loading, Durations.Words(slow), ahead.Builds.IsCompleted ? "server" : "builds");
         SetState(still);
         LoadRanLong?.Invoke(this, new ServerSaid(still, ProblemSeverity.Warning));
         return true;
@@ -1812,7 +1918,7 @@ public sealed partial class CSharpService : IAsyncDisposable
             // The server's own project for files no project holds yet is restored as it is made: not a problem of the person's.
             if (message.Type == MessageType.Error || (message.Type == MessageType.Warning && !CanonicalProject.IsAbout(message.Message)))
             {
-                IdeErrors.Write($"C# language server (process {server.ProcessId}) {(message.Type == MessageType.Error ? "error" : "warning")}: {message.Message}");
+                IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {server.ProcessId}) {(message.Type == MessageType.Error ? "error" : "warning")}: {message.Message}"));
             }
             if (message.Type == MessageType.Error)
             {
@@ -1823,27 +1929,26 @@ public sealed partial class CSharpService : IAsyncDisposable
             {
                 LoadReport report = read.Problem is { } problem ? read with { Problem = Bdd.FeatureLoadProblems.Said(problem) } : read;
                 string? unwritable = report.Problem is { Severity: ProblemSeverity.Error } error ? FolderAccess.Unwritable(error, folder) : null;
-                UiThread.Post(() => OnLoadReport(server, unwritable is null ? report
-                    : report with { Problem = report.Problem! with { Message = Unwritable(unwritable, report.Problem.Message) } }));
+                UiThread.Post(() => OnLoadReport(server, unwritable is null ? report : report with { Problem = Unwritable(unwritable, report.Problem!) }));
             }
-            foreach (LoadReport failure in restores.Hear(message.Message))
+            foreach (LoadReport failure in restores.Hear(message.Message, InFolder))
             {
                 ProjectLoadProblem failed = failure.Problem!;
                 string? unwritable = FolderAccess.Unwritable(failed, folder);
                 UiThread.Post(() => OnLoadReport(server, failure with
                 {
-                    Problem = failed with { Message = unwritable is null ? InFolder(failed.Message) : Unwritable(unwritable, failed.Message) },
+                    Problem = unwritable is null ? failed with { Message = InFolder(failed.Message) } : Unwritable(unwritable, failed),
                 }));
             }
         };
         EventHandler<LogMessageParams> shown = (_, message) =>
         {
-            IdeErrors.Write($"C# language server (process {server.ProcessId}) says: {message.Message}");
+            IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {server.ProcessId}) says: {message.Message}"));
             UiThread.Post(() => OnShown(server, message));
         };
         EventHandler<WorkProgress> progressed = (_, progress) => UiThread.Post(() => OnProgress(server, progress));
         // Said as it is heard, from its start on: one that ends before the window listens (OnExited) is in the log all the same.
-        EventHandler<string> ended = (_, why) => IdeErrors.Write($"The C# language server (process {server.ProcessId}) ended: {why}");
+        EventHandler<string> ended = (_, why) => IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"The C# language server (process {server.ProcessId}) ended: {why}"));
         server.Logged += logged;
         server.Shown += shown;
         server.Progressed += progressed;
@@ -1874,9 +1979,10 @@ public sealed partial class CSharpService : IAsyncDisposable
             return;
         }
         ProblemSeverity? severity = message.Type switch { MessageType.Error => ProblemSeverity.Error, MessageType.Warning => ProblemSeverity.Warning, _ => null };
-        Said?.Invoke(this, new ServerSaid(message.Type == MessageType.Error && reason is { } error && Stopwatch.GetElapsedTime(error.At) < ReasonWindow
+        // The server's own words, as it writes them.
+        Said?.Invoke(this, new ServerSaid(Words.Verbatim(message.Type == MessageType.Error && reason is { } error && Stopwatch.GetElapsedTime(error.At) < ReasonWindow
             ? Readable(error.Text, workspace?.Folder)
-            : message.Message, severity));
+            : message.Message), severity));
     }
 
     /// <summary>The server said its diagnostics moved: the solution's analysis and each shown file's are pulled again, a file
@@ -2081,7 +2187,7 @@ public sealed partial class CSharpService : IAsyncDisposable
                 if (saidProject is { } named && PathNames.Same(named, project))
                 {
                     saidProject = null;
-                    Said?.Invoke(this, new ServerSaid($"{Shown(project)} loaded without problems", null));
+                    Said?.Invoke(this, new ServerSaid(AssistWords.LoadedWithoutProblems(Words.Verbatim(Shown(project))), null));
                 }
                 break;
             case { Kind: LoadReportKind.BatchEnded } when restoredLoaded && batchEndHeld is { } hold:
@@ -2143,9 +2249,11 @@ public sealed partial class CSharpService : IAsyncDisposable
         ProjectLoadProblem first = batch.OrderBy(p => p.Severity).First();
         saidProject = first.Project;
         int more = batch.Distinct().Count() - 1;
-        string kind = first.Severity == ProblemSeverity.Error ? "Error" : "Warning";
-        string rest = more == 0 ? string.Empty : $"{(first.Message.EndsWith('.') ? " " : "; ")}Problems lists {Numbers.Said(more)} more";
-        Said?.Invoke(this, new ServerSaid($"{kind} while loading {Shown(first.Project)}: {first.Message}{rest}", first.Severity, first));
+        string kind = first.Severity == ProblemSeverity.Error ? "error" : "warning";
+        Words project = Words.Verbatim(Shown(first.Project));
+        Words message = first.Said;
+        Said?.Invoke(this, new ServerSaid(more == 0 ? AssistWords.MetLoading(kind, project, message)
+            : AssistWords.MetLoadingAndMore(kind, project, message, first.Message.EndsWith('.') ? "sentence" : "clause", more), first.Severity, first));
     }
 
     /// <summary>A project as the status bar names it.</summary>
@@ -2197,8 +2305,9 @@ public sealed partial class CSharpService : IAsyncDisposable
             return;
         }
         shownWork = progress.Token;
-        string what = ((work.Title == RestoreTitle ? work.Said : null) ?? work.Title ?? work.Said ?? "Working").TrimEnd('.', '…');
-        Progress = progress.Percentage is { } percent ? $"{what}… {percent}%" : $"{what}…";
+        // The server's own title for its work, as it writes it.
+        Words what = ((work.Title == RestoreTitle ? work.Said : null) ?? work.Title ?? work.Said) is { } titled ? Words.Verbatim(titled.TrimEnd('.', '…')) : AssistWords.ServerWorking;
+        Progress = progress.Percentage is { } percent ? AssistWords.ServerWorkDone(what, percent) : AssistWords.Waiting(what);
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -2233,7 +2342,7 @@ public sealed partial class CSharpService : IAsyncDisposable
         await Task.WhenAny(started.FirstColours, Task.Delay(TimeSpan.FromMinutes(10), ended));
         if (started.FirstColours.IsCompleted && !disposed && session == started)
         {
-            IdeErrors.Write($"C# language server (process {started.Server.ProcessId}) gave an open file its colours {Durations.Said(Stopwatch.GetElapsedTime(began))} after it was started");
+            IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {started.Server.ProcessId}) gave an open file its colours {Durations.Said(Stopwatch.GetElapsedTime(began))} after it was started"));
         }
     }
 
@@ -2259,7 +2368,7 @@ public sealed partial class CSharpService : IAsyncDisposable
                 (long Asked, long Came) diagnosed = lsp.Diagnosed;
                 if (coloured.Asked >= inProject && diagnosed.Asked >= inProject)
                 {
-                    IdeErrors.Write($"C# language server (process {started.Server.ProcessId}) had {open.Name} in {placed.Project} {Durations.Said(Stopwatch.GetElapsedTime(began, placed.At))}, its colours {Durations.Said(Stopwatch.GetElapsedTime(began, coloured.Came))} and its diagnostics {Durations.Said(Stopwatch.GetElapsedTime(began, diagnosed.Came))} after it was started");
+                    IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {started.Server.ProcessId}) had {open.Name} in {placed.Project} {Durations.Said(Stopwatch.GetElapsedTime(began, placed.At))}, its colours {Durations.Said(Stopwatch.GetElapsedTime(began, coloured.Came))} and its diagnostics {Durations.Said(Stopwatch.GetElapsedTime(began, diagnosed.Came))} after it was started"));
                     return;
                 }
             }
@@ -2270,8 +2379,11 @@ public sealed partial class CSharpService : IAsyncDisposable
 
     /// <summary>A load's error met where MSBuild cannot write, said as that folder's being read-only and the way on, the
     /// error's own words after.</summary>
-    private string Unwritable(string folder, string error) =>
-        $"{Shown(folder)} is read-only, so MSBuild cannot write the files the project loads with: make it writable, or open a copy of it elsewhere ({InFolder(error)})";
+    private ProjectLoadProblem Unwritable(string folder, ProjectLoadProblem error)
+    {
+        Words said = AssistWords.FolderUnwritable(Words.Verbatim(Shown(folder)), error.Worded ?? Words.Verbatim(InFolder(error.Message)));
+        return error with { Message = said.English, Worded = said };
+    }
 
     /// <summary>Words with the open folder's paths in them made relative to it.</summary>
     private string InFolder(string text) =>
@@ -2298,7 +2410,7 @@ public sealed partial class CSharpService : IAsyncDisposable
         {
             return;
         }
-        Replace(lost, workspace, "The C# language server ended");
+        Replace(lost, workspace, AssistWords.ServerEnded);
     }
 
     /// <summary>A request of the session's server waited past its patience: said in the status bar where the server says
@@ -2309,7 +2421,7 @@ public sealed partial class CSharpService : IAsyncDisposable
         {
             return;
         }
-        WaitedLong?.Invoke(this, new ServerSaid($"The C# language server is slow to answer: {wait.Asked}; the log says where it stands", ProblemSeverity.Warning));
+        WaitedLong?.Invoke(this, new ServerSaid(AssistWords.SlowToAnswer(Words.Verbatim(wait.Asked)), ProblemSeverity.Warning));
     }
 
     /// <summary>The server stopped answering: it is ended at once, so every request waiting on it fails rather than
@@ -2320,14 +2432,44 @@ public sealed partial class CSharpService : IAsyncDisposable
         {
             return;
         }
-        IdeErrors.Write($"The C# language server (process {hung.Server.ProcessId}) is not responding: {why}");
+        IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"The C# language server (process {hung.Server.ProcessId}) is not responding: {why}"));
         hung.Server.Kill();
-        Replace(hung, workspace, "C# server not responding");
+        hangs++;
+        Replace(hung, workspace, AssistWords.ServerNotResponding);
+    }
+
+    /// <summary>The session's server left its check unanswered while it worked, or answered it at last: said in the log,
+    /// and in the status bar while it lasts (<see cref="Busy"/>).</summary>
+    private void OnBusy(RoslynSession busy, BusySpell spell)
+    {
+        if (disposed || session != busy)
+        {
+            return;
+        }
+        if (spell.Over)
+        {
+            IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {busy.Server.ProcessId}) is no longer busy: {spell.Asked}"));
+            Unbusy();
+            return;
+        }
+        IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {busy.Server.ProcessId}) is busy, so it is waited for: {spell.Asked}, and it {spell.Working}: {spell.Conversation}"));
+        busySaid = true;
+        Busy?.Invoke(this, new ServerSaid(AssistWords.ServerBusy(Words.Verbatim(spell.Asked)), ProblemSeverity.Warning));
+    }
+
+    /// <summary>The status bar told the server busy no longer is, where it was told so.</summary>
+    private void Unbusy()
+    {
+        if (busySaid)
+        {
+            busySaid = false;
+            Busy?.Invoke(this, null);
+        }
     }
 
     /// <summary>A server gone: the open files go back to the parser's colours and are opened again in a new server,
     /// unless servers have gone too often to be worth it.</summary>
-    private void Replace(RoslynSession lost, WorkspaceModel restarting, string what)
+    private void Replace(RoslynSession lost, WorkspaceModel restarting, Words what)
     {
         LetGo(lost);
         Lost(restarting, what);
@@ -2344,6 +2486,7 @@ public sealed partial class CSharpService : IAsyncDisposable
             return false;
         }
         restarts.Forget();
+        hangs = 0;
         if (session is { } running)
         {
             LetGo(running);
@@ -2355,12 +2498,12 @@ public sealed partial class CSharpService : IAsyncDisposable
 
     /// <summary>A server, as it ran or as it started, gone: started again, unless servers have gone too often to be worth
     /// it, when C# is left stopped saying why.</summary>
-    private void Lost(WorkspaceModel restarting, string what)
+    private void Lost(WorkspaceModel restarting, Words what)
     {
         if (!restarts.Again())
         {
             IsStopped = true;
-            SetState("C# stopped");
+            SetState(AssistWords.CSharpStopped);
             Stopped?.Invoke(this, ServerRestarts.LeftStopped(what));
             return;
         }
@@ -2373,6 +2516,7 @@ public sealed partial class CSharpService : IAsyncDisposable
     private void LetGo(RoslynSession lost)
     {
         session = null;
+        Unbusy();
         watching?.Dispose();
         watching = null;
         Progress = null;
@@ -2410,6 +2554,11 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// <summary>The AppHost an AppHost's C# file is of, as its parameters' values are read (its folder, its UserSecretsId); null
     /// for any other file, and without a session.</summary>
     public Func<string, Aspire.AspireAppHostSettings?>? AspireAppHostOf { get; init; }
+
+    /// <summary>The graph a service's C# file is given by its AppHost of another language (the session's
+    /// <see cref="Aspire.AspireFiles.GraphOfAsync"/>), for the extension's help in place of a C# AppHost's; null for a file a C#
+    /// AppHost runs, or none, and without a session.</summary>
+    public Func<string, Task<Passenger.Roslyn.Extension.AspireGivenGraph?>>? AspireGraphOf { get; init; }
 
     /// <summary>An AppHost's text changed, so its graph may have: each open service file's Aspire warnings go and are pulled
     /// again, no other file's.</summary>
@@ -2499,6 +2648,19 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// lacks, pulls its diagnostics again; no other file.</summary>
     internal void LocalizationChanged() => Each(document => document.LocalizationChanged());
 
+    /// <summary>The folder's layer rules (its passenger-layers.json) as they stand, which each open C# file is checked against
+    /// as it is pulled; none while the folder has none, or its file cannot be read.</summary>
+    public Func<Roslyn.Extension.LayerRules?>? LayersNow { get; init; }
+
+    /// <summary>The folder's layer rules as they stand (<see cref="LayersNow"/>).</summary>
+    internal Roslyn.Extension.LayerRules? Layers => LayersNow?.Invoke();
+
+    /// <summary>Reads the folder's layer rules again, as the window does when their file changes: for a fix that wrote it.</summary>
+    internal Action? ReadLayersAgain { get; set; }
+
+    /// <summary>The folder's layer rules changed: each open file pulled again.</summary>
+    internal void LayersChanged() => Each(document => document.RefreshDiagnostics());
+
     /// <summary>What the folder's pages link changed: each open Razor file's classes are checked again.</summary>
     internal void StylesheetsChanged() => Each(document => document.StylesheetsChanged());
 
@@ -2566,6 +2728,10 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// <summary>The stylesheets the folder's pages link, whose classes a Razor file's are checked against; none without a session.</summary>
     public Web.PageStylesheets? Stylesheets { get; init; }
 
+    /// <summary>Whether the folder holds a Reqnroll or SpecFlow project, as its projects say (<see cref="FolderHolds.StepDefinitions"/>):
+    /// only then are a C# file's step definitions asked of the extension; none without a session.</summary>
+    public Func<bool>? HoldsStepDefinitions { get; init; }
+
     /// <summary>A Godot project's C# file was read against its scenes, as a pull of it read it: what the open scenes are
     /// read against may have changed.</summary>
     public Action? GodotCodeRead { get; init; }
@@ -2592,7 +2758,7 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// files it changes, or why it changes none; a server failing throws <see cref="LanguageServerFailed"/>.</summary>
     internal Task<Roslyn.Extension.Refactored> GodotFixAsync(Roslyn.Extension.GodotFixRequest asked, CancellationToken cancel) =>
         session is { } roslyn ? roslyn.ExtensionAsync<Roslyn.Extension.Refactored>(Roslyn.Extension.Handlers.GodotFix, asked, cancel)
-            : Task.FromResult(new Roslyn.Extension.Refactored(Refusals.Sentence(Refusals.CSharpNotRunning), []));
+            : Task.FromResult(new Roslyn.Extension.Refactored(Roslyn.Extension.Wording.Of(Refusals.CSharpNotRunningSentence), []));
 
     /// <summary>A Godot scene or resource came, went or was written: each open file of a Godot project pulls again.</summary>
     internal void GodotScenesChanged() => Each(document => document.GodotChanged());
@@ -2648,7 +2814,7 @@ public sealed partial class CSharpService : IAsyncDisposable
     }
 
     /// <summary>Set at once, not posted: what asks the server as it starts again says why it cannot from <see cref="State"/>.</summary>
-    private void SetState(string state)
+    private void SetState(Words state)
     {
         UiThread.Check();
         State = state;
@@ -2657,13 +2823,13 @@ public sealed partial class CSharpService : IAsyncDisposable
 
     /// <summary>What the status bar says when a command (<paramref name="what"/>) asks the server before it can answer: its
     /// state while it is not ready; once it is, why it has not taken in the file asked of (<paramref name="document"/>).</summary>
-    public string Unready(string what, OpenDocument? document = null)
+    public Words Unready(Words what, OpenDocument? document = null)
     {
         if (!IsReady || document is null || For(document) is not { Lsp: null } features)
         {
-            return $"{what} needs the C# language server: {State}";
+            return AssistWords.NeedsCSharp(what, State);
         }
-        return features.TooDeep ? $"{what} cannot run: {Refusals.TooDeep(document.Name)}"
+        return features.TooDeep ? AssistWords.CannotRun(what, Refusals.TooDeep(document.Name))
             : Refusals.NotInServerYet(what, document.Name, arriving.TryGetValue(document.Path, out Arrival? arrival) && !arrival.Decided
                 ? Path.GetFileNameWithoutExtension(arrival.Project) : null);
     }

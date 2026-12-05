@@ -51,8 +51,8 @@ public sealed class MauiPreviewTests
         Assert.True(Near(preview, new Size(390, 844)),
             $"The page of a build for no platform is drawn {preview.FrameSize}, not on Android's phone of 390 × 844");
         Assert.True(pane.Screens.IsEffectivelyVisible && pane.Platforms.IsEffectivelyVisible && pane.ThemeChooser.IsEffectivelyVisible, "The MAUI page's preview offers no screens, platforms or themes");
-        Assert.Equal("Phone (390 × 844)", pane.Screens.SelectedItem);
-        Assert.Equal("Android", pane.Platforms.SelectedItem);
+        Assert.Equal("Phone (390 × 844)", Said(pane.Screens.SelectedItem));
+        Assert.Equal("Android", Said(pane.Platforms.SelectedItem));
         Assert.False(pane.Sizes.IsVisible, "The MAUI page's preview offers an Avalonia window's sizes");
 
         PreviewElement Around(string text) => preview.ElementAround(editor.Document.Snapshot.ToString().IndexOf(text, StringComparison.Ordinal))
@@ -73,11 +73,11 @@ public sealed class MauiPreviewTests
         Replace(editor, "Text=\"Click me\"", "Txt=\"Click me\"");
         Ui.WaitFor(() => preview.Error is not null, () => $"the previewer saying why the page did not load ({preview.Status})", Drawing);
         int line = editor.Document.Snapshot.GetLineFromOffset(editor.Document.Snapshot.ToString().IndexOf("Txt=", StringComparison.Ordinal)) + 1;
-        Assert.Contains("Cannot assign property \"Txt\"", preview.Error, StringComparison.Ordinal);
-        Assert.Contains($"(line {line}, column ", preview.Error, StringComparison.Ordinal);
-        Assert.True(preview.Frame is not null && pane.ErrorShown == preview.Error, "The error is not shown over the last frame");
+        Assert.Contains("Cannot assign property \"Txt\"", preview.Error?.English, StringComparison.Ordinal);
+        Assert.Contains($"(line {line}, column ", preview.Error?.English, StringComparison.Ordinal);
+        Assert.True(preview.Frame is not null && pane.ErrorShown == preview.Error?.Shown, "The error is not shown over the last frame");
         Replace(editor, "Txt=\"Click me\"", "Text=\"Click me\"");
-        Ui.WaitFor(() => preview.Error is null && preview.Status == "Live", () => $"the error gone once the page loads again ({preview.Status} {preview.Error})", Drawing);
+        Ui.WaitFor(() => preview.Error is null && preview.Status.English == "Live", () => $"the error gone once the page loads again ({preview.Status} {preview.Error})", Drawing);
         Assert.True(window.Perform(AppActions.XamlPreview) && window.PreviewOf(document) is null, "XAML Preview stayed on");
         window.Close();
     }
@@ -92,7 +92,7 @@ public sealed class MauiPreviewTests
         XamlPreview preview = Previewing(window, document);
         XamlPreviewPane pane = window.PreviewPaneOf(document)!;
         string ide = window.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark ? "Dark" : "Light";
-        Assert.Equal(ide, pane.ThemeChooser.SelectedItem);
+        Assert.Equal(ide, Said(pane.ThemeChooser.SelectedItem));
 
         // The grid's padding is OnPlatform's: 20 above its first row on iOS alone.
         double Top() => preview.ElementAround(editor.Document.Snapshot.ToString().IndexOf("{Binding Owner.Name}", StringComparison.Ordinal))?.Box.Y ?? double.NaN;
@@ -108,7 +108,7 @@ public sealed class MauiPreviewTests
         Point corner = new(preview.FrameSize.Width - 10, 10);
         foreach ((string theme, Color ground) in ((string, Color)[])[("Light", Colors.White), ("Dark", dark), ("Light", Colors.White), ("Dark", dark)])
         {
-            pane.ThemeChooser.SelectedItem = theme;
+            pane.ThemeChooser.SelectedIndex = theme == "Dark" ? 1 : 0;
             Ui.WaitFor(() => Ground(pane, corner) == ground, () => $"the page's background {ground} in the {theme} theme, not {Ground(pane, corner)} ({preview.Status} {preview.Error})", Drawing);
         }
 
@@ -119,20 +119,20 @@ public sealed class MauiPreviewTests
         XamlPreview next = window.PreviewOf(main) ?? throw new InvalidOperationException("The next page opened while previewing showed no preview");
         Ui.WaitFor(() => next.Frame is not null, () => $"the next page's first frame ({next.Status} {next.Error})", FirstFrame);
         XamlPreviewPane nextPane = window.PreviewPaneOf(main)!;
-        Assert.Equal("iOS", nextPane.Platforms.SelectedItem);
-        Assert.Equal("Dark", nextPane.ThemeChooser.SelectedItem);
+        Assert.Equal("iOS", Said(nextPane.Platforms.SelectedItem));
+        Assert.Equal("Dark", Said(nextPane.ThemeChooser.SelectedItem));
         Point below = new(next.FrameSize.Width / 2, next.FrameSize.Height - 20);
         Ui.WaitFor(() => Ground(nextPane, below) == dark, () => $"the next page dark as chosen, not {Ground(nextPane, below)}", Drawing);
-        Assert.Equal("Desktop (1280 × 800)", nextPane.Screens.Items.Cast<string>().Last());
+        Assert.Equal("Desktop (1280 × 800)", Said(nextPane.Screens.Items.Last()));
         nextPane.Screens.SelectedIndex = 2;
         Ui.WaitFor(() => Near(next, new Size(1280, 800)), () => $"the page on a desktop's screen, not {next.FrameSize} ({next.Status} {next.Error})", Drawing);
         Assert.True(window.Perform(AppActions.XamlPreview) && window.PreviewOf(main) is null, "XAML Preview stayed on");
         window.Close();
     }
 
-    /// <summary>In the XAML workspace a MAUI page opens beside its preview, which shows under its frame what the caret's
+    /// <summary>In the XAML workspace a MAUI page opens beside its preview, and the Properties window shows what the caret's
     /// element sets itself, as its XAML says it.</summary>
-    internal void In_the_xaml_workspace_a_maui_page_shows_what_the_carets_element_sets_itself_under_its_preview()
+    internal void In_the_xaml_workspace_a_maui_page_shows_what_the_carets_element_sets_itself_in_the_Properties_window()
     {
         MainWindow window = app.Open(app.PathOf("MainPage.xaml"));
         OpenDocument document = window.EditorArea.Active!;
@@ -140,11 +140,11 @@ public sealed class MauiPreviewTests
         Ui.Settle();
         Ui.PlaceAfter(window.EditorArea.CodeEditor, "<Butt");
         window.ApplySettings(window.Settings with { XamlWorkspace = true });
-        Ui.WaitFor(() => window.PreviewPaneOf(document) is { PropertiesShown.Element: "Button #CounterBtn" },
-            () => $"the button's own values under the preview, where it shows {window.PreviewPaneOf(document)?.PropertiesShown.Element}");
-        XamlPreviewPane pane = window.PreviewPaneOf(document)!;
-        Assert.Contains(("Text", "Click me", "Local"), pane.PropertiesShown.Values);
-        Assert.Contains(pane.PropertiesShown.Values, v => v.Property == "HorizontalOptions" && v.Value == "Fill");
+        Ui.WaitFor(() => window.XamlValuesShown is { Shown.Element: "Button #CounterBtn" },
+            () => $"the button's own values in the Properties window, where it shows {window.XamlValuesShown?.Shown.Element}");
+        XamlValues values = window.XamlValuesShown!;
+        Assert.Contains(("Text", "Click me", "Local"), values.Shown.Values.Select(v => (v.Property, v.Value, v.From.English)));
+        Assert.Contains(values.Shown.Values, v => v.Property == "HorizontalOptions" && v.Value == "Fill");
         XamlPreview preview = window.PreviewOf(document)!;
         Ui.WaitFor(() => preview.Frame is not null, () => $"the page's frame beside it ({preview.Status} {preview.Error})", FirstFrame);
         window.ApplySettings(window.Settings with { XamlWorkspace = false });
@@ -172,7 +172,7 @@ public sealed class MauiPreviewTests
         Ui.Settle();
         XamlPreview preview = Previewing(window, page);
         XamlPreviewPane pane = window.PreviewPaneOf(page)!;
-        pane.ThemeChooser.SelectedItem = "Light";
+        pane.ThemeChooser.SelectedIndex = 0;
         Color orange = Color.Parse("#E2A33F");
         Color Button() => preview.ElementAround(page.Text.Snapshot.ToString().IndexOf("Text=\"Click me\"", StringComparison.Ordinal)) is { } button
             && pane.Frame.TranslatePoint(new Point(button.Box.X + 6, button.Box.Center.Y), window) is { } inside ? Ui.Pixel(window, inside) : default;
@@ -262,7 +262,10 @@ public sealed class MauiPreviewTests
         XamlPreview preview = window.PreviewOf(document) ?? throw new InvalidOperationException("XAML Preview showed no preview beside the file");
         Ui.WaitFor(() => preview.Frame is not null, () => $"the previewer's first frame; the preview says: {preview.Status} {preview.Error}", FirstFrame);
         Assert.Null(preview.Error);
-        Assert.Equal("Live", preview.Status);
+        Assert.Equal("Live", preview.Status.English);
         return preview;
     }
+
+    /// <summary>A chooser's choice in English, as its words were given.</summary>
+    private static string? Said(object? choice) => choice is Avalonia.Controls.ComboBoxItem item ? ShownWords.Of(item, Avalonia.Controls.ContentControl.ContentProperty)?.English : null;
 }

@@ -1,0 +1,397 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.2" xsi:schemaLocation="urn:oasis:names:tc:xliff:document:1.2 xliff-core-1.2-transitional.xsd">
+  <file datatype="xml" source-language="en" target-language="hi" original="../BuildWords.resx">
+    <body>
+      <trans-unit id="AllUnloaded">
+        <source>Nothing to build: every project is unloaded</source>
+        <target state="translated" state-qualifier="leveraged-mt">बिल्ड करने को कुछ नहीं: हर प्रोजेक्ट अनलोड है</target>
+        <note>Why Build has nothing to build.</note>
+      </trans-unit>
+      <trans-unit id="Doing">
+        <source>{kind, select, rebuild {Rebuilding {what}…} clean {Cleaning {what}…} publish {Publishing {what}…} other {Building {what}…}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{kind, select, rebuild {{what} रीबिल्ड हो रहा है…} clean {{what} क्लीन हो रहा है…} publish {{what} पब्लिश हो रहा है…} other {{what} बिल्ड हो रहा है…}}</target>
+        <note>A build under way (a build, rebuild, clean or publish) of what it builds.</note>
+      </trans-unit>
+      <trans-unit id="Stopped">
+        <source>{kind, select, rebuild {Rebuild stopped} clean {Clean stopped} publish {Publish stopped} other {Build stopped}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{kind, select, rebuild {रीबिल्ड रोका गया} clean {क्लीन रोका गया} publish {पब्लिश रोका गया} other {बिल्ड रोका गया}}</target>
+        <note>A build (a build, rebuild, clean or publish) stopped.</note>
+      </trans-unit>
+      <trans-unit id="Succeeded">
+        <source>{kind, select, rebuild {Rebuild succeeded} clean {Clean succeeded} publish {Publish succeeded} other {Build succeeded}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{kind, select, rebuild {रीबिल्ड सफल} clean {क्लीन सफल} publish {पब्लिश सफल} other {बिल्ड सफल}}</target>
+        <note>A build (a build, rebuild, clean or publish) that succeeded.</note>
+      </trans-unit>
+      <trans-unit id="SucceededWarned">
+        <source>{kind, select, rebuild {Rebuild succeeded with {warnings, plural, one {# warning} other {# warnings}}} clean {Clean succeeded with {warnings, plural, one {# warning} other {# warnings}}} publish {Publish succeeded with {warnings, plural, one {# warning} other {# warnings}}} other {Build succeeded with {warnings, plural, one {# warning} other {# warnings}}}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{kind, select, rebuild {रीबिल्ड सफल, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}} clean {क्लीन सफल, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}} publish {पब्लिश सफल, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}} other {बिल्ड सफल, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}}}</target>
+        <note>A build that succeeded, with how many warnings it gave.</note>
+      </trans-unit>
+      <trans-unit id="FailedBecause">
+        <source>{kind, select, rebuild {Rebuild failed: {why}} clean {Clean failed: {why}} publish {Publish failed: {why}} other {Build failed: {why}}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{kind, select, rebuild {रीबिल्ड विफल: {why}} clean {क्लीन विफल: {why}} publish {पब्लिश विफल: {why}} other {बिल्ड विफल: {why}}}</target>
+        <note>A build that failed, and the SDK's words why.</note>
+      </trans-unit>
+      <trans-unit id="FailedListed">
+        <source>{kind, select, rebuild {Rebuild failed: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; Problems lists them} clean {Clean failed: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; Problems lists them} publish {Publish failed: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; Problems lists them} other {Build failed: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; Problems lists them}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{kind, select, rebuild {रीबिल्ड विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; समस्याएँ इन्हें सूचीबद्ध करता है} clean {क्लीन विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; समस्याएँ इन्हें सूचीबद्ध करता है} publish {पब्लिश विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; समस्याएँ इन्हें सूचीबद्ध करता है} other {बिल्ड विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; समस्याएँ इन्हें सूचीबद्ध करता है}}</target>
+        <note>A build that failed, with its errors and warnings, which Problems lists.</note>
+      </trans-unit>
+      <trans-unit id="FailedEnded">
+        <source>{kind, select, rebuild {Rebuild failed: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; dotnet ended with {exit}, the Build window says why} clean {Clean failed: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; dotnet ended with {exit}, the Build window says why} publish {Publish failed: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; dotnet ended with {exit}, the Build window says why} other {Build failed: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; dotnet ended with {exit}, the Build window says why}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{kind, select, rebuild {रीबिल्ड विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; dotnet {exit} के साथ बंद हुआ, बिल्ड विंडो कारण बताती है} clean {क्लीन विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; dotnet {exit} के साथ बंद हुआ, बिल्ड विंडो कारण बताती है} publish {पब्लिश विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; dotnet {exit} के साथ बंद हुआ, बिल्ड विंडो कारण बताती है} other {बिल्ड विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; dotnet {exit} के साथ बंद हुआ, बिल्ड विंडो कारण बताती है}}</target>
+        <note>A build that failed with no error to list: how dotnet ended ({exit}, as "exit code 1").</note>
+      </trans-unit>
+      <trans-unit id="FailedInListed">
+        <source>{kind, select, rebuild {Rebuild failed in {projects}: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; Problems lists them} clean {Clean failed in {projects}: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; Problems lists them} publish {Publish failed in {projects}: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; Problems lists them} other {Build failed in {projects}: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; Problems lists them}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{kind, select, rebuild {{projects} में रीबिल्ड विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; समस्याएँ इन्हें सूचीबद्ध करता है} clean {{projects} में क्लीन विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; समस्याएँ इन्हें सूचीबद्ध करता है} publish {{projects} में पब्लिश विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; समस्याएँ इन्हें सूचीबद्ध करता है} other {{projects} में बिल्ड विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; समस्याएँ इन्हें सूचीबद्ध करता है}}</target>
+        <note>A build of several projects side by side that failed, the projects whose errors it named, with its errors and warnings.</note>
+      </trans-unit>
+      <trans-unit id="FailedInEnded">
+        <source>{kind, select, rebuild {Rebuild failed in {projects}: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; dotnet ended with {exit}, the Build window says why} clean {Clean failed in {projects}: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; dotnet ended with {exit}, the Build window says why} publish {Publish failed in {projects}: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; dotnet ended with {exit}, the Build window says why} other {Build failed in {projects}: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}; dotnet ended with {exit}, the Build window says why}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{kind, select, rebuild {{projects} में रीबिल्ड विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; dotnet {exit} के साथ बंद हुआ, बिल्ड विंडो कारण बताती है} clean {{projects} में क्लीन विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; dotnet {exit} के साथ बंद हुआ, बिल्ड विंडो कारण बताती है} publish {{projects} में पब्लिश विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; dotnet {exit} के साथ बंद हुआ, बिल्ड विंडो कारण बताती है} other {{projects} में बिल्ड विफल: {errors, plural, one {# त्रुटि} other {# त्रुटियाँ}}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}}; dotnet {exit} के साथ बंद हुआ, बिल्ड विंडो कारण बताती है}}</target>
+        <note>A build of several projects side by side that failed with no error to list, and how dotnet ended.</note>
+      </trans-unit>
+      <trans-unit id="WaitingForDesignTime">
+        <source>Waiting for the design-time build of {project} to end…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{project} के डिज़ाइन-टाइम बिल्ड के ख़त्म होने की प्रतीक्षा…</target>
+        <note>A build waiting for the design-time build of a project, which writes what it would write.</note>
+      </trans-unit>
+      <trans-unit id="WaitingForDesignTimes">
+        <source>{count, plural, one {Waiting for the design-time builds of # project to end…} other {Waiting for the design-time builds of # projects to end…}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{count, plural, one {# प्रोजेक्ट के डिज़ाइन-टाइम बिल्ड के ख़त्म होने की प्रतीक्षा…} other {# प्रोजेक्ट के डिज़ाइन-टाइम बिल्ड के ख़त्म होने की प्रतीक्षा…}}</target>
+        <note>A build waiting for the design-time builds of several projects.</note>
+      </trans-unit>
+      <trans-unit id="WaitingForBuild">
+        <source>Waiting for the build under way to end…</source>
+        <target state="translated" state-qualifier="leveraged-mt">चल रहे बिल्ड के ख़त्म होने की प्रतीक्षा…</target>
+        <note>A start's build waiting for the build under way.</note>
+      </trans-unit>
+      <trans-unit id="UpToDate">
+        <source>{project} is up to date: nothing its build reads has changed since it was built, so it was not built again</source>
+        <target state="translated" state-qualifier="leveraged-mt">{project} अप टू डेट है: इसके बिल्ड का पढ़ा कुछ भी इसके बिल्ड होने के बाद नहीं बदला, इसलिए इसे फिर से बिल्ड नहीं किया गया</target>
+        <note>A start that did not build its project, which stands as last built.</note>
+      </trans-unit>
+      <trans-unit id="AllUpToDate">
+        <source>{projects} are up to date: nothing their builds read has changed since they were built, so they were not built again</source>
+        <target state="translated" state-qualifier="leveraged-mt">{projects} अप टू डेट हैं: उनके बिल्ड का पढ़ा कुछ भी उनके बिल्ड होने के बाद नहीं बदला, इसलिए उन्हें फिर से बिल्ड नहीं किया गया</target>
+        <note>A start that built none of its projects, each standing as last built.</note>
+      </trans-unit>
+      <trans-unit id="OpenFolderIn">
+        <source>open {folder} in {fileManager}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{folder} को {fileManager} में खोलें</target>
+        <note>What a click on a publish's words in the status bar does, after "Click to": the folder it published to shown in the file manager (Finder, Explorer).</note>
+      </trans-unit>
+      <trans-unit id="OpenFile">
+        <source>open {file}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{file} खोलें</target>
+        <note>What a click on a failed build's words in the status bar does, after "Click to": the file that chose the SDK opened.</note>
+      </trans-unit>
+      <trans-unit id="ReadingPublish">
+        <source>Reading how {what} publishes…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} कैसे पब्लिश होता है यह पढ़ा जा रहा है…</target>
+        <note>A publish reading the project's profile for where and how it publishes.</note>
+      </trans-unit>
+      <trans-unit id="LookingForLogin">
+        <source>Looking for a login for {registry}…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{registry} के लिए लॉगिन ढूँढा जा रहा है…</target>
+        <note>A container publish looking for a login the SDK would find for the registry it pushes to.</note>
+      </trans-unit>
+      <trans-unit id="AskingForLogin">
+        <source>Asking {registry} whether it wants a login…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{registry} से पूछा जा रहा है कि क्या इसे लॉगिन चाहिए…</target>
+        <note>A container publish asking the registry whether a push needs a login.</note>
+      </trans-unit>
+      <trans-unit id="NotPushed">
+        <source>{what} was not pushed: {why}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} पुश नहीं हुआ: {why}</target>
+        <note>A container publish refused before it started: the registry wants a login none was found for.</note>
+      </trans-unit>
+      <trans-unit id="NotIntoEngine">
+        <source>{what} cannot be published into the engine: {why}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} इंजन में पब्लिश नहीं हो सकता: {why}</target>
+        <note>A container publish into this machine's engine, refused as the engine cannot take it, and why.</note>
+      </trans-unit>
+      <trans-unit id="RunningStep">
+        <source>Running {step} of {name}…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} का {step} चल रहा है…</target>
+        <note>An AppHost's deploy step running.</note>
+      </trans-unit>
+      <trans-unit id="PublishingThrough">
+        <source>Publishing {name} through its publishers…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} अपने पब्लिशरों के ज़रिए पब्लिश हो रहा है…</target>
+        <note>An AppHost published through its own publishers (Docker Compose's, Kubernetes').</note>
+      </trans-unit>
+      <trans-unit id="LookingForNeeds">
+        <source>Looking for what {step} needs…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{step} को क्या चाहिए, यह ढूँढा जा रहा है…</target>
+        <note>An AppHost's deploy step looking for the logins and the engine it needs.</note>
+      </trans-unit>
+      <trans-unit id="StepNotRun">
+        <source>{what} was not run: {why}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} नहीं चलाया गया: {why}</target>
+        <note>An AppHost's deploy step refused, and why: the step named and what it needs that is missing here.</note>
+      </trans-unit>
+      <trans-unit id="CannotPublish">
+        <source>{name} cannot be published: {why}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} पब्लिश नहीं हो सकता: {why}</target>
+        <note>An AppHost's publish that could not start, and why.</note>
+      </trans-unit>
+      <trans-unit id="NoImage">
+        <source>{what} made no image: {why}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} ने कोई इमेज नहीं बनाई: {why}</target>
+        <note>A container publish whose build made no image, and the SDK's warning why.</note>
+      </trans-unit>
+      <trans-unit id="NoImageSaid">
+        <source>{what} made no image: the Build window says why</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} ने कोई इमेज नहीं बनाई: कारण बिल्ड विंडो में है</target>
+        <note>A container publish whose build made no image, with no warning to say why.</note>
+      </trans-unit>
+      <trans-unit id="PublishedIntoEngine">
+        <source>Published {what} as the {images, plural, one {image} other {images}} {image}, into the engine</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} पब्लिश हुआ: इंजन में {images, plural, one {इमेज} other {इमेजें}} {image}</target>
+        <note>A container publish into this machine's engine, the images it made named.</note>
+      </trans-unit>
+      <trans-unit id="PublishedPushed">
+        <source>Published {what}: pushed the {images, plural, one {image} other {images}} {image}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} पब्लिश हुआ: {images, plural, one {इमेज {image} पुश की गई} other {इमेजें {image} पुश की गईं}}</target>
+        <note>A container publish pushed to a registry, the images it pushed named.</note>
+      </trans-unit>
+      <trans-unit id="Published">
+        <source>Published {what}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} पब्लिश हुआ</target>
+        <note>A publish that succeeded.</note>
+      </trans-unit>
+      <trans-unit id="PublishedTo">
+        <source>Published {what} to {folder}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} {folder} में पब्लिश हुआ</target>
+        <note>A publish that succeeded, and the folder it published to.</note>
+      </trans-unit>
+      <trans-unit id="WithWarnings">
+        <source>{said} with {warnings, plural, one {# warning} other {# warnings}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{said}, {warnings, plural, one {# चेतावनी} other {# चेतावनियाँ}} के साथ</target>
+        <note>A build or publish that succeeded ({said}, as "Published Api to bin/publish"), with how many warnings it gave.</note>
+      </trans-unit>
+      <trans-unit id="WritingFiles">
+        <source>Publishing {name}: writing its files to {folder}…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} पब्लिश हो रहा है: इसकी फ़ाइलें {folder} में लिखी जा रही हैं…</target>
+        <note>An AppHost's publish putting the files its publishers wrote into the folder chosen.</note>
+      </trans-unit>
+      <trans-unit id="FilesUnwritten">
+        <source>{name} published, but its files were not written to {folder}: {why}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} पब्लिश हुआ, पर इसकी फ़ाइलें {folder} में नहीं लिखी गईं: {why}</target>
+        <note>An AppHost's publish whose files could not be put into the folder chosen.</note>
+      </trans-unit>
+      <trans-unit id="RanStep">
+        <source>Ran {step} of {name}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} का {step} चलाया</target>
+        <note>An AppHost's deploy step that ran.</note>
+      </trans-unit>
+      <trans-unit id="NothingWritten">
+        <source>{name}'s publishers wrote nothing: its code adds none (AddDockerComposeEnvironment adds Docker Compose's)</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} के पब्लिशरों ने कुछ नहीं लिखा: इसका कोड कोई पब्लिशर नहीं जोड़ता (AddDockerComposeEnvironment, Docker Compose का पब्लिशर जोड़ता है)</target>
+        <note>An AppHost's publish that wrote no files, as its code adds no publisher.</note>
+      </trans-unit>
+      <trans-unit id="RanStepWrote">
+        <source>Ran {step} of {name}, its files written to {folder}: {files}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} का {step} चलाया, इसकी फ़ाइलें {folder} में लिखी गईं: {files}</target>
+        <note>An AppHost's deploy step that ran, and the files it wrote.</note>
+      </trans-unit>
+      <trans-unit id="PublishedFiles">
+        <source>Published {name} to {folder}: {files}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} {folder} में पब्लिश हुआ: {files}</target>
+        <note>An AppHost's publish, and the files its publishers wrote.</note>
+      </trans-unit>
+      <trans-unit id="Restoring">
+        <source>Restoring {what}…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} रीस्टोर हो रहा है…</target>
+        <note>A publish restoring the project's packages.</note>
+      </trans-unit>
+      <trans-unit id="MakingImage">
+        <source>Publishing {what}: making its image…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} पब्लिश हो रहा है: इसकी इमेज बन रही है…</target>
+        <note>A container publish making its image.</note>
+      </trans-unit>
+      <trans-unit id="ImageInEngine">
+        <source>Publishing {what}: its image is in the engine</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} पब्लिश हो रहा है: इसकी इमेज इंजन में है</target>
+        <note>A container publish whose image is in this machine's engine.</note>
+      </trans-unit>
+      <trans-unit id="ImagePushed">
+        <source>Publishing {what}: its image is pushed</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} पब्लिश हो रहा है: इसकी इमेज पुश हो गई</target>
+        <note>A container publish whose image is pushed to its registry.</note>
+      </trans-unit>
+      <trans-unit id="PublishersWriting">
+        <source>Publishing {name}: its publishers are writing…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} पब्लिश हो रहा है: इसके पब्लिशर लिख रहे हैं…</target>
+        <note>An AppHost's publish whose publishers are writing its files.</note>
+      </trans-unit>
+      <trans-unit id="CopyingForImage">
+        <source>Publishing {what}: copying it to its folder for its image…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} पब्लिश हो रहा है: इसकी इमेज के लिए इसे इसके फ़ोल्डर में कॉपी किया जा रहा है…</target>
+        <note>A container publish copying the app to its folder for its image.</note>
+      </trans-unit>
+      <trans-unit id="Copying">
+        <source>Publishing {what}: copying it to its folder…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} पब्लिश हो रहा है: इसे इसके फ़ोल्डर में कॉपी किया जा रहा है…</target>
+        <note>A publish copying the app to its folder.</note>
+      </trans-unit>
+      <trans-unit id="NoPresets">
+        <source>{folder} has no {file}: make an export preset in Godot's editor ({place})</source>
+        <target state="translated" state-qualifier="leveraged-mt">{folder} में कोई {file} नहीं है: Godot के एडिटर में एक्सपोर्ट प्रीसेट बनाएँ ({place})</target>
+        <note>A Godot export refused: the game's folder has no export_presets.cfg; {place} is where Godot's editor makes one (Project | Export).</note>
+      </trans-unit>
+      <trans-unit id="NoPreset">
+        <source>{file} has no preset {preset}: it has {presets}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{file} में कोई प्रीसेट {preset} नहीं है: इसमें {presets} हैं</target>
+        <note>A Godot export refused: export_presets.cfg has no preset of the name asked, and the presets it has.</note>
+      </trans-unit>
+      <trans-unit id="PresetNamesNoFile">
+        <source>The preset {preset} names no file to export to (its export_path): give one, or set it in Godot's editor ({place})</source>
+        <target state="translated" state-qualifier="leveraged-mt">प्रीसेट {preset} एक्सपोर्ट के लिए कोई फ़ाइल नहीं बताता (इसका export_path): एक दें, या इसे Godot के एडिटर में सेट करें ({place})</target>
+        <note>A Godot export refused: its preset names no file to export to; {place} is where Godot's editor sets it (Project | Export).</note>
+      </trans-unit>
+      <trans-unit id="CannotExport">
+        <source>{preset} cannot be exported: {why}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{preset} एक्सपोर्ट नहीं हो सकता: {why}</target>
+        <note>A Godot export refused, and why.</note>
+      </trans-unit>
+      <trans-unit id="ReadingExport">
+        <source>Reading how {preset} exports…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{preset} कैसे एक्सपोर्ट होता है, यह पढ़ा जा रहा है…</target>
+        <note>A Godot export reading its preset and the Godot that exports it.</note>
+      </trans-unit>
+      <trans-unit id="TemplatesMissing">
+        <source>{preset} cannot be exported: Godot {version} has no {missing} among its export templates: install them from a {archive} in Publish</source>
+        <target state="translated" state-qualifier="leveraged-mt">{preset} एक्सपोर्ट नहीं हो सकता: Godot {version} के एक्सपोर्ट टेम्पलेट में {missing} नहीं है: इन्हें पब्लिश में किसी {archive} से इंस्टॉल करें</target>
+        <note>A Godot export refused: the Godot that exports lacks the export templates it needs, and how to install them.</note>
+      </trans-unit>
+      <trans-unit id="TemplatesMissingIn">
+        <source>{preset} cannot be exported: Godot {version} has no {missing} among its export templates ({folder}): install them from a {archive} in Publish</source>
+        <target state="translated" state-qualifier="leveraged-mt">{preset} एक्सपोर्ट नहीं हो सकता: Godot {version} के एक्सपोर्ट टेम्पलेट ({folder}) में {missing} नहीं है: इन्हें पब्लिश में किसी {archive} से इंस्टॉल करें</target>
+        <note>A Godot export refused: the Godot that exports lacks export templates in its templates' folder, and how to install them.</note>
+      </trans-unit>
+      <trans-unit id="ExportStopped">
+        <source>Export stopped</source>
+        <target state="translated" state-qualifier="leveraged-mt">एक्सपोर्ट रोका गया</target>
+        <note>A Godot export stopped before Godot started.</note>
+      </trans-unit>
+      <trans-unit id="FolderUnmade">
+        <source>{folder} could not be made: {why}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{folder} नहीं बन सका: {why}</target>
+        <note>A Godot export whose output folder could not be made.</note>
+      </trans-unit>
+      <trans-unit id="Exporting">
+        <source>{kind, select, debug {Exporting {preset}, a debug export…} other {Exporting {preset}, a release export…}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{kind, select, debug {{preset} एक्सपोर्ट हो रहा है, डीबग एक्सपोर्ट…} other {{preset} एक्सपोर्ट हो रहा है, रिलीज़ एक्सपोर्ट…}}</target>
+        <note>A Godot export under way, a debug or a release export.</note>
+      </trans-unit>
+      <trans-unit id="ExportingWith">
+        <source>Exporting {preset} with Godot {version}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{preset} Godot {version} से एक्सपोर्ट हो रहा है</target>
+        <note>A Godot export begun, and the Godot that exports.</note>
+      </trans-unit>
+      <trans-unit id="ExportStage">
+        <source>Exporting {preset}: {stage} ({done, number}%)</source>
+        <target state="translated" state-qualifier="leveraged-mt">{preset} एक्सपोर्ट हो रहा है: {stage} ({done, number}%)</target>
+        <note>A Godot export under way: what Godot says it is doing, and how much of it is done.</note>
+      </trans-unit>
+      <trans-unit id="ExportOfStopped">
+        <source>Export of {preset} stopped</source>
+        <target state="translated" state-qualifier="leveraged-mt">{preset} का एक्सपोर्ट रोका गया</target>
+        <note>A Godot export stopped.</note>
+      </trans-unit>
+      <trans-unit id="Exported">
+        <source>Exported {preset} to {path}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{preset} {path} में एक्सपोर्ट हुआ</target>
+        <note>A Godot export that wrote the game.</note>
+      </trans-unit>
+      <trans-unit id="GodotWroteNothing">
+        <source>Godot ended without writing {path}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Godot {path} लिखे बिना बंद हो गया</target>
+        <note>How a Godot export failed: Godot ended well but wrote no game.</note>
+      </trans-unit>
+      <trans-unit id="GodotLeftOutCSharp">
+        <source>Godot ended well, but wrote the game without its C#</source>
+        <target state="translated" state-qualifier="leveraged-mt">Godot ठीक से बंद हुआ, पर उसने गेम को उसके C# के बिना लिखा</target>
+        <note>How a Godot export failed: Godot ended well, but its build of the game's C# failed, so the game it wrote lacks it.</note>
+      </trans-unit>
+      <trans-unit id="ExportFailed">
+        <source>Export of {preset} failed ({ended})</source>
+        <target state="translated" state-qualifier="leveraged-mt">{preset} का एक्सपोर्ट विफल ({ended})</target>
+        <note>A Godot export that failed, and how Godot ended ({ended}, as "exit code 1").</note>
+      </trans-unit>
+      <trans-unit id="ExportFailedSaying">
+        <source>Export of {preset} failed ({ended}): {error}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{preset} का एक्सपोर्ट विफल ({ended}): {error}</target>
+        <note>A Godot export that failed, how Godot ended, and the first error Godot said.</note>
+      </trans-unit>
+      <trans-unit id="ImagesFor">
+        <source>{images} for {platforms}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{platforms} के लिए {images}</target>
+        <note>The images a container publish makes, for the platforms named.</note>
+      </trans-unit>
+      <trans-unit id="PushesWithLogin">
+        <source>Pushes {registry}/{images} with the login {user} and {password} give</source>
+        <target state="translated" state-qualifier="leveraged-mt">{registry}/{images} को उस लॉगिन से पुश करता है जो {user} और {password} देते हैं</target>
+        <note>Publish's line for a container pushed to a registry with the login the variables named give.</note>
+      </trans-unit>
+      <trans-unit id="PushesWithDockerLogin">
+        <source>Pushes {registry}/{images} with docker's login for {registry}, if it asks for one (docker login)</source>
+        <target state="translated" state-qualifier="leveraged-mt">{registry}/{images} को {registry} के लिए docker के लॉगिन से पुश करता है, अगर वह लॉगिन माँगे (docker login)</target>
+        <note>Publish's line for a container pushed to a registry with docker's own login.</note>
+      </trans-unit>
+      <trans-unit id="MakesInEngine">
+        <source>Makes {images} in the engine on this machine</source>
+        <target state="translated" state-qualifier="leveraged-mt">इस मशीन के इंजन में {images} बनाता है</target>
+        <note>Publish's line for a container image made in this machine's engine.</note>
+      </trans-unit>
+      <trans-unit id="PublishCommand">
+        <source>Publish {name}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} पब्लिश करें</target>
+        <note>The name Undo and Local History give the files an AppHost's publish wrote into the open folder; {name} is the AppHost's.</note>
+      </trans-unit>
+      <trans-unit id="WindowWritesNoFiles">
+        <source>this window writes no files</source>
+        <target state="translated" state-qualifier="leveraged-mt">यह विंडो कोई फ़ाइल नहीं लिखती</target>
+        <note>Why an AppHost's publish's files were not written: the build runs in no window that writes files (after FilesUnwritten's colon).</note>
+      </trans-unit>
+      <trans-unit id="WroteFile">
+        <source>Wrote {path}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{path} लिखा</target>
+        <note>A line of the Build window's console for each file an AppHost's publish wrote: its path, a link to the file.</note>
+      </trans-unit>
+      <trans-unit id="BuildingUnityPlayer">
+        <source>Building {project}'s player</source>
+        <target state="translated" state-qualifier="leveraged-mt">{project} का प्लेयर बिल्ड हो रहा है</target>
+        <note>What a start of a Unity project's player configuration does first, as its work, the status bar and the Build window say it: {project} the Unity project's name.</note>
+      </trans-unit>
+      <trans-unit id="BuildingUnityPlayerInBatch">
+        <source>No Unity Editor has {project} open: Unity {version} builds its player in batch mode</source>
+        <target state="translated" state-qualifier="leveraged-mt">किसी Unity एडिटर में {project} खुला नहीं है: Unity {version} बैच मोड में उसका प्लेयर बिल्ड करता है</target>
+        <note>The Build window's line as Passenger starts the project's version of Unity with no window to build its player: {project} the Unity project's name, {version} the editor's version (7000.0.0a22).</note>
+      </trans-unit>
+      <trans-unit id="UnityPlayerBuilt">
+        <source>Built {project}'s player: {program}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{project} का प्लेयर बिल्ड हुआ: {program}</target>
+        <note>The Build window's last line once Unity built the project's player: {project} the Unity project's name, {program} the path of the player's program.</note>
+      </trans-unit>
+      <trans-unit id="UnityPlayerUnbuilt">
+        <source>Unity did not build {project}'s player: {why}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Unity ने {project} का प्लेयर बिल्ड नहीं किया: {why}</target>
+        <note>Why a start of a Unity project's player did not start: {project} the Unity project's name, {why} the reason (Unity's first error, say).</note>
+      </trans-unit>
+      <trans-unit id="UnityPlayerUnnamed">
+        <source>Passenger's package named no program it built</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger के पैकेज ने अपना बिल्ड किया कोई प्रोग्राम नहीं बताया</target>
+        <note>Why a Unity player was not run where the editor's package answered its build naming no program; package is Passenger's Unity package.</note>
+      </trans-unit>
+      <trans-unit id="UnityBatchEnded">
+        <source>Unity ended with exit code {code, number} before saying it built the player: its words are in the Build window above</source>
+        <target state="translated" state-qualifier="leveraged-mt">प्लेयर बिल्ड होने की बात कहने से पहले Unity एग्ज़िट कोड {code, number} के साथ बंद हो गया: उसके संदेश ऊपर बिल्ड विंडो में हैं</target>
+        <note>Why a Unity player was not built where the batch-mode editor ended without building it: {code} its exit code.</note>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

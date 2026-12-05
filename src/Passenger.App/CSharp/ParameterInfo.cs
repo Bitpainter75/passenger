@@ -11,22 +11,40 @@ namespace Passenger.App.CSharp;
 /// <summary>A language's own Parameter Info, asked before its server's.</summary>
 internal interface IOwnSignatures
 {
-    /// <summary>The card of the call an offset of a file is in, added to <paramref name="card"/>: true where it is shown,
-    /// false where there is no call to show, null where the language passes it to its server.</summary>
-    Task<bool?> SignAsync(IHoverCard card, OpenDocument document, int offset, CancellationToken cancel);
+    /// <summary>The signature of the call an offset of a file is in, <see cref="OwnSignature.None"/> where there is no call
+    /// to show; null where the language passes it to its server.</summary>
+    Task<OwnSignature?> SignAsync(OpenDocument document, int offset, CancellationToken cancel);
 }
 
-/// <summary>Parameter Info: the card over the caret of the signature of the call it is in, its parameter there's
-/// documentation (else the signature's), shown after an opening bracket or a comma, following the caret moved through the
+/// <summary>A call's signature as a language's own reading gives it: its code, the parameter the caret's argument fills
+/// (-1 where it fills none), and the words under it.</summary>
+internal sealed record OwnSignature(string Code, Languages.Language? Language, int Parameter, IReadOnlyList<Words> Below)
+{
+    /// <summary>No call to show.</summary>
+    public static OwnSignature None { get; } = new(string.Empty, null, -1, []);
+}
+
+/// <summary>A language whose files hold code another language's server answers (a XAML page's x:Code, C#), asked before
+/// the file's own server.</summary>
+internal interface IServedSignatures
+{
+    /// <summary>The C# signatures of the call an offset of a file is in, as the server answers them; null where the file is
+    /// none this answers for, a null answer where the offset is in no code it serves or no call.</summary>
+    Task<SignatureHelp?>? SignaturesAsync(OpenDocument document, int offset, CancellationToken cancel);
+}
+
+/// <summary>Parameter Info: the card over or under the caret's line, never on it (<see cref="SignatureCard"/>), of the
+/// signature of the call it is in, the parameter the caret's argument fills strong in it, and that parameter's
+/// documentation (else the signature's first paragraph), shown after an opening bracket or a comma, following the caret moved through the
 /// call or out of a call closed inside it, and gone after the closing bracket or once the caret leaves it; a language's own (<see cref="Own"/>) first where
-/// it has one. Where the server says which overloads the arguments so far still fit (C#'s), every overload shows, the
-/// parameter the caret's argument fills strong in each that fits, the rest set back. A screen reader is told the
+/// it has one, and C# a server answers in another language's file (<see cref="Served"/>) before that file's own server. Where the server says which overloads the arguments so far still fit (C#'s), every overload shows, the
+/// parameter strong in each that fits, the rest set back. A screen reader is told the
 /// signature as it shows, then the parameter the caret is at as it moves to another.</summary>
 internal sealed class ParameterInfo
 {
     private readonly AssistContext context;
     private readonly PopupPlacement popups;
-    private readonly InfoCard card;
+    private readonly SignatureCard card;
     private CancellationTokenSource? signing;
 
     /// <summary>The signature and the parameter a screen reader was last told, until the card goes; a language's own card's
@@ -43,7 +61,7 @@ internal sealed class ParameterInfo
     {
         this.context = context;
         this.popups = popups;
-        card = new InfoCard("Parameter Info", context.Browse);
+        card = new SignatureCard(ActionTitles.ParameterInfo, context.Browse);
         popups.Add(card, () => Hide(cancel: false));
         following = new Debounce(TimeSpan.FromMilliseconds(100), () => card.IsVisible ? Show() : Task.CompletedTask);
     }
@@ -65,6 +83,9 @@ internal sealed class ParameterInfo
 
     /// <summary>The language that answers before the server, for the files it takes.</summary>
     public IOwnSignatures? Own { get; set; }
+
+    /// <summary>The language whose files hold C# a server answers, asked after <see cref="Own"/>, before the file's server.</summary>
+    public IServedSignatures? Served { get; set; }
 
     /// <summary>What the card says, while it shows.</summary>
     public string? Text => card.IsVisible ? card.Text : null;
@@ -118,11 +139,10 @@ internal sealed class ParameterInfo
             signing?.Cancel();
             CancellationTokenSource asked = new();
             signing = asked;
-            Gathered parts = new();
-            bool? signed;
+            OwnSignature? signed;
             try
             {
-                signed = await own.SignAsync(parts, shown, caret, asked.Token);
+                signed = await own.SignAsync(shown, caret, asked.Token);
             }
             catch (OperationCanceledException)
             {
@@ -132,16 +152,24 @@ internal sealed class ParameterInfo
             {
                 return;
             }
-            if (signed is { } answered)
+            if (signed is not null)
             {
                 answer = null;
-                card.IsVisible = answered && parts.Count > 0;
+                card.IsVisible = signed.Code.Length > 0;
                 if (card.IsVisible)
                 {
                     card.Clear();
-                    parts.Into(card);
+                    card.AddOverload(signed.Code, null, signed.Language, fits: true, signed.Parameter);
+                    if (signed.Below.Count > 0)
+                    {
+                        card.Below();
+                    }
+                    foreach (Words words in signed.Below)
+                    {
+                        card.AddText(words.Shown);
+                    }
                     popups.Place(card, caret, above: true);
-                    Tell(card.Text, null, null);
+                    Tell(Said(signed), null, null);
                 }
                 else
                 {
@@ -150,16 +178,18 @@ internal sealed class ParameterInfo
                 return;
             }
         }
-        if (context.Current?.Lsp is not { } lsp)
+        CancellationTokenSource cancel = new();
+        Task<SignatureHelp?>? served = context.Editors.Active is { } active ? Served?.SignaturesAsync(active, caret, cancel.Token) : null;
+        LspDocument? lsp = context.Current?.Lsp;
+        if (served is null && lsp is null)
         {
             return;
         }
         signing?.Cancel();
-        CancellationTokenSource cancel = new();
         signing = cancel;
         try
         {
-            SignatureHelp? help = await lsp.SignatureHelpAsync(caret, cancel.Token);
+            SignatureHelp? help = await (served ?? lsp!.SignatureHelpAsync(caret, cancel.Token));
             // A late answer is for a call the caret has left, or a file no longer shown.
             if (cancel.IsCancellationRequested || context.Editor.Document != document)
             {
@@ -176,7 +206,7 @@ internal sealed class ParameterInfo
             stepped &= answer is { } before && before.Signatures.Select(s => s.Label).SequenceEqual(help.Signatures.Select(s => s.Label));
             int overload = stepped ? chosen : Math.Clamp(help.ActiveSignature ?? 0, 0, help.Signatures.Count - 1);
             answer = help;
-            Draw(overload, context.Editors.Active is { } file && file.Text == document ? file.Language : null);
+            Draw(overload, served is not null ? Languages.Language.CSharp : context.Editors.Active is { } file && file.Text == document ? file.Language : null);
             popups.Place(card, caret, above: true);
         }
         catch (OperationCanceledException)
@@ -215,7 +245,8 @@ internal sealed class ParameterInfo
 
     /// <summary>The card of an answer, <paramref name="overload"/> chosen: of a call of several overloads, every one as a
     /// row, those the arguments so far still fit with the parameter the caret's fills, at most <see cref="InfoCard.MostOverloads"/>
-    /// round the chosen one and how many there are; else the signature alone; then the chosen one's documentation.</summary>
+    /// round the chosen one and how many there are; else the signature alone, the caret's parameter strong; then the
+    /// parameter's documentation, else the chosen one's first paragraph, under the signature.</summary>
     private void Draw(int overload, Languages.Language? language)
     {
         SignatureHelp help = answer!;
@@ -224,6 +255,7 @@ internal sealed class ParameterInfo
         SignatureInformation signature = help.Signatures[overload];
         card.Clear();
         int count = help.Signatures.Count;
+        int active = signature.ActiveParameter ?? help.ActiveParameter ?? -1;
         if (count > 1 && help.Signatures.Any(s => s.Fits is not null))
         {
             int top = Math.Clamp(overload - (InfoCard.MostOverloads / 2), 0, Math.Max(0, count - InfoCard.MostOverloads));
@@ -233,18 +265,20 @@ internal sealed class ParameterInfo
                 bool fits = each.Fits != false;
                 card.AddOverload(each.Label, each.Code, language, fits, fits ? each.ActiveParameter ?? help.ActiveParameter ?? -1 : -1, chosen: i == overload);
             }
-            card.AddText($"Overload {overload + 1} of {Numbers.Said(count)}");
+            card.AddText(AssistWords.OverloadOf(overload + 1, count).Shown);
         }
         else
         {
-            card.AddServed(signature.Label, signature.Code, language);
+            card.AddOverload(signature.Label, signature.Code, language, fits: true, active);
         }
-        int active = signature.ActiveParameter ?? help.ActiveParameter ?? -1;
         List<string> names = [.. ParameterNames(signature)];
-        JsonElement? documentation = signature.Parameters is { } parameters && active >= 0 && active < parameters.Count
-            && Shapes.Text(parameters[active].Documentation).Length > 0 ? parameters[active].Documentation : signature.Documentation;
-        if (Shapes.Text(documentation) is { Length: > 0 } about)
+        JsonElement? own = signature.Parameters is { } parameters && active >= 0 && active < parameters.Count
+            && Shapes.Text(parameters[active].Documentation).Length > 0 ? parameters[active].Documentation : null;
+        JsonElement? documentation = own ?? signature.Documentation;
+        // The parameter's own words, else the call's first paragraph: a glance while typing, the rest Quick Documentation's.
+        if ((own is not null ? Shapes.Text(own) : HoverMarkdown.FirstParagraph(Shapes.Text(signature.Documentation))) is { Length: > 0 } about)
         {
+            card.Below();
             string text = SentencesApart(about, names);
             if (language == Languages.Language.CSharp && documentation is { ValueKind: JsonValueKind.Object } markup && !HoverMarkdown.IsPlain(markup))
             {
@@ -256,20 +290,26 @@ internal sealed class ParameterInfo
             }
         }
         card.IsVisible = true;
-        Tell(signature.Label, count > 1 ? $"overload {overload + 1} of {Numbers.Said(count)}" : null, ParameterLabel(signature, active));
+        Tell(signature.Label, count > 1 ? AssistWords.OverloadOfTold(overload + 1, count) : null, ParameterLabel(signature, active));
     }
 
     /// <summary>Tells a screen reader the card shown: the whole signature (with which of its overloads, and the parameter
     /// the caret is at) where another shows than it was told, else the parameter alone where the caret is at another.</summary>
-    private void Tell(string signature, string? overload, string? parameter)
+    private void Tell(string signature, Words? overload, string? parameter)
     {
-        string? said = told is not { } before || before.Signature != signature
-            ? string.Join(", ", new[] { "Parameter Info", signature, overload, parameter is null ? null : $"parameter {parameter}" }.OfType<string>())
-            : parameter is not null && parameter != before.Parameter ? $"parameter {parameter}" : null;
+        Words? said = told is not { } before || before.Signature != signature
+            ? (overload, parameter) switch
+            {
+                ({ } which, { } at) => AssistWords.ParameterInfoAt(Words.Verbatim(signature), which, Words.Verbatim(at)),
+                ({ } which, null) => AssistWords.ParameterInfoOf(Words.Verbatim(signature), which),
+                (null, { } at) => AssistWords.ParameterInfoWith(Words.Verbatim(signature), Words.Verbatim(at)),
+                _ => AssistWords.ParameterInfoSaid(Words.Verbatim(signature)),
+            }
+            : parameter is not null && parameter != before.Parameter ? AssistWords.ParameterNamedTold(Words.Verbatim(parameter)) : null;
         told = (signature, parameter);
         if (said is not null)
         {
-            popups.Tell(said, Urgency.Polite, card);
+            popups.Tell(said.Shown, Urgency.Polite, card);
         }
     }
 
@@ -292,27 +332,11 @@ internal sealed class ParameterInfo
         return string.IsNullOrWhiteSpace(text) ? null : text;
     }
 
-    /// <summary>A card's parts as a language gives them, kept until the answer is known to be the one to show.</summary>
-    private sealed class Gathered : IHoverCard
-    {
-        private readonly List<Action<InfoCard>> parts = [];
-
-        public int Count => parts.Count;
-
-        public void AddCode(string code, Languages.Language? language = null) => parts.Add(card => card.AddCode(code, language));
-
-        public void AddText(string text) => parts.Add(card => card.AddText(text));
-
-        public void AddHover(Hover hover, bool csharp = false) => parts.Add(card => card.AddHover(hover, csharp));
-
-        public void Into(InfoCard card)
-        {
-            foreach (Action<InfoCard> part in parts)
-            {
-                part(card);
-            }
-        }
-    }
+    /// <summary>What a screen reader is told of a language's own card, a line each: its signature, the parameter the
+    /// caret's argument fills as the card marks it, then the words under it.</summary>
+    private static string Said(OwnSignature signed) => string.Join('\n', [signed.Code,
+        .. Languages.SignatureLines.Parameters(signed.Code).Where((_, at) => at == signed.Parameter).Select(p => signed.Code.Substring(p.Start, p.Length)),
+        .. signed.Below.Select(words => words.Shown)]);
 
     /// <summary>Documentation with the space back where its XML put a reference to one of the signature's parameters
     /// straight after a sentence's full stop, which the server's plain text runs into the word before: .NET's

@@ -16,8 +16,8 @@ public static class ThemeResources
     private static IReadOnlyDictionary<string, ThemeTokenKind>? kinds;
 
     /// <summary>Every token the default theme gives and those a theme may give beside them (<see cref="ThemeFiles.Optional"/>),
-    /// named without <c>Passenger.</c>, and the kind of value each takes; the languages a theme may colour are named to the
-    /// reader with them.</summary>
+    /// named without <c>Passenger.</c>, and the kind of value each takes; the languages a theme may colour and the icons it
+    /// may give in Passenger's place are named to the reader with them.</summary>
     public static IReadOnlyDictionary<string, ThemeTokenKind> Kinds
     {
         get
@@ -25,11 +25,15 @@ public static class ThemeResources
             if (kinds is null)
             {
                 ThemeFiles.LanguageIds = new HashSet<string>(Passenger.Languages.Language.Ids, StringComparer.Ordinal);
+                ThemeFiles.IconNames = IconNames();
                 kinds = Read();
             }
             return kinds;
         }
     }
+
+    /// <summary>A token's resource key: its name after <c>Passenger.</c>.</summary>
+    public static string KeyOf(string token) => Prefix + token;
 
     /// <summary>The theme's tokens as a dictionary of resources, a new one at each call.</summary>
     public static ResourceDictionary Dictionary(ThemeFile theme)
@@ -73,6 +77,7 @@ public static class ThemeResources
         return dictionary;
     }
 
+    [VerbatimWords("a call made wrongly, which only a bug reaches and a bug report reads")]
     private static object Resource(ThemeTokenKind kind, TokenValue value) => (kind, value) switch
     {
         (_, ColourValue colour) => Brush(colour),
@@ -112,6 +117,19 @@ public static class ThemeResources
         return brush;
     }
 
+    /// <summary>The keys of every icon Passenger draws, its own (Icons.axaml) and its files' (FileIconSet.axaml).</summary>
+    private static HashSet<string> IconNames()
+    {
+        HashSet<string> names = new(StringComparer.Ordinal);
+        foreach (string set in (string[])["Icons.axaml", "FileIconSet.axaml"])
+        {
+            ResourceDictionary icons = (ResourceDictionary)AvaloniaXamlLoader.Load(new Uri($"avares://Passenger/Theme/{set}"));
+            names.UnionWith(icons.Keys.OfType<string>().Where(key => icons.TryGetValue(key, out object? icon) && icon is Geometry));
+        }
+        return names;
+    }
+
+    [VerbatimWords("a call made wrongly, which only a bug reaches and a bug report reads")]
     private static Dictionary<string, ThemeTokenKind> Read()
     {
         ResourceDictionary tokens = (ResourceDictionary)AvaloniaXamlLoader.Load(new Uri("avares://Passenger/Theme/Tokens.axaml"));

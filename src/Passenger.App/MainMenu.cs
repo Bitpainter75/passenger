@@ -1,3 +1,5 @@
+using Passenger.Core;
+
 namespace Passenger.App;
 
 /// <summary>One entry of a menu: an action (titled as it is registered), a submenu, a separator, or a submenu the window
@@ -30,6 +32,9 @@ public static class MainMenu
     /// <summary>The Window menu's list of the solution windows open.</summary>
     public const string OpenSolutionWindows = "Open Solution Windows";
 
+    /// <summary>The Explorer's Add, New: the common kinds of file made where its row is.</summary>
+    public const string NewKinds = "New";
+
     /// <summary>The menus, in their order.</summary>
     public static IReadOnlyList<string> Titles { get; } = ["File", "Edit", "View", "Navigate", "Code", Refactor, "Build", "Run", "Tests", "Tools", "Git", "Window", "Help"];
 
@@ -43,15 +48,16 @@ public static class MainMenu
     private static readonly MenuPlace[] Submenus =
     [
         new("View/" + ToolWindows, 0, 0),
-        new("View/Active Editor", 3, 0),
-        new("View/Appearance", 5, 0),
+        new("View/Active Editor", 5, 0),
+        new("View/Appearance", 5, 1),
         new("File/" + RecentSolutions, 0, 3),
         new("File/Line Separators", 2, 1),
         new("File/Local History", 2, 3),
         new("Edit/Find", 3, 0),
         new("Navigate/Bookmarks", 4, 0),
         new("Run/" + AvaloniaOverlays, 3, 1),
-        new("Tools/Migrations", 1, 0),
+        new("Tools/Database", 0, 7),
+        new("Tools/Migrations", 0, 9),
         new("Code/Code Completion", 0, 0),
         new("Code/Folding", 3, 0),
         new("Code/Folding/Expand to Level", 0, 3),
@@ -79,6 +85,14 @@ public static class MainMenu
     /// <summary>The actions a menu holds, its submenus' among them, in its order.</summary>
     public static IEnumerable<string> ActionsIn(MenuEntry menu) => menu.Action is { } id ? [id] : (menu.Items ?? []).SelectMany(ActionsIn);
 
+    /// <summary>Each place in a menu two entries name, actions or submenus, with what names it: none where every entry has
+    /// a place of its own, so a menu's order is its places' and never the order its actions were registered in.</summary>
+    public static IReadOnlyList<(MenuPlace Place, IReadOnlyList<string> Named)> SharedPlaces(IEnumerable<IdeAction> actions) =>
+        [.. Placed(actions).Concat(Submenus.Select(s => (Place: s with { Path = s.Path[..Math.Max(0, s.Path.LastIndexOf('/'))] }, Id: s.Path)))
+            .GroupBy(p => (p.Place.Path, p.Place.Group, p.Place.Order))
+            .Where(g => g.Count() > 1)
+            .Select(g => (g.First().Place, (IReadOnlyList<string>)[.. g.Select(p => p.Id)]))];
+
     private static List<(MenuPlace Place, string Id)> Placed(IEnumerable<IdeAction> actions) => [.. actions.SelectMany(a => a.Menus.Select(place => (place, a.Id)))];
 
     private static MenuEntry Menu(string path, List<(MenuPlace Place, string Id)> placed)
@@ -103,4 +117,52 @@ public static class MainMenu
     }
 
     private static string Name(string path) => path[(path.LastIndexOf('/') + 1)..];
+
+    /// <summary>An item of the main menu as a message sends a person to it, by its menu's path as the actions' places name
+    /// it ("View/Active Editor") and its own title, without the "…" that says it asks more: View | Active Editor | Reset
+    /// Font Size, Run | Edit Configurations.</summary>
+    public static Words PlaceOf(string path, Words item) =>
+        PlacePath.Of(TitleOf(path.Split('/')[0]), [.. path.Split('/').Skip(1).Select(TitleOf), item.TrimmedEnd('…')]);
+
+    /// <summary>A menu's or submenu's name, as <see cref="MenuEntry.Title"/> and the actions' places name it, in the words
+    /// the person reads (MenuTitles); a name of none of the menus as written.</summary>
+    public static Words TitleOf(string name) => name switch
+    {
+        "File" => MenuTitles.File,
+        "Edit" => MenuTitles.Edit,
+        "View" => MenuTitles.View,
+        "Navigate" => MenuTitles.Navigate,
+        "Code" => MenuTitles.Code,
+        "Refactor" => MenuTitles.Refactor,
+        "Build" => MenuTitles.Build,
+        "Run" => MenuTitles.Run,
+        "Tests" => MenuTitles.Tests,
+        "Tools" => MenuTitles.Tools,
+        "Git" => MenuTitles.Git,
+        "Window" => MenuTitles.Window,
+        "Help" => MenuTitles.Help,
+        "Tool Windows" => MenuTitles.ToolWindows,
+        "Active Editor" => MenuTitles.ActiveEditor,
+        "Appearance" => MenuTitles.Appearance,
+        "Recent Solutions" => MenuTitles.RecentSolutions,
+        "Line Separators" => MenuTitles.LineSeparators,
+        "Local History" => MenuTitles.LocalHistory,
+        "Find" => MenuTitles.Find,
+        "Bookmarks" => MenuTitles.Bookmarks,
+        "Avalonia Debug Overlays" => MenuTitles.AvaloniaDebugOverlays,
+        "Migrations" => MenuTitles.Migrations,
+        "Database" => MenuTitles.Database,
+        "Code Completion" => MenuTitles.CodeCompletion,
+        "Folding" => MenuTitles.Folding,
+        "Expand to Level" => MenuTitles.ExpandToLevel,
+        "Expand All to Level" => MenuTitles.ExpandAllToLevel,
+        "Layout Settings" => MenuTitles.LayoutSettings,
+        "Editor Tabs" => MenuTitles.EditorTabs,
+        "Open Solution Windows" => MenuTitles.OpenSolutionWindows,
+        "New" => MenuTitles.New,
+        "Go To" => MenuTitles.GoTo,
+        "Add" => MenuTitles.Add,
+        "Open In" => MenuTitles.OpenIn,
+        _ => name,
+    };
 }

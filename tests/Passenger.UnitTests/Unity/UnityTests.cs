@@ -1,0 +1,510 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Passenger.App.Unity;
+using Passenger.Core;
+using Passenger.Host;
+using Passenger.Unity.Analyzers;
+using Passenger.Workspace;
+
+namespace Passenger.UnitTests.Unity;
+
+/// <summary>Unity as Passenger reads it from its files alone: a running program told as Unity's editor on its project or a
+/// player by the executable's layout, a project by its version file, Unity's messages, which Unity calls by name, kept
+/// from the language server's findings of unused members and parameters, and Passenger's package as an install writes it.</summary>
+public sealed class UnityTests : IDisposable
+{
+    private readonly string root = PathNames.Canonical(Directory.CreateTempSubdirectory("passenger-unit-").FullName);
+
+    public void Dispose() => Directory.Delete(root, recursive: true);
+
+    [Fact]
+    public Task Unity_is_read_from_its_files_alone() => Cases.AllApartAsync<UnityTests>(
+        ("A program is told as Unitys editor on its project or a player by its executables layout", test => test.A_program_is_told_as_Unitys_editor_on_its_project_or_a_player_by_its_executables_layout()),
+        ("A project is found by its version file from any folder in it and its editor version read", test => test.A_project_is_found_by_its_version_file_from_any_folder_in_it_and_its_editor_version_read()),
+        ("The projects Unity compiles are told in both its ways of writing them", test => test.The_projects_Unity_compiles_are_told_in_both_its_ways_of_writing_them()),
+        ("Unitys messages are kept from findings of unused members and parameters and nothing else is", test => test.Unitys_messages_are_kept_from_findings_of_unused_members_and_parameters_and_nothing_else_is()),
+        ("Unitys messages are offered where a scripts member begins and written with their types as the file names them",
+            test => test.Unitys_messages_are_offered_where_a_scripts_member_begins_and_written_with_their_types_as_the_file_names_them()),
+        ("A projects compiler options are the ones Unitys editor last compiled its assembly with", test => test.A_projects_compiler_options_are_the_ones_Unitys_editor_last_compiled_its_assembly_with()),
+        ("A Unity editors messages are written and read as its Visual Studio Editor package does", test => test.A_Unity_editors_messages_are_written_and_read_as_its_Visual_Studio_Editor_package_does()),
+        ("Passengers package is written where it differs and a newer copy is left as it is", test => test.Passengers_package_is_written_where_it_differs_and_a_newer_copy_is_left_as_it_is()),
+        ("A player is built into the projects Builds and read back as the package says it and an editors log is where it writes it",
+            test => test.A_player_is_built_into_the_projects_Builds_and_read_back_as_the_package_says_it_and_an_editors_log_is_where_it_writes_it()),
+        ("A test assembly is told by its definition naming NUnit and nothing else is", test => test.A_test_assembly_is_told_by_its_definition_naming_NUnit_and_nothing_else_is()),
+        ("A value typed for a GameObjects property is read as its kind takes it or said what it takes",
+            test => test.A_value_typed_for_a_GameObjects_property_is_read_as_its_kind_takes_it_or_said_what_it_takes()),
+        ("A GameObjects property takes the typed editor its kind does and what it gives is set as the package sets it",
+            test => test.A_GameObjects_property_takes_the_typed_editor_its_kind_does_and_what_it_gives_is_set_as_the_package_sets_it()),
+        ("An assets main object or a prefabs root takes its files name written as Unity writes it",
+            test => test.An_assets_main_object_or_a_prefabs_root_takes_its_files_name_written_as_Unity_writes_it()));
+
+    /// <summary>The object a Unity asset's file names takes the file's name as Unity 7's rename gives it, its m_Name written as
+    /// Unity wrote each of these: a native asset's main object (its .meta's mainObjectFileID), a prefab's root GameObject (its
+    /// transform's with no parent, a child's name kept); plain, single-quoted where YAML would read a plain one otherwise, and
+    /// double-quoted with escapes past ASCII. An asset of another importer, or already so named, is left.</summary>
+    private Task An_assets_main_object_or_a_prefabs_root_takes_its_files_name_written_as_Unity_writes_it()
+    {
+        const string ClipMeta = "fileFormatVersion: 2\nguid: 54e64c9606477488c963b504424eebe3\nNativeFormatImporter:\n  externalObjects: {}\n  mainObjectFileID: 7400000\n";
+        const string PrefabMeta = "fileFormatVersion: 2\nguid: 5a142eb29e2c04947956d63441a3cd92\nPrefabImporter:\n  externalObjects: {}\n";
+        const string ScriptMeta = "fileFormatVersion: 2\nguid: 439faf0918d6e48739baf1b0203da842\nMonoImporter:\n  executionOrder: 0\n";
+        static string Clip(string written) => $"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_ObjectHideFlags: 0\n  m_Name: {written}\n  serializedVersion: 10\n";
+        static string Prefab(string written) => "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n"
+            + "--- !u!1 &9047687151427919559\nGameObject:\n  m_Component:\n  - component: {fileID: 8935603701448574511}\n  m_Name: Child\n"
+            + $"--- !u!1 &239040833899734388\nGameObject:\n  m_Component:\n  - component: {{fileID: 7778710508389448954}}\n  m_Name: {written}\n"
+            + "--- !u!4 &8935603701448574511\nTransform:\n  m_GameObject: {fileID: 9047687151427919559}\n  m_Father: {fileID: 7778710508389448954}\n"
+            + "--- !u!4 &7778710508389448954\nTransform:\n  m_GameObject: {fileID: 239040833899734388}\n  m_Children:\n  - {fileID: 8935603701448574511}\n  m_Father: {fileID: 0}\n";
+        Cases.Each<(string Meta, string Asset, string Name, string? After)>(
+        [
+            (ClipMeta, Clip("Clip"), "Walk", Clip("Walk")),
+            (ClipMeta, Clip("Clip"), "Walk 1", Clip("Walk 1")),
+            (ClipMeta, Clip("Clip"), "Odd 'x' [y]", Clip("'Odd ''x'' [y]'")),
+            (ClipMeta, Clip("Clip"), "#Hash", Clip("'#Hash'")),
+            (ClipMeta, Clip("Clip"), "-Lead", Clip("-Lead")),
+            (ClipMeta, Clip("Clip"), "It's", Clip("It's")),
+            (ClipMeta, Clip("Clip"), "Ünï cödé", Clip("\"\\xDCn\\xEF c\\xF6d\\xE9\"")),
+            (ClipMeta, Clip("Clip"), "e\U0001F600 \u65E5", Clip("\"e\\U0001F600 \\u65E5\"")),
+            (ClipMeta, Clip("'#Hash'"), "#Hash", null),
+            (ClipMeta, Clip("\"\\u03A9mega\""), "\u03A9mega", null),
+            (PrefabMeta, Prefab("Thing"), "Other", Prefab("Other")),
+            (ScriptMeta, Clip("Clip"), "Walk", null),
+        ], row =>
+        {
+            string? after = UnityAssetNames.Named(row.Meta, row.Asset, row.Name) is { } edit ? row.Asset[..edit.Start] + edit.Text + row.Asset[(edit.Start + edit.Length)..] : null;
+            Assert.True(after == row.After, $"Renamed {row.Name}, the asset became\n{after ?? "(unchanged)"}\nnot\n{row.After ?? "(unchanged)"}\nso Unity warns its object's name does not match its file, or reads another");
+        }, row => $"{row.Name} {row.Meta.Split('\n')[2]}");
+        return Task.CompletedTask;
+    }
+
+    /// <summary>A GameObject's property as the Live Visual Tree's typed editors take it, from the kind and value the package
+    /// read: a bool's check box, a number's field, an enum's, layer's or tag's names, a color's swatch, a vector's axes; and
+    /// what an editor gives sent as the package sets that kind. A name with a comma, which a choice can't list, is text.</summary>
+    private Task A_GameObjects_property_takes_the_typed_editor_its_kind_does_and_what_it_gives_is_set_as_the_package_sets_it()
+    {
+        string[] layers = ["Default", "TransparentFX", "", "", "", "UI"];
+        Cases.Each<(string Kind, IReadOnlyList<string> Choices, string Held, App.Godot.GodotEditing Editing, string Shown, object? Given, string? Sent)>(
+        [
+            ("Boolean", [], "true", App.Godot.GodotEditing.Check, "", false, "false"),
+            ("Integer", [], "12", App.Godot.GodotEditing.Axes, "", 40L, "40"),
+            ("Integer", [], "12", App.Godot.GodotEditing.Axes, "", 100000.0, "100000"),
+            ("Integer", [], "12", App.Godot.GodotEditing.Axes, "", 2.5, null),
+            ("Float", [], "1", App.Godot.GodotEditing.Axes, "", 2.5, "2.5"),
+            ("Enum", ["World", "Self"], "1", App.Godot.GodotEditing.Choice, "World=0 Self=1", 0L, "0"),
+            ("Layer", layers, "5", App.Godot.GodotEditing.Choice, "Default=0 TransparentFX=1 UI=5", 1L, "1"),
+            ("Tag", ["Untagged", "Player"], "\"Player\"", App.Godot.GodotEditing.Choice, "Untagged=Untagged Player=Player", "Untagged", "\"Untagged\""),
+            ("Enum", ["Near, Far", "Off"], "0", App.Godot.GodotEditing.Text, "", 1L, "1"),
+            ("Color", [], "[1, 0.5, 0, 1]", App.Godot.GodotEditing.Colour, "", new App.Godot.GodotMath(GodotType.Color, [0, 1, 0, 1]), "[0,1,0,1]"),
+            ("Vector3Int", [], "[1, 2, 3]", App.Godot.GodotEditing.Axes, "x y z", new App.Godot.GodotMath(GodotType.Vector3I, [4, 5, 6]), "[4,5,6]"),
+            ("Vector2", [], "[0.5, 1]", App.Godot.GodotEditing.Axes, "x y", "(1, 2)", null),
+        ], row =>
+        {
+            using System.Text.Json.JsonDocument held = System.Text.Json.JsonDocument.Parse(row.Held);
+            UnitySetting setting = new(1, "m_Value", row.Kind, row.Choices, UnityValues.Held(held.RootElement));
+            App.Godot.GodotProperty typed = UnityValues.Typed(setting) ?? throw new Xunit.Sdk.XunitException($"A {row.Kind} holding {row.Held} takes no editor");
+            App.Godot.GodotHint hint = App.Godot.GodotHints.Of(typed);
+            string shown = hint.Editing == App.Godot.GodotEditing.Choice ? string.Join(' ', hint.Choices.Select(c => $"{c.Name}={c.Value}")) : string.Join(' ', hint.Axes.Where(a => a.Length > 0));
+            Assert.True(hint.Editing == row.Editing && shown == row.Shown && typed.Name == "1:m_Value",
+                $"A {row.Kind} holding {row.Held} takes {hint.Editing} ({shown}) as {typed.Name}, not {row.Editing} ({row.Shown}), so the person edits it as another kind");
+            Assert.True(UnityValues.Given(setting, row.Given)?.ToJsonString() == row.Sent,
+                $"{row.Given} given a {row.Kind} is sent as {UnityValues.Given(setting, row.Given)?.ToJsonString() ?? "nothing"}, not {row.Sent ?? "nothing"}, so the editor sets another value");
+        }, row => $"{row.Kind} {row.Held} given {row.Given}");
+        Assert.Null(UnityValues.Typed(new UnitySetting(0, "m_Value", "Integer", [])));
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Text typed in the Live Visual Tree for a GameObject's property in Play mode is read as the package sets it: a
+    /// vector or a color as Unity writes it (a color's alpha left out), a layer by name or number, an enum by its place among
+    /// its names in any letter case, a tag by itself; text of another kind says what the property takes.</summary>
+    private Task A_value_typed_for_a_GameObjects_property_is_read_as_its_kind_takes_it_or_said_what_it_takes()
+    {
+        string[] layers = ["Default", "TransparentFX", "", "", "", "UI"];
+        Cases.Each<(string Kind, IReadOnlyList<string> Choices, string Text, string? Read, string? Wanted)>(
+        [
+            ("Integer", [], " 40 ", "40", null),
+            ("Integer", [], "4.5", null, "a whole number"),
+            ("Float", [], "2.5e1", "25", null),
+            ("Boolean", [], "False", "false", null),
+            ("Vector3", [], "(1.00, -2.50, 0.00)", "[1,-2.5,0]", null),
+            ("Vector2Int", [], "(1, 2.5)", null, "2 whole numbers separated by commas"),
+            ("Color", [], "RGBA(1.000, 0.500, 0.000)", "[1,0.5,0,1]", null),
+            ("Layer", layers, "ui", "5", null),
+            ("Layer", layers, "3", "3", null),
+            ("Enum", ["Perspective", "Orthographic"], "orthographic", "1", null),
+            ("Tag", ["Untagged", "Player"], "Enemy", null, "Untagged or Player"),
+        ], row =>
+        {
+            (System.Text.Json.Nodes.JsonNode? value, Words? wanted) = UnityValues.Read(new UnitySetting(0, "m_Value", row.Kind, row.Choices), row.Text);
+            Assert.True(value?.ToJsonString() == row.Read && wanted?.English == row.Wanted,
+                $"'{row.Text}' for a {row.Kind} was read as {value?.ToJsonString() ?? "nothing"} ({wanted?.English}), so the editor is sent the wrong value or a typo is set");
+        }, row => $"{row.Kind} {row.Text}");
+        return Task.CompletedTask;
+    }
+
+    /// <summary>An assembly definition makes a test assembly where it names NUnit among its precompiled references, as the
+    /// Test Framework's own asks, or TestAssemblies as older ones do; a plain one, or one Unity could not read, does not.</summary>
+    private Task A_test_assembly_is_told_by_its_definition_naming_NUnit_and_nothing_else_is()
+    {
+        Cases.Each<(string Name, string Text, bool Tests)>(
+        [
+            ("the framework's", """{ "name": "Probe.Tests", "references": ["UnityEngine.TestRunner", "UnityEditor.TestRunner"], "overrideReferences": true, "precompiledReferences": ["nunit.framework.dll"], "defineConstraints": ["UNITY_INCLUDE_TESTS"], }""", true),
+            ("an older one", """{ "name": "Old.Tests", "optionalUnityReferences": ["TestAssemblies"] }""", true),
+            ("a plain one", """{ "name": "Game", "references": ["Unity.Mathematics"], "precompiledReferences": ["Newtonsoft.Json.dll"] }""", false),
+            ("an unreadable one", """{ "name": "Half", """, false),
+        ], row => Assert.True(UnityAssemblyDefinitions.HoldsTests(row.Text) == row.Tests, $"{row.Name} was {(row.Tests ? "not " : string.Empty)}told as a test assembly, so its tests are {(row.Tests ? "never listed" : "looked for")}"),
+            row => row.Name);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The player goes under the project's Builds/Passenger, named for the project as this system's players are, a batch
+    /// build asks the package's method for it, the package's line of what it built is read back (a CoreCLR player alone a
+    /// debugger reaches), and an editor's log is the file its -logFile names, else Unity's own place, none for its output.</summary>
+    private Task A_player_is_built_into_the_projects_Builds_and_read_back_as_the_package_says_it_and_an_editors_log_is_where_it_writes_it()
+    {
+        string project = Path.Combine(root, "Probe");
+        string output = UnityPlayers.OutputIn(project);
+        Assert.True(PathNames.Same(Path.GetDirectoryName(output)!, Path.Combine(project, "Builds", "Passenger"))
+            && Path.GetFileNameWithoutExtension(output) == "Probe", $"Probe's player goes to {output}, not Builds/Passenger/Probe, where Unity builds it");
+        Assert.True(UnityPlayers.ProgramIn(Path.Combine(root, "Probe.app")) == Path.Combine(root, "Probe.app", "Contents", "MacOS", "Probe")
+            && UnityPlayers.ProgramIn(Path.Combine(root, "Probe.exe")) == Path.Combine(root, "Probe.exe"), "A player's program is not where its build puts it");
+        IReadOnlyList<string> batch = UnityPlayers.BatchArguments(project, output);
+        Assert.True(batch.SkipWhile(w => w != "-executeMethod").Skip(1).FirstOrDefault() == UnityPlayers.BatchMethod
+            && batch.SkipWhile(w => w != UnityPlayers.OutputFlag).Skip(1).FirstOrDefault() == output && batch.Contains("-batchmode")
+            && UnityPrograms.ProjectIn(["Unity", .. batch]) == project, $"A batch build is asked as {string.Join(' ', batch)}");
+        Cases.Each<(string Line, UnityPlayerBuilt? Read)>(
+        [
+            ("""Passenger's player: {"output":"/p/Probe.app","program":"/p/Probe.app/Contents/MacOS/Probe","backend":"CoreCLR"}""", new UnityPlayerBuilt("/p/Probe.app/Contents/MacOS/Probe", "CoreCLR")),
+            ("""UnityEngine.Debug:Log - Passenger's player: {"program":"/p/Probe.exe","backend":"IL2CPP"}""", new UnityPlayerBuilt("/p/Probe.exe", "IL2CPP")),
+            ("""Passenger's player was not built: Scenes are missing""", null),
+            ("""Passenger's player: {"program":""", null),
+        ], row => Assert.True(UnityPlayers.ReadLine(row.Line) == row.Read, $"'{row.Line}' was read as {UnityPlayers.ReadLine(row.Line)?.ToString() ?? "no player"}"),
+            row => row.Line);
+        Assert.True(new UnityPlayerBuilt("p", "CoreCLR").Debuggable && !new UnityPlayerBuilt("p", "IL2CPP").Debuggable, "A player's backend is misjudged for the debugger");
+        string log = Path.Combine(root, "editor.log");
+        Assert.True(UnityEditors.LogOf(["Unity", "-projectPath", project, "-logFile", log]) == log, "An editor's -logFile is not the log followed");
+        Assert.True(UnityEditors.LogOf(["Unity", "-logfile", "-"]) is null, "An editor logging to its output was given a log file");
+        Assert.True(UnityEditors.LogOf(["Unity"]) is { } own && Path.GetFileName(own) == "Editor.log", "An editor with no -logFile was not given Unity's own Editor.log");
+        return Task.CompletedTask;
+    }
+
+    /// <summary>An install writes each carried file the project lacks or holds otherwise (line breaks aside), under
+    /// Packages/net.passenger-ide.unity, and nothing over a copy of a newer version.</summary>
+    private Task Passengers_package_is_written_where_it_differs_and_a_newer_copy_is_left_as_it_is()
+    {
+        string project = Path.Combine(root, "Probe");
+        string folder = Path.Combine(project, "Packages", UnityPackage.Name);
+        (string Name, string Text)[] carried = [(UnityPackage.Manifest, """{ "name": "net.passenger-ide.unity", "version": "1.2.0" }"""), ("Editor/Link.cs", "class Link {}\n")];
+        Dictionary<string, string> there = [];
+        string? Read(string path) => there.GetValueOrDefault(path);
+
+        UnityPackageInstall first = UnityPackage.Plan(project, carried, Read);
+        Assert.True(first is { Updated: false, Newer: null, Done: false } && PathNames.Same(first.Folder, folder)
+            && first.Files.Select(f => (PathNames.Relative(f.Path, folder), f.Made)).SequenceEqual([(UnityPackage.Manifest, true), ("Editor/Link.cs", true)]),
+            $"A first install was planned as {string.Join(", ", first.Files.Select(f => $"{f.Path} made {f.Made}"))} in {first.Folder}");
+
+        there[Path.Combine(folder, UnityPackage.Manifest)] = """{ "name": "net.passenger-ide.unity", "version": "1.1.0" }""";
+        there[Path.Combine(folder, "Editor", "Link.cs")] = "class Link {}\r\n";
+        UnityPackageInstall update = UnityPackage.Plan(project, carried, Read);
+        Assert.True(update is { Updated: true, Newer: null } && update.Files.Select(f => (PathNames.Relative(f.Path, folder), f.Made)).SequenceEqual([(UnityPackage.Manifest, false)]),
+            $"An update of 1.1.0 was planned as {string.Join(", ", update.Files.Select(f => $"{f.Path} made {f.Made}"))}: only its package.json differs, its script but in line breaks");
+
+        there[Path.Combine(folder, UnityPackage.Manifest)] = """{ "name": "net.passenger-ide.unity", "version": "1.10.0" }""";
+        UnityPackageInstall newer = UnityPackage.Plan(project, carried, Read);
+        Assert.True(newer is { Newer: "1.10.0", Files.Count: 0, Done: false }, $"A newer Passenger's 1.10.0 was not left as it is: {newer}");
+        return Task.CompletedTask;
+    }
+
+    private Task A_program_is_told_as_Unitys_editor_on_its_project_or_a_player_by_its_executables_layout()
+    {
+        string project = Path.Combine(root, "Games", "Probe");
+        string editor = Executable(OperatingSystem.IsMacOS() ? "Hub/7000.0.0a22/Unity.app/Contents/MacOS/Unity" : "Hub/7000.0.0a22/Editor/Unity");
+        if (!OperatingSystem.IsMacOS())
+        {
+            Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(editor)!, "Data"));
+        }
+        string bundle = Executable("Builds/Probe.app/Contents/MacOS/Probe");
+        Executable("Builds/Probe.app/Contents/Frameworks/UnityPlayer.dylib");
+        string beside = Executable("Builds/Windows/Probe.exe");
+        Executable("Builds/Windows/UnityPlayer.dll");
+        string bare = Executable("Tools/Unity/Unity");
+        Cases.Each<(string Path, string[] Words, UnityProgram? Told)>(
+        [
+            (editor, ["-batchmode", "-projectPath", project], new UnityProgram(UnityProgramKind.Editor, "Probe", project)),
+            (editor, ["-projectpath", project + Path.DirectorySeparatorChar, "-useHub"], new UnityProgram(UnityProgramKind.Editor, "Probe", project + Path.DirectorySeparatorChar)),
+            (editor, ["-batchmode"], new UnityProgram(UnityProgramKind.Editor, UnityPrograms.EditorExecutable, null)),
+            (bundle, [], new UnityProgram(UnityProgramKind.Player, "Probe", null)),
+            (beside, [], new UnityProgram(UnityProgramKind.Player, "Probe", null)),
+            (bare, ["-projectPath", project], null),
+        ], row =>
+        {
+            UnityProgram? told = UnityPrograms.Of(row.Path, [row.Path, .. row.Words]);
+            Assert.True(told == row.Told, $"{row.Path} {string.Join(' ', row.Words)} was told as {told?.ToString() ?? "no Unity program"}, not "
+                + $"{row.Told?.ToString() ?? "none"}, so Attach to Process names it wrongly and its user code is misjudged");
+        }, row => $"{PathNames.Relative(root, row.Path)} {string.Join(' ', row.Words)}");
+        return Task.CompletedTask;
+    }
+
+    private Task A_project_is_found_by_its_version_file_from_any_folder_in_it_and_its_editor_version_read()
+    {
+        string project = Path.Combine(root, "Probe");
+        Directory.CreateDirectory(Path.Combine(project, "Assets", "Scripts"));
+        Directory.CreateDirectory(Path.Combine(project, "ProjectSettings"));
+        File.WriteAllText(Path.Combine(project, UnityProject.VersionFile), "m_EditorVersion: 7000.0.0a22\r\nm_EditorVersionWithRevision: 7000.0.0a22 (dbac4d68c4de)\r\n");
+        Directory.CreateDirectory(Path.Combine(root, "Elsewhere"));
+
+        Assert.True(UnityProject.Of(Path.Combine(project, "Assets", "Scripts")) is { } found && PathNames.Same(found, project),
+            $"A folder of {project}'s Assets was found in {UnityProject.Of(Path.Combine(project, "Assets", "Scripts")) ?? "no Unity project"}");
+        Assert.True(UnityProject.Of(Path.Combine(root, "Elsewhere")) is null, "A folder of no Unity project was found in one");
+        Assert.True(UnityProject.EditorVersion(project) == "7000.0.0a22", $"{project}'s editor version read as {UnityProject.EditorVersion(project) ?? "none"}, not 7000.0.0a22");
+        Assert.True(UnityProject.OwnFolders(project).SequenceEqual([Path.Combine(project, "Assets"), Path.Combine(project, "Packages")]),
+            $"{project}'s own folders are {string.Join(", ", UnityProject.OwnFolders(project))}, not its Assets and Packages, so Just My Code takes others' code");
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The projects Unity compiles itself are its own in both its ways of writing them, its Visual Studio Editor
+    /// package's at the project's top and its MSBuild mode's beside each assembly's sources with its entry point at the top,
+    /// so Passenger builds none; a project beside them is any project.</summary>
+    private Task The_projects_Unity_compiles_are_told_in_both_its_ways_of_writing_them()
+    {
+        string project = Path.Combine(root, "Probe");
+        static ProjectModel Library(string path) => new(path, Path.GetFileNameWithoutExtension(path), "Library", ["netstandard2.1"], [], [], Exists: true);
+        string[] unitys = ["Assembly-CSharp.csproj", "Main.EntryPoint.csproj", "Assets/Assembly-CSharp.gen.csproj", "Assets/Tests/Probe.Tests.gen.csproj",
+            "Packages/net.passenger-ide.unity/Editor/Passenger.Unity.Editor.gen.csproj", "Library/PackageCache/com.unity.ide.visualstudio@42af3a235209/Editor/Unity.VisualStudio.Editor.gen.csproj"];
+        string[] others = [Path.Combine(project, "Tools", "Tool.csproj"), Path.Combine(root, "Server", "Server.csproj")];
+        WorkspaceModel workspace = new(project, null, [.. unitys.Select(u => Library(Path.Combine(project, u))), .. others.Select(Library)]) { Unity = project };
+        Cases.Each(workspace.Projects, model => Assert.True(workspace.IsUnitys(model) == !others.Contains(model.Path),
+            $"{model.Path} was {(workspace.IsUnitys(model) ? string.Empty : "not ")}told as a project Unity compiles, so Passenger {(workspace.IsUnitys(model) ? "refuses to build it" : "builds it, failing on Unity's SDK")}"),
+            model => PathNames.Relative(model.Path, root) ?? model.Path);
+        return Task.CompletedTask;
+    }
+
+    private async Task Unitys_messages_are_kept_from_findings_of_unused_members_and_parameters_and_nothing_else_is()
+    {
+        const string Code = """
+            namespace UnityEngine
+            {
+                public class Object { }
+                public class Component : Object { }
+                public class Behaviour : Component { }
+                public class MonoBehaviour : Behaviour { }
+                public class ScriptableObject : Object { }
+                public class Collision { }
+            }
+
+            public class Mover : UnityEngine.MonoBehaviour
+            {
+                private void Update() { }
+                private void OnCollisionEnter(UnityEngine.Collision collision) { }
+                private void Helper(int unused) { }
+                private static void Start() { }
+            }
+
+            public class Settings : UnityEngine.ScriptableObject
+            {
+                private void OnEnable() { }
+                private void Update() { }
+            }
+
+            public class Plain
+            {
+                private void Update() { }
+            }
+            """;
+        CSharpCompilation compilation = CSharpCompilation.Create("Messages", [CSharpSyntaxTree.ParseText(Code)],
+            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        ImmutableArray<Diagnostic> found = await compilation.WithAnalyzers([Unused.Value, new UnityMessages()],
+            new CompilationWithAnalyzersOptions(new AnalyzerOptions([]), null, concurrentAnalysis: false, logAnalyzerExecutionTime: false, reportSuppressedDiagnostics: true))
+            .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+        string[] kept = [.. found.Where(d => !d.IsSuppressed).Select(Said).Order(StringComparer.Ordinal)];
+        string[] suppressed = [.. found.Where(d => d.IsSuppressed).Select(Said).Order(StringComparer.Ordinal)];
+
+        Assert.True(suppressed.SequenceEqual(["IDE0051 Mover.OnCollisionEnter", "IDE0051 Mover.Update", "IDE0051 Settings.OnEnable", "IDE0060 Mover.OnCollisionEnter"], StringComparer.Ordinal),
+            $"Unity's messages had [{string.Join(", ", suppressed)}] suppressed, so a message Unity calls is said unused");
+        Assert.True(kept.SequenceEqual(["IDE0051 Mover.Helper", "IDE0051 Mover.Start", "IDE0051 Plain.Update", "IDE0051 Settings.Update", "IDE0060 Mover.Helper"], StringComparer.Ordinal),
+            $"[{string.Join(", ", kept)}] were kept, so a method Unity never calls is no longer said unused");
+
+        static string Said(Diagnostic diagnostic) => $"{diagnostic.Id} {diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}";
+    }
+
+    private Task Unitys_messages_are_offered_where_a_scripts_member_begins_and_written_with_their_types_as_the_file_names_them()
+    {
+        const string Engine = """
+            namespace UnityEngine
+            {
+                public class Object { }
+                public class MonoBehaviour : Object { }
+                public class ScriptableObject : Object { }
+                public class Collision { }
+                public class Collider { }
+            }
+            """;
+        const string Scripts = """
+            using UnityEngine;
+
+            public class Mover : MonoBehaviour
+            {
+                public int Frames;
+
+                private void Update()
+                {
+                    int doubled = Frames * 2;
+                }
+
+                protected OnColl
+            }
+
+            public class Settings : ScriptableObject
+            {
+                On
+            }
+
+            public class Plain
+            {
+                Sta
+            }
+            """;
+        const string Unimported = """
+            public class Bumper : UnityEngine.MonoBehaviour
+            {
+                void OnTrig
+            }
+            """;
+        SyntaxTree scripts = CSharpSyntaxTree.ParseText(Scripts);
+        SyntaxTree unimported = CSharpSyntaxTree.ParseText(Unimported);
+        CSharpCompilation compilation = CSharpCompilation.Create("Scripts", [CSharpSyntaxTree.ParseText(Engine), scripts, unimported],
+            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        SemanticModel model = compilation.GetSemanticModel(scripts);
+        SyntaxNode root = scripts.GetRoot(TestContext.Current.CancellationToken);
+        Passenger.Roslyn.Extension.UnityMessagePlace? At(string before) =>
+            Passenger.Roslyn.Extension.UnityMessagePlaces.At(root, model, Scripts.IndexOf(before, StringComparison.Ordinal) + before.Length, TestContext.Current.CancellationToken);
+
+        Passenger.Roslyn.Extension.UnityMessagePlace mover = At("protected OnColl") ?? throw new Xunit.Sdk.XunitException("A message's name typed after protected in a MonoBehaviour was offered nothing");
+        Assert.True(mover.Start == Scripts.IndexOf("protected OnColl", StringComparison.Ordinal) && mover.Modifiers.SequenceEqual(["protected"]),
+            $"A message's name typed after protected in a MonoBehaviour was offered from {mover.Start} with [{string.Join(", ", mover.Modifiers)}], not from protected on");
+        string[] offered = [.. mover.Messages.Select(m => m.Name)];
+        Assert.True(offered.Contains("OnCollisionEnter") && offered.Contains("Start") && !offered.Contains("Update") && !offered.Contains("OnCollisionEnter2D"),
+            $"The Mover was offered [{string.Join(", ", offered)}]: its own Update offered again, or a message whose parameter's type the project lacks (2D physics)");
+        Assert.Equal("protected void OnCollisionEnter(Collision collision)",
+            Passenger.Roslyn.Extension.UnityMessagePlaces.Signature(mover.Messages.First(m => m.Name == "OnCollisionEnter"), mover, "private", model));
+        Assert.True(At("ScriptableObject\n{\n    On") is { Modifiers.Count: 0 } settings && settings.Messages.Select(m => m.Name).Order(StringComparer.Ordinal).SequenceEqual(UnityScriptMessages.Scriptables.Select(m => m.Name).Order(StringComparer.Ordinal)),
+            "A ScriptableObject was not offered its own messages alone");
+        SemanticModel bare = compilation.GetSemanticModel(unimported);
+        int typed = Unimported.IndexOf("void OnTrig", StringComparison.Ordinal);
+        Passenger.Roslyn.Extension.UnityMessagePlace bumper = Passenger.Roslyn.Extension.UnityMessagePlaces.At(unimported.GetRoot(TestContext.Current.CancellationToken), bare,
+            typed + "void OnTrig".Length, TestContext.Current.CancellationToken) ?? throw new Xunit.Sdk.XunitException("A message's name typed after void in a script was offered nothing");
+        Assert.True(bumper.Start == typed, $"A message's name typed after void in a script was offered from {bumper.Start}, not from void on");
+        Assert.Equal("private void OnTriggerEnter(UnityEngine.Collider other)",
+            Passenger.Roslyn.Extension.UnityMessagePlaces.Signature(bumper.Messages.First(m => m.Name == "OnTriggerEnter"), bumper, "private", bare));
+        Assert.True(At("Plain\n{\n    Sta") is null && At("int doubled") is null && At("void Upd") is null,
+            "A message was offered in a class Unity never calls, inside a method's body, or at a declared method's name");
+        return Task.CompletedTask;
+    }
+
+    private Task A_projects_compiler_options_are_the_ones_Unitys_editor_last_compiled_its_assembly_with()
+    {
+        string project = Path.Combine(root, "Probe");
+        string artifacts = UnityArguments.ArtifactsOf(project);
+        string release = Written(Path.Combine(artifacts, "200b0aE.dag", "Assembly-CSharp.rsp"), "-langversion:9.0", DateTime.UtcNow.AddMinutes(-3));
+        string debug = Written(Path.Combine(artifacts, "200b0aEDbg.dag", "Assembly-CSharp.rsp"), "-langversion:latest", DateTime.UtcNow.AddMinutes(-2));
+        Written(Path.Combine(artifacts, "200b0aPDbgChkIns.dag", "Assembly-CSharp.rsp"), "-langversion:preview", DateTime.UtcNow.AddMinutes(-1));
+
+        string? found = UnityArguments.ResponseFileOf(project, "Assembly-CSharp");
+        Assert.True(found is not null && PathNames.Same(found, debug), $"Assembly-CSharp's arguments were read from {found ?? "nothing"}, not the editor's last "
+            + $"compilation's {debug} (a player's is newer, {release} older), so the C# shown is not what the editor compiles");
+        Assert.True(UnityArguments.ResponseFileOf(project, "Assembly-CSharp-Editor") is null, "An assembly the editor never compiled was given another's arguments");
+
+        IReadOnlyList<string> unitys = UnityArguments.Read(string.Join('\n',
+            "-target:library", "-out:\"Library/Bee/artifacts/200b0aEDbg.dag/Assembly-CSharp.dll\"", "-langversion:latest", "-define:UNITY_EDITOR", "-define:DEBUG",
+            "-nullable:enable", "-unsafe", "-r:\"/Unity/Managed/UnityEngine.dll\"", "-analyzer:\"/Unity/Analyzers/Unity.Analyzers.Common.dll\"", "-nowarn:0169",
+            "\"Assets/Scripts/Mover.cs\"", string.Empty));
+        string[] corrected = UnityArguments.Corrected(["/langversion:8.0", "/define:UNITY_EDITOR;TRACE", "/reference:/Unity/Managed/UnityEngine.dll",
+            "/analyzer:/Unity/Analyzers/Unity.SourceGenerators.dll", "/nowarn:0169;USG0001", "/out:Temp/bin/Debug/Assembly-CSharp.dll", "/target:library"], unitys);
+        string[] expected = ["/reference:/Unity/Managed/UnityEngine.dll", "/out:Temp/bin/Debug/Assembly-CSharp.dll", "/target:library", "-langversion:latest",
+            "-define:UNITY_EDITOR", "-define:DEBUG", "-nullable:enable", "-unsafe", "-analyzer:\"/Unity/Analyzers/Unity.Analyzers.Common.dll\"", "-nowarn:0169"];
+        Assert.True(corrected.SequenceEqual(expected, StringComparer.Ordinal), $"The project's arguments with Unity's became [{string.Join(", ", corrected)}], not "
+            + $"[{string.Join(", ", expected)}]: the project file's own version, symbols, analyzers or warnings kept in place of the editor's, or its references, "
+            + "output or sources taken from Unity's");
+        return Task.CompletedTask;
+    }
+
+    private Task A_Unity_editors_messages_are_written_and_read_as_its_Visual_Studio_Editor_package_does()
+    {
+        Assert.True(UnityEditorMessages.Written(new UnityMessage(UnityMessageType.Play)).SequenceEqual(new byte[] { 3, 0, 0, 0, 0, 0, 0, 0 }),
+            "Play was written otherwise than the package reads it (its kind, 3, then an empty value), so the editor never plays");
+        byte[] path = UnityEditorMessages.Written(new UnityMessage(UnityMessageType.ProjectPath, "/Games/Prøbe"));
+        Assert.True(path.Length == 8 + 13 && path[0] == 16 && path[4] == 13, $"A path's message was written as [{string.Join(", ", path)}], not its kind 16 and its 13 UTF-8 bytes' length");
+        Assert.True(UnityEditorMessages.Read(path) == new UnityMessage(UnityMessageType.ProjectPath, "/Games/Prøbe"), "A path's message read back as another");
+        Assert.True(UnityEditorMessages.Read(new byte[] { 2, 0, 0, 0, 9, 0, 0, 0, 1 }) is null, "A message whose value runs past its datagram was read as one");
+        Assert.True(UnityEditorMessages.Read(new byte[] { 99, 0, 0, 0, 0, 0, 0, 0 }) is null, "A kind the package has none of was read as a message");
+        Assert.True(UnityEditorMessages.PortOf(12345) == 56347, $"An editor of process 12345 is asked on port {UnityEditorMessages.PortOf(12345)}, not the package's 56347");
+        return Task.CompletedTask;
+    }
+
+    /// <summary>A response file of Unity's at a path below the test's folder, its folders made, last written at <paramref name="at"/>.</summary>
+    private static string Written(string path, string text, DateTime at)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+        File.SetLastWriteTimeUtc(path, at);
+        return path;
+    }
+
+    /// <summary>An empty file at a path below the test's folder, its folders made: a program's executable or library.</summary>
+    private string Executable(string relative)
+    {
+        string path = Path.Combine(root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, string.Empty);
+        return path;
+    }
+
+    /// <summary>The language server's findings as Roslyn's own analyzer words them, made for each private method (IDE0051) and
+    /// each of its parameters (IDE0060), its message the method's type and name: compiled here in memory, as an analyzer is
+    /// no part of a test project.</summary>
+    private const string StandIn = """
+        using System.Collections.Immutable;
+        using Microsoft.CodeAnalysis;
+        using Microsoft.CodeAnalysis.CSharp;
+        using Microsoft.CodeAnalysis.CSharp.Syntax;
+        using Microsoft.CodeAnalysis.Diagnostics;
+
+        [DiagnosticAnalyzer(LanguageNames.CSharp)]
+        public sealed class UnusedStandIn : DiagnosticAnalyzer
+        {
+            private static readonly DiagnosticDescriptor Member = new("IDE0051", "Unused", "{0}", "Style", DiagnosticSeverity.Warning, isEnabledByDefault: true);
+            private static readonly DiagnosticDescriptor Parameter = new("IDE0060", "Unused", "{0}", "Style", DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
+            public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Member, Parameter);
+
+            public override void Initialize(AnalysisContext context)
+            {
+                context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+                context.RegisterSyntaxNodeAction(method =>
+                {
+                    MethodDeclarationSyntax declared = (MethodDeclarationSyntax)method.Node;
+                    string name = ((TypeDeclarationSyntax)declared.Parent).Identifier.Text + "." + declared.Identifier.Text;
+                    method.ReportDiagnostic(Diagnostic.Create(Member, declared.Identifier.GetLocation(), name));
+                    foreach (ParameterSyntax parameter in declared.ParameterList.Parameters)
+                    {
+                        method.ReportDiagnostic(Diagnostic.Create(Parameter, parameter.GetLocation(), name));
+                    }
+                }, SyntaxKind.MethodDeclaration);
+            }
+        }
+        """;
+
+    /// <summary>The stand-in, compiled against the Roslyn this run loads and loaded once.</summary>
+    private static readonly Lazy<DiagnosticAnalyzer> Unused = new(() =>
+    {
+        IEnumerable<MetadataReference> references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+            .Where(p => Path.GetFileName(p) is { } name && (name.StartsWith("System.", StringComparison.Ordinal) || name is "netstandard.dll" or "mscorlib.dll"))
+            .Append(typeof(DiagnosticAnalyzer).Assembly.Location).Append(typeof(CSharpSyntaxTree).Assembly.Location)
+            .Select(p => MetadataReference.CreateFromFile(p));
+        CSharpCompilation compilation = CSharpCompilation.Create("UnusedStandIn", [CSharpSyntaxTree.ParseText(StandIn)], references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using MemoryStream image = new();
+        Microsoft.CodeAnalysis.Emit.EmitResult emitted = compilation.Emit(image);
+        Assert.True(emitted.Success, $"The stand-in analyzer did not compile:\n{string.Join('\n', emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error))}");
+        return (DiagnosticAnalyzer)Activator.CreateInstance(System.Reflection.Assembly.Load(image.ToArray()).GetType("UnusedStandIn")!)!;
+    });
+}

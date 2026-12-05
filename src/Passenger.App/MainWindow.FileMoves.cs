@@ -3,6 +3,7 @@ using Passenger.App.Editors;
 using Passenger.App.Explorer;
 using Passenger.App.Workspace;
 using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Workspace;
 using E = Passenger.Editor.EditorActions;
 
@@ -20,7 +21,7 @@ public partial class MainWindow
     /// clipboard still holds that text, so text copied since is never taken for them.</summary>
     private (IReadOnlyList<string> Paths, bool Cut, string Text)? held;
 
-    private const string NothingHeld = "Nothing to paste: no files or folders were cut or copied";
+    private static Words NothingHeld => WindowWords.NothingToPaste;
 
     /// <summary>The rows Cut or Copy on a row takes: it, or every file and folder chosen with it.</summary>
     private IEnumerable<ExplorerNode> RowsHeld(ExplorerNode node)
@@ -41,11 +42,9 @@ public partial class MainWindow
         held = (paths, cut, text);
         // What is nested under a file cut goes with it, so it dims with it.
         Explorer.Tree.SetCut(cut ? [.. paths, .. DependentsOf(paths).Values.SelectMany(d => d)] : []);
-        if (Clipboard is { } clipboard)
-        {
-            await Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(clipboard, text);
-        }
-        status.Text = $"{(cut ? "Cut" : "Copied")} {Plural.Listed([.. paths.Select(Path.GetFileName).OfType<string>()])}";
+        await ClipboardText.CopyAsync(this, text);
+        Words names = Plural.Listed(Words.Names(paths.Select(Path.GetFileName).OfType<string>()));
+        status.Text = (cut ? WindowWords.FilesCut(names) : WindowWords.FilesCopied(names));
     }
 
     /// <summary>Paste on a row: what was cut or copied goes into the folder the row stands for (<see cref="ExplorerNode.Into"/>).</summary>
@@ -55,7 +54,7 @@ public partial class MainWindow
         {
             return;
         }
-        string? text = Clipboard is { } clipboard ? await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard) : null;
+        string? text = await ClipboardText.ReadAsync(this);
         if (held is not { } what || text != what.Text)
         {
             Forget();
@@ -106,22 +105,22 @@ public partial class MainWindow
     public async Task<IReadOnlyList<string>> PutAsync(IReadOnlyList<string> paths, string into, bool copy)
     {
         into = PathNames.Canonical(into);
-        // A Godot file's .uid or .import copied with it is made for its copy as Godot's duplicate makes one.
+        // A companion copied with its file (a Godot .uid, a Unity .meta) is made for its copy as its engine's duplicate makes one.
         HashSet<string> chosen = new(paths, PathNames.Comparer);
-        paths = copy ? [.. paths.Where(p => !GodotUids.IsBeside(p) || !chosen.Contains(GodotUids.BesideOf(p)) || session.GodotOf(p) is null)] : paths;
+        paths = copy ? [.. paths.Where(p => session.CompanionsOf(p)?.BesideOf(p) is not { } file || !chosen.Contains(file))] : paths;
         // A file's dependents go with it, renamed as a copy's name asks; one chosen with its parent goes as the parent's.
         IReadOnlyDictionary<string, IReadOnlyList<string>> following = DependentsOf(paths);
         HashSet<string> dependents = [.. following.Values.SelectMany(d => d)];
         // One whose name there is a folder holding it would go to the Trash with what it replaced: it stays, said, unasked.
         string[] holding = [.. paths.Where(p => !dependents.Contains(p) && PathNames.IsUnder(p, Path.Combine(into, Path.GetFileName(p))))];
-        List<string> unput = [.. holding.Select(p => Refusals.ReplacesItsFolder(Path.GetFileName(p)))];
+        List<Words> unput = [.. holding.Select(p => Refusals.ReplacesItsFolder(Path.GetFileName(p)))];
         if (holding.Length > 0)
         {
             HashSet<string> staying = new([.. holding, .. holding.SelectMany(p => following[p])], PathNames.Comparer);
             paths = [.. paths.Where(p => !staying.Contains(p))];
             if (paths.All(dependents.Contains))
             {
-                status.Text = string.Join("; ", unput);
+                status.Text = Joined(unput);
                 return [];
             }
         }
@@ -131,40 +130,41 @@ public partial class MainWindow
             .SelectMany(p => following[p].Prepend(p).Select(f => (Source: f, Name: Path.GetFileName(f))))];
         if (claims.GroupBy(c => c.Name, names).FirstOrDefault(g => g.Count() > 1) is { } clash)
         {
-            status.Text = $"Nothing was {(copy ? "copied" : "moved")}: {Plural.Listed([.. clash.Select(c => $"{c.Name} from {Path.GetFileName(Path.GetDirectoryName(c.Source))}")])} would each be {clash.Key} in {Path.GetFileName(into)}";
+            Words clashing = Plural.Listed([.. clash.Select(c => WindowWords.NameFrom(c.Name, Path.GetFileName(Path.GetDirectoryName(c.Source)) ?? string.Empty))]);
+            status.Text = WindowWords.NothingPutClash(copy ? "copy" : "move", clashing, clash.Key, Path.GetFileName(into));
             return [];
         }
         HashSet<string> claimed = new(claims.Select(c => c.Name), names);
         // The folders moving elsewhere, whose projects' design-time builds a move waits for.
         List<string> elsewhere = [.. paths.Where(p => Directory.Exists(p) && !PathNames.Within(into, p) && !PathNames.Same(Path.Combine(into, Path.GetFileName(p)), p))];
         using IDisposable? releasing = copy ? null : await LetGoAsync(elsewhere,
-            $"Waiting for the design-time {Plural.Noun(elsewhere.Count, "build")} of {Plural.Listed([.. elsewhere.Select(Path.GetFileName).OfType<string>()])} to end before {Plural.Agreeing(elsewhere.Count, "it moves", "they move")}…");
-        using CommandHistory.Recording recording = Editors.Commands.RecordWrites(
-            $"{(copy ? "Copy" : "Move")} {Plural.Listed([.. paths.Where(p => !dependents.Contains(p)).Select(Path.GetFileName).OfType<string>()])} to {Path.GetFileName(into)}");
+            WindowWords.WaitingToMove(elsewhere.Count, Plural.Listed(Words.Names(elsewhere.Select(Path.GetFileName).OfType<string>()))));
+        Words putting = Plural.Listed(Words.Names(paths.Where(p => !dependents.Contains(p)).Select(Path.GetFileName).OfType<string>()));
+        using CommandHistory.Recording recording = Editors.Commands.RecordWrites(copy ? WindowWords.CopyCommand(putting, Path.GetFileName(into)) : WindowWords.MoveCommand(putting, Path.GetFileName(into)));
         List<string> put = [];
         List<(string From, string To)> moved = [];
         // The ends of the moves, followed with the copies once all are put.
         List<string> came = [];
-        List<string> refused = unput;
+        List<Words> refused = unput;
         List<string> kept = [];
         foreach (string source in paths.Where(p => !dependents.Contains(p)))
         {
             string name = Path.GetFileName(source);
             if (!File.Exists(source) && !Directory.Exists(source))
             {
-                refused.Add($"{name} is no longer there");
+                refused.Add(WindowWords.NoLongerThere(name));
                 continue;
             }
             if (Directory.Exists(source) && PathNames.Within(into, source))
             {
-                refused.Add($"{name} cannot go inside itself");
+                refused.Add(WindowWords.CannotGoInsideItself(name));
                 continue;
             }
             string target = Path.Combine(into, name);
             if (PathNames.Same(target, source))
             {
-                if (!copy || await AskNameAsync($"Duplicate {name}", name, other => Invalid(other) ?? Taken(into, other)
-                    ?? (claimed.Contains(other) ? $"{other} is the name of another going there" : null), BeforeExtension(source)) is not { } other)
+                if (!copy || await AskNameAsync(WindowWords.DuplicateTitle(name), name, other => Invalid(other) ?? Taken(into, other)
+                    ?? (claimed.Contains(other) ? WindowWords.NameOfAnotherGoing(other) : null), BeforeExtension(source)) is not { } other)
                 {
                     continue;
                 }
@@ -177,7 +177,7 @@ public partial class MainWindow
             {
                 if (await PutOneAsync(from, to, into, copy, recording, came, kept) is { } problem)
                 {
-                    if (problem.Length > 0)
+                    if (!problem.IsEmpty)
                     {
                         refused.Add(problem);
                     }
@@ -195,16 +195,18 @@ public partial class MainWindow
             }
         }
         // Copies made in a shared project's folder go into its items file in the copy's command, Undo taking back both.
-        string? unfollowed = !copy ? FollowMoved(moved, recording) ?? await FollowGodotAsync(moved, recording, kept)
+        Words? unfollowed = !copy ? FollowMoved(moved, recording) ?? await FollowEnginesAsync(moved, recording, kept)
             : put.Count > 0 && InShared(put) ? IntoShared([.. put.SelectMany(FilesAt)], recording)
             : null;
+        // A folder a project kept empty lets its item go once something came into it, as does one moved out of its project.
+        unfollowed ??= put.Count > 0 ? KeepFolders([], put, [.. moved.Select(m => m.From)], recording) : null;
         if (unfollowed is not null)
         {
             refused.Add(unfollowed);
         }
         else if (await recording.LandedAsync(waiting => status.Text = waiting) is [(string unwritten, Exception notLanded), ..])
         {
-            refused.Add($"{Path.GetFileName(unwritten)} could not follow the files {(copy ? "copied" : "moved")}: {notLanded.Message}");
+            refused.Add(copy ? WindowWords.CouldNotFollowCopied(Path.GetFileName(unwritten), RefusedException.Of(notLanded)) : WindowWords.CouldNotFollowMoved(Path.GetFileName(unwritten), RefusedException.Of(notLanded)));
         }
         if (came.Count > 0 || put.Count > 0)
         {
@@ -215,9 +217,10 @@ public partial class MainWindow
             Explorer.Reveal(put[^1]);
             // The keys go with the choice to the row revealed, for the next Paste.
             Explorer.FocusRows();
-            refused.Insert(0, $"{(copy ? "Copied" : "Moved")} {Plural.Listed([.. put.Select(Path.GetFileName).OfType<string>()])} to {Path.GetFileName(into)}");
+            Words went = Plural.Listed(Words.Names(put.Select(Path.GetFileName).OfType<string>()));
+            refused.Insert(0, copy ? WindowWords.CopiedTo(went, Path.GetFileName(into)) : WindowWords.MovedTo(went, Path.GetFileName(into)));
         }
-        status.Text = string.Join("; ", [.. refused, .. kept]);
+        status.Text = Joined([.. refused, .. Words.Names(kept)]) ?? string.Empty;
         return put;
     }
 
@@ -226,32 +229,34 @@ public partial class MainWindow
     /// back), a move's ends gathered into <paramref name="came"/> and a copy kept for Undo to take to the Trash, one failing
     /// partway taken back, what of a copy keeps its original's uid said into <paramref name="kept"/>; null once it is there,
     /// else why not ("" when they would not replace).</summary>
-    private async Task<string?> PutOneAsync(string source, string target, string into, bool copy, CommandHistory.Recording recording, List<string> came,
+    private async Task<Words?> PutOneAsync(string source, string target, string into, bool copy, CommandHistory.Recording recording, List<string> came,
         List<string> kept)
     {
         string name = Path.GetFileName(source);
         bool replaced = false;
         if (!PathNames.Same(target, source) && (File.Exists(target) || Directory.Exists(target)))
         {
-            if (!await Confirm("Files Already Exist", $"{Path.GetFileName(target)} with the same name already exists in '{Path.GetFileName(into)}'. Replace?", "Replace")
+            if (!await ConfirmAsync(WindowWords.FilesAlreadyExistTitle, WindowWords.FileAlreadyExistsAsked(Path.GetFileName(target), Path.GetFileName(into)), WindowWords.ReplaceAnswer, null)
                 || !await DeleteAsync(target, asked: true, within: recording))
             {
-                return string.Empty;
+                return Words.Verbatim(string.Empty);
             }
             replaced = true;
         }
         if (!copy)
         {
-            return Gathering(came, () => recording.Move(source, target)) is { } unmoved ? $"{name} could not be moved: {unmoved}{await HeldByAsync(source)}" : null;
+            return Gathering(came, () => recording.Move(source, target)) is { } unmoved
+                ? await HeldByAsync(source) is { } holders ? WindowWords.MessageHeld(WindowWords.NotMoved(name, unmoved), holders) : WindowWords.NotMoved(name, unmoved)
+                : null;
         }
         if (CopyOnDisk(source, target) is { } uncopied)
         {
-            return await UncopiedAsync($"{name} could not be copied: {uncopied}", [target]);
+            return await UncopiedAsync(WindowWords.NotCopied(name, uncopied), [target]);
         }
-        (IReadOnlyList<string> made, string? unfit, IReadOnlyList<string> unchanged) = await assist.Languages.CSharp.GodotCopiedAsync(source, target);
+        (IReadOnlyList<string> made, string? unfit, IReadOnlyList<string> unchanged) = await assist.Languages.CSharp.CompanionsCopiedAsync(source, target);
         if (unfit is not null)
         {
-            return await UncopiedAsync($"{name} could not be copied as Godot copies it: {unfit}", [target, .. made]);
+            return await UncopiedAsync(WindowWords.NotCopiedAsGodot(name, unfit), [target, .. made]);
         }
         kept.AddRange(unchanged);
         await recording.CopiedAsync(target);
@@ -263,15 +268,15 @@ public partial class MainWindow
         return null;
 
         // A copy that failed partway is taken back, and what it replaced put back; what could not be is left to the command's Undo.
-        async Task<string> UncopiedAsync(string why, IReadOnlyList<string> copies)
+        async Task<Words> UncopiedAsync(Words why, IReadOnlyList<string> copies)
         {
-            List<string> said = [why];
+            List<Words> said = [why];
             foreach (string copied in copies)
             {
                 if (Unmade(copied) is { } left)
                 {
                     await recording.CopiedAsync(copied);
-                    said.Add($"{Path.GetFileName(copied)} as far as it was copied could not be taken away ({left}), so Undo moves it to the Trash");
+                    said.Add(WindowWords.CopyLeft(Path.GetFileName(copied), left));
                 }
             }
             came.Add(target);
@@ -279,7 +284,7 @@ public partial class MainWindow
             {
                 said.Add(kept);
             }
-            return string.Join("; ", said);
+            return Joined(said)!;
         }
     }
 
@@ -331,9 +336,9 @@ public partial class MainWindow
     /// Import or a HintPath, a reference to a project moved), every shared project's items (<see cref="SharedProjects.Follow"/>)
     /// and every program's directives naming one, each file watched first by the command recording, for its undo. A project
     /// or program moved is read again at its new path. Null once they follow, else why one could not.</summary>
-    private string? FollowMoved(IReadOnlyList<(string From, string To)> moved, CommandHistory.Recording? recording)
+    private Words? FollowMoved(IReadOnlyList<(string From, string To)> moved, CommandHistory.Recording? recording)
     {
-        string Now(string path) => moved.FirstOrDefault(m => PathNames.Within(path, m.From)) is { From: not null } move ? PathNames.Moved(path, move.From, move.To) : path;
+        string Now(string path) => PathNames.AfterMoves(path, moved);
         // A file naming one moved names it, or the folder it was in, by name: those that cannot are never read further.
         bool Names(string path) => Editors.TextOf(path)?.ToString() is { } text
             && moved.Any(m => text.Contains(Path.GetFileName(m.From), StringComparison.OrdinalIgnoreCase));
@@ -359,6 +364,11 @@ public partial class MainWindow
                 naming.Add((Now(launches), false, path => SolutionLaunch.Move(path, before, after, moved)));
             }
         }
+        if (Folder is { } top)
+        {
+            // The folder's runs name their parts' projects, packages and folders from its top, which stays.
+            naming.Add((RunsFile.PathIn(top), false, path => RunsFile.Move(path, moved)));
+        }
         foreach (ProjectModel project in session.Workspace?.Projects ?? [])
         {
             string now = Now(project.Path);
@@ -383,7 +393,7 @@ public partial class MainWindow
                 recording?.Watch(path);
                 if (SaveBeforeWriting([path]) is { } unsaved)
                 {
-                    return $"{Path.GetFileName(path)} could not follow the files moved: {unsaved}";
+                    return WindowWords.CouldNotFollowMoved(Path.GetFileName(path), unsaved);
                 }
                 if (follow(path))
                 {
@@ -394,7 +404,7 @@ public partial class MainWindow
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Xml.XmlException)
             {
-                return $"{Path.GetFileName(path)} could not follow the files moved: {error.Message}";
+                return WindowWords.CouldNotFollowMoved(Path.GetFileName(path), RefusedException.Of(error));
             }
         }
         if (reread)
@@ -405,24 +415,24 @@ public partial class MainWindow
         return null;
     }
 
-    /// <summary>The Godot projects' files follow files and folders of theirs moved within the move's command
-    /// (<see cref="CSharpAssist.GodotFollowAsync"/>). Null once they follow, else why one could not; what Passenger cannot
-    /// rewrite said into <paramref name="left"/>.</summary>
-    private Task<string?> FollowGodotAsync(IReadOnlyList<(string From, string To)> moved, CommandHistory.Recording recording, List<string> left) =>
-        assist.Languages.CSharp.GodotFollowAsync(moved, recording, left);
+    /// <summary>The game engines' projects follow files and folders of theirs moved within the move's command, their
+    /// companions going with them (<see cref="CSharpAssist.MovesFollowAsync"/>). Null once they follow, else why one could
+    /// not; what Passenger cannot rewrite said into <paramref name="left"/>.</summary>
+    private async Task<Words?> FollowEnginesAsync(IReadOnlyList<(string From, string To)> moved, CommandHistory.Recording recording, List<string> left) =>
+        await assist.Languages.CSharp.MovesFollowAsync(moved, recording, left);
 
-    private static string? Taken(string into, string name) =>
-        File.Exists(Path.Combine(into, name)) || Directory.Exists(Path.Combine(into, name)) ? $"{name} is already there" : null;
+    private static Words? Taken(string into, string name) =>
+        File.Exists(Path.Combine(into, name)) || Directory.Exists(Path.Combine(into, name)) ? WindowWords.AlreadyThere(name) : null;
 
     /// <summary>Copies a file or a folder with all it holds; the open files among them are saved first, so the copy is
     /// what the editor shows. Null once copied, else why not.</summary>
-    private string? CopyOnDisk(string source, string target)
+    private Words? CopyOnDisk(string source, string target)
     {
         foreach (OpenDocument document in Editors.Documents.Where(d => d.IsModified && PathNames.Within(d.Path, source)))
         {
             if (!Editors.Save(document))
             {
-                return $"{document.Name} could not be saved before it was copied";
+                return WindowWords.NotSavedBeforeCopy(document.Name);
             }
         }
         try
@@ -439,7 +449,7 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return error.Message;
+            return RefusedException.Of(error);
         }
     }
 
@@ -474,18 +484,19 @@ public partial class MainWindow
 
     /// <summary>Whether the editor's Cut, Copy, Paste, Delete (Backspace too), Undo or Redo is the Explorer's here: its
     /// row's menu asked, or its rows have the keys (the Edit menu of the Mac's menu bar runs them where the keys
-    /// are).</summary>
+    /// are); Undo and Redo the window's commands too while the Commit window has the keys outside its message, so a stage
+    /// or a stash dropped there is taken back there.</summary>
     private bool ExplorerEdits(string action, ActionContext context) =>
-        action is E.Undo or E.Redo ? ExplorerHasKeys(context)
+        action is E.Undo or E.Redo ? ExplorerHasKeys(context) || context.ToolWindow?.Id == ToolWindowIds.Commit && context.Focused is not Avalonia.Controls.TextBox
         : action is E.Cut or E.Copy or E.Paste or E.Delete or E.Backspace && RowOf(context) is not null;
 
     /// <summary>Why one of the editor's actions cannot run on the Explorer's row; null when it can.</summary>
-    private string? WhyNotOnRow(string action, ActionContext context) => RowOf(context) is not { } row ? null : action switch
+    private Words? WhyNotOnRow(string action, ActionContext context) => RowOf(context) is not { } row ? null : action switch
     {
-        E.Cut or E.Copy when !row.IsMovable => $"{row.Name} cannot be moved",
+        E.Cut or E.Copy when !row.IsMovable => WindowWords.CannotBeMoved(row.Name),
         E.Cut when RowsHeld(row).FirstOrDefault(n => n.Kept is not null) is { Kept: { } kept } => kept,
-        E.Paste when row.Into is null => $"Nothing can be pasted into {row.Name}",
-        E.Paste when row.Into is { } into && ExplorerNode.KeptOut(into) is { } kept => kept,
+        E.Paste when row.Into is null => WindowWords.NothingPastedInto(row.Name),
+        E.Paste when row.Into is { } into && row.KeptOutOf(into) is { } kept => kept,
         E.Paste when held is null => NothingHeld,
         E.Delete or E.Backspace => WhyNotDeleted(row),
         _ => null,
@@ -493,8 +504,8 @@ public partial class MainWindow
 
     /// <summary>The editor's Delete as the Explorer's menu names it: Remove for what only leaves the solution, chosen
     /// alone.</summary>
-    private string? DeleteTitle(ActionContext context) =>
-        ExplorerEdits(E.Delete, context) && RowOf(context) is { } row ? RowsDeleted(row) is [{ LeavesFilesBehind: true }] ? "Remove…" : "Delete…" : null;
+    private Words? DeleteTitle(ActionContext context) =>
+        ExplorerEdits(E.Delete, context) && RowOf(context) is { } row ? RowsDeleted(row) is [{ LeavesFilesBehind: true }] ? ActionTitles.RemoveRow : ActionTitles.DeleteRow : null;
 
     /// <summary>The editor's Cut, Copy, Paste or Delete run on the Explorer's row; its Undo and Redo on the last command
     /// that renamed or moved files.</summary>
@@ -522,8 +533,8 @@ public partial class MainWindow
     /// or makes all of it again, once the person agrees, said done once the files not open it wrote have landed; in an
     /// editor, only when that command is its file's next step. One pressed while another is under way, or while a command
     /// it would take is being made, waits for it and then takes what it reaches then. False when Undo there is the file's
-    /// own.</summary>
-    private bool UndoCommand(bool redo, OpenDocument? document)
+    /// own. Where what it takes back is shown as it is undone (a form's design), it is taken back unasked (<paramref name="asks"/>).</summary>
+    private bool UndoCommand(bool redo, OpenDocument? document, bool asks = true)
     {
         if (undoing.IsCompleted && Editors.Commands.Making(document) is null)
         {
@@ -531,11 +542,11 @@ public partial class MainWindow
             {
                 return false;
             }
-            undoing = UndoCommandAsync(command, redo);
+            undoing = UndoCommandAsync(command, redo, asks);
         }
         else
         {
-            undoing = UndoInTurnAsync(undoing, redo, document);
+            undoing = UndoInTurnAsync(undoing, redo, document, asks);
         }
         IdeErrors.Observe(undoing);
         return true;
@@ -546,17 +557,16 @@ public partial class MainWindow
 
     /// <summary>Undo or Redo pressed while another was under way (<paramref name="before"/>) or while a command it would take
     /// was being made: once those have ended, the command it reaches then, else the file's own step.</summary>
-    private async Task UndoInTurnAsync(Task before, bool redo, OpenDocument? document)
+    private async Task UndoInTurnAsync(Task before, bool redo, OpenDocument? document, bool asks)
     {
-        string verb = redo ? "Redo" : "Undo";
         if (!before.IsCompleted)
         {
-            status.Text = $"{verb} waits for the one under way…";
+            status.Text = (redo ? EditorWords.RedoWaits : EditorWords.UndoWaits);
             await Task.WhenAny(before);
         }
         while (Editors.Commands.Making(document) is { } making)
         {
-            status.Text = $"{verb} waits for {making.Name} to be made…";
+            status.Text = (redo ? EditorWords.RedoWaitsFor(making.Name) : EditorWords.UndoWaitsFor(making.Name));
             await making.Ended;
         }
         if (document is not null && !Editors.Documents.Contains(document))
@@ -565,7 +575,7 @@ public partial class MainWindow
         }
         if ((redo ? Editors.Commands.ToRedo(document) : Editors.Commands.ToUndo(document)) is { } command)
         {
-            await UndoCommandAsync(command, redo);
+            await UndoCommandAsync(command, redo, asks);
         }
         else if (document is not null)
         {
@@ -573,21 +583,21 @@ public partial class MainWindow
         }
     }
 
-    private async Task UndoCommandAsync(CommandHistory.Command command, bool redo)
+    private async Task UndoCommandAsync(CommandHistory.Command command, bool redo, bool asks = true)
     {
-        string verb = redo ? "Redo" : "Undo";
+        Words verb = redo ? EditorWords.Redo : EditorWords.Undo;
         if (await Editors.Commands.BlockedAsync(command, redo) is { } changed)
         {
-            status.Text = $"Cannot {verb.ToLowerInvariant()} {command.Name}: {changed}";
+            status.Text = Cannot(command, redo, changed);
             return;
         }
         // Named as they are now: after the command's moves for an undo, before them for a redo.
-        string question = UndoQuestion.Of(command.Name, redo, [.. command.Texts.Select(t => t.Document?.Path ?? (redo ? t.Path : command.Moved(t.Path)))],
+        Words question = UndoQuestion.Of(command.Name, redo, [.. command.Texts.Select(t => t.Document?.Path ?? (redo ? t.Path : command.Moved(t.Path)))],
             [.. command.Moves.Select(m => redo ? (m.From, m.To) : (m.To, m.From))],
             [.. (redo ? command.Created.Select(c => c.Path) : command.Deleted.Select(d => d.Path))],
             [.. (redo ? command.Deleted.Select(d => d.Path) : command.Created.Select(c => c.Path))], [.. command.Parts.Select(p => p.Name)],
             [.. command.Copied.Select(c => c.Path)]);
-        if (!await Confirm(verb, question, verb))
+        if (asks && !await ConfirmAsync(verb, question, verb, null))
         {
             return;
         }
@@ -599,16 +609,20 @@ public partial class MainWindow
         bool rereads = command.Texts.Any(t => WorkspaceModel.IsSolution(t.Path))
             || command.Moves.Any(m => (session.Workspace?.Projects ?? []).Any(p => PathNames.Within(p.Path, m.From) || PathNames.Within(p.Path, m.To)));
         // Asked again, as a file may have changed while the question was open; its moves followed with the rest once it is done.
-        (string? failed, bool began) = await Editors.Commands.PutAsync(command, redo, change => Gathering(moved, change));
+        (Words? failed, bool began) = await Editors.Commands.PutAsync(command, redo, change => Gathering(moved, change));
         if (failed is null && await EditorArea.LandedAsync(written, waiting => status.Text = waiting) is [(string path, Exception why), ..])
         {
-            failed = WorkspaceEdits.Unwritten(path, why);
+            failed = EditorWords.CouldNotBeWritten(Path.GetFileName(path), RefusedException.Of(why));
         }
         if (began)
         {
             // Once its moves and writes have both landed: a solution it changed, or that holds a project it moved, is read as they left it.
             Followed(stood, moved, [.. command.Texts.Select(t => t.Document?.Path ?? (redo ? command.Moved(t.Path) : t.Path))], readAgain: rereads);
         }
-        status.Text = failed is null ? $"{(redo ? "Redone" : "Undone")}: {command.Name}" : $"Cannot {verb.ToLowerInvariant()} {command.Name}: {failed}";
+        status.Text = (failed is null ? redo ? EditorWords.Redone(command.Name) : EditorWords.Undone(command.Name) : Cannot(command, redo, failed));
     }
+
+    /// <summary>Why Undo or Redo of a command did not take it back or make it again.</summary>
+    private static Words Cannot(CommandHistory.Command command, bool redo, Words why) =>
+        redo ? EditorWords.CannotRedo(command.Name, why) : EditorWords.CannotUndo(command.Name, why);
 }

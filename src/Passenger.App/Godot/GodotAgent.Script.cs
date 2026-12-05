@@ -8,14 +8,14 @@ public static partial class GodotAgent
     private static readonly Lazy<byte[]> Source = new(() =>
     {
         using Stream stream = typeof(GodotAgent).Assembly.GetManifestResourceStream("Godot/PassengerAgent.gd")
-            ?? throw new InvalidOperationException("Passenger carries no Godot/PassengerAgent.gd");
+            ?? throw new System.Diagnostics.UnreachableException("Passenger carries no Godot/PassengerAgent.gd");
         using MemoryStream read = new();
         stream.CopyTo(read);
         return read.ToArray();
     });
 
     /// <summary>Where Godot loads it from: the state's cache, where nothing the game's project holds is touched.</summary>
-    public static string Path => System.IO.Path.Combine(State.StateStore.DefaultRoot, "cache", "godot", FileName);
+    public static string Path => State.StateStore.Cache("godot", FileName);
 
     /// <summary>Its file, written where it is not there as carried: its path. Off the UI thread.</summary>
     public static string Written()

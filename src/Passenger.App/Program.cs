@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Styling;
 using Velopack;
@@ -8,7 +9,7 @@ namespace Passenger.App;
 
 internal static class Program
 {
-    /// <summary>When Main began, so a screenshot can say how long its first frame took. Set as Main's
+    /// <summary>When the start began, so a screenshot can say how long its first frame took. Set as <see cref="Start"/>'s
     /// first act, since a static initializer would run only when something first read it.</summary>
     public static long StartedAt { get; private set; }
 
@@ -16,6 +17,9 @@ internal static class Program
     /// its command line is: the windows opened after it open what the person chooses.</summary>
     public static LaunchOptions Options { get; private set; } = LaunchOptions.Empty;
 
+    /// <summary>Velopack's obsolete hook answered, or the start handed to <see cref="Start"/>: Main names nothing outside
+    /// this assembly, so the hook's run, which compiles Main whole, loads no library of Passenger's from the install's
+    /// current\ folder, which Update.exe renames as soon as the hook's process has ended.</summary>
     [STAThread]
     public static int Main(string[] args)
     {
@@ -25,7 +29,25 @@ internal static class Program
             LeaveStartingFolder();
             return 0;
         }
+        return Start(args);
+    }
+
+    /// <summary>Passenger's start, from the command line Main was given; kept from inlining, so only a start that comes
+    /// this far compiles what it names and loads the libraries those are in.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int Start(string[] args)
+    {
         StartedAt = Stopwatch.GetTimestamp();
+        // Windows writes a program of no console in its ANSI code page, which lacks most of Passenger's languages: UTF-8.
+        if (OperatingSystem.IsWindows())
+        {
+            Console.OutputEncoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        // Run by git as an interactive rebase's sequence editor, first, as git's other helpers share its environment.
+        if (Passenger.Vcs.RebaseTodo.Write(args) is int written)
+        {
+            return written;
+        }
         // Run by git to ask for a login: the window answers, and nothing of the IDE starts.
         if (Passenger.Vcs.GitAskPass.Answer(args) is int asked)
         {
@@ -36,6 +58,11 @@ internal static class Program
         {
             return signed;
         }
+        // Run as a packaged Windows app's starter, or by Windows as its debugger: nothing of the IDE starts.
+        if (OperatingSystem.IsWindows() && (Run.WindowsPackages.Start() ?? Run.WindowsPackages.Resume(args)) is int packaged)
+        {
+            return packaged;
+        }
         // What the copy's place says, before anything reads the state folder it may be: fatal where a marker is malformed.
         try
         {
@@ -43,7 +70,7 @@ internal static class Program
         }
         catch (FormatException error)
         {
-            Console.Error.WriteLine($"passenger: {error.Message}");
+            Console.Error.WriteLine($"passenger: {SaidAtStart(error)}");
             return 2;
         }
         // Before anything reads the state folder, or leaves the folder a relative PASSENGER_SETTINGS is read from.
@@ -64,20 +91,24 @@ internal static class Program
             _ = Updates.ReleaseFeed.Default;
             _ = Web.JsonSchemas.Place;
             _ = Web.DockerHubTags.Named;
+            _ = Database.AwsProfiles.StandIn;
+            _ = Database.AzureSignIn.StandIn;
             _ = OpenVsx.Registry;
             _ = Mobile.AndroidLicences.Repository;
             _ = DotnetReleases.Feed;
-            _ = Xaml.SourceLink.Server;
+            _ = SymbolKey.StandIns;
             _ = Discord.DiscordIpc.Default;
             _ = ThemeSource.Repository.Reached;
             _ = Containers.BuildKitChecks.ByDefault;
             _ = SystemMotion.Named;
+            _ = SystemLanguages.Named;
             _ = SystemContrast.Named;
             _ = Debugging.BrowserRun.Proxy;
             Mcp.McpProxy.CheckVariable();
             _ = Mcp.McpHost.StartsLanguageServer;
             _ = MainWindow.WatchSaysLater;
             _ = CSharp.CSharpService.SlowLoad;
+            _ = CSharp.CSharpService.SolutionWideByDefault;
             _ = Lsp.RoslynServerFolder.ServerFrom;
             _ = Editors.TypingPauses.Diagnostics;
             _ = Mcp.AgentCall.Every;
@@ -91,7 +122,7 @@ internal static class Program
         }
         catch (FormatException error)
         {
-            Console.Error.WriteLine($"passenger: {error.Message}");
+            Console.Error.WriteLine($"passenger: {SaidAtStart(error)}");
             return 2;
         }
 
@@ -139,6 +170,10 @@ internal static class Program
         if (options.Screenshot is { } screenshot)
         {
             return Apart(() => Screenshot.Run(options, screenshot));
+        }
+        if (OperatingSystem.IsMacOS())
+        {
+            AppKitLanguage.Follow(options.Language ?? Settings.LanguageSetting.Kept());
         }
         int code = BuildAvaloniaApp()
             .Checked()
@@ -218,17 +253,58 @@ internal static class Program
         }
     }
 
-    /// <summary>Says in the log and on standard error why what the command line asked to start did not.</summary>
-    public static void SayNotStarted(string why)
+    /// <summary>Why the start was refused, said on standard error before any window in the terminal's language
+    /// (<see cref="TerminalLanguage"/>): a worded failure in its words, any other as written.</summary>
+    private static string SaidAtStart(FormatException refused) => SystemFailures.Of(refused).In(TerminalLanguage());
+
+    /// <summary>The language Passenger's words on standard error are said in, as a program on a command line speaks: the
+    /// command line's <c>--language</c> once it is read, where an installed face draws it, else the system's.</summary>
+    private static UiLanguage TerminalLanguage()
     {
-        IdeErrors.Write($"Launch: {why}");
-        Console.Error.WriteLine($"passenger: {why}");
+        if (Options.Language is { } asked && ScriptFonts.Lacking(asked) is null)
+        {
+            return asked;
+        }
+        try
+        {
+            return Settings.LanguageSetting.InForce(null);
+        }
+        catch (FormatException)
+        {
+            // The variable standing in for the system's languages is what was refused.
+            return UiLanguage.English;
+        }
     }
 
-    /// <summary>The theme, its dark or light and the code's colours the command line names, over those in force.</summary>
+    /// <summary>Says why what the command line asked to start did not: in the log in English, on standard error in the
+    /// terminal's language.</summary>
+    public static void SayNotStarted(Words why)
+    {
+        IdeErrors.Write($"Launch: {why.English}");
+        Console.Error.WriteLine($"passenger: {why.In(TerminalLanguage())}");
+    }
+
+    /// <summary>Whether the command line is refused once Avalonia is set up, before any window, as a malformed flag is,
+    /// why said on standard error: a <c>--language</c> no installed face draws, which only Avalonia's fonts can tell.</summary>
+    internal static bool Refused(LaunchOptions launch)
+    {
+        if (launch.Language is not { } asked || ScriptFonts.Lacking(asked) is not { } why)
+        {
+            return false;
+        }
+        Console.Error.WriteLine($"passenger: {CommandLineWords.LanguageUndrawn(Words.Verbatim(asked.Tag), why).In(TerminalLanguage())}");
+        return true;
+    }
+
+    /// <summary>The theme, its dark or light, the code's colours and the language the command line names, over those in
+    /// force; a language no installed face draws never, which <see cref="Refused"/> refuses.</summary>
     public static void ApplyTheme(Application app, LaunchOptions options)
     {
         ApplyTheme(app, options.Theme);
+        if (options.Language is { } language && ScriptFonts.Lacking(language) is null)
+        {
+            UiLanguage.Put(language);
+        }
         if (options.Look is not null || options.Scheme is not null)
         {
             Themes.Apply(app, options.Look is { } look ? look.Theme : Themes.Look, options.Scheme is { } scheme ? scheme.Theme : Themes.Scheme);
@@ -250,8 +326,9 @@ internal static class Program
 
     /// <summary>Avalonia on the headless platform (<see cref="HeadlessPlatform"/>), the command line's theme over the one in
     /// force, for a Passenger nobody sees (<c>--mcp</c>, <c>--headless</c>, a screenshot), the process first taken as
-    /// headless (<see cref="PassengerApp.RunsHeadless"/>) where it was not already.</summary>
-    internal static void SetUpHeadless(LaunchOptions launch)
+    /// headless (<see cref="PassengerApp.RunsHeadless"/>) where it was not already; false where its command line was
+    /// refused once set up (<see cref="Refused"/>), which ends it with exit code 2.</summary>
+    internal static bool SetUpHeadless(LaunchOptions launch)
     {
         PassengerApp.RunsHeadless();
         AppBuilder.Configure<App>()
@@ -259,6 +336,7 @@ internal static class Program
             .Checked()
             .AfterSetup(builder => ApplyTheme(builder.Instance!, launch))
             .SetupWithoutStarting();
+        return !Refused(launch);
     }
 
     /// <summary>The XAML previewer calls this by name, so it stays public and parameterless. Avalonia's log goes to the

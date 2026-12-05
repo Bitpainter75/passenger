@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Passenger.App.Aspire;
@@ -19,8 +20,9 @@ public enum ConsoleKind
 /// <summary>What a run configuration launches: a .NET project on this machine, a Compose application, one project's
 /// Dockerfile, or a project as the .NET SDK makes its container (<c>EnableSdkContainerSupport</c>), each container kind
 /// run by the person's engine from Passenger's own build of its .NET services (<see cref="Containers.ContainerRun"/>); or
-/// several of the solution's projects on this machine together, as a multi-project launch profile beside the solution
-/// says (<see cref="SolutionLaunch"/>); or a Node package's script, run with its package manager (<see cref="NodeProjects"/>).</summary>
+/// a run of several parts on this machine together (<see cref="RunPart"/>), kept in Visual Studio's multi-project launch
+/// profile beside the solution where it can hold them (<see cref="SolutionLaunch"/>), else in the folder's
+/// <see cref="RunsFile"/>; or a Node package's script, run with its package manager (<see cref="NodeProjects"/>).</summary>
 public enum RunKind
 {
     Project,
@@ -29,16 +31,6 @@ public enum RunKind
     SdkContainer,
     Projects,
     Script,
-}
-
-/// <summary>One project a multi-project configuration starts: its file (canonical), what Run and Debug do with it (null for
-/// an action Passenger does not know, which keeps the configuration from starting), and the launch profile of its own it
-/// starts in (empty for its default).</summary>
-public sealed record ProjectStart(string Project, ProjectLaunchAction? Action, string LaunchProfile)
-{
-    /// <summary>It as its file held it when read, which a change is written over; null for one not written yet.</summary>
-    [JsonIgnore]
-    public SolutionLaunchProject? Launch { get; init; }
 }
 
 /// <summary>What a Compose configuration does with one .NET service: run it, debug it, or leave it unstarted.</summary>
@@ -83,6 +75,10 @@ public sealed record RunConfiguration
     /// <summary>Additional AppHosts started and stopped with this Aspire configuration.</summary>
     public IReadOnlyList<string> LinkedAppHosts { get; init; } = [];
 
+    /// <summary>Whether it runs its project's program as a Windows app package, registered from the build's layout and
+    /// started by Windows (an MSIX package launch profile's, <see cref="WindowsPackages"/>).</summary>
+    public bool Packaged { get; init; }
+
     /// <summary>For a Godot project's (one Godot.NET.Sdk builds, with its project.godot), whether it starts Godot's editor
     /// on the project rather than its game; either runs on the Godot found (<see cref="GodotLaunch"/>) unless it names a
     /// program of its own.</summary>
@@ -92,6 +88,23 @@ public sealed record RunConfiguration
     /// than Passenger starting it: through Passenger's addon there where it is installed, else through the editor's IDE
     /// messaging (<see cref="MainWindow"/>'s Run in Godot Editor).</summary>
     public bool GodotInEditor { get; init; }
+
+    /// <summary>For a Unity project's (its folder as <see cref="Project"/>), the Unity Editor open on the project plays it, as
+    /// its own Play does: Run plays, Debug attaches the debugger to the editor and plays, Stop stops (<see cref="MainWindow"/>'s
+    /// Play in Unity Editor). Nothing is built, as the editor compiles the project's code itself.</summary>
+    public bool UnityEditor { get; init; }
+
+    /// <summary>For a Unity project's (its folder as <see cref="Project"/>), its player for this machine, which the project's
+    /// editor builds before each start (<see cref="UnityLaunch"/>), then started, its log in the Run window, as any program is.</summary>
+    public bool UnityPlayer { get; init; }
+
+    /// <summary>Whether it is a Unity project's, its editor's or its player's, which needs no .NET SDK: Unity compiles.</summary>
+    [JsonIgnore]
+    public bool Unity => UnityEditor || UnityPlayer;
+
+    /// <summary>Whether an engine's editor open on the project plays it, Godot's or Unity's, rather than Passenger starting it.</summary>
+    [JsonIgnore]
+    public bool PlaysInEditor => GodotInEditor || UnityEditor;
 
     /// <summary>For a Godot project's game, whether it draws in Passenger's Game window rather than a window of its own, its
     /// window held over the window's place as Godot's editor holds a game it embeds (<see cref="Godot.GameWindows"/>); a
@@ -208,18 +221,27 @@ public sealed record RunConfiguration
     /// <c>-v</c>), as a launch profile's DockerfileRunArguments or containerRunArguments give them.</summary>
     public string RunArguments { get; init; } = string.Empty;
 
-    /// <summary>A multi-project configuration's projects in the order they start, each with what Run and Debug do with it
-    /// and the launch profile it starts in.</summary>
-    public List<ProjectStart> Starts { get; init; } = [];
+    /// <summary>A run of several parts' parts in the order they start, each with what Run and Debug do with it.</summary>
+    public List<RunPart> Starts { get; init; } = [];
 
-    /// <summary>For a multi-project configuration, whether the team shares it in the solution's <c>.slnLaunch</c>, rather
-    /// than keeping it in the person's own <c>.slnLaunch.user</c>.</summary>
+    /// <summary>For a run of several parts, whether the team shares it (in the solution's <c>.slnLaunch</c>, else the folder's
+    /// <see cref="RunsFile"/>), rather than the person keeping it (in <c>.slnLaunch.user</c>, else with their own
+    /// configurations).</summary>
     public bool Shared { get; init; } = true;
 
-    /// <summary>For a multi-project configuration, the profile as its file held it when read, which a change is written over;
-    /// null for one not written yet.</summary>
+    /// <summary>For a run of several parts, the profile as Visual Studio's file held it when read, which a change is written
+    /// over; null for one not read from it.</summary>
     [JsonIgnore]
     public SolutionLaunchProfile? Launch { get; init; }
+
+    /// <summary>For a run of several parts, it as the folder's <see cref="RunsFile"/> held it when read; null for one not read
+    /// from it.</summary>
+    [JsonIgnore]
+    public RunsFileRun? RunRead { get; init; }
+
+    /// <summary>For a run of several parts, whether Visual Studio's <c>.slnLaunch</c> can hold it, beside a solution: each part
+    /// a .NET project with nothing of its own but its action and launch profile (<see cref="RunPart.FitsSolutionLaunch"/>).</summary>
+    public bool FitsSolutionLaunch(string? solution) => solution is not null && Starts.All(s => s.FitsSolutionLaunch);
 
     /// <summary>Whether it runs containers rather than programs on this machine.</summary>
     [JsonIgnore]
@@ -229,7 +251,7 @@ public sealed record RunConfiguration
     [JsonIgnore]
     public bool IsScript => Kind == RunKind.Script;
 
-    /// <summary>Whether it starts several of the solution's projects together, as a multi-project launch profile says.</summary>
+    /// <summary>Whether it is a run of several parts started together.</summary>
     [JsonIgnore]
     public bool IsMultiple => Kind == RunKind.Projects;
 
@@ -245,7 +267,7 @@ public sealed record RunConfiguration
 
     /// <summary>Where a generated container configuration came from, in words (a .dcproj, a compose file, a Dockerfile).</summary>
     [JsonIgnore]
-    public string? Origin { get; init; }
+    public Words? Origin { get; init; }
 
     /// <summary>For a generated one, the package its program draws for a terminal with (<see cref="DrawingPackage"/>), which
     /// runs it in the terminal unless the person says otherwise; null for one that draws none.</summary>
@@ -254,7 +276,7 @@ public sealed record RunConfiguration
 
     /// <summary>Why it cannot launch here (a launch profile of a kind Passenger does not run), or null.</summary>
     [JsonIgnore]
-    public string? Unsupported { get; init; }
+    public Words? Unsupported { get; init; }
 
     /// <summary>Whether it runs a Godot project's game or editor on Godot among these projects (<see cref="GodotLaunch"/>):
     /// one of a project Godot.NET.Sdk builds that names no program of its own, or names Godot as a launch profile does
@@ -272,6 +294,12 @@ public sealed record RunConfiguration
     [JsonIgnore]
     public bool NamesGodot => Program.Length > 0 && GodotExecutables.NamesGodot(Program, OperatingSystem.IsWindows());
 
+    /// <summary>Whether it runs its project's program as a Windows app package: an MSIX package profile's does, another
+    /// profile's runs the program as it is named, and one of no profile as its build packages it
+    /// (<see cref="ProjectModel.IsPackagedWindowsApp"/>).</summary>
+    public bool RunsPackage(IEnumerable<ProjectModel> projects) => OperatingSystem.IsWindows() && Kind == RunKind.Project && Program.Length == 0
+        && (Packaged || LaunchProfile.Length == 0 && projects.FirstOrDefault(p => PathNames.Same(p.Path, Project)) is { IsPackagedWindowsApp: true });
+
     /// <summary>Whether it runs its project's own program among these projects: it names none, or Godot for a Godot project's game.</summary>
     public bool NamesNoOtherProgram(IEnumerable<ProjectModel> projects) => Program.Length == 0 || RunsGodot(projects);
 
@@ -282,37 +310,74 @@ public sealed record RunConfiguration
 
     /// <summary>Why it cannot launch here among these projects: its launch profile's kind, or, when it runs its project's
     /// own program, a project that runs only on Windows (WPF, Windows Forms) elsewhere; null when it can.</summary>
-    public string? WhyNotHere(IEnumerable<ProjectModel> projects) => Unsupported
+    public Words? WhyNotHere(IEnumerable<ProjectModel> projects) => Unsupported
         ?? (IsMultiple ? WhyNotStarted(projects) : null)
-        ?? (IsScript && Script.Length == 0 ? "it names no script of its package.json to run" : null)
+        ?? (IsScript && Script.Length == 0 ? LaunchWords.NamesNoScript : null)
         ?? (!IsContainer && Aspire && Path.GetExtension(Project).Equals(".cs", StringComparison.OrdinalIgnoreCase)
             ? AspireAppHosts.SingleFileWhyNot(Project, projects.Select(project => project.Path)) : null)
         ?? (!IsContainer && Program.Length == 0 && projects.FirstOrDefault(p => Core.PathNames.Same(p.Path, Project)) is { } project ? project.RunsOnlyOnWindows(Framework) : null);
 
-    /// <summary>Why a multi-project configuration cannot start here among these projects: it starts none, or one it starts is
-    /// not loaded, runs only on Windows, or takes an action Passenger does not know; null when it can.</summary>
-    private string? WhyNotStarted(IEnumerable<ProjectModel> projects)
+    /// <summary>Why a run of several parts cannot start here among these projects: it starts none, or a part it starts cannot
+    /// be read, or is a .NET project that is not loaded, runs only on Windows, is an AppHost, or takes an action Passenger
+    /// does not know; null when it can.</summary>
+    private Words? WhyNotStarted(IEnumerable<ProjectModel> projects)
     {
-        List<ProjectStart> starting = [.. Starts.Where(s => s.Action != ProjectLaunchAction.None)];
+        List<RunPart> starting = [.. Starts.Where(s => s.Action != ProjectLaunchAction.None)];
         if (starting.Count == 0)
         {
-            return "it starts no project: each is set to None";
+            return LaunchWords.StartsNoPart;
+        }
+        if (starting.Count(s => s.Kind == RunPartKind.Compose) > 1)
+        {
+            return LaunchWords.TwoComposeParts;
         }
         List<ProjectModel> loaded = [.. projects];
-        foreach (ProjectStart start in starting)
+        foreach (RunPart start in starting)
         {
-            string name = Path.GetFileNameWithoutExtension(start.Project);
+            string name = RunsFile.NameOf(start);
+            if (start.Unread is { } unread)
+            {
+                return LaunchWords.PartSays(name, unread);
+            }
             if (start.Action is null)
             {
-                return $"its action for {name} is one Passenger does not know";
+                return LaunchWords.UnknownPartAction(name);
+            }
+            if (start.Kind == RunPartKind.Command && start.Command.Trim().Length == 0)
+            {
+                return LaunchWords.PartNamesNoCommand(name);
+            }
+            if (start.Kind == RunPartKind.Compose && start.ComposeFiles.Count == 0)
+            {
+                return LaunchWords.PartNamesNoComposeFile(name);
+            }
+            if (start.Kind == RunPartKind.Script && start.Script.Length == 0)
+            {
+                return LaunchWords.PartNamesNoScript(name);
+            }
+            if (start.Ready == ReadyWhen.Line && start.ReadyText.Length == 0)
+            {
+                return LaunchWords.PartLineNoPattern(name);
+            }
+            if (start.Ready == ReadyWhen.Listening && start.ReadyText.Length == 0 && start.Kind != RunPartKind.Project)
+            {
+                return LaunchWords.PartListenNoAddress(name);
+            }
+            if (start.Kind != RunPartKind.Project)
+            {
+                continue;
             }
             if (loaded.FirstOrDefault(p => p.Exists && Core.PathNames.Same(p.Path, start.Project)) is not { } project)
             {
-                return $"{name} is not loaded";
+                return LaunchWords.PartProjectNotLoaded(Path.GetFileNameWithoutExtension(start.Project));
+            }
+            if (project.IsAspireHost)
+            {
+                return LaunchWords.PartIsAppHost(project.Name);
             }
             if (project.RunsOnlyOnWindows(string.Empty) is { } windows)
             {
-                return $"{name}: {windows}";
+                return LaunchWords.PartSays(project.Name, windows);
             }
         }
         return null;
@@ -321,7 +386,7 @@ public sealed record RunConfiguration
     /// <summary>The configurations the folder's projects make: one per launch profile, "Project: profile", and the project
     /// itself when none runs it here (a Godot project's game, a device test project's app), a library's profiles starting a
     /// program of their own alone (<see cref="LaunchProfile.OfLibrary"/>), a Godot project's editor ("Project: Godot Editor"),
-    /// the workspace's Godot projects of GDScript alone (<see cref="WorkspaceModel.ScriptGames"/>); then single-file AppHosts,
+    /// Godot projects of GDScript alone (<see cref="WorkspaceModel.ScriptGames"/>), a Unity project's editor and player ("Probe: Unity Editor", "Probe: Unity Player"); then single-file AppHosts,
     /// the container ones (<see cref="Containers.ContainerConfigurations"/>), and each Node package's scripts (<see cref="OfScript"/>).</summary>
     public static IReadOnlyList<RunConfiguration> Generate(IEnumerable<ProjectModel> projects, WorkspaceModel? workspace = null,
         IEnumerable<string>? singleFileAppHosts = null, IEnumerable<NodePackage>? packages = null)
@@ -366,6 +431,11 @@ public sealed record RunConfiguration
             {
                 generated.Add(new RunConfiguration { Name = NameOf(project, GodotEditorName), Project = project.Path, GodotEditor = true, Generated = true });
             }
+        }
+        if (workspace?.Unity is { } unity)
+        {
+            generated.Add(new RunConfiguration { Name = $"{Path.GetFileName(unity)}: {UnityEditorName}", Project = unity, UnityEditor = true, Generated = true });
+            generated.Add(new RunConfiguration { Name = $"{Path.GetFileName(unity)}: {UnityPlayerName}", Project = unity, UnityPlayer = true, Generated = true });
         }
         foreach (string path in singleFileAppHosts ?? [])
         {
@@ -425,7 +495,7 @@ public sealed record RunConfiguration
         Project = package.Manifest,
         Script = script,
         BuildBeforeLaunch = false,
-        Origin = $"Generated from the script {script} in {package.Name}'s package.json, run with {NodeProjects.ProgramOf(package.Manager)}",
+        Origin = LaunchWords.FromScript(script, package.Name, NodeProjects.ProgramOf(package.Manager)),
     };
 
     /// <summary>It with a launch profile's values where it gives none of its own, as it runs on the platform the profile is
@@ -453,6 +523,12 @@ public sealed record RunConfiguration
     /// <summary>What a Godot project's configuration that starts Godot's editor on it is called after the project's name.</summary>
     public const string GodotEditorName = "Godot Editor";
 
+    /// <summary>The name of a Unity project's configuration that plays it in the Unity Editor ("Probe: Unity Editor").</summary>
+    public const string UnityEditorName = "Unity Editor";
+
+    /// <summary>The name of a Unity project's configuration that builds and runs its player ("Probe: Unity Player").</summary>
+    public const string UnityPlayerName = "Unity Player";
+
     /// <summary>The name of the configuration generated for a project itself, which those of its launch profiles begin with
     /// ("Hello", "Aspire: Host").</summary>
     public static string NameOf(ProjectModel project) => project.IsAspireHost ? $"Aspire: {project.Name}" : project.Name;
@@ -472,7 +548,8 @@ public sealed record RunConfiguration
             Project = project.Path,
             Aspire = project.IsAspireHost,
             LaunchProfile = profile.Name,
-            Program = profile.RunsProject ? string.Empty : profile.ExecutablePath ?? string.Empty,
+            Program = profile.RunsProject || profile.RunsPackage ? string.Empty : profile.ExecutablePath ?? string.Empty,
+            Packaged = profile.RunsPackage,
             Arguments = profile.CommandLineArgs ?? string.Empty,
             // A Godot project's profile running Godot on it with --editor opens its editor, as the editor's configuration does.
             GodotEditor = project.GodotFolder is not null && !profile.RunsProject && profile.ExecutablePath is { } program
@@ -493,11 +570,11 @@ public sealed record RunConfiguration
             return wanted;
         }
         int n = 1;
-        while (names.Contains($"{wanted} ({n})"))
+        while (names.Contains(string.Create(CultureInfo.InvariantCulture, $"{wanted} ({n})")))
         {
             n++;
         }
-        return $"{wanted} ({n})";
+        return string.Create(CultureInfo.InvariantCulture, $"{wanted} ({n})");
     }
 
     /// <summary>Its values brought into range, as read from a file this build did not write: a missing value its default,
@@ -534,13 +611,35 @@ public sealed record RunConfiguration
         Context = Context ?? string.Empty,
         BuildArguments = BuildArguments ?? string.Empty,
         RunArguments = RunArguments ?? string.Empty,
-        Starts = [.. (Starts ?? []).Where(s => s is not null && !string.IsNullOrWhiteSpace(s.Project)).Select(s => s with { LaunchProfile = s.LaunchProfile ?? string.Empty })],
+        Starts = [.. (Starts ?? []).Where(s => s is not null && (s.Kind is RunPartKind.Command or RunPartKind.Compose || !string.IsNullOrWhiteSpace(s.Project))).Select(Clamped)],
+    };
+
+    /// <summary>Whether two lists of files name the same files in the same order.</summary>
+    public static bool SameFiles(IReadOnlyList<string> one, IReadOnlyList<string> other) =>
+        one.Count == other.Count && one.Zip(other).All(f => Core.PathNames.Same(f.First, f.Second));
+
+    /// <summary>A part's values brought into range, as <see cref="Clamped()"/> brings the configuration's.</summary>
+    private static RunPart Clamped(RunPart part) => part with
+    {
+        Kind = Enum.IsDefined(part.Kind) ? part.Kind : RunPartKind.Command,
+        LaunchProfile = part.LaunchProfile ?? string.Empty,
+        Script = part.Script ?? string.Empty,
+        Command = part.Command ?? string.Empty,
+        Folder = part.Folder ?? string.Empty,
+        Arguments = part.Arguments ?? string.Empty,
+        Environment = (part.Environment ?? []).Where(v => !string.IsNullOrEmpty(v.Key)).ToDictionary(v => v.Key, v => v.Value ?? string.Empty),
+        Ready = Enum.IsDefined(part.Ready) ? part.Ready : ReadyWhen.Started,
+        ReadyText = part.ReadyText ?? string.Empty,
+        Browser = part.Browser ?? string.Empty,
+        Name = part.Name ?? string.Empty,
+        ComposeFiles = [.. (part.ComposeFiles ?? []).Where(f => !string.IsNullOrWhiteSpace(f))],
+        Services = [.. (part.Services ?? []).Where(s => !string.IsNullOrWhiteSpace(s))],
     };
 
     /// <summary>A deep enough copy to edit in Edit Configurations without touching the one it came from.</summary>
     public RunConfiguration Copied() => this with
     {
-        Starts = [.. Starts],
+        Starts = [.. Starts.Select(s => s with { Environment = new Dictionary<string, string>(s.Environment), ComposeFiles = [.. s.ComposeFiles], Services = [.. s.Services] })],
         Environment = new Dictionary<string, string>(Environment),
         LinkedAppHosts = [.. LinkedAppHosts],
         ComposeFiles = [.. ComposeFiles],
@@ -567,6 +666,12 @@ public sealed record RunConfigurationsState : IStateDocument<RunConfigurationsSt
     /// <summary>The name of the configuration chosen in the toolbar, the person's or a generated one.</summary>
     public string? Selected { get; init; }
 
+    /// <summary>The command lines Run Anything ran in the folder, the latest first, which it offers again.</summary>
+    public List<string> RecentCommands { get; init; } = [];
+
+    /// <summary>How many command lines Run Anything keeps to offer again.</summary>
+    public const int RecentCommandsKept = 10;
+
     public static IReadOnlyList<Action<JsonObject>> Upgrades { get; } = [StateStore.Unversioned, Kinded, Edited];
 
     /// <summary>Version 2, when a configuration gained a kind: every one before it ran a project.</summary>
@@ -586,8 +691,9 @@ public sealed record RunConfigurationsState : IStateDocument<RunConfigurationsSt
     private static void Edited(JsonObject document) => document["edits"] ??= new JsonObject();
 
     /// <summary>One without a name is left out, as is a second of the same name, a project, Dockerfile or SDK container
-    /// configuration without its project and a Compose one without its files; a kind, console, mode or service action this
-    /// build does not know is the default. A change to a generated one that is no object of fields is left out.</summary>
+    /// configuration without its project, a Compose one without its files and a run of several parts without parts; a kind, console, mode or service action this
+    /// build does not know is the default. A change to a generated one that is no object of fields is left out, as is an
+    /// empty command line, one run later and those past the ones kept.</summary>
     public RunConfigurationsState Clamped()
     {
         HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
@@ -599,7 +705,13 @@ public sealed record RunConfigurationsState : IStateDocument<RunConfigurationsSt
                 continue;
             }
             RunConfiguration clamped = configuration.Clamped();
-            if ((clamped.Kind == RunKind.Compose ? clamped.ComposeFiles.Count == 0 : string.IsNullOrWhiteSpace(clamped.Project)) || !names.Add(clamped.Name))
+            bool empty = clamped.Kind switch
+            {
+                RunKind.Compose => clamped.ComposeFiles.Count == 0,
+                RunKind.Projects => clamped.Starts.Count == 0,
+                _ => string.IsNullOrWhiteSpace(clamped.Project),
+            };
+            if (empty || !names.Add(clamped.Name))
             {
                 continue;
             }
@@ -613,6 +725,11 @@ public sealed record RunConfigurationsState : IStateDocument<RunConfigurationsSt
                 edits.TryAdd(name, edit);
             }
         }
-        return this with { Configurations = kept, Edits = edits };
+        return this with
+        {
+            Configurations = kept,
+            Edits = edits,
+            RecentCommands = [.. (RecentCommands ?? []).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.Ordinal).Take(RecentCommandsKept)],
+        };
     }
 }

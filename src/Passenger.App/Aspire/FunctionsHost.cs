@@ -17,7 +17,7 @@ public static class FunctionsHost
     private const string DebugFlag = "--dotnet-isolated-debug";
 
     /// <summary>What the host gives every worker it starts on its command line, which tells the worker among its programs.</summary>
-    private const string WorkerArgument = "--functions-worker-id";
+    public const string WorkerArgument = "--functions-worker-id";
 
     /// <summary>Core Tools' func on the PATH, as a terminal finds it (on Windows its program, or npm's script of that name);
     /// null where none is.</summary>
@@ -47,7 +47,7 @@ public static class FunctionsHost
     private static readonly TimeSpan WorkerLimit = TimeSpan.FromMinutes(1);
 
     /// <summary>Why a debugged Functions app runs undebugged: func started no worker within its time.</summary>
-    public static string NoWorker => Refusals.NoFunctionsWorker(Waits.Of(WorkerLimit));
+    public static Words NoWorker => Refusals.NoFunctionsWorker(Waits.Of(WorkerLimit));
 
     /// <summary>The worker func started for a Functions app, off the window's thread, while func runs and within its limit;
     /// null where none came.</summary>

@@ -44,7 +44,7 @@ public sealed class AndroidDeviceTests
             An_androidtest_projects_tests_debugged_from_the_tests_window_stop_at_a_breakpoint_in_one_on_the_emulator_then_each_test_is_told_and_nothing_of_it_is_left_there);
         Flow.Step("an Avalonia app's Android head runs and stops at a breakpoint in its shared code on an emulator",
             AvaloniaAndroidTests.An_avalonia_apps_android_head_runs_and_stops_at_a_breakpoint_in_its_shared_code_on_an_emulator);
-        Flow.Step("a MAUI app's Android head debugged on an emulator shows its main page's label and button in the live tree",
+        Flow.Step("a MAUI app's Android head debugged on an emulator shows its main page's label and button in the live tree and takes its XAML's edits",
             MauiAndroidTests.A_maui_apps_android_head_debugged_on_an_emulator_shows_its_main_pages_label_and_button_in_the_live_tree);
         Flow.Step("an Android app runs and stops at a breakpoint on an emulator chosen beside its configuration",
             An_android_app_runs_and_stops_at_a_breakpoint_on_an_emulator_chosen_beside_its_configuration);
@@ -311,11 +311,11 @@ public sealed class AndroidDeviceTests
         DeviceStart inspected = new("AndroidApp", app);
         try
         {
-            (RelaySession? relay, string? unrelayed) = Ui.Await(debugged.PutRelayAsync(null, null, CancellationToken.None), "the relay's put into an app run-as does not know", Slow);
-            Assert.True(relay is null && unrelayed is not null && unrelayed.Contains($"run-as: unknown package: {Unknown}", StringComparison.Ordinal),
-                $"A Debug start whose relay could not go in was not refused in run-as's words, so it would wait for a relay that is not there: {unrelayed ?? "nothing said"}");
+            (RelaySession? relay, Words? unrelayed) = Ui.Await(debugged.PutRelayAsync(null, null, CancellationToken.None), "the relay's put into an app run-as does not know", Slow);
+            Assert.True(relay is null && unrelayed is not null && unrelayed.English.Contains($"run-as: unknown package: {Unknown}", StringComparison.Ordinal),
+                $"A Debug start whose relay could not go in was not refused in run-as's words, so it would wait for a relay that is not there: {unrelayed?.English ?? "nothing said"}");
             DeviceInspector inspector = new("passenger-inspector-test", "token", [inspectorFile], []);
-            string? uninspected = Ui.Await(inspected.PutInspectorAsync(inspector, CancellationToken.None), "the inspector's put into an app run-as does not know", Slow);
+            string? uninspected = Ui.Await(inspected.PutInspectorAsync(inspector, CancellationToken.None), "the inspector's put into an app run-as does not know", Slow)?.English;
             Assert.True(uninspected is not null && uninspected.Contains($"run-as: unknown package: {Unknown}", StringComparison.Ordinal),
                 $"A Run whose inspector could not go in did not say so in run-as's words: {uninspected ?? "nothing said"}");
             string staged = Adb(tools, serial, "shell", $"ls /data/local/tmp | grep -F passenger-{Unknown}-; true").Trim();
@@ -375,7 +375,7 @@ public sealed class AndroidDeviceTests
                 reached.TrySetResult();
                 return go.Task;
             };
-            Task<string?> debugging = window.DebugAsync();
+            Task<Words?> debugging = window.DebugAsync();
             Ui.PumpUntil(() => reached.Task.IsCompleted || debugging.IsCompleted, "the build, the install and the relay put in the app", Slow);
             if (!reached.Task.IsCompleted)
             {
@@ -467,7 +467,7 @@ public sealed class AndroidDeviceTests
                 reached.TrySetResult();
                 return go.Task;
             };
-            Task<string?> running = window.RunAsync();
+            Task<Words?> running = window.RunAsync();
             Ui.PumpUntil(() => reached.Task.IsCompleted || running.IsCompleted, "the build, the install and the relay put in the app", Slow);
             if (!reached.Task.IsCompleted)
             {
@@ -482,7 +482,7 @@ public sealed class AndroidDeviceTests
             string pid = Pid(tools, serial);
             Assert.True(pid.Length == 0, $"The run Stop stopped once its relay was in the app started the app all the same, which runs as {pid}: "
                 + $"{(running.IsCompletedSuccessfully ? running.Result : running.Exception?.Message) ?? "it said it runs"}\n{Output(window)}");
-            Assert.Equal(Passenger.App.Run.BuildRunController.StoppedStarting("AndroidApp"), Ui.AwaitPumped(running, "the stopped run's answer"));
+            Assert.Equal(Passenger.App.Run.BuildRunController.StoppedStarting("AndroidApp").English, Ui.AwaitPumped(running, "the stopped run's answer")?.English);
             Ui.WaitFor(() => Left(tools, serial).Length == 0, () => $"what the stopped run put on the emulator to be taken out; it still has {Left(tools, serial)}",
                 TimeSpan.FromSeconds(30));
         }
@@ -654,15 +654,15 @@ public sealed class AndroidDeviceTests
     /// workload lists it with, or a skip saying why there is none.</summary>
     private static (DeviceTarget Target, AndroidTools Tools) Listed(string project)
     {
-        (IReadOnlyList<DeviceTarget> targets, AndroidTools? tools, string? problem) = Ui.Await(Waiting.Apart(() =>
+        (IReadOnlyList<DeviceTarget> targets, AndroidTools? tools, Words? problem) = Ui.Await(Waiting.Apart(() =>
             AndroidDevices.ListAsync(project, "net11.0-android", new Dictionary<string, string>(), CancellationToken.None)), "the Android workload's devices", Slow);
         if (tools is null)
         {
-            Assert.Skip($"There is nothing to run on: {problem}");
+            Assert.Skip($"There is nothing to run on: {problem?.English}");
         }
         if (tools.Lacks is { } lacks)
         {
-            Assert.Skip($"No Android app can be built here: {Refusals.NoAndroidPlatform(lacks)}");
+            Assert.Skip($"No Android app can be built here: {Refusals.NoAndroidPlatform(lacks).Shown}");
         }
         DeviceTarget? target = MauiApp.Target(targets);
         if (target is null)

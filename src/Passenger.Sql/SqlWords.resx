@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="NeedsSchemaAndName" xml:space="preserve">
+    <value>The table needs a schema and a name</value>
+    <comment>A table designed in the SQL Server window that is given no schema or no name.</comment>
+  </data>
+  <data name="NeedsColumn" xml:space="preserve">
+    <value>A table needs at least one column</value>
+    <comment>A table designed in the SQL Server window with no column.</comment>
+  </data>
+  <data name="ColumnNeedsName" xml:space="preserve">
+    <value>Every column needs a name</value>
+    <comment>A column of a table designed in the SQL Server window left without a name.</comment>
+  </data>
+  <data name="ColumnNeedsType" xml:space="preserve">
+    <value>{column} needs a type</value>
+    <comment>A column of a table designed in the SQL Server window (named) left without a type.</comment>
+  </data>
+  <data name="KeyTakesNoNull" xml:space="preserve">
+    <value>{column} is of the primary key, whose columns take no NULL</value>
+    <comment>A column of a table's primary key (named) allowed NULL, which SQL Server refuses.</comment>
+  </data>
+  <data name="ColumnNamedTwice" xml:space="preserve">
+    <value>Two columns are named {column}</value>
+    <comment>Two columns of a table designed in the SQL Server window share a name.</comment>
+  </data>
+  <data name="OneIdentity" xml:space="preserve">
+    <value>Only one column of a table can be its identity</value>
+    <comment>A table design with more than one identity column; IDENTITY is SQL Server's word.</comment>
+  </data>
+  <data name="IdentityUnchangeable" xml:space="preserve">
+    <value>{column}: SQL Server cannot make an existing column an identity, or stop it being one</value>
+    <comment>A table's existing column (named) changed to or from an identity, which SQL Server cannot do in place.</comment>
+  </data>
+  <data name="KeyNameUnread" xml:space="preserve">
+    <value>The table's primary key was read without its constraint's name, so it cannot be changed</value>
+    <comment>A table whose primary key's constraint name was not read, so no script can drop it.</comment>
+  </data>
+  <data name="DefaultNameUnread" xml:space="preserve">
+    <value>{column}'s default was read without its constraint's name, so it cannot be changed</value>
+    <comment>A column (named) whose default's constraint name was not read, so no script can drop it.</comment>
+  </data>
+  <data name="Stopped" xml:space="preserve">
+    <value>Stopped</value>
+    <comment>A script in the SQL Server window stopped by the person before it ended.</comment>
+  </data>
+  <data name="RowGone" xml:space="preserve">
+    <value>The row is no longer there as it was read: read the table again</value>
+    <comment>A row changed in the SQL Server window that another changed or deleted since it was read.</comment>
+  </data>
+  <data name="RowsWouldChange" xml:space="preserve">
+    <value>{rows, plural, one {# row would have changed} other {# rows would have changed}}, so nothing was</value>
+    <comment>A change of a row by its key that would have changed other rows too, taken back.</comment>
+  </data>
+</root>

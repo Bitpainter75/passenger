@@ -9,7 +9,8 @@ namespace Passenger.UnitTests.Debugger;
 
 /// <summary>A frame's method named as its code names it: a lambda by the method it is written in, then "lambda", and a local
 /// function by that method, then its own name, whichever type the compiler keeps its closure in, with the type arguments
-/// the frame runs with given to the type, the method and the local function each declaring them.</summary>
+/// the frame runs with given to the type, the method and the local function each declaring them; a program's top-level
+/// statements named as such, as is what is written in them.</summary>
 public class FrameNamesTests
 {
     [Fact]
@@ -17,7 +18,8 @@ public class FrameNamesTests
         ("a lambda and a local function are named by the method they are written in", () => Cases.Each(
         [
             ("var app = new Router();\napp.MapGet(\"/add/{a}/{b}\", (int a, int b) => a + b);\nclass Router { public void MapGet(string route, System.Func<int, int, int> handler) { } }",
-                "", "Program.<Main>$.lambda(int a, int b)"),
+                "", "lambda(int a, int b) in top-level statements"),
+            ("System.Console.WriteLine(Beat(1));\nint Beat(int beat) => beat * 2;", "", "Beat(int beat) in top-level statements"),
             ("namespace Shop;\nclass Basket { int Total(int[] prices) { int tax = 2; return prices.Sum(p => p + tax); } }", "", "Shop.Basket.Total.lambda(int p)"),
             ("class Basket { System.Func<System.Func<int>> Nested() => () => () => 1; }", "", "Basket.Nested.lambda()|Basket.Nested.lambda()"),
             ("class Basket { int Sum(int x) { int k = 1; return Add(x); int Add(int y) => y + k; } }", "", "Basket.Sum.Add(int y)"),
@@ -34,18 +36,24 @@ public class FrameNamesTests
                 .Order(StringComparer.Ordinal)];
             Assert.True(string.Join('|', named) == expected, $"The compiler's methods of\n{code}\nare named [{string.Join(", ", named)}], where the code names them [{expected.Replace('|', ',')}]");
         }, row => row.Item3)),
-        ("a method of the code's own is named by its type and its name, a by-reference parameter as declared", () => Cases.Each(
+        ("a method of the code's own is named by its type and its name, a by-reference parameter as declared, each type as C# writes it, and in a sentence without them", () => Cases.Each(
         [
-            ("class Outer<T> { public class Inner { public void Run(T value) { } } }", "Run", "int", "Outer<int>.Inner.Run(int value)"),
+            ("namespace Shop;\nclass Outer<T> { public class Inner { public void Run(T value) { } } }", "Run", "int", "Shop.Outer<int>.Inner.Run(int value)", "Outer<int>.Inner.Run"),
+            ("System.Console.WriteLine(1);", "<Main>$", "", "Program (top-level statements)", "Program (top-level statements)"),
             ("struct Point { public int X; }\nclass Reader { int Read(in Point point, ref int count, out int sum, ref readonly int limit) { sum = 0; return 0; } }",
-                "Read", "", "Reader.Read(in Point point, ref int count, out int sum, ref readonly int limit)"),
+                "Read", "", "Reader.Read(in Point point, ref int count, out int sum, ref readonly int limit)", "Reader.Read"),
+            ("namespace Shop;\nclass Item { }\nclass Pricing<T> { decimal Ratio(decimal total, int? count, List<Item> items, (int, string) pair, ref System.Span<T> left) => total; }",
+                "Ratio", "System.Collections.Generic.List<Shop.Item>",
+                "Shop.Pricing<List<Item>>.Ratio(decimal total, int? count, List<Item> items, (int, string) pair, ref Span<List<Item>> left)", "Pricing<List<Item>>.Ratio"),
         ], row =>
         {
-            (string code, string method, string arguments, string expected) = row;
+            (string code, string method, string arguments, string expected, string inSentence) = row;
             using PEReader image = Built(code);
             MetadataReader reader = image.GetMetadataReader();
             MethodDefinitionHandle handle = reader.MethodDefinitions.Single(h => reader.StringComparer.Equals(reader.GetMethodDefinition(h).Name, method));
-            Assert.Equal(expected, Named(reader, handle, arguments.Length == 0 ? [] : arguments.Split(',')));
+            string[] given = arguments.Length == 0 ? [] : arguments.Split(',');
+            Assert.Equal(expected, Named(reader, handle, given));
+            Assert.Equal(inSentence, FrameNames.Short(reader, handle, given, []).English);
         }, row => row.Item4)));
 
     /// <summary>A method named with the type arguments given, the first its type's and the rest its own.</summary>
@@ -55,7 +63,7 @@ public class FrameNamesTests
         int ofType = reader.GetTypeDefinition(method.GetDeclaringType()).GetGenericParameters().Count;
         int ofMethod = method.GetGenericParameters().Count;
         Assert.True(ofType + ofMethod <= arguments.Length, $"{reader.GetString(method.Name)} takes {ofType + ofMethod} type arguments, more than the {arguments.Length} given");
-        return FrameNames.Of(reader, handle, arguments[..ofType], arguments[ofType..(ofType + ofMethod)]);
+        return FrameNames.Of(reader, handle, arguments[..ofType], arguments[ofType..(ofType + ofMethod)]).English;
     }
 
     /// <summary>The code compiled in memory, as a program where it has top-level statements, else a library.</summary>

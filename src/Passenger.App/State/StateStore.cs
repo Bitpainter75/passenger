@@ -36,26 +36,29 @@ public sealed class StateStore
     /// <summary>The documents of each folder a window has open or is opening, with how many windows hold them. UI thread only.</summary>
     private readonly Dictionary<string, (ProjectState Documents, int Holds)> projects = new(StringComparer.Ordinal);
     private readonly string key;
+    private readonly KeptDocuments documents;
     private int users;
 
     private StateStore(string root, string key)
     {
         Root = root;
         this.key = key;
+        documents = new(root);
         Settings = SettingsStore.Kept(new StateDocument<AppSettings>(Path.Combine(root, SettingsFile)));
-        Layout = new(Path.Combine(root, "layout.json"));
-        Placement = new(Path.Combine(root, "windowPlacement.json"));
-        Recent = new(Path.Combine(root, "recentSolutions.json"));
-        Updates = new(Path.Combine(root, "updates.json"));
-        Find = new(Path.Combine(root, "find.json"));
-        Refactorings = new(Path.Combine(root, "refactorings.json"));
-        Previews = new(Path.Combine(root, "previews.json"));
-        LiveTree = new(Path.Combine(root, "liveTree.json"));
-        Dotnet = new(Path.Combine(root, "dotnet.json"));
-        SqlServers = new(Path.Combine(root, "sqlServers.json"));
-        Trust = new(Path.Combine(root, "trust.json"));
-        Templates = new(Path.Combine(root, TemplatesFile));
-        NewSolution = new(Path.Combine(root, NewSolutionFile));
+        Layout = documents.Of<DockLayout>("layout.json");
+        Placement = documents.Of<WindowPlacementState>("windowPlacement.json");
+        Recent = documents.Of<RecentSolutionsState>("recentSolutions.json");
+        Updates = documents.Of<UpdatesState>("updates.json");
+        Find = documents.Of<FindSettingsState>("find.json");
+        Refactorings = documents.Of<RenameSettings>("refactorings.json");
+        Previews = documents.Of<PreviewsState>("previews.json");
+        LiveTree = documents.Of<Passenger.App.LiveTree.LiveTreeState>("liveTree.json");
+        Banners = documents.Of<BannersState>("banners.json", formerly: Path.Combine(root, "dotnet.json"));
+        SqlServers = documents.Of<Passenger.App.Sql.SqlServersState>("sqlServers.json");
+        Trust = documents.Of<TrustState>("trust.json");
+        Templates = documents.Of<Passenger.App.Templates.RecentTemplatesState>(TemplatesFile);
+        NewSolution = documents.Of<Passenger.App.Templates.RepositoryChoices>(NewSolutionFile);
+        FirstTimeAnswers = documents.Of<Settings.FirstTimeAnswersState>("firstTimeAnswers.json");
         // Before this process writes any: a change is written a moment after it is made, and only through this store.
         UsedBefore = new[] { Path.Combine(root, SettingsFile), Layout.Path, Recent.Path, Updates.Path }.Any(File.Exists)
             || Directory.Exists(Path.Combine(root, "workspaces"));
@@ -71,7 +74,34 @@ public sealed class StateStore
 
     /// <summary>The folder: PASSENGER_SETTINGS names it, else a portable copy's data folder (<see cref="ThisCopy.Data"/>),
     /// else the user's local application data.</summary>
-    public static string DefaultRoot => Named ?? ThisCopy.Data ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Passenger");
+    public static string DefaultRoot => Named ?? PersonsRoot;
+
+    /// <summary>A folder or file of the state's cache, which keeps what Passenger can make again (a definition's copy, a
+    /// decoded sound, an engine's API): <paramref name="parts"/> under the state folder in force. UiRulesTests fails a
+    /// cache's path built anywhere else.</summary>
+    public static string Cache(params ReadOnlySpan<string> parts) => CacheIn(DefaultRoot, parts);
+
+    /// <summary>A folder or file of the cache of the state folder <paramref name="stateFolder"/> (a window's).</summary>
+    public static string CacheIn(string stateFolder, params ReadOnlySpan<string> parts) => Path.Combine([stateFolder, "cache", .. parts]);
+
+    /// <summary>The folder a Passenger keeps its state in where PASSENGER_SETTINGS names none: a portable copy's data folder,
+    /// else the user's local application data's.</summary>
+    public static string PersonsRoot => ThisCopy.Data ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Passenger");
+
+    /// <summary>Whether a folder is where the person's own state is kept, as Passenger finds it (<see cref="PersonsRoot"/>) or
+    /// as the engines' plugins find it with no PASSENGER_SETTINGS, by the environment's folders (LOCALAPPDATA on Windows, HOME
+    /// on macOS, XDG_DATA_HOME else HOME elsewhere).</summary>
+    public static bool IsPersons(string folder)
+    {
+        string? home = Environment.GetEnvironmentVariable("HOME");
+        string? data = Environment.GetEnvironmentVariable(OperatingSystem.IsWindows() ? "LOCALAPPDATA" : "XDG_DATA_HOME");
+        string? plugins = OperatingSystem.IsWindows() ? data
+            : OperatingSystem.IsMacOS() ? (home is { Length: > 0 } ? Path.Combine(home, "Library", "Application Support") : null)
+            : data is { Length: > 0 } && Path.IsPathRooted(data) ? data : home is { Length: > 0 } ? Path.Combine(home, ".local", "share") : null;
+        string canonical = PathNames.Canonical(Path.GetFullPath(folder));
+        return PathNames.Same(canonical, PathNames.Canonical(PersonsRoot))
+            || (plugins is { Length: > 0 } && PathNames.Same(canonical, PathNames.Canonical(Path.Combine(plugins, "Passenger"))));
+    }
 
     /// <summary>The state folder made the person's alone as Passenger starts (<see cref="Containers.OwnFiles.Folder"/>, one an
     /// earlier Passenger made put right), its logs with all they hold (<see cref="Containers.OwnFiles.Tree"/>): Local History
@@ -174,8 +204,8 @@ public sealed class StateStore
     /// <summary>The Live Visual Tree's split for each kind of source, as the person dragged it.</summary>
     public StateDocument<Passenger.App.LiveTree.LiveTreeState> LiveTree { get; }
 
-    /// <summary>What the person said of the machine's .NET: the installations whose off-PATH word they hid.</summary>
-    public StateDocument<DotnetState> Dotnet { get; }
+    /// <summary>What the person hid of the banners over the window's middle, each by what it said.</summary>
+    public StateDocument<BannersState> Banners { get; }
 
     /// <summary>The SQL Servers the person connected to, to connect to again: never a password.</summary>
     public StateDocument<Passenger.App.Sql.SqlServersState> SqlServers { get; }
@@ -188,6 +218,9 @@ public sealed class StateStore
 
     /// <summary>What New Solution made for Git with the last solution, which it offers next.</summary>
     public StateDocument<Passenger.App.Templates.RepositoryChoices> NewSolution { get; }
+
+    /// <summary>The first-time questions answered once for every folder (<see cref="Settings.FirstTimeQuestions"/>).</summary>
+    public StateDocument<Settings.FirstTimeAnswersState> FirstTimeAnswers { get; }
 
     /// <summary>A folder's own documents, held for a window that has the folder open or is opening it until it lets them go
     /// (<see cref="LetGo"/>); every window holding the folder shares them.</summary>
@@ -224,19 +257,7 @@ public sealed class StateStore
     public void Flush()
     {
         Settings.Flush();
-        Layout.Flush();
-        Placement.Flush();
-        Recent.Flush();
-        Updates.Flush();
-        Find.Flush();
-        Refactorings.Flush();
-        Previews.Flush();
-        LiveTree.Flush();
-        Dotnet.Flush();
-        SqlServers.Flush();
-        Trust.Flush();
-        Templates.Flush();
-        NewSolution.Flush();
+        documents.Flush();
         foreach ((ProjectState documents, _) in projects.Values)
         {
             documents.Flush();
@@ -255,29 +276,36 @@ public sealed class StateStore
 }
 
 /// <summary>A folder's documents: what its window had open, its layout, breakpoints, bookmarks, run configurations,
-/// Find in Files' scope, the Unit Tests window's grouping and outcomes and its tests' last results, the Git log's favourite
-/// branches, whether its Godot games start muted, what its .http requests may take from the person's computer, the publish
-/// profile each project last published with, and its projects as MSBuild last evaluated and built them at design time.</summary>
+/// Find in Files' scope, the Unit Tests window's grouping and outcomes and its tests' last results, which tests run which
+/// lines and the first-time questions answered for the repository it is the top of, the Git log's favourite branches, whether its Godot games start muted, what its .http requests may take from the
+/// person's computer, the publish profile each project last published with, and its projects as MSBuild last evaluated and
+/// built them at design time.</summary>
 public sealed class ProjectState
 {
+    private readonly KeptDocuments documents;
+
     internal ProjectState(string root, string folder)
     {
         Folder = FolderOf(root, folder);
-        Workspace = new(Path.Combine(Folder, "workspace.json"), formerly: Folder + ".json");
-        Layout = new(Path.Combine(Folder, "layout.json"));
-        Breakpoints = new(Path.Combine(Folder, "breakpoints.json"));
-        Bookmarks = new(Path.Combine(Folder, "bookmarks.json"));
-        RunConfigurations = new(Path.Combine(Folder, "runConfigurations.json"));
-        Find = new(Path.Combine(Folder, "find.json"));
-        UnitTests = new(Path.Combine(Folder, "unitTests.json"));
-        UnitTestResults = new(Path.Combine(Folder, "unitTestResults.json"));
-        GitBranches = new(Path.Combine(Folder, "gitBranches.json"));
-        Commit = new(Path.Combine(Folder, "commit.json"));
-        Godot = new(Path.Combine(Folder, "godot.json"));
-        Endpoints = new(Path.Combine(Folder, "endpoints.json"));
-        Publish = new(Path.Combine(Folder, "publish.json"));
-        ProjectModels = new(Path.Combine(Folder, "projectModels.json"));
-        ProjectBuilds = new(Path.Combine(Folder, "projectBuilds.json"));
+        documents = new(Folder);
+        ProjectModels = documents.Of<ProjectModelCache>("projectModels.json");
+        ProjectBuilds = documents.Of<ProjectBuildCache>("projectBuilds.json");
+        Workspace = documents.Of<WorkspaceState>("workspace.json", formerly: Folder + ".json");
+        Layout = documents.Of<DockLayout>("layout.json");
+        Breakpoints = documents.Of<BreakpointsState>("breakpoints.json");
+        Bookmarks = documents.Of<BookmarksState>("bookmarks.json");
+        RunConfigurations = documents.Of<RunConfigurationsState>("runConfigurations.json");
+        Find = documents.Of<FindScopeState>("find.json");
+        UnitTests = documents.Of<Testing.UnitTestsState>("unitTests.json");
+        UnitTestResults = documents.Of<Testing.TestResultsState>("unitTestResults.json");
+        TestReach = documents.Of<Testing.TestReachState>("testReach.json");
+        FirstTimeAnswers = documents.Of<Settings.FirstTimeAnswersState>("firstTimeAnswers.json");
+        GitBranches = documents.Of<ToolWindows.GitBranchesState>("gitBranches.json");
+        Commit = documents.Of<Vcs.CommitState>("commit.json");
+        Godot = documents.Of<Passenger.App.Godot.GodotState>("godot.json");
+        Endpoints = documents.Of<Passenger.App.Endpoints.EndpointsState>("endpoints.json");
+        Database = documents.Of<Passenger.App.Database.DatabaseState>("database.json");
+        Publish = documents.Of<Run.PublishState>("publish.json");
     }
 
     /// <summary>The folder the documents are in.</summary>
@@ -312,6 +340,13 @@ public sealed class ProjectState
     /// <summary>Each test's results as its last run left them, which the Unit Tests window shows until it runs again.</summary>
     public StateDocument<Testing.TestResultsState> UnitTestResults { get; }
 
+    /// <summary>Which tests run which lines, as continuous testing last mapped them.</summary>
+    public StateDocument<Testing.TestReachState> TestReach { get; }
+
+    /// <summary>The first-time questions answered for the repository whose top this folder is, kept here for every folder
+    /// opened inside it (<see cref="Settings.FirstTimeQuestions"/>).</summary>
+    public StateDocument<Settings.FirstTimeAnswersState> FirstTimeAnswers { get; }
+
     /// <summary>The branches marked and unmarked as favourites in the Git log.</summary>
     public StateDocument<ToolWindows.GitBranchesState> GitBranches { get; }
 
@@ -323,6 +358,8 @@ public sealed class ProjectState
 
     /// <summary>The environment variables and files outside the folder its .http requests may send, each to one host.</summary>
     public StateDocument<Passenger.App.Endpoints.EndpointsState> Endpoints { get; }
+
+    public StateDocument<Passenger.App.Database.DatabaseState> Database { get; }
 
     /// <summary>The publish profile each project last published with, which Publish Again publishes it with.</summary>
     public StateDocument<Run.PublishState> Publish { get; }
@@ -336,25 +373,33 @@ public sealed class ProjectState
     /// <summary>Reads, off the UI thread and at once, the documents a folder's open restores, so the restore takes them in
     /// with no read of its own. Done at once for those read already.</summary>
     public Task ReadAsync() => Task.WhenAll(Workspace.ValueAsync(), Layout.ValueAsync(), Breakpoints.ValueAsync(), Bookmarks.ValueAsync(),
-        RunConfigurations.ValueAsync(), Find.ValueAsync(), UnitTests.ValueAsync(), UnitTestResults.ValueAsync(), GitBranches.ValueAsync(), Commit.ValueAsync(),
-        Godot.ValueAsync(), Endpoints.ValueAsync(), Publish.ValueAsync());
+        RunConfigurations.ValueAsync(), Find.ValueAsync(), UnitTests.ValueAsync(), UnitTestResults.ValueAsync(), TestReach.ValueAsync(), GitBranches.ValueAsync(), Commit.ValueAsync(),
+        Godot.ValueAsync(), Endpoints.ValueAsync(), Database.ValueAsync(), Publish.ValueAsync());
 
+    /// <summary>Writes every change still waiting, now.</summary>
+    public void Flush() => documents.Flush();
+}
+
+/// <summary>The documents a store keeps in one folder, each made at its file there and written with the rest by
+/// <see cref="Flush"/>, in the order made.</summary>
+internal sealed class KeptDocuments(string folder)
+{
+    private readonly List<Action> flushes = [];
+
+    /// <summary>The document kept in the folder's file of that name (once in <paramref name="formerly"/>).</summary>
+    public StateDocument<T> Of<T>(string file, string? formerly = null) where T : class, IStateDocument<T>, new()
+    {
+        StateDocument<T> made = new(Path.Combine(folder, file), formerly);
+        flushes.Add(made.Flush);
+        return made;
+    }
+
+    /// <summary>Writes every change still waiting, now.</summary>
     public void Flush()
     {
-        ProjectModels.Flush();
-        ProjectBuilds.Flush();
-        Workspace.Flush();
-        Layout.Flush();
-        Breakpoints.Flush();
-        Bookmarks.Flush();
-        RunConfigurations.Flush();
-        Find.Flush();
-        UnitTests.Flush();
-        UnitTestResults.Flush();
-        GitBranches.Flush();
-        Commit.Flush();
-        Godot.Flush();
-        Endpoints.Flush();
-        Publish.Flush();
+        foreach (Action flush in flushes)
+        {
+            flush();
+        }
     }
 }

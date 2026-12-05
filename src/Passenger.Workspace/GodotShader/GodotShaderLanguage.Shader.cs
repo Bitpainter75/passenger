@@ -4,6 +4,32 @@ namespace Passenger.Workspace.GodotShader;
 /// varyings, constants, structs and functions, each as Godot checks it.</summary>
 public sealed partial class GodotShaderLanguage
 {
+    /// <summary>Whether a list of modes goes on past <paramref name="tk"/>, a ',', or ends at it, a ';'; null where it is
+    /// neither, the error said.</summary>
+    private bool? ListGoesOn(Token tk)
+    {
+        if (tk.Type is Tk.Comma or Tk.Semicolon)
+        {
+            return tk.Type == Tk.Comma;
+        }
+        SetError(Format(("Unexpected token: '%s'."), GetTokenText(tk)));
+        return null;
+    }
+
+    /// <summary>Whether each argument of a call a constant is set to is itself constant, the error said where one is not.</summary>
+    private bool ConstantArguments(OperatorNode call)
+    {
+        for (int i = 1; i < call.Arguments.Count; i++)
+        {
+            if (!CheckNodeConstness(call.Arguments[i]))
+            {
+                SetError(Format(("Expected constant expression for argument %d of function call after '='."), i - 1));
+                return false;
+            }
+        }
+        return true;
+    }
+
     private Err ParseShader(Dictionary<string, FunctionInfo> pFunctions, List<ModeInfo> pRenderModes, List<ModeInfo> pStencilModes, HashSet<string> pShaderTypes)
     {
         Token tk;
@@ -78,19 +104,13 @@ public sealed partial class GodotShaderLanguage
                             }
 
                             tk = GetToken();
-
-                            if (tk.Type == Tk.Comma)
+                            if (ListGoesOn(tk) is not { } more)
                             {
-                                // All good, do nothing.
-                            }
-                            else if (tk.Type == Tk.Semicolon)
-                            {
-                                break; // Done.
-                            }
-                            else
-                            {
-                                SetError(Format(("Unexpected token: '%s'."), GetTokenText(tk)));
                                 return Err.ParseError;
+                            }
+                            if (!more)
+                            {
+                                break;
                             }
                         }
                     }
@@ -137,19 +157,13 @@ public sealed partial class GodotShaderLanguage
                             }
 
                             tk = GetToken();
-
-                            if (tk.Type == Tk.Comma)
+                            if (ListGoesOn(tk) is not { } more)
                             {
-                                //all good, do nothing
-                            }
-                            else if (tk.Type == Tk.Semicolon)
-                            {
-                                break; //done
-                            }
-                            else
-                            {
-                                SetError(Format(("Unexpected token: '%s'."), GetTokenText(tk)));
                                 return Err.ParseError;
+                            }
+                            if (!more)
+                            {
+                                break;
                             }
                         }
                     }
@@ -290,16 +304,11 @@ public sealed partial class GodotShaderLanguage
                                     memberNames.Add(member.Name);
                                     tk = GetToken();
 
-                                    if (tk.Type == Tk.BracketOpen)
+                                    if (ArraySizeIfBracketed(ref tk, constants, member.ArraySize) is not int sizeRead)
                                     {
-                                        int sizeRead = member.ArraySize;
-                                        if (ParseArraySize(null, constants, true, ref sizeRead) != Err.Ok)
-                                        {
-                                            return Err.ParseError;
-                                        }
-                                        member.ArraySize = sizeRead;
-                                        tk = GetToken();
+                                        return Err.ParseError;
                                     }
+                                    member.ArraySize = sizeRead;
 
                                     if (!fixedArraySize)
                                     {
@@ -466,14 +475,11 @@ public sealed partial class GodotShaderLanguage
                             return Err.ParseError;
                         }
 
-                        if (tk.Type == Tk.BracketOpen)
+                        if (ArraySizeIfBracketed(ref tk, constants, arraySize) is not int sized)
                         {
-                            if (ParseArraySize(null, constants, true, ref arraySize) != Err.Ok)
-                            {
-                                return Err.ParseError;
-                            }
-                            tk = GetToken();
+                            return Err.ParseError;
                         }
+                        arraySize = sized;
 
                         if (tk.Type != Tk.Identifier)
                         {
@@ -484,15 +490,8 @@ public sealed partial class GodotShaderLanguage
                         prevPos = GetTkPos();
                         name = tk.Text;
 
-                        if (FindIdentifier(null, false, constants, name))
+                        if (Redefines(name, constants, pFunctions))
                         {
-                            SetRedefinitionError((name));
-                            return Err.ParseError;
-                        }
-
-                        if (HasBuiltin(pFunctions, name))
-                        {
-                            SetRedefinitionError((name));
                             return Err.ParseError;
                         }
 
@@ -523,16 +522,11 @@ public sealed partial class GodotShaderLanguage
                             uniform.Group = currentUniformGroupName;
 
                             tk = GetToken();
-                            if (tk.Type == Tk.BracketOpen)
+                            if (ArraySizeIfBracketed(ref tk, constants, uniform.ArraySize) is not int sizeRead)
                             {
-                                int sizeRead = uniform.ArraySize;
-                                if (ParseArraySize(null, constants, true, ref sizeRead) != Err.Ok)
-                                {
-                                    return Err.ParseError;
-                                }
-                                uniform.ArraySize = sizeRead;
-                                tk = GetToken();
+                                return Err.ParseError;
                             }
+                            uniform.ArraySize = sizeRead;
 
                             if (IsSamplerType(type))
                             {
@@ -1051,23 +1045,12 @@ public sealed partial class GodotShaderLanguage
 
                                     if (newHint != Hint.None)
                                     {
-                                        if (uniform.Hint != Hint.None)
+                                        if (!Unset(uniform.Hint, newHint, Hint.None, "Duplicated hint: '%s'.", "Redefinition of hint: '%s'. The hint has already been set to '%s'.", GetUniformHintName))
                                         {
-                                            if (uniform.Hint == newHint)
-                                            {
-                                                SetError(Format(("Duplicated hint: '%s'."), GetUniformHintName(newHint)));
-                                            }
-                                            else
-                                            {
-                                                SetError(Format(("Redefinition of hint: '%s'. The hint has already been set to '%s'."), GetUniformHintName(newHint), GetUniformHintName(uniform.Hint)));
-                                            }
                                             return Err.ParseError;
                                         }
-                                        else
-                                        {
-                                            uniform.Hint = newHint;
-                                            currentUniformHint = newHint;
-                                        }
+                                        uniform.Hint = newHint;
+                                        currentUniformHint = newHint;
                                     }
 
                                     if (unsetPropertyUsage != PropertyUsage.None)
@@ -1086,44 +1069,22 @@ public sealed partial class GodotShaderLanguage
 
                                     if (newFilter != TextureFilter.Default)
                                     {
-                                        if (uniform.Filter != TextureFilter.Default)
+                                        if (!Unset(uniform.Filter, newFilter, TextureFilter.Default, "Duplicated filter mode: '%s'.", "Redefinition of filter mode: '%s'. The filter mode has already been set to '%s'.", GetTextureFilterName))
                                         {
-                                            if (uniform.Filter == newFilter)
-                                            {
-                                                SetError(Format(("Duplicated filter mode: '%s'."), GetTextureFilterName(newFilter)));
-                                            }
-                                            else
-                                            {
-                                                SetError(Format(("Redefinition of filter mode: '%s'. The filter mode has already been set to '%s'."), GetTextureFilterName(newFilter), GetTextureFilterName(uniform.Filter)));
-                                            }
                                             return Err.ParseError;
                                         }
-                                        else
-                                        {
-                                            uniform.Filter = newFilter;
-                                            currentUniformFilter = newFilter;
-                                        }
+                                        uniform.Filter = newFilter;
+                                        currentUniformFilter = newFilter;
                                     }
 
                                     if (newRepeat != TextureRepeat.Default)
                                     {
-                                        if (uniform.Repeat != TextureRepeat.Default)
+                                        if (!Unset(uniform.Repeat, newRepeat, TextureRepeat.Default, "Duplicated repeat mode: '%s'.", "Redefinition of repeat mode: '%s'. The repeat mode has already been set to '%s'.", GetTextureRepeatName))
                                         {
-                                            if (uniform.Repeat == newRepeat)
-                                            {
-                                                SetError(Format(("Duplicated repeat mode: '%s'."), GetTextureRepeatName(newRepeat)));
-                                            }
-                                            else
-                                            {
-                                                SetError(Format(("Redefinition of repeat mode: '%s'. The repeat mode has already been set to '%s'."), GetTextureRepeatName(newRepeat), GetTextureRepeatName(uniform.Repeat)));
-                                            }
                                             return Err.ParseError;
                                         }
-                                        else
-                                        {
-                                            uniform.Repeat = newRepeat;
-                                            currentUniformRepeat = newRepeat;
-                                        }
+                                        uniform.Repeat = newRepeat;
+                                        currentUniformRepeat = newRepeat;
                                     }
 
                                     tk = GetToken();
@@ -1226,16 +1187,11 @@ public sealed partial class GodotShaderLanguage
                                 return Err.ParseError;
                             }
 
-                            if (tk.Type == Tk.BracketOpen)
+                            if (ArraySizeIfBracketed(ref tk, constants, varying.ArraySize) is not int sizeRead)
                             {
-                                int sizeRead = varying.ArraySize;
-                                if (ParseArraySize(null, constants, true, ref sizeRead) != Err.Ok)
-                                {
-                                    return Err.ParseError;
-                                }
-                                varying.ArraySize = sizeRead;
-                                tk = GetToken();
+                                return Err.ParseError;
                             }
+                            varying.ArraySize = sizeRead;
 
                             shader.Varyings[name] = varying;
                             if (checkWarnings && HasWarning(GodotShaderWarningFlags.UnusedVarying))
@@ -1475,55 +1431,16 @@ public sealed partial class GodotShaderLanguage
 
                                             fullDef = true;
 
-                                            DataPrecision precision2 = DataPrecision.Default;
-                                            if (IsTokenPrecision(tk.Type))
+                                            if (!ArrayElementType(ref tk, out DataPrecision precision2, out DataType type2, out string structName2))
                                             {
-                                                precision2 = GetTokenPrecision(tk.Type);
-                                                tk = GetToken();
-                                                if (!IsTokenNonvoidDatatype(tk.Type))
-                                                {
-                                                    SetError(("Expected data type after precision modifier."));
-                                                    return Err.ParseError;
-                                                }
-                                            }
-
-                                            string structName2 = "";
-                                            DataType type2;
-
-                                            if (shader.Structs.ContainsKey(tk.Text))
-                                            {
-                                                type2 = DataType.Struct;
-                                                structName2 = tk.Text;
-                                            }
-                                            else
-                                            {
-                                                if (!IsTokenVariableDatatype(tk.Type))
-                                                {
-                                                    SetError(("Invalid data type for the array."));
-                                                    return Err.ParseError;
-                                                }
-                                                type2 = GetTokenDatatype(tk.Type);
+                                                return Err.ParseError;
                                             }
 
                                             int arraySize2 = 0;
                                             tk = GetToken();
 
-                                            if (tk.Type == Tk.BracketOpen)
+                                            if (!ArraySizeAfter(ref tk, null, constants, constant.ArraySize, ref arraySize2))
                                             {
-                                                bool isUnknownSize = false;
-                                                if (ParseArraySize(null, constants, false, ref arraySize2, ref isUnknownSize, out _) != Err.Ok)
-                                                {
-                                                    return Err.ParseError;
-                                                }
-                                                if (isUnknownSize)
-                                                {
-                                                    arraySize2 = constant.ArraySize;
-                                                }
-                                                tk = GetToken();
-                                            }
-                                            else
-                                            {
-                                                SetExpectedError("[");
                                                 return Err.ParseError;
                                             }
 
@@ -1572,24 +1489,9 @@ public sealed partial class GodotShaderLanguage
 
                                         bool curly = tk.Type == Tk.CurlyBracketOpen;
 
-                                        if (unknownSize)
+                                        if (!InitializerOpens(curly, unknownSize, fullDef))
                                         {
-                                            if (!curly)
-                                            {
-                                                SetExpectedError("{");
-                                                return Err.ParseError;
-                                            }
-                                        }
-                                        else
-                                        {
-                                            if (fullDef)
-                                            {
-                                                if (curly)
-                                                {
-                                                    SetExpectedError("(");
-                                                    return Err.ParseError;
-                                                }
-                                            }
+                                            return Err.ParseError;
                                         }
 
                                         if (tk.Type == Tk.ParenthesisOpen || curly)
@@ -1613,33 +1515,14 @@ public sealed partial class GodotShaderLanguage
                                                     return Err.ParseError;
                                                 }
 
-                                                tk = GetToken();
-                                                if (tk.Type == Tk.Comma)
+                                                decl.Initializer.Add(n);
+                                                if (AnotherElement(curly) is not { } another)
                                                 {
-                                                    decl.Initializer.Add(n);
-                                                    continue;
-                                                }
-                                                else if (!curly && tk.Type == Tk.ParenthesisClose)
-                                                {
-                                                    decl.Initializer.Add(n);
-                                                    break;
-                                                }
-                                                else if (curly && tk.Type == Tk.CurlyBracketClose)
-                                                {
-                                                    decl.Initializer.Add(n);
-                                                    break;
-                                                }
-                                                else
-                                                {
-                                                    if (curly)
-                                                    {
-                                                        SetExpectedError("}", ",");
-                                                    }
-                                                    else
-                                                    {
-                                                        SetExpectedError(")", ",");
-                                                    }
                                                     return Err.ParseError;
+                                                }
+                                                if (!another)
+                                                {
+                                                    break;
                                                 }
                                             }
                                             if (unknownSize)
@@ -1682,17 +1565,9 @@ public sealed partial class GodotShaderLanguage
                                         {
                                             return Err.ParseError;
                                         }
-                                        if (expr.Type == NodeType.Operator && ((OperatorNode)expr).Op == Operator.Call)
+                                        if (expr.Type == NodeType.Operator && ((OperatorNode)expr).Op == Operator.Call && !ConstantArguments((OperatorNode)expr))
                                         {
-                                            OperatorNode op = ((OperatorNode)expr);
-                                            for (int i = 1; i < op.Arguments.Count; i++)
-                                            {
-                                                if (!CheckNodeConstness(op.Arguments[i]))
-                                                {
-                                                    SetError(Format(("Expected constant expression for argument %d of function call after '='."), i - 1));
-                                                    return Err.ParseError;
-                                                }
-                                            }
+                                            return Err.ParseError;
                                         }
 
                                         constant.Initializer = expr;
@@ -1735,15 +1610,8 @@ public sealed partial class GodotShaderLanguage
                                     }
 
                                     name = tk.Text;
-                                    if (FindIdentifier(null, false, constants, name))
+                                    if (Redefines(name, constants, pFunctions))
                                     {
-                                        SetRedefinitionError((name));
-                                        return Err.ParseError;
-                                    }
-
-                                    if (HasBuiltin(pFunctions, name))
-                                    {
-                                        SetRedefinitionError((name));
                                         return Err.ParseError;
                                     }
 
@@ -1966,14 +1834,11 @@ public sealed partial class GodotShaderLanguage
                             }
                             tk = GetToken();
 
-                            if (tk.Type == Tk.BracketOpen)
+                            if (ArraySizeIfBracketed(ref tk, constants, argArraySize) is not int sized)
                             {
-                                if (ParseArraySize(null, constants, true, ref argArraySize) != Err.Ok)
-                                {
-                                    return Err.ParseError;
-                                }
-                                tk = GetToken();
+                                return Err.ParseError;
                             }
+                            argArraySize = sized;
                             if (tk.Type != Tk.Identifier)
                             {
                                 SetError(("Expected an identifier for argument name."));
@@ -2011,14 +1876,11 @@ public sealed partial class GodotShaderLanguage
                             arg.IsConst = paramIsConst;
 
                             tk = GetToken();
-                            if (tk.Type == Tk.BracketOpen)
+                            if (ArraySizeIfBracketed(ref tk, constants, argArraySize) is not int argSized)
                             {
-                                if (ParseArraySize(null, constants, true, ref argArraySize) != Err.Ok)
-                                {
-                                    return Err.ParseError;
-                                }
-                                tk = GetToken();
+                                return Err.ParseError;
                             }
+                            argArraySize = argSized;
 
                             arg.ArraySize = argArraySize;
                             funcNode.Arguments.Add(arg);
@@ -2286,82 +2148,22 @@ public sealed partial class GodotShaderLanguage
         {
             foreach ((List<ModeInfo> Render, List<ModeInfo> Stencil) typeModes in compileInfo.AllModes)
             {
-                List<ModeInfo> modes = pIsStencil ? typeModes.Stencil : typeModes.Render;
-
-                foreach (ModeInfo info in modes)
+                bool? inType = ModeIn(pIsStencil ? typeModes.Stencil : typeModes.Render, smode, pIsStencil, rDefinedModes);
+                if (inType == false)
                 {
-                    string name = (info.Name);
-
-                    if (smode.StartsWith(name, StringComparison.Ordinal))
-                    {
-                        if (info.Options.Count > 0)
-                        {
-                            if (info.Options.Contains(Substr(smode, name.Length + 1)))
-                            {
-                                found = true;
-
-                                if (rDefinedModes.ContainsKey(name))
-                                {
-                                    if (pIsStencil)
-                                    {
-                                        SetError(Format(("Redefinition of stencil mode: '%s'. The '%s' mode has already been set to '%s'."), smode, name, rDefinedModes[name]));
-                                    }
-                                    else
-                                    {
-                                        SetError(Format(("Redefinition of render mode: '%s'. The '%s' mode has already been set to '%s'."), smode, name, rDefinedModes[name]));
-                                    }
-                                    return Err.ParseError;
-                                }
-                                rDefinedModes[name] = smode;
-                                break;
-                            }
-                        }
-                        else
-                        {
-                            found = true;
-                            break;
-                        }
-                    }
+                    return Err.ParseError;
                 }
+                found |= inType == true;
             }
         }
         else
         {
-            foreach (ModeInfo info in pModes)
+            bool? inModes = ModeIn(pModes, smode, pIsStencil, rDefinedModes);
+            if (inModes == false)
             {
-                string name = (info.Name);
-
-                if (smode.StartsWith(name, StringComparison.Ordinal))
-                {
-                    if (info.Options.Count > 0)
-                    {
-                        if (info.Options.Contains(Substr(smode, name.Length + 1)))
-                        {
-                            found = true;
-
-                            if (rDefinedModes.ContainsKey(name))
-                            {
-                                if (pIsStencil)
-                                {
-                                    SetError(Format(("Redefinition of stencil mode: '%s'. The '%s' mode has already been set to '%s'."), smode, name, rDefinedModes[name]));
-                                }
-                                else
-                                {
-                                    SetError(Format(("Redefinition of render mode: '%s'. The '%s' mode has already been set to '%s'."), smode, name, rDefinedModes[name]));
-                                }
-                                return Err.ParseError;
-                            }
-                            rDefinedModes[name] = smode;
-                            break;
-                        }
-                    }
-                    else
-                    {
-                        found = true;
-                        break;
-                    }
-                }
+                return Err.ParseError;
             }
+            found = inModes == true;
         }
 
         if (!found)
@@ -2387,6 +2189,57 @@ public sealed partial class GodotShaderLanguage
         }
 
         return Err.Ok;
+    }
+
+    /// <summary>Whether a uniform's hint, filter or repeat mode is still unset, so it takes the one given; false (the error
+    /// set) where one was set before, the same or another.</summary>
+    private bool Unset<T>(T set, T given, T none, string duplicated, string redefined, Func<T, string> name) where T : struct, Enum
+    {
+        if (EqualityComparer<T>.Default.Equals(set, none))
+        {
+            return true;
+        }
+        SetError(EqualityComparer<T>.Default.Equals(set, given) ? Format(duplicated, name(given)) : Format(redefined, name(given), name(set)));
+        return false;
+    }
+
+    /// <summary>Finds a mode among a shader type's modes, keeping the option it sets: true where found, null where it is no
+    /// mode of theirs, false (the error set) where an option of it was set before.</summary>
+    private bool? ModeIn(List<ModeInfo> modes, string smode, bool pIsStencil, Dictionary<string, string> rDefinedModes)
+    {
+        foreach (ModeInfo info in modes)
+        {
+            string name = (info.Name);
+
+            if (smode.StartsWith(name, StringComparison.Ordinal))
+            {
+                if (info.Options.Count > 0)
+                {
+                    if (info.Options.Contains(Substr(smode, name.Length + 1)))
+                    {
+                        if (rDefinedModes.ContainsKey(name))
+                        {
+                            if (pIsStencil)
+                            {
+                                SetError(Format(("Redefinition of stencil mode: '%s'. The '%s' mode has already been set to '%s'."), smode, name, rDefinedModes[name]));
+                            }
+                            else
+                            {
+                                SetError(Format(("Redefinition of render mode: '%s'. The '%s' mode has already been set to '%s'."), smode, name, rDefinedModes[name]));
+                            }
+                            return false;
+                        }
+                        rDefinedModes[name] = smode;
+                        return true;
+                    }
+                }
+                else
+                {
+                    return true;
+                }
+            }
+        }
+        return null;
     }
 
     /// <summary>Where the code's first word begins, past white space and comments.</summary>

@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -57,7 +56,128 @@ public sealed class IdeErrorsTests : IDisposable
         Flow.StepApart<IdeErrorsTests>("an error in what the Git menus Abort Merge set going is shown and logged as it happens and the merge stays", t => t.An_error_in_what_the_Git_menus_Abort_Merge_set_going_is_shown_and_logged_as_it_happens_and_the_merge_stays());
         Flow.StepApart<IdeErrorsTests>("an error in the question a file changed here and on disk asks is shown and logged as it happens and the disk keeps its text", t => t.An_error_in_the_question_a_file_changed_here_and_on_disk_asks_is_shown_and_logged_as_it_happens_and_the_disk_keeps_its_text());
         Flow.StepApart<IdeErrorsTests>("IDE Internal Errors is resized from its corner its details taking the height it gains", t => t.Ide_internal_errors_is_resized_from_its_corner_its_details_taking_the_height_it_gains());
+        Flow.StepApart<IdeErrorsTests>("Report in IDE Internal Errors and Helps Report a Problem open GitHubs new issue page filled in with nothing private and a long stack cut", t => t.Report_in_IDE_Internal_Errors_and_Helps_Report_a_Problem_open_GitHubs_new_issue_page_filled_in_with_nothing_private_and_a_long_stack_cut());
     }
+
+    /// <summary>Report in IDE Internal Errors opens GitHub's new issue page for Passenger in the person's browser filled in
+    /// with the chosen error, one caught now or the crash the last run ended on, and Help's Report a Problem with none: the
+    /// repository's form, the error's type and the method it was thrown in as the title, its exception and stack, and this
+    /// Passenger's facts, with no secret, open folder, home folder, user name or computer name in it, a stack too long for
+    /// the address cut where a line ends, saying so and naming the log; an agent's ide_action of it is refused (#2645).</summary>
+    private void Report_in_IDE_Internal_Errors_and_Helps_Report_a_Problem_open_GitHubs_new_issue_page_filled_in_with_nothing_private_and_a_long_stack_cut()
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string secret = $"hunter2-{Guid.NewGuid():N}";
+        Exception ended = Ended($"A stand-in for what ended the last run, reading {Path.Combine(home, "notes.txt")}");
+        Directory.CreateDirectory(IdeErrors.LogFolder);
+        File.WriteAllText(Path.Combine(IdeErrors.LogFolder, CrashFile.Name), CrashText.Of(ended, DateTime.Now.AddMinutes(-1), 4242, Product.Version));
+        MainWindow window = new() { Width = 1200, Height = 900, StartsLanguageServer = false, SaysLastCrash = true, Unseen = false };
+        window.Show();
+        window.Start(LaunchOptions.Empty with { Folder = folder });
+        Ui.Settle();
+        string message = $"Could not read {Path.Combine(folder, "Shop", "Shop.csproj")} beside {Path.Combine(home, "Private", "plan.txt")} "
+            + $"as {Environment.UserName} on {Environment.MachineName} with password={secret}";
+        // Thrown on purpose, deep enough that its stack outgrows the address; cleared as the step ends.
+        Dispatcher.UIThread.Post(() => Deep(150, message));
+        Ui.Settle();
+        try
+        {
+            IdeError crash = Assert.Single(IdeErrors.Errors, e => e.EndedRun);
+            ErrorsPopup popup = window.ShowErrors();
+            Ui.Settle();
+            Button report = popup.GetVisualDescendants().OfType<Button>().Single(button => button.Name == ErrorsPopup.ReportName);
+            Ui.Click(report);
+            Ui.Settle();
+            (string? title, string body, Uri address) = Reported(window);
+            Assert.True(title == "IDE error: InvalidOperationException in IdeErrorsTests.Deep",
+                $"Report of an error caught in IdeErrorsTests.Deep was to title the issue by its type and that method; its title is {title}");
+            Assert.True(window.StatusEnglish == WindowWords.ReportOpened.English, $"Report said nothing of the page it opened; the status bar says {window.Status}");
+            string sep = Path.DirectorySeparatorChar.ToString();
+            Assert.True(body.Contains("**Now:** Passenger caught the error below and ran on.", StringComparison.Ordinal) && body.Contains("**The aim:**", StringComparison.Ordinal)
+                && body.Contains("**Done when:**", StringComparison.Ordinal) && body.Contains($"- Version: {Product.Version}", StringComparison.Ordinal)
+                && body.Contains($"Could not read {ReportPrivacy.FolderShown}{sep}Shop{sep}Shop.csproj beside ~{sep}Private{sep}plan.txt as {ReportPrivacy.UserShown} on {ReportPrivacy.ComputerShown} with password=", StringComparison.Ordinal),
+                $"Report of an error was to fill in the repository's form, its exception masked and the facts of this Passenger; it filled in:\n{body}");
+            Private(body, home, folder, secret);
+            Assert.True(address.AbsoluteUri.Length <= ProblemReport.Longest && body.Contains("The rest is cut here to fit GitHub's address:", StringComparison.Ordinal)
+                && body.Contains(Path.GetFileName(IdeErrors.LogPath), StringComparison.Ordinal) && body.Contains("at Passenger.Tests.IdeErrorsTests.Deep(", StringComparison.Ordinal),
+                $"Report of an error whose stack outgrows the address was to cut it, saying so and naming the log, in {ProblemReport.Longest} characters; it is {address.AbsoluteUri.Length}:\n{body}");
+
+            ListBox list = popup.GetVisualDescendants().OfType<ListBox>().Single();
+            Ui.Click((Control)list.ContainerFromItem(crash)!);
+            Ui.Click(report);
+            Ui.Settle();
+            (title, body, _) = Reported(window);
+            Assert.True(title == "Crash: InvalidOperationException in IdeErrorsTests.EndRun"
+                && body.Contains("**Now:** Passenger ended on the error below as it last ran.", StringComparison.Ordinal)
+                && body.Contains($"System.InvalidOperationException: A stand-in for what ended the last run, reading ~{sep}notes.txt\n   at Passenger.Tests.IdeErrorsTests.EndRun(", StringComparison.Ordinal)
+                && !body.Contains("ended on this error:", StringComparison.Ordinal) && !body.Contains("cut here", StringComparison.Ordinal),
+                $"Report of the crash the last run ended on was to give its type and place as the title and its exception whole, with no line of the crash's file before it; it was titled {title} and filled in:\n{body}");
+            Private(body, home, folder, secret);
+
+            window.Actions.Run(AppActions.ReportProblem);
+            Ui.Settle();
+            (title, body, _) = Reported(window);
+            Assert.True(title is null && body.Contains("**Now:** <!--", StringComparison.Ordinal) && !body.Contains("**The error:**", StringComparison.Ordinal)
+                && body.Contains("- Theme: ", StringComparison.Ordinal) && body.Contains($"- Language: English ({UiLanguage.InForce.Tag})", StringComparison.Ordinal),
+                $"Help's Report a Problem was to leave the title and the form's words to the person, with no error and the facts of this Passenger; it was titled {title ?? "nothing"} and filled in:\n{body}");
+            Private(body, home, folder, secret);
+
+            int browsed = window.Browsed.Count;
+            Assert.True(window.Actions.RunForAgent(AppActions.ReportProblem)?.English == Refusals.ReportIsThePersons.English && window.Browsed.Count == browsed,
+                $"An agent's Report a Problem was to be refused as the person's, opening nothing; {window.Browsed.Count - browsed} pages were opened");
+        }
+        finally
+        {
+            IdeErrors.Clear();
+            window.Close();
+        }
+
+        static void Private(string body, string home, string folder, string secret)
+        {
+            string[] named = [.. ((string[])[Environment.UserName, Environment.MachineName, Path.GetFileName(folder)])
+                .Where(name => System.Text.RegularExpressions.Regex.IsMatch(body, $@"(?<![\w]){System.Text.RegularExpressions.Regex.Escape(name)}(?![\w])", System.Text.RegularExpressions.RegexOptions.IgnoreCase))];
+            Assert.True(named.Length == 0 && !body.Contains(secret, StringComparison.Ordinal) && !body.Contains(home, StringComparison.OrdinalIgnoreCase),
+                $"A report was to say nothing private, the user's or computer's name, the open folder, a secret or the home folder; it says {string.Join(", ", named)}:\n{body}");
+        }
+    }
+
+    /// <summary>The last page the window opened, as GitHub's new issue page reads its address: the title, null where none
+    /// is given, and the body.</summary>
+    private static (string? Title, string Body, Uri Address) Reported(MainWindow window)
+    {
+        Uri address = window.Browsed.LastOrDefault() ?? throw new Xunit.Sdk.XunitException("Report opened no page");
+        Assert.True(address.GetLeftPart(UriPartial.Path) == ProblemReport.NewIssue.AbsoluteUri, $"Report opened {address.AbsoluteUri}, not GitHub's new issue page");
+        Dictionary<string, string> asked = address.Query.TrimStart('?').Split('&').Select(part => part.Split('=', 2))
+            .ToDictionary(part => part[0], part => Uri.UnescapeDataString(part[1]));
+        return (asked.GetValueOrDefault("title"), asked.GetValueOrDefault("body") ?? string.Empty, address);
+    }
+
+    /// <summary>Throws from as deep a stack as asked.</summary>
+    private static void Deep(int depth, string message)
+    {
+        if (depth == 0)
+        {
+            throw new InvalidOperationException(message);
+        }
+        Deep(depth - 1, message);
+        GC.KeepAlive(message);
+    }
+
+    /// <summary>What stands in for an exception a run ended on, thrown by <see cref="EndRun"/> and caught, its stack short.</summary>
+    private static Exception Ended(string message)
+    {
+        try
+        {
+            EndRun(message);
+        }
+        catch (InvalidOperationException thrown)
+        {
+            return thrown;
+        }
+        throw new Xunit.Sdk.XunitException("EndRun returned without throwing");
+    }
+
+    private static void EndRun(string message) => throw new InvalidOperationException(message);
 
     /// <summary>IDE Internal Errors is resized from its frame's lower right corner as a window is: wider, and its details
     /// taller, so a long stack trace reads whole, never past the window nor smaller than it opened (#2293).</summary>
@@ -110,7 +230,9 @@ public sealed class IdeErrorsTests : IDisposable
     {
         Flow.StepApart<IdeErrorsTests>("a language server that ends is started again each time with the open file and a log of its own beside the ides", t => t.A_language_server_that_ends_is_started_again_each_time_with_the_open_file_and_a_log_of_its_own_beside_the_ides());
         Flow.StepApart<IdeErrorsTests>("opening another folder while csharp starts leaves only the new folders language server running", t => t.Opening_another_folder_while_csharp_starts_leaves_only_the_new_folders_language_server_running());
+        Flow.StepApart<IdeErrorsTests>("a window closed as its lone projects language server begins leaves none running", t => t.A_window_closed_as_its_lone_projects_language_server_begins_leaves_none_running());
         Flow.StepApart<IdeErrorsTests>("a language server that stops answering is reported not responding and started again", t => t.A_language_server_that_stops_answering_is_reported_not_responding_and_started_again());
+        Flow.StepApart<IdeErrorsTests>("a language server at work past its check is waited for saying so and never started again", t => t.A_language_server_at_work_past_its_check_is_waited_for_saying_so_and_never_started_again());
         Flow.StepApart<IdeErrorsTests>("a request cancelled as its language server ends leaves no error once collected", t => t.A_request_cancelled_as_its_language_server_ends_leaves_no_error_once_collected());
         Flow.StepApart<IdeErrorsTests>("a language server that ends just as it starts is started again", t => t.A_language_server_that_ends_just_as_it_starts_is_started_again());
         Flow.StepApart<IdeErrorsTests>("a language server that ends during every start is left stopped saying so and its words start it again", t => t.A_language_server_that_ends_during_every_start_is_left_stopped_saying_so_and_its_words_start_it_again());
@@ -338,20 +460,8 @@ public sealed class IdeErrorsTests : IDisposable
         string root = Passenger.Tests.Debugging.Helpers.Debuggees.Root;
         List<string> found = [];
         List<string> read = [];
-        foreach (string project in Directory.GetDirectories(Path.Combine(root, "src")).Order(StringComparer.Ordinal))
+        foreach ((string name, string assembly) in SrcAssemblies.Built())
         {
-            string name = Path.GetFileName(project);
-            string projectFile = Path.Combine(project, $"{name}.csproj");
-            if (!File.Exists(projectFile))
-            {
-                continue;
-            }
-            Match named = Regex.Match(File.ReadAllText(projectFile), "<AssemblyName>([^<]+)</AssemblyName>");
-            string assembly = Path.Combine(root, "artifacts", "bin", name, "debug", $"{(named.Success ? named.Groups[1].Value : name)}.dll");
-            if (!File.Exists(assembly))
-            {
-                continue;
-            }
             read.Add(name);
             foreach ((string file, int line) in DroppedTasks.In(assembly))
             {
@@ -500,7 +610,7 @@ public sealed class IdeErrorsTests : IDisposable
         window.OpenFolder(other);
         Ui.Settle();
 
-        Assert.True(window.CSharpService?.IsReady, window.CSharpService?.State);
+        Assert.True(window.CSharpService?.IsReady, window.CSharpService?.State.English);
         int second = window.CSharpService!.Session!.Server.ProcessId;
         Assert.True(Processes.Gone(first), $"The first folder's language server (process {first}) still runs, loading a folder no longer open");
         int[] running = [.. ServerLogs().Select(ServerOf).Where(Processes.IsRunning)];
@@ -508,11 +618,12 @@ public sealed class IdeErrorsTests : IDisposable
         window.Close();
     }
 
-    /// <summary>A folder without a solution has its projects found by a walk off the window's thread, and its language
-    /// server starts once that walk lands: a window closed before then starts none, which nothing would end.</summary>
+    /// <summary>A folder without a solution or a project at its top has its projects found by a walk off the window's thread,
+    /// and its language server starts once that walk lands: a window closed before then starts none, which nothing would end.</summary>
     private void A_window_closed_before_its_folders_projects_are_found_starts_no_language_server()
     {
-        WriteProgram(folder);
+        // Below the top, so the walk alone finds it.
+        WriteProgram(Directory.CreateDirectory(Path.Combine(folder, "App")).FullName);
         MainWindow window = new() { Width = 1200, Height = 800 };
         window.Show();
         window.OpenFolder(folder);
@@ -522,6 +633,22 @@ public sealed class IdeErrorsTests : IDisposable
         string[] started = ServerLogs();
         Assert.True(started.Length == 0,
             $"A language server started for the window after it had closed, which nothing ends before the IDE's own end: {string.Join(", ", started.Select(log => Processes.Describe(ServerOf(log))))}");
+    }
+
+    /// <summary>A folder holding one project at its top opens as that project, its language server begun with no walk to
+    /// wait for: a window closed as it begins ends it, leaving none running for a window that's gone.</summary>
+    private void A_window_closed_as_its_lone_projects_language_server_begins_leaves_none_running()
+    {
+        WriteProgram(folder);
+        MainWindow window = new() { Width = 1200, Height = 800 };
+        window.Show();
+        window.OpenFolder(folder);
+        Assert.True(window.CSharpService is not null, "The folder's lone project was not known before the walk for it landed, so no language server had begun as the window closed");
+        window.Close();
+        Ui.Settle();
+        int[] running = [.. ServerLogs().Select(ServerOf).Where(server => !Processes.Gone(server))];
+        Assert.True(running.Length == 0,
+            $"A language server begun for the window still runs after it closed, which nothing ends before the IDE's own end: {string.Join(", ", running.Select(Processes.Describe))}");
     }
 
     private void A_window_test_that_throws_right_after_opening_a_project_leaves_no_language_server_and_no_work_for_the_next()
@@ -642,11 +769,67 @@ public sealed class IdeErrorsTests : IDisposable
         Assert.Equal("Find Usages failed: the language server stopped responding, so it was ended", window.Status);
         string[] said = [.. Ui.IdeLog().Split('\n').Where(l => l.Contains($"process {first})", StringComparison.Ordinal))];
         // The first request past its limit is named, which may be one the window asked just before the stop (a refresh's colours).
-        Assert.True(said.Any(l => l.Contains($"process {first}) is not responding: ", StringComparison.Ordinal) && l.Contains(" waited ", StringComparison.Ordinal)),
-            $"The log did not say the server stopped answering; of process {first} it said: {string.Join(" | ", said)}");
+        Assert.True(said.Any(l => l.Contains($"process {first}) is not responding: ", StringComparison.Ordinal) && l.Contains(" waited ", StringComparison.Ordinal)
+                && l.Contains("with the server using no processor time and sending nothing", StringComparison.Ordinal)),
+            $"The log did not say the server stopped answering, doing nothing all the while; of process {first} it said: {string.Join(" | ", said)}");
         Ui.WaitFor(() => !Running(first), "the server that stopped answering to be ended, not left behind");
 
         TypeAnErrorAndSeeItReported(window);
+        Passenger.Lsp.LanguageServer next = window.CSharpService.Session!.Server;
+        Assert.True(next.ResponseLimit == Passenger.Core.Waits.Of(TimeSpan.FromSeconds(10)) * 2,
+            $"The server started in place of one that stopped answering waits {next.ResponseLimit} for its check, where twice the first's wait gives a stuck spell that would only begin again more room");
+        Assert.DoesNotContain(Ui.IdeLog().Split('\n'), l => l.Contains($"process {next.ProcessId}) is not responding", StringComparison.Ordinal));
+        window.Close();
+    }
+
+    /// <summary>A language server whose check goes unanswered while it works (here answering other requests, as a busy one
+    /// answers what it ran before) is waited for past many of its check's limits, never ended and started again: the status
+    /// bar says it is busy while it is, and its words go once it answers.</summary>
+    private void A_language_server_at_work_past_its_check_is_waited_for_saying_so_and_never_started_again()
+    {
+        MainWindow window = OpenProgram();
+        Passenger.Lsp.RoslynSession session = window.CSharpService!.Session!;
+        Passenger.Lsp.LanguageServer server = session.Server;
+        int first = server.ProcessId;
+        // Its 5 s and 10 s, shortened for this server alone, as for one that stops answering.
+        (server.SlowRequest, server.ResponseLimit) = (TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2));
+        TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task asking = Task.CompletedTask;
+        try
+        {
+            // The check held unsent, as one queued behind the server's work, once a request waits past the time it is asked.
+            Task checkHeld = server.HoldNext(Passenger.Lsp.LspMethods.FoldingRange, Passenger.Lsp.LanguageServer.IsCheck, released.Task);
+            Task answerHeld = server.HoldNextAnswer(Passenger.Lsp.LspMethods.WorkspaceSymbol, _ => true, released.Task);
+            Task<IReadOnlyList<Passenger.Lsp.SymbolInformation>> waits = session.SymbolsAsync("Main");
+            Ui.PumpUntil(() => answerHeld.IsCompleted && checkHeld.IsCompleted, "a request to wait past the time the server is checked, and its check held");
+            // The server goes on answering meanwhile, as one at work does.
+            asking = Waiting.Apart(async () =>
+            {
+                while (!released.Task.IsCompleted)
+                {
+                    await session.SymbolsAsync("Program");
+                    await Waiting.ForAsync(TimeSpan.FromMilliseconds(250), "a moment between questions the server answers");
+                }
+            });
+            Ui.Hold(server.ResponseLimit * 4, "four of the check's limits, each of which would have ended a server that did nothing");
+            Assert.True(window.CSharpService.Session?.Server.ProcessId == first && Running(first),
+                $"The server at work past its check was ended and started again: {string.Join(" | ", Ui.IdeLog().Split('\n').Where(l => l.Contains($"process {first})", StringComparison.Ordinal)))}");
+            Assert.StartsWith("The C# language server is busy: workspace/symbol has waited ", window.StatusEnglish ?? string.Empty);
+            Assert.EndsWith("; Passenger waits for it while it works", window.StatusEnglish ?? string.Empty);
+            // What showed it working is said too: the answers it sent, or the processor time it took to send them.
+            Assert.Contains(Ui.IdeLog().Split('\n'), l => l.Contains($"C# language server (process {first}) is busy, so it is waited for: workspace/symbol has waited ", StringComparison.Ordinal)
+                && (l.Contains(", and it sent messages in the last ", StringComparison.Ordinal) || l.Contains(" of processor time in the last ", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            released.TrySetResult();
+        }
+        Ui.Await(asking, "the questions asked while the check was held to end");
+        Ui.WaitFor(() => Ui.IdeLog().Contains($"C# language server (process {first}) is no longer busy: it answered its check after ", StringComparison.Ordinal),
+            "the server to answer its check once let go");
+        Assert.False(window.StatusEnglish?.StartsWith("The C# language server is busy", StringComparison.Ordinal) == true,
+            $"The status bar still said the server was busy once it answered its check: {window.StatusEnglish}");
+        Assert.Equal(first, window.CSharpService.Session?.Server.ProcessId);
         window.Close();
     }
 
@@ -826,12 +1009,12 @@ public sealed class IdeErrorsTests : IDisposable
             Assert.True(ending.Ended.Count == 4, $"The language server was started {ending.Ended.Count} times, ending each time as it started, rather than once and then 3 times again");
         }
         Passenger.App.CSharp.CSharpService csharp = window.CSharpService!;
-        Assert.Equal("C# stopped", csharp.State);
+        Assert.Equal("C# stopped", csharp.State.English);
         Assert.Equal("C# · C# stopped", window.FindControl<TextBlock>("LanguageText")!.Text);
         Assert.True(said.Contains("The C# language server ended as it started; starting it again"),
             $"The status bar never said the server that ended as it started was started again; it said: {string.Join(" | ", said)}");
         Assert.True(window.Status == LeftStopped, $"The status bar says \"{window.Status}\" of C# left stopped, having said: {string.Join(" | ", said)}");
-        Assert.Equal("start it again", window.StatusPlace?.Name);
+        Assert.Equal("start it again", window.StatusPlace?.Name.English);
 
         Ui.Click(window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "StatusMessage"));
         Ui.WaitFor(() => csharp.IsReady, () => $"C# left stopped to be started again by the status bar's words ({csharp.State}; the status bar says {window.Status})");
@@ -851,7 +1034,7 @@ public sealed class IdeErrorsTests : IDisposable
     {
         MainWindow window = OpenProgram(Calls);
         Ui.PlaceAfter(window.EditorArea.CodeEditor, "static void Ot");
-        Task<string?> shown = window.ShowCallHierarchyAsync();
+        Task<Words?> shown = window.ShowCallHierarchyAsync();
         Assert.Null(Ui.Await(shown, "the call hierarchy"));
         HierarchyRow caller = Assert.Single(window.Hierarchy.Rows, r => r.Depth == 1);
         Assert.Contains("Helper", caller.Node.Item.Name, StringComparison.Ordinal);
@@ -859,7 +1042,7 @@ public sealed class IdeErrorsTests : IDisposable
 
         OwnProcess stopped = OwnProcess.Of(first);
         stopped.Suspend("The language server");
-        Task<string?> asked;
+        Task<Words?> asked;
         try
         {
             asked = window.ShowCallHierarchyAsync();
@@ -870,12 +1053,12 @@ public sealed class IdeErrorsTests : IDisposable
         {
             stopped.Kill(alone: true);
         }
-        Assert.Equal("Call Hierarchy failed: the language server stopped before it answered", Ui.AwaitPumped(asked, "Call Hierarchy to give up on the server that ended"));
+        Assert.Equal("Call Hierarchy failed: the language server stopped before it answered", Ui.AwaitPumped(asked, "Call Hierarchy to give up on the server that ended")?.English);
 
         Ui.PumpUntil(() => window.CSharpService.Session is null, "the ended server to be let go");
-        Task<string?> starting = window.ShowCallHierarchyAsync();
+        Task<Words?> starting = window.ShowCallHierarchyAsync();
         Assert.True(starting.IsCompleted, "Call Hierarchy waited for a server that is not there");
-        string? refused = Ui.Await(starting, "Call Hierarchy's refusal");
+        string? refused = Ui.Await(starting, "Call Hierarchy's refusal")?.English;
         Assert.StartsWith("Call Hierarchy needs the C# language server: ", refused, StringComparison.Ordinal);
         Assert.Equal(refused, window.Status);
         Ui.WaitFor(() => window.CSharpService.Session is { IsLoaded: true }, $"the language server to be started again ({window.CSharpService.State})");
@@ -886,7 +1069,7 @@ public sealed class IdeErrorsTests : IDisposable
         Assert.True(caller.IsExpanded, "The caller's row did not open");
         Assert.All(caller.Children!, c => Assert.Contains("Main", c.Item.Name, StringComparison.Ordinal));
 
-        Task<string?> again = window.ShowCallHierarchyAsync();
+        Task<Words?> again = window.ShowCallHierarchyAsync();
         Assert.Null(Ui.Await(again, "the call hierarchy from the new server"));
         Assert.Contains(window.Hierarchy.Rows, r => r.Depth == 1 && r.Node.Item.Name.Contains("Helper", StringComparison.Ordinal));
         window.Close();
@@ -1070,7 +1253,7 @@ public sealed class IdeErrorsTests : IDisposable
         MainWindow window = Ui.OpenFolder(folder);
         window.OpenFile("Program.cs");
         Ui.Settle();
-        Assert.True(window.CSharpService?.IsReady, window.CSharpService?.State);
+        Assert.True(window.CSharpService?.IsReady, window.CSharpService?.State.English);
         return window;
     }
 

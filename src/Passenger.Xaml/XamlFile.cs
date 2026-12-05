@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Passenger.Text;
 using Passenger.Xaml.Dialects;
 using Passenger.Xaml.Features;
@@ -237,16 +238,17 @@ public sealed class XamlFile
     /// its name and that many type parameters (MAUI's <c>&lt;OnPlatform x:TypeArguments="x:Double"&gt;</c>).</summary>
     public ClrType? TypeOf(XmlElement element) =>
         element.IsPropertyElement ? null : types.GetOrAdd(element, e => (IsBindingElement(e) ? ResolveType(e, BindingMade(e), extension: true) : null)
-            ?? (Directive(e, "TypeArguments") is { } generic ? ResolveType(e, $"{e.Name}`{Arity(generic.Value)}") : null) ?? ResolveType(e, e.Name));
+            ?? (Directive(e, "TypeArguments") is { } generic ? ResolveType(e, string.Create(CultureInfo.InvariantCulture, $"{e.Name}`{Arity(generic.Value)}")) : null) ?? ResolveType(e, e.Name));
 
-    /// <summary>How many type arguments an <c>x:TypeArguments</c> value gives, a nested generic's own not counted.</summary>
+    /// <summary>How many type arguments an <c>x:TypeArguments</c> value gives, a nested generic's own not counted, nor what
+    /// an argument's <c>{x:Type}</c> holds.</summary>
     private static int Arity(string arguments)
     {
         int count = 1;
         int depth = 0;
         foreach (char c in arguments)
         {
-            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            depth += c is '(' or '{' ? 1 : c is ')' or '}' ? -1 : 0;
             count += c == ',' && depth == 0 ? 1 : 0;
         }
         return count;
@@ -818,7 +820,7 @@ public sealed class XamlFile
     /// <summary>A binding's path, written at <paramref name="at"/>, read from <paramref name="start"/> as this file's
     /// dialect reads it (<see cref="BindingPath"/>), a cast's type named where <paramref name="scope"/> is.</summary>
     public BindingPath Walk(XmlElement scope, ClrType start, string path, int at = 0) =>
-        BindingPath.Read(Types, start, path, at, Dialect.CompilesBindings, cast => ResolveType(scope, cast));
+        BindingPath.Read(Types, start, path, at, Dialect.CompilesBindings, cast => ResolveType(scope, cast), Project.ConditionalReadsValue);
 
     /// <summary>The type a binding's whole path has, read from <paramref name="start"/>; null where it is not read whole
     /// (a negation, an attached property, a step not found).</summary>

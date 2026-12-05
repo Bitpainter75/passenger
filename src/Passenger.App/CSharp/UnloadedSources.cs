@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -20,7 +21,7 @@ internal static partial class UnloadedSources
     /// whether one of them is only of that name, the signature the stub shows being in no source.</summary>
     public static async Task<(IReadOnlyList<LspLocation> Places, bool OnlyByName)> OfAsync(IReadOnlyList<LspLocation> found, IReadOnlyList<ProjectModel> unloaded)
     {
-        if (unloaded.Count == 0 || !found.Any(l => IsStub(DocumentUris.ToPath(l.Uri))))
+        if (unloaded.Count == 0 || !found.Any(l => MetadataAsSource.Holds(DocumentUris.ToPath(l.Uri))))
         {
             return (found, false);
         }
@@ -38,16 +39,12 @@ internal static partial class UnloadedSources
         });
     }
 
-    /// <summary>Whether a file is the server's metadata stub of an assembly.</summary>
-    private static bool IsStub(string path) =>
-        path.Contains($"{Path.DirectorySeparatorChar}MetadataAsSource{Path.DirectorySeparatorChar}", StringComparison.Ordinal);
-
     /// <summary>A stub's place given as the declarations in its unloaded project's source, and whether they are only of its
     /// name; none where it is no such stub's.</summary>
     private static (IReadOnlyList<LspLocation> Sources, bool OnlyByName) SourcesOf(LspLocation location, IReadOnlyList<ProjectModel> unloaded)
     {
         string stub = DocumentUris.ToPath(location.Uri);
-        if (!IsStub(stub) || EditorArea.ReadText(stub) is not { } text || AssemblyLine().Match(text) is not { Success: true } assembly)
+        if (!MetadataAsSource.Holds(stub) || EditorArea.ReadText(stub) is not { } text || AssemblyLine().Match(text) is not { Success: true } assembly)
         {
             return ([], false);
         }
@@ -149,7 +146,7 @@ internal static partial class UnloadedSources
     };
 
     /// <summary>A generic's type parameters' count, as a type's or a method's overloads differ by it.</summary>
-    private static string Generic(TypeParameterListSyntax? list) => list is null ? string.Empty : $"`{list.Parameters.Count}";
+    private static string Generic(TypeParameterListSyntax? list) => list is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"`{list.Parameters.Count}");
 
     /// <summary>Where a declaration is declared: its namespaces and types, outermost first, a type by its name and type
     /// parameters' count, as a stub and a source both write them.</summary>
@@ -161,7 +158,7 @@ internal static partial class UnloadedSources
             switch (at)
             {
                 case TypeDeclarationSyntax type:
-                    names.Add($"{type.Identifier.Text}`{type.TypeParameterList?.Parameters.Count ?? 0}");
+                    names.Add(string.Create(CultureInfo.InvariantCulture, $"{type.Identifier.Text}`{type.TypeParameterList?.Parameters.Count ?? 0}"));
                     break;
                 case BaseNamespaceDeclarationSyntax space:
                     names.Add(space.Name.ToString());

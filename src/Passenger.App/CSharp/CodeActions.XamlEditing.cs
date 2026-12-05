@@ -18,91 +18,82 @@ internal sealed partial class CodeActions
 {
     /// <summary>Extract Resource (Extract XAML Resource): the value at the caret to a keyed resource, through its
     /// dialog.</summary>
-    public async Task ExtractResource()
+    public Task ExtractResource()
     {
-        const string name = "Extract Resource";
-        ExtractResourceDialog? dialog = null;
-        // Held until the dialog shows, which then waits for the person.
-        using (BackgroundWork.Scope())
-        {
-            if (await XamlAtCaret(name) is not ({ } file, int caret))
+        Words name = ActionTitles.ExtractResource.TrimmedEnd('…');
+        return XamlDialogAsync<ExtractableValue>(name, XamlRefactorings.ValueAt, _ => false, (file, value, places) =>
+            new ExtractResourceDialog(value, places, key => XamlRefactorings.KeyProblem(file, key), async (key, place, everywhere) =>
             {
-                return;
-            }
-            (ExtractableValue? value, string? why) = await BackgroundWork.Run(() => XamlRefactorings.ValueAt(file, caret));
-            if (value is null)
-            {
-                context.Say(why ?? $"{name} is not available here");
-                return;
-            }
-            Func<string, string?> texts = context.Editors.Texts().Text;
-            IReadOnlyList<ResourcePlace> places = await BackgroundWork.Run(() => XamlRefactorings.Places(file, styles: false, texts));
-            dialog = new ExtractResourceDialog(value, places, key => XamlRefactorings.KeyProblem(file, key), async (key, place, everywhere) =>
-            {
-                string? refused = await ApplyFileChangesAsync(name, XamlRefactorings.ExtractResource(file, value, key, place, everywhere));
+                Words? refused = await ApplyFileChangesAsync(name, XamlRefactorings.ExtractResource(file, value, key, place, everywhere));
                 if (refused is null)
                 {
                     int replaced = everywhere ? value.Uses.Count : 1;
-                    context.Say($"Extracted resource '{key}' to {place.Title}{(replaced > 1 ? $", used in {Numbers.Said(replaced)} places" : string.Empty)}");
+                    context.Say(replaced > 1 ? AssistWords.ResourceExtractedUsed(Words.Verbatim(key), Words.Verbatim(place.Title), replaced)
+                        : AssistWords.ResourceExtracted(Words.Verbatim(key), Words.Verbatim(place.Title)));
                 }
                 return refused;
-            });
-        }
-        if (dialog is not null)
-        {
-            await ShowAsync(dialog);
-        }
+            }));
     }
 
     /// <summary>Extract Style (Extract XAML Style): the element's properties at the caret to a style, through its
     /// dialog.</summary>
-    public async Task ExtractStyle()
+    public Task ExtractStyle()
     {
-        const string name = "Extract Style";
-        ExtractStyleDialog? dialog = null;
+        Words name = ActionTitles.ExtractStyle.TrimmedEnd('…');
+        return XamlDialogAsync<StyleSource>(name, XamlRefactorings.StyleAt, source => source.ByClass, (file, source, places) =>
+            new ExtractStyleDialog(source, places, styleName => XamlRefactorings.StyleNameProblem(file, source, styleName), async (styleName, chosen, place) =>
+            {
+                Words? refused = await ApplyFileChangesAsync(name, XamlRefactorings.ExtractStyle(file, source, styleName, chosen, place));
+                if (refused is null)
+                {
+                    context.Say(AssistWords.StyleExtracted(chosen.Count, Words.Verbatim(source.ElementName), Words.Verbatim(styleName), Words.Verbatim(place.Title)));
+                }
+                return refused;
+            }));
+    }
+
+    /// <summary>A XAML refactoring's dialog over what <paramref name="at"/> finds at the caret, read off the window's
+    /// thread, and the places a resource of it can go (where a style can, given <paramref name="styles"/>); where nothing
+    /// is found, why said. The work is held until the dialog shows, which then waits for the person.</summary>
+    private async Task XamlDialogAsync<T>(Words name, Func<XamlFile, int, (T? Found, Words? Why)> at, Func<T, bool> styles,
+        Func<XamlFile, T, IReadOnlyList<ResourcePlace>, RefactoringDialog> dialog) where T : class
+    {
+        RefactoringDialog? shown = null;
         using (BackgroundWork.Scope())
         {
             if (await XamlAtCaret(name) is not ({ } file, int caret))
             {
                 return;
             }
-            (StyleSource? source, string? why) = await BackgroundWork.Run(() => XamlRefactorings.StyleAt(file, caret));
-            if (source is null)
+            (T? found, Words? why) = await BackgroundWork.Run(() => at(file, caret));
+            if (found is null)
             {
-                context.Say(why ?? $"{name} is not available here");
+                context.Say(why ?? AssistWords.NotAvailableHere(name));
                 return;
             }
             Func<string, string?> texts = context.Editors.Texts().Text;
-            IReadOnlyList<ResourcePlace> places = await BackgroundWork.Run(() => XamlRefactorings.Places(file, styles: source.ByClass, texts));
-            dialog = new ExtractStyleDialog(source, places, styleName => XamlRefactorings.StyleNameProblem(file, source, styleName), async (styleName, chosen, place) =>
-            {
-                string? refused = await ApplyFileChangesAsync(name, XamlRefactorings.ExtractStyle(file, source, styleName, chosen, place));
-                if (refused is null)
-                {
-                    context.Say($"Extracted {Core.Plural.Of(chosen.Count, "property", "properties")} of {source.ElementName} to style '{styleName}' in {place.Title}");
-                }
-                return refused;
-            });
+            IReadOnlyList<ResourcePlace> places = await BackgroundWork.Run(() => XamlRefactorings.Places(file, styles: styles(found), texts));
+            shown = dialog(file, found, places);
         }
-        if (dialog is not null)
+        if (shown is not null)
         {
-            await ShowAsync(dialog);
+            await ShowAsync(shown);
         }
     }
 
     /// <summary>The shown XAML file read as it stands and the caret; null, said in the status bar for
     /// <paramref name="what"/>, for a file that is not XAML of a project Passenger reads.</summary>
-    private async Task<(XamlFile? File, int Caret)> XamlAtCaret(string what)
+    private async Task<(XamlFile? File, int Caret)> XamlAtCaret(Words what)
     {
         if (context.XamlCurrent is not { } xaml || context.Editors.Active is not { } document)
         {
-            context.Say($"{what} works in a XAML file of an Avalonia or WPF project");
+            context.Say(AssistWords.WorksInXaml(what));
             return (null, 0);
         }
         int caret = context.Caret;
         if (await xaml.FileAsync() is not { } file)
         {
-            context.Say($"{what} is not available: the project's XAML is not read");
+            context.Say(AssistWords.XamlNotRead(what));
             return (null, 0);
         }
         return context.Editors.Active == document ? (file, caret) : (null, 0);
@@ -111,7 +102,7 @@ internal sealed partial class CodeActions
     /// <summary>A refactoring's or fix's changes to files made in the command <paramref name="recording"/> follows (XAML's, an
     /// Aspire parameter's value set; Undo takes back every file, a file made included): each file's edits made from its text
     /// as it is now, open or on disk, those not open written before the window follows them. Null once made; else why not.</summary>
-    private async Task<string?> ChangeFilesAsync(string name, IReadOnlyList<XamlFileChange> changes, CommandHistory.Recording recording)
+    private async Task<Words?> ChangeFilesAsync(Words name, IReadOnlyList<XamlFileChange> changes, CommandHistory.Recording recording)
     {
         List<object> documentChanges = [];
         foreach (XamlFileChange change in changes)
@@ -121,7 +112,7 @@ internal sealed partial class CodeActions
             {
                 if (File.Exists(change.Path) || context.Editors.Find(change.Path) is not null)
                 {
-                    return $"{Path.GetFileName(change.Path)} is already there";
+                    return AssistWords.AlreadyThere(Words.Verbatim(Path.GetFileName(change.Path)));
                 }
                 documentChanges.Add(new { kind = "create", uri });
                 documentChanges.Add(new { textDocument = new { uri }, edits = new[] { new LspTextEdit(new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)), made) } });
@@ -131,7 +122,7 @@ internal sealed partial class CodeActions
             IReadOnlyList<TextEdit> edits = change.Edits?.Invoke(text) ?? [];
             if (edits.Count == 0)
             {
-                return $"{Path.GetFileName(change.Path)} is no longer as {name} found it";
+                return AssistWords.NoLongerAsFound(Words.Verbatim(Path.GetFileName(change.Path)), name);
             }
             documentChanges.Add(new { textDocument = new { uri }, edits = ServerPlaces.EditsOf(TextSnapshot.From(text), edits) });
         }
@@ -143,7 +134,7 @@ internal sealed partial class CodeActions
         }
         catch (WorkspaceEditFailed failed)
         {
-            return failed.Message;
+            return RefusedException.Of(failed);
         }
         return dropped.Count > 0 ? Refusals.NotAppliedEditedMeanwhile(name, dropped) : null;
     }
@@ -151,14 +142,15 @@ internal sealed partial class CodeActions
     /// <summary><see cref="ChangeFilesAsync"/> as one command, answered once the files not open it wrote have landed, the
     /// status bar saying meanwhile which another program holds (<see cref="CommandHistory.Recording.LandedAsync"/>).
     /// Null once made; else why not, all it did taken back where a file was refused.</summary>
-    internal async Task<string?> ApplyFileChangesAsync(string name, IReadOnlyList<XamlFileChange> changes)
+    internal async Task<Words?> ApplyFileChangesAsync(Words name, IReadOnlyList<XamlFileChange> changes)
     {
         using CommandHistory.Recording recording = context.Editors.Commands.Record(name);
         if (await ChangeFilesAsync(name, changes, recording) is { } refused)
         {
             return refused;
         }
-        return await recording.LandedAsync(context.Say) is [(string path, Exception why), ..] ? await recording.TakenBackAsync(WorkspaceEdits.Unwritten(path, why)) : null;
+        return await recording.LandedAsync(context.Say) is [(string path, Exception why), ..]
+            ? await recording.TakenBackAsync(WorkspaceEdits.Unwritten(path, why)) : null;
     }
 
     /// <summary>The refactorings offered at the caret of a XAML file (Refactor This, and after the fixes in Show
@@ -168,11 +160,11 @@ internal sealed partial class CodeActions
         List<Choice> offered = [];
         if (XamlRefactorings.ValueAt(file, caret).Value is { } value)
         {
-            offered.Add(new Choice("Extract Resource…", value.Property, XamlRefactoring.Resource));
+            offered.Add(new Choice(ActionTitles.ExtractResource, Words.Verbatim(value.Property), XamlRefactoring.Resource));
         }
         if (XamlRefactorings.StyleAt(file, caret).Source is { } source)
         {
-            offered.Add(new Choice("Extract Style…", source.ElementName, XamlRefactoring.Style));
+            offered.Add(new Choice(ActionTitles.ExtractStyle, Words.Verbatim(source.ElementName), XamlRefactoring.Style));
         }
         return offered;
     }
@@ -182,7 +174,7 @@ internal sealed partial class CodeActions
     {
         XamlRefactoring.Resource => ExtractResource(),
         XamlRefactoring.Style => ExtractStyle(),
-        _ => popups.Carried("Rename", () =>
+        _ => popups.Carried(ActionTitles.Rename.TrimmedEnd('…'), () =>
         {
             Rename();
             return Task.CompletedTask;

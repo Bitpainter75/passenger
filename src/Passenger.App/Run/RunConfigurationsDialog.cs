@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Passenger.App.ToolWindows;
 using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Roslyn.Extension;
 using Passenger.Workspace;
 
@@ -15,9 +16,10 @@ namespace Passenger.App.Run;
 /// but for what makes it the one it is (its name, project and launch profile): each field changed from what its source gives
 /// is marked, and kept with the folder over that source, or written to its launch profile; Reset puts it back as its source
 /// makes it. One of the folder's own is saved as a new launch profile of its project (the window's Save as Launch Profile),
-/// and is generated from it from then on. The solution's multi-project launch profiles are listed between, each its
-/// projects' actions and launch profiles in a table, made, changed and removed here and written to the files beside the
-/// solution once applied (<see cref="WriteProfiles"/>). It edits copies, which Apply and OK hand back with the one chosen.</summary>
+/// and is generated from it from then on. The runs of several parts are listed between, each its parts in a table (a .NET
+/// project's action and launch profile, a script, an install, a command, each one's wait), made, changed and removed here
+/// and written where each is kept once applied (<see cref="WriteProfiles"/>). It edits copies, which Apply and OK hand back
+/// with the one chosen.</summary>
 public sealed class RunConfigurationsDialog : IdeWindow
 {
     private IReadOnlyList<Entry> generated;
@@ -39,7 +41,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
     private readonly Action<IReadOnlyList<RunConfiguration>, IReadOnlyList<RunConfiguration>, string?> apply;
     private readonly IReadOnlyList<string> singleFileAppHosts;
     private readonly ListBox list = new() { Classes = { StyleClasses.Tree } };
-    private readonly StackPanel variables = new() { Spacing = Gaps.Tight };
+    private readonly VariablesEditor variables = new();
     private readonly StackPanel linkedAppHosts = new() { Spacing = Gaps.Tight };
     private readonly Control linkedRow;
     private readonly Control aspireRow;
@@ -61,22 +63,22 @@ public sealed class RunConfigurationsDialog : IdeWindow
     private readonly CancellationTokenSource aspireLifetime = new();
     private int aspireReading;
     private bool aspireClosed;
-    private readonly TextBlock note = new() { TextWrapping = TextWrapping.Wrap, Classes = { StyleClasses.Muted } };
-    private readonly TextBlock problem = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock note = new WrappingWords { Classes = { StyleClasses.Muted } };
+    private readonly TextBlock problem = new WrappingWords { VerticalAlignment = VerticalAlignment.Center };
     private readonly Control form;
-    private readonly EmptyState nothing = new("No configuration is chosen");
+    private readonly EmptyState nothing = new(LaunchWords.NoConfigurationChosen);
 
     /// <summary>Each row's label (or a box's own words) with the fields it shows, by the store's names, marked when the
     /// generated configuration chosen has one changed from its source.</summary>
-    private readonly List<(TextBlock Label, string Title, string[] Fields)> marks = [];
+    private readonly List<(TextBlock Label, Words Title, string[] Fields)> marks = [];
 
     /// <summary>What the chosen generated configuration has changed from its source, with Write to Launch Profile and Reset.</summary>
     private readonly StackPanel changes = new() { Spacing = Gaps.Small };
-    private readonly TextBlock changesText = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock changesText = new WrappingWords();
 
     /// <summary>What the last Write to Launch Profile did, said in place of the changes until the configuration changes
     /// again or another is chosen.</summary>
-    private string? written;
+    private Words? written;
 
     /// <summary>Set while the fields show a configuration, so what they hold then is no edit of it, and while the list is
     /// made again under the fields, which show its chosen row already.</summary>
@@ -85,7 +87,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
 
     public RunConfigurationsDialog(IReadOnlyList<RunConfiguration> generated, IReadOnlyList<RunConfiguration> own,
         IReadOnlyList<ProjectModel> projects, string? chosen, Action<IReadOnlyList<RunConfiguration>, IReadOnlyList<RunConfiguration>, string?> apply,
-        Func<string, bool>? isRunning = null, IReadOnlyList<RunConfiguration>? profiles = null, string? solution = null, IReadOnlyList<string>? unread = null,
+        Func<string, bool>? isRunning = null, IReadOnlyList<RunConfiguration>? profiles = null, string? solution = null, IReadOnlyList<Words>? unread = null,
         IReadOnlyList<BuildConfiguration>? buildConfigurations = null, BuildConfiguration? folderBuild = null)
     {
         FormRows.Scope(this);
@@ -98,22 +100,19 @@ public sealed class RunConfigurationsDialog : IdeWindow
         launchedAs = launches.ToDictionary(e => e, e => e.Configuration);
         this.solution = solution;
         this.projects = projects;
-        singleFileAppHosts = [.. generated.Concat(own).Where(c => c.Aspire && Path.GetExtension(c.Project).Equals(".cs", StringComparison.OrdinalIgnoreCase))
+        singleFileAppHosts = [.. generated.Concat(own).Where(c => c.Aspire && !c.IsContainer && c.Project.Length > 0 && !WorkspaceModel.IsProject(c.Project))
             .Select(c => c.Project).Distinct(StringComparer.Ordinal)];
         this.apply = apply;
-        Title = "Run/Debug Configurations";
+        ShownWords.Set(this, TitleProperty, LaunchWords.ConfigurationsTitle);
         Width = DialogWidths.Workspace;
         Height = 660;
         MinWidth = 700;
         MinHeight = 440;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-        AddButton = ToolButtons.Of(IconKeys.Add, "Add New Configuration");
-        CopyButton = ToolButtons.Of(IconKeys.Copy, "Copy Configuration");
-        RemoveButton = ToolButtons.Of(IconKeys.Minimize, "Remove Configuration");
-        AddButton.Click += (_, _) => ChooseKind();
-        CopyButton.Click += (_, _) => Copy();
-        RemoveButton.Click += (_, _) => Remove();
+        AddButton = ToolButtons.Of(IconKeys.Add, LaunchWords.AddConfiguration, () => ChooseKind());
+        CopyButton = ToolButtons.Of(IconKeys.Copy, LaunchWords.CopyConfiguration, () => Copy());
+        RemoveButton = ToolButtons.Of(IconKeys.Minimize, LaunchWords.RemoveConfiguration, () => Remove());
         ReusedRows.Use(list, RowView);
         list.SelectionChanged += (_, _) =>
         {
@@ -128,7 +127,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
         ProjectBox = new FormDropDown();
         FrameworkBox = new FormDropDown();
         BuildConfigurationBox = new FormDropDown { Name = "BuildConfigurationBox" };
-        ToolTip.SetTip(BuildConfigurationBox, "What its run builds, evaluates and starts as, in place of the build configuration the folder builds as");
+        ShownWords.Set(BuildConfigurationBox, ToolTip.TipProperty, LaunchWords.BuildConfigurationTip);
         ProfileBox = new FormDropDown();
         SaveAsProfileButton = new Button { Name = "SaveAsProfileButton", IsVisible = false };
         SaveAsProfileButton.Click += (_, _) => SaveAsLaunchProfile();
@@ -138,37 +137,31 @@ public sealed class RunConfigurationsDialog : IdeWindow
             return named.Showing<object>(named.Show);
         });
         GodotBox = new FormDropDown { ItemsSource = godotStartItems, Name = "GodotBox" };
-        SceneBox = new FormDropDown { ItemsSource = SceneStarts, Name = "SceneBox" };
-        CopiesBox = new NumericUpDown { Minimum = 1, Maximum = GameCopies.Most, Increment = 1, FormatString = "0", Width = 140, Name = "CopiesBox" };
-        ToolTip.SetTip(CopiesBox, "How many copies of the game a launch starts side by side (a server and its clients), each a run of its own with its own console: "
-            + "debugged in a Debug tab of its own, or run in a tab of the Terminal window; Stop ends them together");
+        SceneBox = new FormDropDown { ItemsSource = DropDown.Choices(SceneStarts), Name = "SceneBox" };
+        CopiesBox = NumberBoxes.Counting(new NumericUpDown { Minimum = 1, Maximum = GameCopies.Most, Increment = 1, Width = 140, Name = "CopiesBox" });
+        ShownWords.Set(CopiesBox, ToolTip.TipProperty, LaunchWords.CopiesTip);
         CopyArgumentsBox = new TextBox
         {
             AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, MinHeight = 56, Name = "CopyArgumentsBox",
-            PlaceholderText = "A line each, from the first copy: its own arguments after the configuration's (-- server, then -- client)",
+            [ShownWords.PlaceholderTextProperty] = LaunchWords.CopyArgumentsPlaceholder,
         };
-        ProgramBox = Field(OwnProgram);
+        ProgramBox = Field(LaunchWords.OwnProgramPlaceholder);
         // Named, as the boxes a screenshot's --click-name reaches.
-        ArgumentsBox = Field(OwnArguments);
+        ArgumentsBox = Field(LaunchWords.OwnArgumentsPlaceholder);
         ArgumentsBox.Name = "ArgumentsBox";
-        WorkingDirectoryBox = Field(OwnWorkingDirectory);
-        BuildBox = new CheckBox { Content = "Build the project first" };
+        WorkingDirectoryBox = Field(LaunchWords.OwnWorkingDirectoryPlaceholder);
+        BuildBox = new CheckBox { [ShownWords.ContentProperty] = LaunchWords.BuildFirst };
         // Its words a TextBlock of their own, which a change from the source marks as a row's label is marked.
-        TextBlock consoleWords = new() { Text = "Use external console" };
+        TextBlock consoleWords = new WrappingWords { [ShownWords.TextProperty] = LaunchWords.UseExternalConsole };
         ConsoleBox = new CheckBox { Content = consoleWords, Name = "ConsoleBox" };
-        ToolTip.SetTip(ConsoleBox, "Runs and debugs the program in a tab of the Terminal window, a real terminal it reads keys from and draws on, rather than in the Run and Debug windows' consoles");
-        BrowserBox = new CheckBox { Content = "After launch" };
-        ToolTip.SetTip(BrowserBox, "Opens the URL in the browser once the program listens there");
+        ShownWords.Set(ConsoleBox, ToolTip.TipProperty, LaunchWords.ConsoleTip);
+        BrowserBox = new CheckBox { [ShownWords.ContentProperty] = LaunchWords.AfterLaunch };
+        ShownWords.Set(BrowserBox, ToolTip.TipProperty, LaunchWords.AfterLaunchTip);
         BrowserUrlBox = Field();
         BrowserLineBox = Field(BrowserPlaceholder(null));
         BrowserLineBox.Name = "BrowserLineBox";
-        ToolTip.SetTip(BrowserLineBox, $"The browser the URL opens in, a program with any arguments to give it before the address, in place of {PageBrowsers.SettingPlace}; "
-            + "Debug drives it to debug a Blazor app's WebAssembly components, which only a Chromium browser does");
-        AddVariableButton = new Button
-        {
-            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = Gaps.Small, Children = { Glyph(IconKeys.Add), new TextBlock { Text = "Add variable" } } },
-        };
-        NameBox.TextChanged += (_, _) => Edit(c => c with { Name = NameBox.Text?.Trim() ?? string.Empty });
+        ShownWords.Set(BrowserLineBox, ToolTip.TipProperty, LaunchWords.BrowserLineTip(PageBrowsers.SettingPlace));
+        TypedText.Hear(NameBox, () => Edit(c => c with { Name = NameBox.Text?.Trim() ?? string.Empty }));
         ProjectBox.SelectionChanged += (_, _) => Edit(c => ProjectBox.SelectedItem switch
         {
             ProjectModel project => c with { Project = project.Path, Aspire = c.Kind == RunKind.Project && project.IsAspireHost, LinkedAppHosts = [], Framework = string.Empty, LaunchProfile = string.Empty },
@@ -188,22 +181,22 @@ public sealed class RunConfigurationsDialog : IdeWindow
             GodotScene = SceneBox.SelectedIndex == 1 ? RunConfiguration.CurrentScene : c.GodotScene == RunConfiguration.CurrentScene ? null : c.GodotScene,
         });
         CopiesBox.ValueChanged += (_, e) => Edit(c => c with { GodotCopies = e.NewValue is { } copies ? (int)copies : 1 }, reshow: true);
-        CopyArgumentsBox.TextChanged += (_, _) => Edit(c => c with { CopyArguments = CopiesOf(CopyArgumentsBox.Text) });
-        ProgramBox.TextChanged += (_, _) => Edit(c => c with { Program = ProgramBox.Text?.Trim() ?? string.Empty });
-        ArgumentsBox.TextChanged += (_, _) => Edit(c => c with { Arguments = ArgumentsBox.Text ?? string.Empty });
-        WorkingDirectoryBox.TextChanged += (_, _) => Edit(c => c with { WorkingDirectory = WorkingDirectoryBox.Text?.Trim() ?? string.Empty });
+        TypedText.Hear(CopyArgumentsBox, () => Edit(c => c with { CopyArguments = CopiesOf(CopyArgumentsBox.Text) }));
+        TypedText.Hear(ProgramBox, () => Edit(c => c with { Program = ProgramBox.Text?.Trim() ?? string.Empty }));
+        TypedText.Hear(ArgumentsBox, () => Edit(c => c with { Arguments = ArgumentsBox.Text ?? string.Empty }));
+        TypedText.Hear(WorkingDirectoryBox, () => Edit(c => c with { WorkingDirectory = WorkingDirectoryBox.Text?.Trim() ?? string.Empty }));
         BuildBox.IsCheckedChanged += (_, _) => Edit(c => c with { BuildBeforeLaunch = BuildBox.IsChecked == true });
         // Shown again, as the note says why a drawing program runs in the terminal while it does.
         ConsoleBox.IsCheckedChanged += (_, _) => Edit(c => c with { Console = ConsoleBox.IsChecked == true ? ConsoleKind.Terminal : ConsoleKind.Internal }, reshow: true);
         BrowserBox.IsCheckedChanged += (_, _) => Edit(c => c with { LaunchBrowser = BrowserBox.IsChecked == true });
-        BrowserUrlBox.TextChanged += (_, _) => Edit(c => c with { BrowserUrl = BrowserUrlBox.Text?.Trim() ?? string.Empty });
-        BrowserLineBox.TextChanged += (_, _) => Edit(c => c with { Browser = BrowserLineBox.Text?.Trim() ?? string.Empty });
-        AddVariableButton.Click += (_, _) => AddVariable(string.Empty, string.Empty, focus: true);
+        TypedText.Hear(BrowserUrlBox, () => Edit(c => c with { BrowserUrl = BrowserUrlBox.Text?.Trim() ?? string.Empty }));
+        TypedText.Hear(BrowserLineBox, () => Edit(c => c with { Browser = BrowserLineBox.Text?.Trim() ?? string.Empty }));
+        variables.Changed += (_, _) => Edit(c => variables.Gives(c.Environment) ? c : c with { Environment = variables.Values });
 
         KindText = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        ComposeFilesBox = Field("compose.yaml; compose.override.yaml");
-        EnvFilesBox = Field("The .env beside the first file");
-        ProfilesBox = Field("None");
+        ComposeFilesBox = Field(Words.Verbatim("compose.yaml; compose.override.yaml"));
+        EnvFilesBox = Field(LaunchWords.EnvFilesPlaceholder);
+        ProfilesBox = Field(LaunchWords.ProfilesPlaceholder);
         ServicesTable.Changed += (_, _) => Edit(c => c with
         {
             ServiceProjects = ServicesTable.Projects(c.ServiceProjects, shownServices),
@@ -211,46 +204,56 @@ public sealed class RunConfigurationsDialog : IdeWindow
             // The table says which start: a list kept from before it gives way to its choices.
             Services = [],
         });
-        LaunchServiceBox = Field("The first .NET service");
-        ModeBox = new FormDropDown { ItemsSource = (string[])[FastMode, ImagesMode] };
-        ToolTip.SetTip(ModeBox, "Fast runs each .NET service in its image's runtime stage with Passenger's build mounted in, so a code change needs no image rebuild; the other builds every image as Compose says");
-        TextBlock keepWords = new() { Text = "Keep backing services running after Stop" };
+        LaunchServiceBox = Field(LaunchWords.FirstDotnetService);
+        ModeBox = new FormDropDown { ItemsSource = DropDown.Choices([LaunchWords.FastMode, LaunchWords.ImagesMode]) };
+        ShownWords.Set(ModeBox, ToolTip.TipProperty, LaunchWords.ModeTip);
+        TextBlock keepWords = new WrappingWords { [ShownWords.TextProperty] = LaunchWords.KeepBackingServices };
         KeepBackingBox = new CheckBox { Content = keepWords };
-        TextBlock telemetryWords = new() { Text = TelemetryWords };
+        TextBlock telemetryWords = new WrappingWords { [ShownWords.TextProperty] = TelemetryWords };
         TelemetryBox = new CheckBox { Content = telemetryWords, Name = "TelemetryBox" };
 
-        DockerfileBox = Field("The project's own, beside it");
-        ContextBox = Field("The project's DockerfileContext, else the solution's folder");
-        BuildArgumentsBox = Field("NAME=value");
-        RunArgumentsBox = Field("-p 8080:8080 -e NAME=value --env-file .env");
-        ComposeFilesBox.TextChanged += (_, _) => Edit(c => c with { ComposeFiles = Paths(ComposeFilesBox.Text) });
-        EnvFilesBox.TextChanged += (_, _) => Edit(c => c with { EnvFiles = Paths(EnvFilesBox.Text) });
-        ProfilesBox.TextChanged += (_, _) => Edit(c => c with { Profiles = Names(ProfilesBox.Text) });
+        DockerfileBox = Field(LaunchWords.DockerfilePlaceholder);
+        ContextBox = Field(LaunchWords.ContextPlaceholder);
+        BuildArgumentsBox = Field(Words.Verbatim("NAME=value"));
+        RunArgumentsBox = Field(Words.Verbatim("-p 8080:8080 -e NAME=value --env-file .env"));
+        TypedText.Hear(ComposeFilesBox, () => Edit(c => c with { ComposeFiles = Paths(ComposeFilesBox.Text) }));
+        TypedText.Hear(EnvFilesBox, () => Edit(c => c with { EnvFiles = Paths(EnvFilesBox.Text) }));
+        TypedText.Hear(ProfilesBox, () => Edit(c => c with { Profiles = Names(ProfilesBox.Text) }));
         foreach (TextBox read in (TextBox[])[ComposeFilesBox, EnvFilesBox, ProfilesBox])
         {
             // Compose's model of what was typed, once the person moves on from it.
             read.LostFocus += (_, _) => ShowServices();
         }
-        LaunchServiceBox.TextChanged += (_, _) => Edit(c => c with { LaunchService = LaunchServiceBox.Text?.Trim() ?? string.Empty });
+        TypedText.Hear(LaunchServiceBox, () => Edit(c => c with { LaunchService = LaunchServiceBox.Text?.Trim() ?? string.Empty }));
         ModeBox.SelectionChanged += (_, _) => Edit(c => c with { Mode = ModeBox.SelectedIndex == 1 ? ContainerMode.Images : ContainerMode.Fast });
         KeepBackingBox.IsCheckedChanged += (_, _) => Edit(c => c with { KeepBackingServices = KeepBackingBox.IsChecked == true });
         TelemetryBox.IsCheckedChanged += (_, _) => Edit(c => c with { Telemetry = TelemetryBox.IsChecked == true });
-        TextBlock sharedWords = new() { Text = "Share profile" };
+        TextBlock sharedWords = new WrappingWords { [ShownWords.TextProperty] = LaunchWords.ShareWithTeam };
         SharedBox = new CheckBox { Content = sharedWords, Name = "SharedBox" };
         SharedBox.IsCheckedChanged += (_, _) => Edit(c => c with { Shared = SharedBox.IsChecked == true }, reshow: true);
-        StartsTable.Changed += (_, _) => Edit(c => c with { Starts = StartsTable.Starts() });
-        DockerfileBox.TextChanged += (_, _) => Edit(c => c with { Dockerfile = Full(DockerfileBox.Text) });
-        ContextBox.TextChanged += (_, _) => Edit(c => c with { Context = Full(ContextBox.Text) });
-        BuildArgumentsBox.TextChanged += (_, _) => Edit(c => c with { BuildArguments = BuildArgumentsBox.Text ?? string.Empty });
-        RunArgumentsBox.TextChanged += (_, _) => Edit(c => c with { RunArguments = RunArgumentsBox.Text ?? string.Empty });
+        StartsTable.Changed += (_, _) =>
+        {
+            Edit(c => c with { Starts = StartsTable.Parts() });
+            // Where it is kept follows its parts as they are edited, the table kept as it stands.
+            if (Chosen is { IsMultiple: true } run)
+            {
+                ShowNote(run);
+            }
+        };
+        AddPartButton = new Button { [ShownWords.ContentProperty] = LaunchWords.AddPart, Name = "AddPartButton", HorizontalAlignment = HorizontalAlignment.Left };
+        AddPartButton.Click += (_, _) => ChoosePart();
+        TypedText.Hear(DockerfileBox, () => Edit(c => c with { Dockerfile = Full(DockerfileBox.Text) }));
+        TypedText.Hear(ContextBox, () => Edit(c => c with { Context = Full(ContextBox.Text) }));
+        TypedText.Hear(BuildArgumentsBox, () => Edit(c => c with { BuildArguments = BuildArgumentsBox.Text ?? string.Empty }));
+        TypedText.Hear(RunArgumentsBox, () => Edit(c => c with { RunArguments = RunArgumentsBox.Text ?? string.Empty }));
 
         OkButton = DialogFooter.Default();
-        Button applyButton = new() { Content = "Apply" };
+        Button applyButton = new() { [ShownWords.ContentProperty] = SharedWords.Apply };
         OkButton.Click += (_, _) => Ok();
         applyButton.Click += (_, _) => IdeErrors.Observe(ApplyAsync());
         problem.Classes.Add(StyleClasses.Error);
         // A file of launch profiles that does not read lists none of its own, and is never written over.
-        problem.Text = string.Join(" ", unread ?? []);
+        Say(unread is { Count: > 0 } ? unread.Aggregate(Clauses.Apart) : null);
 
         StackPanel tools = new() { Orientation = Orientation.Horizontal, Spacing = Gaps.Hair, Margin = new Thickness(Gaps.Normal, Gaps.Small), Children = { AddButton, RemoveButton, CopyButton } };
         DockPanel left = new() { Width = 270 };
@@ -261,19 +264,20 @@ public sealed class RunConfigurationsDialog : IdeWindow
         leftPane.Bind(Border.BorderBrushProperty, leftPane.GetResourceObservable(TokenKeys.Divider));
 
         // Each kind's page is the rows it takes; each row names the fields it shows, which a change from the source marks.
-        Control projectRow = Row("Project", ProjectBox);
-        linkedRow = Row("Linked Aspire apps", linkedAppHosts, top: true, fields: ["linkedAppHosts"]);
+        Control projectRow = Row(LaunchWords.ProjectLabel, ProjectBox);
+        linkedRow = Row(LaunchWords.LinkedAppsLabel, linkedAppHosts, top: true, fields: ["linkedAppHosts"]);
         AspireTable.Changed += (_, _) => Edit(c => c with
         {
             ServiceProjects = new Dictionary<string, string>(c.ServiceProjects.Concat(AspireTable.NamedProjects()).GroupBy(p => p.Key).Select(g => g.Last()), StringComparer.Ordinal),
             ServiceActions = AspireTable.Actions(every: true),
         });
-        aspireRow = Row("Aspire resources", AspireTable, top: true, fields: ["serviceActions", "serviceProjects"]);
-        godotRow = Row("Starts", GodotBox, fields: ["godotEditor", "godotInEditor", "godotInPane"]);
-        sceneRow = Row("Scene", SceneBox, fields: ["godotScene"]);
-        copyRows[0] = Row("Copies", CopiesBox, fields: ["godotCopies"]);
-        copyRows[1] = Row("Each copy's arguments", CopyArgumentsBox, top: true, fields: ["copyArguments"]);
-        browserRows = [Row("Open browser", BrowserBox, fields: ["launchBrowser"]), Row("URL", BrowserUrlBox, fields: ["browserUrl"]), Row(PageBrowsers.Row, BrowserLineBox, fields: ["browser"])];
+        aspireRow = Row(LaunchWords.AspireResourcesLabel, AspireTable, top: true, fields: ["serviceActions", "serviceProjects"]);
+        godotRow = Row(LaunchWords.StartsLabel, GodotBox, fields: ["godotEditor", "godotInEditor", "godotInPane"]);
+        sceneRow = Row(LaunchWords.SceneLabel, SceneBox, fields: ["godotScene"]);
+        copyRows[0] = Row(LaunchWords.CopiesLabel, CopiesBox, fields: ["godotCopies"]);
+        copyRows[1] = Row(LaunchWords.CopyArgumentsLabel, CopyArgumentsBox, top: true, fields: ["copyArguments"]);
+        browserRows = [Row(LaunchWords.OpenBrowserLabel, BrowserBox, fields: ["launchBrowser"]), Row(LaunchWords.UrlLabel, BrowserUrlBox, fields: ["browserUrl"]),
+            Row(PageBrowsers.Row, BrowserLineBox, fields: ["browser"])];
         pages =
         [
             (projectRow, [RunKind.Project, RunKind.Dockerfile, RunKind.SdkContainer]),
@@ -283,45 +287,45 @@ public sealed class RunConfigurationsDialog : IdeWindow
             (sceneRow, [RunKind.Project]),
             (copyRows[0], [RunKind.Project]),
             (copyRows[1], [RunKind.Project]),
-            (builtRows[0] = Row("Target framework", FrameworkBox, fields: ["framework"]), [RunKind.Project, RunKind.Dockerfile, RunKind.SdkContainer]),
-            (buildConfigurationRow = Row("Build configuration", BuildConfigurationBox, fields: ["buildConfiguration"]),
+            (builtRows[0] = Row(LaunchWords.TargetFrameworkLabel, FrameworkBox, fields: ["framework"]), [RunKind.Project, RunKind.Dockerfile, RunKind.SdkContainer]),
+            (buildConfigurationRow = Row(LaunchWords.BuildConfigurationLabel, BuildConfigurationBox, fields: ["buildConfiguration"]),
                 [RunKind.Project, RunKind.Compose, RunKind.Dockerfile, RunKind.SdkContainer]),
             // Narrower than both, Save as Launch Profile goes under the drop-down rather than past the form's edge.
-            (builtRows[1] = Row("Launch profile", new WrapPanel { ItemSpacing = Gaps.Normal, LineSpacing = Gaps.Small, Children = { ProfileBox, SaveAsProfileButton } }, top: true), [RunKind.Project]),
-            (launchRows[0] = Row("Exe path", ProgramBox, fields: ["program"]), [RunKind.Project]),
-            (Row("Script", ScriptText, fields: ["script"]), [RunKind.Script]),
-            (launchRows[1] = Row("Program arguments", ArgumentsBox, fields: ["arguments"]), [RunKind.Project, RunKind.Script]),
-            (launchRows[2] = Row("Working directory", WorkingDirectoryBox, fields: ["workingDirectory"]), [RunKind.Project]),
-            (Row("Compose files", ComposeFilesBox, fields: ["composeFiles"]), [RunKind.Compose]),
-            (Row("Env files", EnvFilesBox, fields: ["envFiles"]), [RunKind.Compose]),
-            (Row("Profiles", ProfilesBox, fields: ["profiles"]), [RunKind.Compose]),
-            (Row("Services", ServicesTable, top: true, fields: ["services", "serviceActions", "serviceProjects"]), [RunKind.Compose]),
-            (Row("Dockerfile", DockerfileBox, fields: ["dockerfile"]), [RunKind.Dockerfile]),
-            (Row("Context", ContextBox, fields: ["context"]), [RunKind.Dockerfile]),
-            (Row("Build arguments", BuildArgumentsBox, fields: ["buildArguments"]), [RunKind.Dockerfile]),
-            (Row("Run arguments", RunArgumentsBox, fields: ["runArguments"]), [RunKind.Dockerfile, RunKind.SdkContainer]),
-            (Row("Mode", ModeBox, fields: ["mode"]), [RunKind.Compose, RunKind.Dockerfile, RunKind.SdkContainer]),
-            (Row(string.Empty, KeepBackingBox, marked: keepWords, fields: ["keepBackingServices"]), [RunKind.Compose]),
-            (telemetryRow = Row(string.Empty, TelemetryBox, marked: telemetryWords, fields: ["telemetry"]), [RunKind.Project, RunKind.Compose, RunKind.Dockerfile, RunKind.SdkContainer]),
-            (launchRows[3] = Row("Environment variables", new StackPanel { Spacing = Gaps.Small, Children = { VariablesHeader(), variables, AddVariableButton } }, top: true, fields: ["environment"]),
+            (builtRows[1] = Row(LaunchWords.LaunchProfileLabel, new WrapPanel { ItemSpacing = Gaps.Normal, LineSpacing = Gaps.Small, Children = { ProfileBox, SaveAsProfileButton } }, top: true), [RunKind.Project]),
+            (launchRows[0] = Row(LaunchWords.ExePathLabel, ProgramBox, fields: ["program"]), [RunKind.Project]),
+            (Row(LaunchWords.ScriptLabel, ScriptText, fields: ["script"]), [RunKind.Script]),
+            (launchRows[1] = Row(LaunchWords.ProgramArgumentsLabel, ArgumentsBox, fields: ["arguments"]), [RunKind.Project, RunKind.Script]),
+            (launchRows[2] = Row(LaunchWords.WorkingDirectoryLabel, WorkingDirectoryBox, fields: ["workingDirectory"]), [RunKind.Project]),
+            (Row(LaunchWords.ComposeFilesLabel, ComposeFilesBox, fields: ["composeFiles"]), [RunKind.Compose]),
+            (Row(LaunchWords.EnvFilesLabel, EnvFilesBox, fields: ["envFiles"]), [RunKind.Compose]),
+            (Row(LaunchWords.ProfilesLabel, ProfilesBox, fields: ["profiles"]), [RunKind.Compose]),
+            (Row(LaunchWords.ServicesLabel, ServicesTable, top: true, fields: ["services", "serviceActions", "serviceProjects"]), [RunKind.Compose]),
+            (Row(LaunchWords.DockerfileLabel, DockerfileBox, fields: ["dockerfile"]), [RunKind.Dockerfile]),
+            (Row(LaunchWords.ContextLabel, ContextBox, fields: ["context"]), [RunKind.Dockerfile]),
+            (Row(LaunchWords.BuildArgumentsLabel, BuildArgumentsBox, fields: ["buildArguments"]), [RunKind.Dockerfile]),
+            (Row(LaunchWords.RunArgumentsLabel, RunArgumentsBox, fields: ["runArguments"]), [RunKind.Dockerfile, RunKind.SdkContainer]),
+            (Row(LaunchWords.ModeLabel, ModeBox, fields: ["mode"]), [RunKind.Compose, RunKind.Dockerfile, RunKind.SdkContainer]),
+            (Row(null, KeepBackingBox, marked: keepWords, fields: ["keepBackingServices"]), [RunKind.Compose]),
+            (telemetryRow = Row(null, TelemetryBox, marked: telemetryWords, fields: ["telemetry"]), [RunKind.Project, RunKind.Compose, RunKind.Dockerfile, RunKind.SdkContainer]),
+            (launchRows[3] = Row(LaunchWords.EnvironmentLabel, variables, top: true, fields: ["environment"]),
                 [RunKind.Project, RunKind.Dockerfile, RunKind.SdkContainer, RunKind.Script]),
-            (launchRows[4] = Row(string.Empty, ConsoleBox, marked: consoleWords, fields: ["console"]), [RunKind.Project, RunKind.Script]),
+            (launchRows[4] = Row(null, ConsoleBox, marked: consoleWords, fields: ["console"]), [RunKind.Project, RunKind.Script]),
             (browserRows[0], [RunKind.Project, RunKind.Compose, RunKind.Dockerfile, RunKind.SdkContainer]),
             (browserRows[1], [RunKind.Project, RunKind.Compose, RunKind.Dockerfile, RunKind.SdkContainer]),
             (browserRows[2], [RunKind.Project, RunKind.Compose, RunKind.Dockerfile, RunKind.SdkContainer]),
-            (Row("Launched service", LaunchServiceBox, fields: ["launchService"]), [RunKind.Compose]),
-            (builtRows[2] = Row("Before launch", BuildBox, fields: ["buildBeforeLaunch"]), [RunKind.Project]),
-            (Row("Projects", StartsTable, top: true), [RunKind.Projects]),
-            (Row(string.Empty, SharedBox), [RunKind.Projects]),
+            (Row(LaunchWords.LaunchedServiceLabel, LaunchServiceBox, fields: ["launchService"]), [RunKind.Compose]),
+            (builtRows[2] = Row(LaunchWords.BeforeLaunchLabel, BuildBox, fields: ["buildBeforeLaunch"]), [RunKind.Project]),
+            (Row(LaunchWords.PartsLabel, new StackPanel { Spacing = Gaps.Small, Children = { StartsTable, AddPartButton } }, top: true), [RunKind.Projects]),
+            (Row(null, SharedBox), [RunKind.Projects]),
         ];
 
-        WriteButton = new Button { Content = "Write to Launch Profile", Name = "WriteButton" };
-        ResetButton = new Button { Content = "Reset to Launch Profile", Name = "ResetButton" };
+        WriteButton = new Button { [ShownWords.ContentProperty] = LaunchWords.WriteToProfileButton, Name = "WriteButton" };
+        ResetButton = new Button { [ShownWords.ContentProperty] = LaunchWords.ResetTo(LaunchProfileSource), Name = "ResetButton" };
         WriteButton.Click += (_, _) => IdeErrors.Observe(WriteToLaunchProfileAsync());
         ResetButton.Click += (_, _) => Reset();
         changes.Children.Add(changesText);
         changes.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = Gaps.Normal, Children = { WriteButton, ResetButton } });
-        StackPanel rows = new() { Spacing = FormRows.Between, Children = { Row("Name", NameBox), Row("Kind", KindText), note, changes } };
+        StackPanel rows = new() { Spacing = FormRows.Between, Children = { Row(LaunchWords.NameLabel, NameBox), Row(LaunchWords.KindLabel, KindText), note, changes } };
         foreach ((Control row, _) in pages)
         {
             rows.Children.Add(row);
@@ -370,7 +374,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
         init
         {
             actions = value;
-            SaveAsProfileButton.Content = value?[AppActions.SaveAsLaunchProfile]?.Title;
+            ShownWords.Set(SaveAsProfileButton, ContentControl.ContentProperty, value?[AppActions.SaveAsLaunchProfile]?.Title);
             SaveAsProfileButton.IsVisible = value is not null;
             Opened += (_, _) => ShowSaveAs();
         }
@@ -378,26 +382,35 @@ public sealed class RunConfigurationsDialog : IdeWindow
 
     /// <summary>Writes the changes of the generated configuration of that name, as applied, into its launch profile (the
     /// window's, as one command Undo takes back): the configuration as it then stands, or why not.</summary>
-    public Func<string, Task<(RunConfiguration? Configuration, string? Problem)>>? WriteToProfile { get; init; }
+    public Func<string, Task<(RunConfiguration? Configuration, Words? Problem)>>? WriteToProfile { get; init; }
 
     /// <summary>What the chosen generated configuration has changed from its source (or what Write to Launch Profile did),
     /// or empty.</summary>
     public string Changes => changes.IsVisible ? changesText.Text ?? string.Empty : string.Empty;
 
     /// <summary>The rows (their titles) marked as changed from the chosen generated configuration's source.</summary>
-    public IReadOnlyList<string> Marked => [.. marks.Where(m => m.Label.Classes.Contains(StyleClasses.Changed) && m.Label.IsEffectivelyVisible).Select(m => m.Title)];
+    public IReadOnlyList<string> Marked => [.. marks.Where(m => m.Label.Classes.Contains(StyleClasses.Changed) && m.Label.IsEffectivelyVisible).Select(m => m.Title.Shown)];
 
-    public Button AddVariableButton { get; }
+    public Button AddVariableButton => variables.AddButton;
 
     /// <summary>A multi-project configuration's projects: what each does, its launch profile, and their order.</summary>
-    public ProjectStartsTable StartsTable { get; } = new();
+    public RunPartsTable StartsTable { get; } = new();
+
+    /// <summary>A run of several parts' Add Part, under its table: a package's script, its dependencies' install, or a command.</summary>
+    public Button AddPartButton { get; }
+
+    /// <summary>Add Part's menu of what a part runs, under its button.</summary>
+    public ContextMenu? PartMenu { get; private set; }
+
+    /// <summary>The folder's Node packages, whose scripts and installs a run of several parts may start.</summary>
+    public IReadOnlyList<NodePackage> Packages { get; init; } = [];
 
     /// <summary>Whether a multi-project configuration is kept in the team's <c>.slnLaunch</c> rather than the person's own file.</summary>
     public CheckBox SharedBox { get; }
 
     /// <summary>Writes the multi-project configurations as the dialog leaves them (those gone taken out) into the files beside
     /// the solution, as one command Undo takes back: the configurations as read again once written, or why not.</summary>
-    public Func<IReadOnlyList<RunConfiguration>, Task<(IReadOnlyList<RunConfiguration>? Profiles, string? Problem)>>? WriteProfiles { get; init; }
+    public Func<IReadOnlyList<RunConfiguration>, Task<(IReadOnlyList<RunConfiguration>? Profiles, Words? Problem)>>? WriteProfiles { get; init; }
 
     public TextBox NameBox { get; }
 
@@ -423,27 +436,28 @@ public sealed class RunConfigurationsDialog : IdeWindow
 
     /// <summary>An Aspire configuration's .NET resources as its AppHost's code declares them, in the services table a Compose
     /// configuration's are: each one's project, as the AppHost names it, and what Run does with it (Run, Debug, Don't start).</summary>
-    public ComposeServicesTable AspireTable { get; } = new("Resource");
+    public ComposeServicesTable AspireTable { get; } = new(LaunchWords.ResourceColumn);
 
     private void ShowAspireServices()
     {
         int generation = ++aspireReading;
         if (Chosen is not { Aspire: true, IsContainer: false } configuration || aspireClosed)
         {
-            AspireTable.Say(string.Empty);
+            AspireTable.Say(null);
             return;
         }
-        AspireTable.Say("Reading the AppHost's resources…");
+        if (ReadAspireServices is not { } read)
+        {
+            AspireTable.Say(LaunchWords.OpenAppHostSolution);
+            return;
+        }
+        AspireTable.Say(LaunchWords.ReadingAppHostResources);
         IdeErrors.Observe(Read());
 
         async Task Read()
         {
             try
             {
-                if (ReadAspireServices is not { } read)
-                {
-                    throw new InvalidOperationException("Open the AppHost's solution to read its resources");
-                }
                 IReadOnlyList<AspireRunResource> resources = await read(configuration, aspireLifetime.Token);
                 if (aspireClosed || generation != aspireReading || Chosen?.Project != configuration.Project)
                 {
@@ -467,7 +481,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
             {
                 if (!aspireClosed && generation == aspireReading)
                 {
-                    AspireTable.Say(error.Message);
+                    AspireTable.Say(error is Lsp.LanguageServerFailed failed ? failed.Why : RefusedException.Of(error));
                 }
             }
         }
@@ -479,9 +493,9 @@ public sealed class RunConfigurationsDialog : IdeWindow
     public ComboBox GodotBox { get; }
 
     /// <summary>The choices of <see cref="GodotBox"/>, the game's first.</summary>
-    public static readonly string[] GodotStarts = ["The game", "Godot's editor on the project", "The game, in Godot's editor", "The game, in Passenger's Game window"];
+    public static readonly Words[] GodotStarts = [LaunchWords.GodotStartGame, LaunchWords.GodotStartEditor, LaunchWords.GodotStartInEditor, LaunchWords.GodotStartInPane];
 
-    private readonly ComboBoxItem[] godotStartItems = [.. GodotStarts.Select(start => new ComboBoxItem { Content = start })];
+    private readonly ComboBoxItem[] godotStartItems = DropDown.Choices(GodotStarts);
 
     /// <summary>The scene a Godot project's game starts in: its main scene, or the one open in the editor as it starts.</summary>
     public ComboBox SceneBox { get; }
@@ -504,15 +518,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
     }
 
     /// <summary>The choices of <see cref="SceneBox"/>, the main scene's first.</summary>
-    public static readonly string[] SceneStarts = ["Its main scene", "The scene open in the editor"];
-
-    /// <summary>What the program, arguments and working folder boxes say left empty, for a project and for a Godot project's.</summary>
-    private const string OwnProgram = "The project's own program";
-    private const string OwnArguments = "The project's RunArguments, if it has any";
-    private const string ScriptArguments = "Given to the script after its own command";
-    private const string OwnWorkingDirectory = "The project's RunWorkingDirectory, else its output folder";
-    private const string GodotArguments = "Godot's own after --path: a scene to start in (res://level.tscn), --debug-collisions";
-    private const string GodotWorkingDirectory = "The Godot project's folder";
+    public static readonly Words[] SceneStarts = [LaunchWords.MainSceneStart, LaunchWords.OpenSceneStart];
 
     /// <summary>Settings' command line for Godot, which a Godot project's configurations run on when they name no program.</summary>
     public string? GodotSetting { get; init; }
@@ -548,13 +554,13 @@ public sealed class RunConfigurationsDialog : IdeWindow
         init
         {
             browserSetting = value;
-            BrowserLineBox.PlaceholderText = BrowserPlaceholder(value);
+            ShownWords.Set(BrowserLineBox, TextBox.PlaceholderTextProperty, BrowserPlaceholder(value));
         }
     }
 
     /// <summary>What the browser box says left empty: the browser Settings names, or the system's default.</summary>
-    private static string BrowserPlaceholder(string? setting) =>
-        $"{(string.IsNullOrWhiteSpace(setting) ? PageBrowsers.SystemDefault : setting.Trim())}, from {PageBrowsers.SettingPlace}";
+    private static Words BrowserPlaceholder(string? setting) =>
+        LaunchWords.BrowserPlaceholder(string.IsNullOrWhiteSpace(setting) ? PageBrowsers.SystemDefault : Words.Verbatim(setting.Trim()), PageBrowsers.SettingPlace);
 
     /// <summary>The configuration's kind, which its page follows: a .NET project, Docker Compose, a Dockerfile, an SDK container.</summary>
     public TextBlock KindText { get; }
@@ -601,16 +607,16 @@ public sealed class RunConfigurationsDialog : IdeWindow
         }
         if (ReadServices is not { } read)
         {
-            ServicesTable.Say("Its services are listed once a container engine answers");
+            ServicesTable.Say(LaunchWords.ServicesOnceEngineAnswers);
             return;
         }
-        ServicesTable.Say("Reading its services from Compose…");
+        ServicesTable.Say(LaunchWords.ReadingServicesFromCompose);
         int mine = ++reading;
         IdeErrors.Observe(Fill());
 
         async Task Fill()
         {
-            string? problem = null;
+            Words? problem = null;
             IReadOnlyList<(Containers.ComposeService, string?, bool)> services = [];
             try
             {
@@ -619,7 +625,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
             catch (Exception failed) when (failed is Containers.ContainerCommandException or TimeoutException or IOException or System.Text.Json.JsonException
                 or System.ComponentModel.Win32Exception)
             {
-                problem = failed.Message;
+                problem = RefusedException.Of(failed);
             }
             if (mine != reading)
             {
@@ -627,7 +633,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
             }
             if (problem is not null)
             {
-                ServicesTable.Say($"Compose could not read its files: {problem}");
+                ServicesTable.Say(LaunchWords.ComposeCouldNotRead(problem));
                 return;
             }
             readServices[key] = services;
@@ -654,15 +660,12 @@ public sealed class RunConfigurationsDialog : IdeWindow
     public CheckBox TelemetryBox { get; }
 
     /// <summary>The words of <see cref="TelemetryBox"/>, by which what turns it on names it.</summary>
-    public const string TelemetryWords = "Collect logs and traces with Aspire's dashboard";
+    public static Words TelemetryWords => LaunchWords.CollectTelemetry;
 
     /// <summary>What Collect logs and traces does, for a container run's services or a project run's program.</summary>
-    public static string TelemetryTip(bool containers) => containers
-        ? $"Runs Aspire's dashboard ({Containers.ContainerTelemetry.Image}, pulled the first time) beside the services and tells each "
-            + ".NET service to send it its OpenTelemetry, unless its own files name where; the Containers window's Telemetry tab and an agent's telemetry read it"
-        : $"For this project's run (Run, Debug, Hot Reload and Profile alike): runs Aspire's dashboard ({Containers.ContainerTelemetry.Image}, pulled the first time) "
-            + "in a container while the program runs, and tells the program to send it its OpenTelemetry, unless its launch profile or environment names where; "
-            + "the Containers window's Telemetry tab and an agent's telemetry read it. An Aspire AppHost's run has a dashboard of its own";
+    public static Words TelemetryTip(bool containers) => containers
+        ? LaunchWords.TelemetryContainersTip(Containers.ContainerTelemetry.Image)
+        : LaunchWords.TelemetryProjectTip(Containers.ContainerTelemetry.Image);
 
     public TextBox DockerfileBox { get; }
 
@@ -672,15 +675,6 @@ public sealed class RunConfigurationsDialog : IdeWindow
 
     public TextBox RunArgumentsBox { get; }
 
-    private const string WriteTip = "Applies the changes here, then writes those its launch profile has a place for into the project's Properties/launchSettings.json (a file-based program's .run.json), "
-        + "as one step Undo takes back; the rest stay kept with the folder";
-
-    private const string SaveAsTip = "Applies the changes here, then saves this configuration as a new profile of its project's Properties/launchSettings.json (a file-based program's .run.json), "
-        + "which the repository shares and it is then generated from; what a profile has no place for stays kept with the folder. One step Undo takes back";
-
-    private const string FastMode = "Fast, from Passenger's build";
-
-    private const string ImagesMode = "Build images, as deployed";
 
     /// <summary>Each kind's rows of the form, and the kinds that show each.</summary>
     private readonly (Control Row, RunKind[] Kinds)[] pages;
@@ -699,36 +693,53 @@ public sealed class RunConfigurationsDialog : IdeWindow
 
     private readonly string? folder;
 
-    private static string KindName(RunKind kind) => kind switch
+    private static Words KindName(RunKind kind) => kind switch
     {
-        RunKind.Projects => MultipleProjects,
-        RunKind.Compose => "Docker Compose",
-        RunKind.Dockerfile => "Dockerfile",
-        RunKind.SdkContainer => "SDK Container",
-        RunKind.Script => "package.json Script",
-        _ => ".NET Project",
+        RunKind.Projects => SeveralParts,
+        RunKind.Compose => LaunchWords.ComposeKind,
+        RunKind.Dockerfile => LaunchWords.DockerfileKind,
+        RunKind.SdkContainer => LaunchWords.SdkContainerKind,
+        RunKind.Script => LaunchWords.ScriptKind,
+        _ => LaunchWords.DotnetProjectKind,
     };
 
-    /// <summary>What a configuration of several projects together is called, as Add New Configuration offers it.</summary>
-    private const string MultipleProjects = "Multiple Projects";
+    /// <summary>What a run of several parts together is called, as Add New Configuration offers it.</summary>
+    public static Words SeveralParts => LaunchWords.SeveralPartsKind;
 
-    /// <summary>The files beside the solution a multi-project configuration is kept in, by their names.</summary>
-    private (string Shared, string Own) LaunchFiles => solution is { } open
-        ? (Path.GetFileName(SolutionLaunch.SharedFile(open)), Path.GetFileName(SolutionLaunch.UserFile(open)))
-        : (SolutionLaunch.Extension, SolutionLaunch.UserExtension);
+    /// <summary>The file a run of several parts is kept in as it stands, by its name, or null for the person's own
+    /// configurations: Visual Studio's beside the solution where its format holds the run, else the folder's file.</summary>
+    private string? KeptIn(RunConfiguration run) => run.FitsSolutionLaunch(solution)
+        ? Path.GetFileName(run.Shared ? SolutionLaunch.SharedFile(solution!) : SolutionLaunch.UserFile(solution!))
+        : run.Shared ? RunsFile.FileName : null;
 
-    private string SharedTip() =>
-        $"Kept in {LaunchFiles.Shared} beside the solution, which the team shares, rather than in {LaunchFiles.Own}, which is yours alone";
-
-    /// <summary>What the fields cannot say of a multi-project configuration: the file it is kept in, which Visual Studio reads
-    /// too, and why it cannot start here.</summary>
-    private string LaunchNote(RunConfiguration shown, string? whyNot)
+    /// <summary>A run of several parts' note and Share's tip, as the run stands.</summary>
+    private void ShowNote(RunConfiguration run)
     {
-        string file = shown.Shared ? LaunchFiles.Shared : LaunchFiles.Own;
-        string kept = shown.Launch is null ? $"Written to {file} beside the solution once applied" : $"Kept in {file} beside the solution";
-        string note = $"{kept}, where Visual Studio reads it too. Run runs each project set to start; Debug debugs those set to Start and runs the rest. "
-            + "Each starts as its own configuration does, in the launch profile chosen.";
-        return whyNot is { } why ? $"{note} It cannot start here: {why}." : note;
+        ShownWords.Set(note, TextBlock.TextProperty, LaunchNote(run, run.WhyNotHere(projects)));
+        note.IsVisible = true;
+        ShownWords.Set(SharedBox, ToolTip.TipProperty, SharedTip(run));
+    }
+
+    private Words SharedTip(RunConfiguration run) => run.FitsSolutionLaunch(solution)
+        ? LaunchWords.SharedBesideSolutionTip(Path.GetFileName(SolutionLaunch.SharedFile(solution!)), Path.GetFileName(SolutionLaunch.UserFile(solution!)))
+        : LaunchWords.SharedAtTopTip(RunsFile.FileName);
+
+    /// <summary>What the fields cannot say of a run of several parts: where it is kept (Visual Studio's file, which it reads
+    /// too, while that holds every part; else the folder's file, saying why), what Run and Debug do, and why it cannot start here.</summary>
+    private Words LaunchNote(RunConfiguration shown, Words? whyNot)
+    {
+        string? file = KeptIn(shown);
+        // Read from the file it is kept in now, rather than one it moves out of.
+        bool read = shown.FitsSolutionLaunch(solution) ? shown.Launch is { } launch && launch.Shared == shown.Shared : shown.RunRead is not null;
+        Words kept = file is null ? LaunchWords.KeptWithYours
+            : shown.FitsSolutionLaunch(solution) ? read ? LaunchWords.KeptBesideSolution(file) : LaunchWords.WrittenBesideSolution(file)
+            : read ? LaunchWords.KeptAtTop(file) : LaunchWords.WrittenAtTop(file);
+        if (file is not null && !shown.FitsSolutionLaunch(solution) && solution is not null)
+        {
+            kept = LaunchWords.HoldsProjectsAlone(kept, Path.GetFileName(SolutionLaunch.SharedFile(solution)));
+        }
+        Words note = LaunchWords.SeveralPartsNote(kept);
+        return whyNot is { } why ? LaunchWords.CannotStartHere(note, why) : note;
     }
 
     /// <summary>A path as the form shows it: relative to the open folder when inside it.</summary>
@@ -767,13 +778,15 @@ public sealed class RunConfigurationsDialog : IdeWindow
     /// <summary>Why the last Apply or OK was refused, or empty.</summary>
     public string Problem => problem.Text ?? string.Empty;
 
+    /// <summary>Says why below the form, in the person's language; null says nothing.</summary>
+    private void Say(Words? why) => ShownWords.Set(problem, TextBlock.TextProperty, why);
+
     /// <summary>What the fields cannot say of the configuration chosen: where a generated one comes from, why one cannot
     /// run here.</summary>
     public string Note => note.Text ?? string.Empty;
 
     /// <summary>The environment table's rows as they stand: each variable's name and value boxes.</summary>
-    public IReadOnlyList<(TextBox Name, TextBox Value)> Variables =>
-        [.. variables.Children.OfType<Grid>().Select(g => ((TextBox)g.Children[0], (TextBox)g.Children[1]))];
+    public IReadOnlyList<(TextBox Name, TextBox Value)> Variables => variables.Rows;
 
     /// <summary>Chooses a configuration in the list by name; false when none has it.</summary>
     public bool Choose(string name)
@@ -822,7 +835,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
         }
         string? keep = Chosen?.Name;
         writingLaunches = true;
-        (IReadOnlyList<RunConfiguration>? Profiles, string? Problem) written;
+        (IReadOnlyList<RunConfiguration>? Profiles, Words? Problem) written;
         try
         {
             written = await write([.. launches.Select(e => e.Configuration)]);
@@ -831,10 +844,10 @@ public sealed class RunConfigurationsDialog : IdeWindow
         {
             writingLaunches = false;
         }
-        (IReadOnlyList<RunConfiguration>? now, string? failed) = written;
+        (IReadOnlyList<RunConfiguration>? now, Words? failed) = written;
         if (now is null)
         {
-            problem.Text = failed ?? "The launch profiles could not be written";
+            Say(failed ?? LaunchWords.ProfilesNotWritten);
             return false;
         }
         launches.Clear();
@@ -869,11 +882,11 @@ public sealed class RunConfigurationsDialog : IdeWindow
     {
         if (Unkeepable() is { } why)
         {
-            problem.Text = why.Problem;
+            Say(why.Problem);
             list.SelectedItem = why.Row;
             return false;
         }
-        problem.Text = string.Empty;
+        Say(null);
         apply([.. mine.Select(e => e.Configuration)], [.. generated.Select(e => e.Configuration with { Source = e.Source })], Chosen?.Name);
         return true;
     }
@@ -887,19 +900,18 @@ public sealed class RunConfigurationsDialog : IdeWindow
             return;
         }
         IReadOnlyList<string> changed = ConfigurationEdit.Changed(before, row.Configuration);
-        (RunConfiguration? now, string? failed) = await write(row.Configuration.Name);
+        (RunConfiguration? now, Words? failed) = await write(row.Configuration.Name);
         if (now is null)
         {
-            problem.Text = failed ?? $"{row.Configuration.Name} could not be written to its launch profile";
+            Say(failed ?? LaunchWords.NotWrittenToProfile(row.Configuration.Name));
             return;
         }
         row.Source = now.Source ?? now with { Source = null };
         row.Configuration = now with { Source = null };
         IReadOnlyList<string> left = ConfigurationEdit.Changed(row.Source, row.Configuration);
-        string done = Titles(changed.Except(left));
         string file = LaunchProfile.SettingsName(now.Project);
-        written = (done.Length > 0 ? $"Written to its launch profile in {file}: {done}." : $"Its launch profile in {file} was written.")
-            + (left.Count > 0 ? $" Kept here, as {file} has no place for it: {Titles(left)}." : string.Empty);
+        Words done = Titles(changed.Except(left)) is { } titles ? LaunchWords.WrittenToProfileFields(file, titles) : LaunchWords.ProfileWrittenIn(file);
+        written = Titles(left) is { } kept ? LaunchWords.KeptHereToo(done, file, kept) : done;
         showing = true;
         try
         {
@@ -917,18 +929,18 @@ public sealed class RunConfigurationsDialog : IdeWindow
     {
         if (actions?.Run(AppActions.SaveAsLaunchProfile) is { } why)
         {
-            problem.Text = why;
+            Say(why);
         }
     }
 
     /// <summary>Save as Launch Profile done, the dialog applied first: the configurations listed as the window then has them,
     /// the one saved chosen as the profile now generates it, what was done and what stays kept here said in place of its
     /// changes; refused (no configuration given), why said below.</summary>
-    public void Took(IReadOnlyList<RunConfiguration> generated, IReadOnlyList<RunConfiguration> own, RunConfiguration? now, string said)
+    public void Took(IReadOnlyList<RunConfiguration> generated, IReadOnlyList<RunConfiguration> own, RunConfiguration? now, Words said)
     {
         if (now is null)
         {
-            problem.Text = said;
+            Say(said);
             return;
         }
         this.generated = [.. generated.Select(Made)];
@@ -945,7 +957,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
             showing = false;
         }
         IReadOnlyList<string> left = now.Source is { } source ? ConfigurationEdit.Changed(source, now) : [];
-        written = $"{said}." + (left.Count > 0 ? $" Kept here, as {LaunchProfile.SettingsName(now.Project)} has no place for it: {Titles(left)}." : string.Empty);
+        written = Titles(left) is { } kept ? LaunchWords.KeptHereToo(LaunchWords.Sentence(said), LaunchProfile.SettingsName(now.Project), kept) : LaunchWords.Sentence(said);
         ShowChosen();
     }
 
@@ -959,8 +971,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
         {
             return;
         }
-        string? why = actions.WhyNot(AppActions.SaveAsLaunchProfile, actions.Context());
-        ToolButtons.Grey(SaveAsProfileButton, why, SaveAsTip);
+        ToolButtons.Grey(SaveAsProfileButton, actions.WhyNot(AppActions.SaveAsLaunchProfile, actions.Context()), LaunchWords.SaveAsProfileTip);
     }
 
     /// <summary>Reset to Launch Profile (or its other source): every field of the chosen generated configuration as its
@@ -973,15 +984,16 @@ public sealed class RunConfigurationsDialog : IdeWindow
         }
     }
 
-    /// <summary>The rows' titles that show the fields named, in the form's order.</summary>
-    private string Titles(IEnumerable<string> fields)
+    /// <summary>The rows' titles that show the fields named, in the form's order, apart by commas; null for none.</summary>
+    private Words? Titles(IEnumerable<string> fields)
     {
         HashSet<string> named = [.. fields];
-        return string.Join(", ", marks.Where(m => m.Fields.Any(named.Contains)).Select(m => m.Title).Distinct());
+        List<Words> titles = [.. marks.Where(m => m.Fields.Any(named.Contains)).Select(m => m.Title).Distinct()];
+        return titles.Count == 0 ? null : titles.Aggregate(Clauses.Beside);
     }
 
     /// <summary>The first of the folder's own that cannot be kept, and why: a name and a project.</summary>
-    private (Entry Row, string Problem)? Unkeepable()
+    private (Entry Row, Words Problem)? Unkeepable()
     {
         HashSet<string> names = new(generated.Select(g => g.Configuration.Name), StringComparer.OrdinalIgnoreCase);
         foreach (Entry row in launches)
@@ -992,7 +1004,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
             }
             if (!names.Add(row.Configuration.Name))
             {
-                return (row, $"Two configurations are named {row.Configuration.Name}");
+                return (row, LaunchWords.TwoNamed(row.Configuration.Name));
             }
         }
         foreach (Entry row in mine)
@@ -1004,17 +1016,17 @@ public sealed class RunConfigurationsDialog : IdeWindow
             }
             if (!names.Add(configuration.Name))
             {
-                return (row, $"Two configurations are named {configuration.Name}");
+                return (row, LaunchWords.TwoNamed(configuration.Name));
             }
             if (configuration.Kind == RunKind.Compose ? configuration.ComposeFiles.Count == 0 : configuration.Project.Length == 0)
             {
-                return (row, configuration.Kind == RunKind.Compose ? $"{configuration.Name} has no compose file to run" : $"{configuration.Name} has no project to run");
+                return (row, configuration.Kind == RunKind.Compose ? LaunchWords.NoComposeFileToRun(configuration.Name) : LaunchWords.NoProjectToRun(configuration.Name));
             }
             if (configuration.LinkedAppHosts.Count > 0 && (configuration.IsContainer || !configuration.Aspire
                 || configuration.LinkedAppHosts.Any(path => Core.PathNames.Same(path, configuration.Project)
                     || (!projects.Any(p => p.IsAspireHost && Core.PathNames.Same(p.Path, path)) && !singleFileAppHosts.Any(p => Core.PathNames.Same(p, path))))))
             {
-                return (row, $"{configuration.Name} links an AppHost that is not available in this solution");
+                return (row, LaunchWords.LinksUnavailableAppHost(configuration.Name));
             }
         }
         return null;
@@ -1026,15 +1038,14 @@ public sealed class RunConfigurationsDialog : IdeWindow
     private void ChooseKind()
     {
         ContextMenu menu = new();
-        foreach ((RunKind kind, string title) in (ReadOnlySpan<(RunKind, string)>)[(RunKind.Project, ".NET Project"), (RunKind.Projects, MultipleProjects),
-            (RunKind.Compose, "Docker Compose"), (RunKind.Dockerfile, "Dockerfile"), (RunKind.SdkContainer, "SDK Container")])
+        foreach (RunKind kind in (ReadOnlySpan<RunKind>)[RunKind.Project, RunKind.Projects, RunKind.Compose, RunKind.Dockerfile, RunKind.SdkContainer])
         {
-            // A projects' launch profile is kept beside a solution, where Visual Studio reads it too.
-            menu.Items.Add(ToolWindows.ListMenus.Item(title, () =>
+            // A run of several parts is kept in the folder, or beside its solution.
+            menu.Items.Add(ToolWindows.ListMenus.Item(KindName(kind), () =>
             {
                 menu.Close();
                 Add(kind);
-            }, kind == RunKind.Projects && solution is null ? Refusals.NoSolutionForProfiles : null));
+            }, kind == RunKind.Projects && Folder is null ? Refusals.NoFolder : null));
         }
         menu.Closed += (_, _) =>
         {
@@ -1047,13 +1058,58 @@ public sealed class RunConfigurationsDialog : IdeWindow
         menu.Open(AddButton);
     }
 
+    /// <summary>Add Part's menu: each package's scripts, each package's dependencies' install, a command, and the services of
+    /// each set of compose files, each added to the run as the last part it starts, its details open.</summary>
+    private void ChoosePart()
+    {
+        ContextMenu menu = new();
+        List<Control> scripts = [.. Packages.SelectMany(p => p.Runnable.Select(script => (Control)ToolWindows.ListMenus.Item(LaunchWords.PackageScript(p.Name, script.Name), () => Added(menu,
+            new RunPart(p.Manifest, ProjectLaunchAction.Start, string.Empty) { Kind = RunPartKind.Script, Script = script.Name }))))];
+        List<Control> installs = [.. Packages.Select(p => (Control)ToolWindows.ListMenus.Item(Words.Verbatim(p.Name), () => Added(menu,
+            new RunPart(p.Manifest, ProjectLaunchAction.Start, string.Empty) { Kind = RunPartKind.Install, Ready = ReadyWhen.Exited })))];
+        menu.Items.Add(scripts.Count > 0 ? ToolWindows.ListMenus.Sub(LaunchWords.ScriptPartMenu, scripts)
+            : ToolWindows.ListMenus.Item(LaunchWords.ScriptPartMenu, () => { }, LaunchWords.NoPackageJson));
+        menu.Items.Add(installs.Count > 0 ? ToolWindows.ListMenus.Sub(LaunchWords.InstallPartMenu, installs)
+            : ToolWindows.ListMenus.Item(LaunchWords.InstallPartMenu, () => { }, LaunchWords.NoPackageJson));
+        menu.Items.Add(ToolWindows.ListMenus.Item(LaunchWords.CommandPartMenu, () => Added(menu, new RunPart(string.Empty, ProjectLaunchAction.Start, string.Empty) { Kind = RunPartKind.Command })));
+        // Each set of compose files the folder's Compose configurations bring up, as their run takes them.
+        List<RunConfiguration> sets = [];
+        foreach (RunConfiguration each in generated.Select(e => e.Configuration).Where(c => c.Kind == RunKind.Compose && c.ComposeFiles.Count > 0))
+        {
+            if (!sets.Any(s => RunConfiguration.SameFiles(s.ComposeFiles, each.ComposeFiles)))
+            {
+                sets.Add(each);
+            }
+        }
+        List<Control> composed = [.. sets
+            .Select(c => (Control)ToolWindows.ListMenus.Item(Words.Verbatim(string.Join("; ", c.ComposeFiles.Select(Shown))), () => Added(menu,
+                new RunPart(string.Empty, ProjectLaunchAction.Start, string.Empty) { Kind = RunPartKind.Compose, ComposeFiles = [.. c.ComposeFiles], Ready = ReadyWhen.Healthy })))];
+        menu.Items.Add(composed.Count > 0 ? ToolWindows.ListMenus.Sub(LaunchWords.ComposePartMenu, composed)
+            : ToolWindows.ListMenus.Item(LaunchWords.ComposePartMenu, () => { }, LaunchWords.NoComposeInFolder));
+        menu.Closed += (_, _) =>
+        {
+            if (PartMenu == menu)
+            {
+                PartMenu = null;
+            }
+        };
+        PartMenu = menu;
+        menu.Open(AddPartButton);
+
+        void Added(ContextMenu from, RunPart part)
+        {
+            from.Close();
+            StartsTable.AddPart(part);
+        }
+    }
+
     /// <summary>Add New Configuration: a configuration of the kind chosen named Unnamed, of the first executable project (a
     /// Compose one of the folder's first compose file).</summary>
     private void Add(RunKind kind)
     {
         if (kind == RunKind.Projects)
         {
-            Entry made = new(new RunConfiguration { Name = RunConfiguration.UniqueName("Unnamed", Rows.Select(r => r.Name)), Kind = RunKind.Projects });
+            Entry made = new(new RunConfiguration { Name = RunConfiguration.UniqueName(LaunchWords.UnnamedConfiguration.Shown, Rows.Select(r => r.Name)), Kind = RunKind.Projects });
             launches.Add(made);
             List();
             list.SelectedItem = made;
@@ -1062,7 +1118,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
         }
         Entry added = new(new RunConfiguration
         {
-            Name = RunConfiguration.UniqueName("Unnamed", Rows.Select(r => r.Name)),
+            Name = RunConfiguration.UniqueName(LaunchWords.UnnamedConfiguration.Shown, Rows.Select(r => r.Name)),
             Kind = kind,
             Project = kind == RunKind.Compose ? string.Empty : projects.FirstOrDefault()?.Path ?? string.Empty,
             Aspire = kind == RunKind.Project && projects.FirstOrDefault()?.IsAspireHost == true,
@@ -1133,7 +1189,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
             return;
         }
         RunConfiguration after = change(row.Configuration);
-        // A text box tells of its text after it is set, by when the fields may show another configuration: a change of nothing is none.
+        // A change of nothing (a field typed back as it was) is none.
         if (ReferenceEquals(after, row.Configuration) || ConfigurationEdit.Same(after, row.Configuration))
         {
             return;
@@ -1186,24 +1242,24 @@ public sealed class RunConfigurationsDialog : IdeWindow
         };
     }
 
-    /// <summary>Shows the chosen configuration in the fields, a generated one's name, project and launch profile read-only.</summary>
     /// <summary>The build configurations a configuration may name, the folder's choice first; one it names that the folder
     /// no longer offers is listed after them, so the dialog shows what it builds as.</summary>
     private void ShowBuildConfigurations(RunConfiguration shown)
     {
-        List<ComboBoxItem> items = [new() { Content = folderBuild is { } folder ? $"The folder's ({folder.Shown(buildConfigurations)})" : "The folder's" }];
+        List<ComboBoxItem> items = [new() { [ShownWords.ContentProperty] = folderBuild is { } folder ? LaunchWords.FolderBuild(folder.Shown(buildConfigurations)) : LaunchWords.FolderBuildUnsaid }];
         items.AddRange(buildConfigurations.Select(offered => new ComboBoxItem { Content = offered.Shown(buildConfigurations), Tag = offered.Key }));
         int chosen = shown.BuildConfiguration.Length == 0 ? 0
             : buildConfigurations.ToList().FindIndex(offered => BuildConfiguration.Of(shown.BuildConfiguration) is { } named && offered.Is(named)) + 1;
         if (chosen == 0 && shown.BuildConfiguration.Length > 0)
         {
-            items.Add(new ComboBoxItem { Content = $"{shown.BuildConfiguration} (not offered)", Tag = shown.BuildConfiguration });
+            items.Add(new ComboBoxItem { [ShownWords.ContentProperty] = LaunchWords.BuildNotOffered(shown.BuildConfiguration), Tag = shown.BuildConfiguration });
             chosen = items.Count - 1;
         }
         BuildConfigurationBox.ItemsSource = items;
         BuildConfigurationBox.SelectedIndex = chosen;
     }
 
+    /// <summary>Shows the chosen configuration in the fields, a generated one's name, project and launch profile read-only.</summary>
     private void ShowChosen()
     {
         RunConfiguration? shown = Chosen;
@@ -1219,12 +1275,12 @@ public sealed class RunConfigurationsDialog : IdeWindow
         try
         {
             ProjectModel? project = Project(shown);
-            NameBox.Text = shown.Name;
+            TypedText.Set(NameBox, shown.Name);
             IReadOnlyList<string> files = shown.IsContainer ? [] : singleFileAppHosts;
             bool singleFile = files.Contains(shown.Project);
             object[] choices = [.. projects, .. files];
             ProjectBox.ItemsSource = project is null && !singleFile && shown.Project.Length > 0
-                ? (object[])[.. choices, $"{Path.GetFileName(shown.Project)} (not loaded)"] : choices;
+                ? (object[])[.. choices, LaunchWords.NotLoaded(Path.GetFileName(shown.Project))] : choices;
             ProjectBox.SelectedIndex = project is not null ? IndexOf(project) : singleFile ? projects.Count + files.ToList().IndexOf(shown.Project)
                 : shown.Project.Length > 0 ? choices.Length : -1;
             linkedAppHosts.Children.Clear();
@@ -1246,50 +1302,51 @@ public sealed class RunConfigurationsDialog : IdeWindow
             }
             if (linkedAppHosts.Children.Count == 0)
             {
-                linkedAppHosts.Children.Add(new TextBlock { Text = "No other AppHosts in this solution", Classes = { StyleClasses.Muted } });
+                linkedAppHosts.Children.Add(new TextBlock { [ShownWords.TextProperty] = LaunchWords.NoOtherAppHosts, Classes = { StyleClasses.Muted } });
             }
             IReadOnlyList<string> frameworks = project?.TargetFrameworks ?? [];
-            FrameworkBox.ItemsSource = (string[])[frameworks.Count > 0 ? $"Default ({frameworks[0]})" : "Default", .. frameworks];
+            FrameworkBox.ItemsSource = (object[])[.. DropDown.Choices([frameworks.Count > 0 ? LaunchWords.DefaultFramework(frameworks[0]) : LaunchWords.FrameworkDefault]), .. frameworks];
             FrameworkBox.SelectedIndex = shown.Framework.Length == 0 ? 0 : Math.Max(0, frameworks.ToList().IndexOf(shown.Framework) + 1);
             ShowBuildConfigurations(shown);
             IReadOnlyList<LaunchProfile> profiles = project is null ? [] : LaunchProfile.Read(project);
-            ProfileBox.ItemsSource = (string[])["None", .. profiles.Select(p => p.Name)];
+            ProfileBox.ItemsSource = (object[])[.. DropDown.Choices([LaunchWords.LaunchProfileNone]), .. profiles.Select(p => p.Name)];
             ProfileBox.SelectedIndex = Math.Max(0, profiles.ToList().FindIndex(p => p.Name == shown.LaunchProfile) + 1);
             bool godot = !shown.IsContainer && project?.GodotFolder is not null;
             GodotBox.SelectedIndex = shown.GodotEditor ? 1 : shown.GodotInEditor ? 2 : shown.GodotInPane ? 3 : 0;
             SceneBox.SelectedIndex = shown.GodotScene == RunConfiguration.CurrentScene ? 1 : 0;
             CopiesBox.Value = shown.GodotCopies;
-            CopyArgumentsBox.Text = string.Join(Environment.NewLine, shown.CopyArguments);
-            ProgramBox.PlaceholderText = godot ? GodotProgram(project?.IsScriptGame == true) : OwnProgram;
-            ArgumentsBox.PlaceholderText = godot ? GodotArguments : shown.IsScript ? ScriptArguments : OwnArguments;
-            ScriptText.Text = shown.IsScript ? $"{shown.Script}, in {Shown(Path.GetDirectoryName(shown.Project) ?? shown.Project)}" : string.Empty;
-            WorkingDirectoryBox.PlaceholderText = godot ? GodotWorkingDirectory : OwnWorkingDirectory;
-            ProgramBox.Text = shown.Program;
-            ArgumentsBox.Text = shown.Arguments;
-            WorkingDirectoryBox.Text = shown.WorkingDirectory;
+            TypedText.Set(CopyArgumentsBox, string.Join(Environment.NewLine, shown.CopyArguments));
+            ShownWords.Set(ProgramBox, TextBox.PlaceholderTextProperty, godot ? GodotProgram(project?.IsScriptGame == true) : LaunchWords.OwnProgramPlaceholder);
+            ShownWords.Set(ArgumentsBox, TextBox.PlaceholderTextProperty,
+                godot ? LaunchWords.GodotArgumentsPlaceholder : shown.IsScript ? LaunchWords.ScriptConfigurationArgumentsPlaceholder : LaunchWords.OwnArgumentsPlaceholder);
+            ShownWords.Set(ScriptText, TextBlock.TextProperty, shown.IsScript ? LaunchWords.ScriptIn(shown.Script, Shown(Path.GetDirectoryName(shown.Project) ?? shown.Project)) : null);
+            ShownWords.Set(WorkingDirectoryBox, TextBox.PlaceholderTextProperty, godot ? LaunchWords.GodotWorkingDirectoryPlaceholder : LaunchWords.OwnWorkingDirectoryPlaceholder);
+            TypedText.Set(ProgramBox, shown.Program);
+            TypedText.Set(ArgumentsBox, shown.Arguments);
+            TypedText.Set(WorkingDirectoryBox, shown.WorkingDirectory);
             BuildBox.IsChecked = shown.BuildBeforeLaunch;
             ConsoleBox.IsChecked = shown.Console == ConsoleKind.Terminal;
             BrowserBox.IsChecked = shown.LaunchBrowser;
-            BrowserUrlBox.Text = shown.BrowserUrl;
-            BrowserLineBox.Text = shown.Browser;
-            KindText.Text = project?.IsScriptGame == true ? "Godot Project (GDScript)" : godot ? "Godot Project" : KindName(shown.Kind);
-            ComposeFilesBox.Text = string.Join("; ", shown.ComposeFiles.Select(Shown));
-            EnvFilesBox.Text = string.Join("; ", shown.EnvFiles.Select(Shown));
-            ProfilesBox.Text = string.Join(", ", shown.Profiles);
-            LaunchServiceBox.Text = shown.LaunchService;
+            TypedText.Set(BrowserUrlBox, shown.BrowserUrl);
+            TypedText.Set(BrowserLineBox, shown.Browser);
+            ShownWords.Set(KindText, TextBlock.TextProperty, project?.IsScriptGame == true ? LaunchWords.ScriptGameKind : godot ? LaunchWords.GodotProjectKind : KindName(shown.Kind));
+            TypedText.Set(ComposeFilesBox, string.Join("; ", shown.ComposeFiles.Select(Shown)));
+            TypedText.Set(EnvFilesBox, string.Join("; ", shown.EnvFiles.Select(Shown)));
+            TypedText.Set(ProfilesBox, string.Join(", ", shown.Profiles));
+            TypedText.Set(LaunchServiceBox, shown.LaunchService);
             ModeBox.SelectedIndex = shown.Mode == ContainerMode.Images ? 1 : 0;
             KeepBackingBox.IsChecked = shown.KeepBackingServices;
             TelemetryBox.IsChecked = shown.Telemetry;
             SharedBox.IsChecked = shown.Shared;
-            ToolTip.SetTip(SharedBox, SharedTip());
             if (shown.IsMultiple)
             {
-                StartsTable.Set(shown.Starts, [.. projects.Where(p => p.GodotFolder is null && LaunchProfile.Runs(p))], p => [.. LaunchProfile.Read(p).Select(l => l.Name)]);
+                StartsTable.Set(shown.Starts, [.. projects.Where(p => p.GodotFolder is null && LaunchProfile.Runs(p) && !p.IsAspireHost)], p => [.. LaunchProfile.Read(p).Select(l => l.Name)], Shown, Full,
+                    part => RunsFile.NameOf(part, manifest => Packages.FirstOrDefault(p => Core.PathNames.Same(p.Manifest, manifest))?.Name));
             }
-            DockerfileBox.Text = Shown(shown.Dockerfile);
-            ContextBox.Text = Shown(shown.Context);
-            BuildArgumentsBox.Text = shown.BuildArguments;
-            RunArgumentsBox.Text = shown.RunArguments;
+            TypedText.Set(DockerfileBox, Shown(shown.Dockerfile));
+            TypedText.Set(ContextBox, Shown(shown.Context));
+            TypedText.Set(BuildArgumentsBox, shown.BuildArguments);
+            TypedText.Set(RunArgumentsBox, shown.RunArguments);
             foreach ((Control row, RunKind[] kinds) in pages)
             {
                 row.IsVisible = kinds.Contains(shown.Kind);
@@ -1298,7 +1355,7 @@ public sealed class RunConfigurationsDialog : IdeWindow
             aspireRow.IsVisible = !shown.IsContainer && shown.Aspire;
             // An AppHost's run has a dashboard of its own, and a Godot game sends no OpenTelemetry.
             telemetryRow.IsVisible &= shown.IsContainer || !shown.Aspire && !godot;
-            ToolTip.SetTip(TelemetryBox, TelemetryTip(shown.IsContainer));
+            ShownWords.Set(TelemetryBox, ToolTip.TipProperty, TelemetryTip(shown.IsContainer));
             godotRow.IsVisible = godot;
             sceneRow.IsVisible = godot && !shown.GodotEditor;
             foreach (Control row in launchRows)
@@ -1316,25 +1373,26 @@ public sealed class RunConfigurationsDialog : IdeWindow
             {
                 built.IsVisible = false;
             }
-            variables.Children.Clear();
-            foreach ((string name, string value) in shown.Environment)
+            variables.Set(shown.Environment);
+            if (shown.IsMultiple)
             {
-                AddVariable(name, value, focus: false);
+                ShowNote(shown);
             }
-            note.Text = shown.IsMultiple ? LaunchNote(shown, shown.WhyNotHere(projects)) : NoteOn(shown, project, shown.WhyNotHere(projects));
-            note.IsVisible = note.Text.Length > 0;
+            else
+            {
+                Words? said = NoteOn(shown, project, shown.WhyNotHere(projects));
+                ShownWords.Set(note, TextBlock.TextProperty, said);
+                note.IsVisible = said is not null;
+            }
             // What makes a generated one the one it is, its link to its source, changes only in a copy.
-            string link = $"Its link to its {SourceName(shown)}, which a copy can change";
+            Words link = LaunchWords.SourceLink(SourceName(shown));
             foreach (Control identity in (Control[])[NameBox, ProjectBox, ProfileBox])
             {
-                identity.IsEnabled = !shown.Generated;
-                ToolTip.SetTip(identity, shown.Generated ? link : null);
+                ToolButtons.Grey(identity, shown.Generated ? link : null);
             }
             // Whether it opens Godot's editor is that link too; how a generated one's game starts is the person's.
-            GodotBox.IsEnabled = !(shown.Generated && shown.GodotEditor);
-            ToolTip.SetTip(GodotBox, GodotBox.IsEnabled ? null : link);
-            godotStartItems[1].IsEnabled = !shown.Generated;
-            ToolTip.SetTip(godotStartItems[1], shown.Generated ? link : null);
+            ToolButtons.Grey(GodotBox, shown.Generated && shown.GodotEditor ? link : null);
+            ToolButtons.Grey(godotStartItems[1], shown.Generated ? link : null);
         }
         finally
         {
@@ -1347,41 +1405,49 @@ public sealed class RunConfigurationsDialog : IdeWindow
 
     /// <summary>What the fields cannot say: where a generated one comes from and how a change to it is kept, why it runs in
     /// the terminal where that is its project's own default, and why one cannot run here.</summary>
-    private static string NoteOn(RunConfiguration shown, ProjectModel? project, string? whyNot)
+    private static Words? NoteOn(RunConfiguration shown, ProjectModel? project, Words? whyNot)
     {
         string name = project?.Name ?? Path.GetFileNameWithoutExtension(shown.Project);
-        string origin = !shown.Generated ? string.Empty
-            : shown.Origin is { } container ? container
-            : shown.LaunchProfile.Length > 0 ? $"Generated from the launch profile {shown.LaunchProfile} in {name}'s {LaunchProfile.SettingsShown(shown.Project)}"
-            : project?.GodotFolder is not null ? (shown.GodotEditor ? $"Generated for Godot's editor on the Godot project {name}" : $"Generated for the Godot project {name}'s game")
-                + (project.IsScriptGame ? ", of GDScript alone, which Godot runs as it is, nothing built first" : string.Empty)
-            : $"Generated for the executable project {name}";
+        List<Words> sentences = [];
         if (shown.Generated)
         {
-            origin += $": a field changed here is kept with the folder over its {SourceName(shown)}, the rest follow it.";
+            Words origin = shown.Origin is { } container ? container
+                : shown.LaunchProfile.Length > 0 ? LaunchWords.FromLaunchProfile(shown.LaunchProfile, name, LaunchProfile.SettingsShown(shown.Project))
+                : project?.GodotFolder is not null ? project.IsScriptGame ? LaunchWords.OfScriptsAlone(GodotOrigin(shown, name)) : GodotOrigin(shown, name)
+                : LaunchWords.ForExecutable(name);
+            sentences.Add(LaunchWords.KeptOverSource(origin, SourceName(shown)));
         }
         if (shown.GodotEditor && project?.GodotFolder is not null)
         {
-            origin = $"{origin} Hot Reload: {GodotLaunch.EditorReloads}.".Trim();
+            sentences.Add(LaunchWords.HotReloadSentence(GodotLaunch.EditorReloads));
         }
         if (shown is { Generated: true, Console: ConsoleKind.Terminal, DrawsWith: { } package })
         {
-            origin = $"{origin} It runs in the terminal: {name} draws with {package}, whose colours, live output and prompts need one.".Trim();
+            sentences.Add(LaunchWords.RunsInTerminal(name, package));
         }
-        return whyNot is { } why ? $"{origin} It cannot run here: {why}.".Trim() : origin;
+        if (whyNot is { } why)
+        {
+            sentences.Add(LaunchWords.CannotRunHereSentence(why));
+        }
+        return sentences.Count == 0 ? null : sentences.Aggregate(LaunchWords.Sentences);
     }
 
-    /// <summary>What a generated configuration is made from, in words: its launch profile, a Docker Compose project, a
-    /// compose file, a Dockerfile, or its project.</summary>
+    /// <summary>Where a generated configuration of a Godot project comes from: its editor or its game.</summary>
+    private static Words GodotOrigin(RunConfiguration shown, string name) => shown.GodotEditor ? LaunchWords.ForGodotEditor(name) : LaunchWords.ForGodotGame(name);
+
+    /// <summary>What a generated configuration is made from, as its words choose by it (a resource's select): its launch
+    /// profile, a Docker Compose project, a compose file, a Dockerfile, a package.json, or its project.</summary>
     private static string SourceName(RunConfiguration generated) => generated switch
     {
-        { LaunchProfile.Length: > 0 } => "launch profile",
-        { Kind: RunKind.Compose } when Containers.ContainerConfigurations.IsComposeProject(generated.Project) => "Docker Compose project",
-        { Kind: RunKind.Compose } => "compose file",
-        { Kind: RunKind.Dockerfile } => "Dockerfile",
-        { Kind: RunKind.Script } => "package.json",
+        { LaunchProfile.Length: > 0 } => LaunchProfileSource,
+        { Kind: RunKind.Compose } when Containers.ContainerConfigurations.IsComposeProject(generated.Project) => "composeProject",
+        { Kind: RunKind.Compose } => "composeFile",
+        { Kind: RunKind.Dockerfile } => "dockerfile",
+        { Kind: RunKind.Script } => "packageJson",
         _ => "project",
     };
+
+    private const string LaunchProfileSource = "launchProfile";
 
     /// <summary>Marks the rows whose fields a generated configuration has changed from its source and says which, with
     /// Reset and (made from a project's launch profile) Write to Launch Profile; nothing for one unchanged or the person's own.</summary>
@@ -1393,11 +1459,11 @@ public sealed class RunConfigurationsDialog : IdeWindow
         {
             bool marked = fields.Any(changed.Contains);
             label.Classes.Set(StyleClasses.Changed, marked);
-            ToolTip.SetTip(label, marked ? $"Changed here from what its {from} gives" : null);
+            ShownWords.Set(label, ToolTip.TipProperty, marked ? LaunchWords.ChangedFromSourceTip(from) : null);
         }
         changes.IsVisible = changed.Count > 0 || written is not null;
-        changesText.Text = written ?? (changed.Count > 0 ? $"Changed here from its {from}: {Titles(changed)}." : string.Empty);
-        ResetButton.Content = $"Reset to {Capitalized(from)}";
+        ShownWords.Set(changesText, TextBlock.TextProperty, written ?? (Titles(changed) is { } titles ? LaunchWords.ChangedFromSource(from, titles) : null));
+        ShownWords.Set(ResetButton, ContentControl.ContentProperty, LaunchWords.ResetTo(from));
         ResetButton.IsVisible = changed.Count > 0;
         // A Docker Compose project's own profiles are left as its project file and compose files are: they hold no project's.
         WriteButton.IsVisible = changed.Count > 0 && WriteToProfile is not null && row!.Configuration is { LaunchProfile.Length: > 0, Kind: not RunKind.Compose };
@@ -1406,13 +1472,10 @@ public sealed class RunConfigurationsDialog : IdeWindow
             bool writable = Project(row!.Configuration) is { } project
                 && LaunchProfile.Read(project).FirstOrDefault(p => p.Name == row.Configuration.LaunchProfile) is { } profile
                 && LaunchSettingsEdits.For(project, profile, row.Source!, row.Configuration).Count > 0;
-            WriteButton.IsEnabled = writable;
-            ToolTip.SetTip(WriteButton, writable ? WriteTip : $"{LaunchProfile.SettingsName(row.Configuration.Project)} has no place for these changes, which stay kept with the folder");
+            ToolButtons.Grey(WriteButton, writable ? null : LaunchWords.NoPlaceForChanges(LaunchProfile.SettingsName(row.Configuration.Project)), LaunchWords.WriteToProfileTip);
         }
 
         ShowSaveAs();
-
-        static string Capitalized(string words) => string.Join(' ', words.Split(' ').Select(w => w.Length > 0 && char.IsLower(w[0]) ? char.ToUpperInvariant(w[0]) + w[1..] : w));
     }
 
     private int IndexOf(ProjectModel project)
@@ -1430,63 +1493,6 @@ public sealed class RunConfigurationsDialog : IdeWindow
     private ProjectModel? Project(RunConfiguration configuration) =>
         projects.FirstOrDefault(p => Core.PathNames.Same(p.Path, configuration.Project));
 
-    /// <summary>A row of the environment table: the variable's name and value, and the button that takes it out.</summary>
-    private void AddVariable(string name, string value, bool focus)
-    {
-        TextBox nameBox = Field("Name");
-        TextBox valueBox = Field("Value");
-        nameBox.Text = name;
-        valueBox.Text = value;
-        Button remove = ToolButtons.Glyph(IconKeys.Close, "Remove Variable");
-        Grid row = new() { ColumnDefinitions = VariableColumns(), ColumnSpacing = Gaps.Normal };
-        Grid.SetColumn(valueBox, 1);
-        Grid.SetColumn(remove, 2);
-        row.Children.Add(nameBox);
-        row.Children.Add(valueBox);
-        row.Children.Add(remove);
-        variables.Children.Add(row);
-        nameBox.TextChanged += (_, _) => Edit(WithVariables);
-        valueBox.TextChanged += (_, _) => Edit(WithVariables);
-        remove.Click += (_, _) =>
-        {
-            variables.Children.Remove(row);
-            Edit(WithVariables);
-        };
-        if (focus)
-        {
-            Dispatcher.UIThread.Post(() => nameBox.Focus(), DispatcherPriority.Loaded);
-        }
-
-        RunConfiguration WithVariables(RunConfiguration current)
-        {
-            Dictionary<string, string> environment = [];
-            foreach ((TextBox each, TextBox its) in Variables)
-            {
-                if (each.Text?.Trim() is { Length: > 0 } named)
-                {
-                    environment[named] = its.Text ?? string.Empty;
-                }
-            }
-            return current.Environment.Count == environment.Count && !current.Environment.Except(environment).Any() ? current : current with { Environment = environment };
-        }
-    }
-
-    /// <summary>A variable's name, its value taking more of what the row leaves, and its Remove: the name no wider than a
-    /// name needs, both narrowing together with the dialog.</summary>
-    private static ColumnDefinitions VariableColumns() =>
-        [new ColumnDefinition(2, GridUnitType.Star) { MaxWidth = 240 }, new ColumnDefinition(3, GridUnitType.Star), new ColumnDefinition(GridLength.Auto)];
-
-    private static Control VariablesHeader()
-    {
-        Grid header = new() { ColumnDefinitions = VariableColumns(), ColumnSpacing = Gaps.Normal };
-        TextBlock name = new() { Text = "Name", Classes = { StyleClasses.Muted } };
-        TextBlock value = new() { Text = "Value", Classes = { StyleClasses.Muted } };
-        Grid.SetColumn(value, 1);
-        header.Children.Add(name);
-        header.Children.Add(value);
-        return header;
-    }
-
     /// <summary>Whether a run of a configuration (by its name) is up, which its row says; given as the rows are made.</summary>
     private Func<string, bool> IsRunning { get; }
 
@@ -1497,29 +1503,40 @@ public sealed class RunConfigurationsDialog : IdeWindow
     private Control RowView()
     {
         TextBlock name = new() { VerticalAlignment = VerticalAlignment.Center };
-        TextBlock from = new() { Classes = { StyleClasses.Muted, StyleClasses.Caption }, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(Gaps.Normal, 0, 0, 0) };
+        TextBlock from = ListRow.BesideText();
         ShrinkingRow line = new() { Children = { name, from } };
         return line.Showing<Entry>(entry =>
         {
             RunConfiguration row = entry.Configuration;
-            string? whyNot = row.WhyNotHere(projects);
+            Words? whyNot = row.WhyNotHere(projects);
             int running = Math.Max(IsRunning(row.Name) ? 1 : 0, runningAppHosts.Count(path => Core.PathNames.Same(path, row.Project)
                 || row.LinkedAppHosts.Any(linked => Core.PathNames.Same(linked, path))));
-            name.Text = running switch { 0 => row.Name, 1 => $"{row.Name} (running)", _ => $"{row.Name} ({Numbers.Said(running)} apps running)" };
+            ShownWords.Set(name, TextBlock.TextProperty, running switch
+            {
+                0 => Words.Verbatim(row.Name),
+                1 => LaunchWords.RunningRow(row.Name),
+                _ => LaunchWords.AppsRunningRow(row.Name, running),
+            });
             bool changed = whyNot is null && entry.IsChanged;
             name.Classes.Set(StyleClasses.Muted, whyNot is not null);
             name.Classes.Set(StyleClasses.Changed, changed);
-            ToolTip.SetTip(line, whyNot is not null ? $"{row.Name} cannot run here: {whyNot}" : changed ? $"{row.Name} is changed here from what its {SourceName(row)} gives" : null);
+            ShownWords.Set(line, ToolTip.TipProperty, whyNot is not null ? LaunchWords.CannotRunHere(row.Name, whyNot) : changed ? LaunchWords.ChangedRowTip(row.Name, SourceName(row)) : null);
             from.IsVisible = row.Generated || row.IsMultiple;
-            from.Text = row.IsMultiple ? (row.Shared ? SolutionLaunch.Extension : SolutionLaunch.UserExtension) : !row.Generated ? null : row.Kind switch
+            ShownWords.Set(from, TextBlock.TextProperty, row.IsMultiple ? KeptIn(row) switch
             {
-                RunKind.Project when row.Aspire => "Aspire",
-                RunKind.Compose when Containers.ContainerConfigurations.IsComposeProject(row.Project) => row.LaunchProfile.Length > 0 ? LaunchProfile.SettingsFile : ".dcproj",
-                RunKind.Compose => "compose file",
-                RunKind.Dockerfile when row.LaunchProfile.Length == 0 => "Dockerfile",
-                RunKind.SdkContainer when row.LaunchProfile.Length == 0 => "SDK container",
-                _ => row.LaunchProfile.Length > 0 ? LaunchProfile.SettingsFile : "project",
-            };
+                null => LaunchWords.KeptYours,
+                { } file when file.EndsWith(SolutionLaunch.UserExtension, StringComparison.Ordinal) => Words.Verbatim(SolutionLaunch.UserExtension),
+                { } file when file.EndsWith(SolutionLaunch.Extension, StringComparison.Ordinal) => Words.Verbatim(SolutionLaunch.Extension),
+                { } file => Words.Verbatim(file),
+            } : !row.Generated ? null : row.Kind switch
+            {
+                RunKind.Project when row.Aspire => Words.Verbatim("Aspire"),
+                RunKind.Compose when Containers.ContainerConfigurations.IsComposeProject(row.Project) => Words.Verbatim(row.LaunchProfile.Length > 0 ? LaunchProfile.SettingsFile : ".dcproj"),
+                RunKind.Compose => LaunchWords.FromComposeFile,
+                RunKind.Dockerfile when row.LaunchProfile.Length == 0 => Words.Verbatim("Dockerfile"),
+                RunKind.SdkContainer when row.LaunchProfile.Length == 0 => LaunchWords.FromSdkContainer,
+                _ => row.LaunchProfile.Length > 0 ? Words.Verbatim(LaunchProfile.SettingsFile) : LaunchWords.FromProject,
+            });
         });
     }
 
@@ -1537,28 +1554,29 @@ public sealed class RunConfigurationsDialog : IdeWindow
 
     /// <summary>A form's row: its label and the field; given the fields it shows, it is marked (its label, or for a box with
     /// no label <paramref name="marked"/>, its own words) when a generated configuration has one changed.</summary>
-    private Control Row(string label, Control editor, bool top = false, TextBlock? marked = null, string[]? fields = null)
+    private Control Row(Words? label, Control editor, bool top = false, TextBlock? marked = null, string[]? fields = null)
     {
         Grid row = FormRows.Of(label, editor, out TextBlock name, top);
-        editor.HorizontalAlignment = editor is TextBox or StackPanel or ComposeServicesTable or ProjectStartsTable ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+        editor.HorizontalAlignment = editor is TextBox or StackPanel or ComposeServicesTable or RunPartsTable ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
         if (fields is not null)
         {
             TextBlock shown = marked ?? name;
-            marks.Add((shown, shown.Text ?? label, fields));
+            marks.Add((shown, ShownWords.Of(shown, TextBlock.TextProperty) ?? label ?? Words.Verbatim(string.Empty), fields));
         }
         return row;
     }
 
     /// <summary>What the program box says left empty for a Godot project's: the Godot it runs on, or why there is none; for one
     /// of GDScript alone (<paramref name="scripts"/>) any Godot 4 will do.</summary>
-    private string GodotProgram(bool scripts) => GodotLaunch.Found(GodotSetting) switch
+    private Words GodotProgram(bool scripts) => GodotLaunch.Found(GodotSetting) switch
     {
-        null => $"Godot, which is not found: {GodotLaunch.NotFound}",
-        { } found when (scripts ? found.WhyNotScripts : found.WhyNot) is { } why => $"{found.Executable}, which cannot run it: {why}",
-        { } found => $"Godot{(found.Version is { } version ? $" {version}" : string.Empty)}{(found.Sharp is null ? string.Empty : ", a .NET build")}: {found.Executable}",
+        null => LaunchWords.GodotNotFoundProgram(GodotLaunch.NoGodot),
+        { } found when (scripts ? found.WhyNotScripts : found.WhyNot) is { } why => LaunchWords.GodotCannotRunIt(found.Executable, why),
+        { } found => LaunchWords.GodotProgramFound(found.Version is { } version ? LaunchWords.GodotVersion(version) : Words.Verbatim("Godot"),
+            found.Sharp is null ? "false" : "true", found.Executable),
     };
 
-    private static TextBox Field(string? placeholder = null) => new() { PlaceholderText = placeholder };
+    private static TextBox Field(Words? placeholder = null) => new() { [ShownWords.PlaceholderTextProperty] = placeholder };
 
     private static PathIcon Glyph(string key)
     {

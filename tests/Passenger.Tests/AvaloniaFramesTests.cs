@@ -121,7 +121,7 @@ public sealed class AvaloniaFramesTests : IClassFixture<RestoredFolders>, IDispo
         Ui.WaitFor(() => Said(console, "layout listened") is not null, "the app to say whether its layout is listened to");
         Assert.Equal("layout listened: activities True, meters True", Said(console, "layout listened"));
         SnapshotRead read = Ui.Await(window.SnapshotAsync(), "the attached run's snapshot", TimeSpan.FromMinutes(2));
-        Assert.True(read.Snapshot is not null, read.Message);
+        Assert.True(read.Snapshot is not null, read.Message.English);
         Assert.True(window.Debugger.IsDebugging, "The debugged app ended with the profiler's snapshot");
         FramesView frames = window.ProfilerView.FramesPage;
         Assert.True(frames.Frames.Count(f => f.Controls.Any(c => c.Control.Label == "SlowPanel#Slow")) >= 5,
@@ -131,14 +131,14 @@ public sealed class AvaloniaFramesTests : IClassFixture<RestoredFolders>, IDispo
         window.ProfilerView.ShowPage(ProfilerPage.Frames);
         Ui.Settle();
         Open(window, frames, frames.Rows[1]);
-        Ui.WaitFor(() => window.LiveTree.Details?.Name == "Slow", "the Live Visual Tree to choose the slow panel");
+        Ui.WaitFor(() => window.LiveDetails.Details?.Name == "Slow", "the Live Visual Tree to choose the slow panel");
         Assert.Equal(Xaml, window.EditorArea.Active?.Path);
 
         Ui.Launched(window, window.AttachProfilerAsync(), "the profiler to attach to the debugged app again");
         Ui.TypeToDebugged(window, "stall 6000");
         Ui.WaitFor(() => Said(console, "measuring, stalled") is not null, "the app to begin a long layout");
         SnapshotRead stalled = Ui.Await(window.SnapshotAsync(), "the snapshot taken mid-layout", TimeSpan.FromMinutes(2));
-        Assert.True(stalled.Snapshot is not null, stalled.Message);
+        Assert.True(stalled.Snapshot is not null, stalled.Message.English);
         Ui.TypeToDebugged(window, "slow 1");
         Ui.WaitFor(() => Said(console, "measured 1 times") is not null, "the app's UI thread to lay out again once the profiler had gone");
 

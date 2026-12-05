@@ -1,5 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.Settings;
 
@@ -9,52 +11,41 @@ namespace Passenger.App.Settings;
 public sealed partial class SettingsDialog
 {
     /// <summary>The names of <see cref="ToolConfiguration"/>'s choices, in its order, for a tool.</summary>
-    public static string[] ConfigurationChoices(string tool) =>
-        [$"Disabled {tool} configuration", $"Automatic {tool} configuration", $"Manual {tool} configuration"];
+    public static Words[] ConfigurationChoices(string tool) =>
+        [SettingsWords.ToolDisabledChoice(tool), SettingsWords.ToolAutomaticChoice(tool), SettingsWords.ToolManualChoice(tool)];
 
-    private void AddCodeQualityTools()
+    private void AddEslint() => AddTool(EslintPage, "ESLint", SettingsWords.EslintWords, SettingsWords.EslintConfigurationNote, SettingsWords.EslintPackageLabel,
+        "…/node_modules/eslint", AppSettings.DefaultEslintFiles, (s => s.Eslint, (s, v) => s with { Eslint = v }),
+        (s => s.EslintPackage, (s, v) => s with { EslintPackage = v }), (s => s.EslintFiles, (s, v) => s with { EslintFiles = v }));
+
+    private void AddPrettier() => AddTool(PrettierPage, "Prettier", SettingsWords.PrettierWords, SettingsWords.PrettierConfigurationNote, SettingsWords.PrettierPackageLabel,
+        "…/node_modules/prettier", AppSettings.DefaultPrettierFiles, (s => s.Prettier, (s, v) => s with { Prettier = v }),
+        (s => s.PrettierPackage, (s, v) => s with { PrettierPackage = v }), (s => s.PrettierFiles, (s, v) => s with { PrettierFiles = v }));
+
+    /// <summary>A tool's first rows on its page: how it is configured, the package a Manual one names (greyed otherwise, saying
+    /// why), and the files it works on, its default where none are written; each read and set through its pair.</summary>
+    private void AddTool(string page, string tool, Words named, Words note, Words packageLabel, string packagePlaceholder, string defaultFiles,
+        (Func<AppSettings, ToolConfiguration> Get, Func<AppSettings, ToolConfiguration, AppSettings> Set) configuration,
+        (Func<AppSettings, string?> Get, Func<AppSettings, string?, AppSettings> Set) package,
+        (Func<AppSettings, string> Get, Func<AppSettings, string, AppSettings> Set) files)
     {
-        TextBox eslintPackage = Text(Working.EslintPackage ?? string.Empty, "…/node_modules/eslint", Working.Eslint == ToolConfiguration.Manual,
-            text => Change(s => s with { EslintPackage = text.Length == 0 ? null : text }));
-        Add(EslintPage, "Configuration", Configuration("ESLint", Working.Eslint, v =>
-        {
-            Change(s => s with { Eslint = v });
-            eslintPackage.IsEnabled = v == ToolConfiguration.Manual;
-        }), $"{EslintWords} automatic manual disabled configuration",
-            "Automatic: the eslint package installed in the project, found from each file's folder up, with the project's own "
-            + "configuration (eslint.config.js, or .eslintrc). Its problems show as you type, and Show Context Actions fixes them. "
-            + "ESLint runs on the Node.js the Node.js page names.");
-        Add(EslintPage, "ESLint package", eslintPackage, $"{EslintWords} package node_modules path folder manual");
-        Add(EslintPage, "Run for files", Text(Working.EslintFiles, AppSettings.DefaultEslintFiles, true,
-            text => Change(s => s with { EslintFiles = text.Length == 0 ? AppSettings.DefaultEslintFiles : text })),
-            $"{EslintWords} run for files glob pattern extensions", "A glob of the files' paths from the folder open, for example **/*.{js,ts}.");
-        Add(Declared.EslintFixOnSave);
-
-        TextBox prettierPackage = Text(Working.PrettierPackage ?? string.Empty, "…/node_modules/prettier", Working.Prettier == ToolConfiguration.Manual,
-            text => Change(s => s with { PrettierPackage = text.Length == 0 ? null : text }));
-        Add(PrettierPage, "Configuration", Configuration("Prettier", Working.Prettier, v =>
-        {
-            Change(s => s with { Prettier = v });
-            prettierPackage.IsEnabled = v == ToolConfiguration.Manual;
-        }), $"{PrettierWords} automatic manual disabled configuration",
-            "Automatic: the prettier package installed in the project, found from each file's folder up, with the project's own "
-            + ".prettierrc, .prettierignore and .editorconfig. Reformat with Prettier formats any file it reads.");
-        Add(PrettierPage, "Prettier package", prettierPackage, $"{PrettierWords} package node_modules path folder manual");
-        Add(PrettierPage, "Run for files", Text(Working.PrettierFiles, AppSettings.DefaultPrettierFiles, true,
-            text => Change(s => s with { PrettierFiles = text.Length == 0 ? AppSettings.DefaultPrettierFiles : text })),
-            $"{PrettierWords} run for files glob pattern extensions", "A glob of the files' paths from the folder open, for example **/*.{js,ts}.");
-        Add(Declared.PrettierOnReformat);
-        Add(Declared.PrettierOnSave);
+        TextBox packageBox = Following(packageLabel, Text(package.Get(Working) ?? string.Empty, packagePlaceholder, text => Change(s => package.Set(s, text.Length == 0 ? null : text))),
+            new SettingWhen(s => configuration.Get(s) == ToolConfiguration.Manual, SettingsWords.ToolPackageNotManual(tool)));
+        Add(page, SettingsWords.ToolConfigurationLabel, Configuration(tool, configuration.Get(Working), v => Change(s => configuration.Set(s, v))),
+            SettingsWords.ToolConfigurationWords(named), note);
+        Add(page, packageLabel, packageBox, SettingsWords.ToolPackageWords(named));
+        Add(page, SettingsWords.ToolFilesLabel, Text(files.Get(Working), defaultFiles, text => Change(s => files.Set(s, text.Length == 0 ? defaultFiles : text))),
+            SettingsWords.ToolFilesWords(named), SettingsWords.ToolFilesNote);
     }
 
     /// <summary>The three radio buttons for how a tool is configured.</summary>
     private static StackPanel Configuration(string tool, ToolConfiguration now, Action<ToolConfiguration> changed)
     {
         StackPanel choices = new() { Spacing = Gaps.Tight };
-        string[] names = ConfigurationChoices(tool);
+        Words[] names = ConfigurationChoices(tool);
         foreach (ToolConfiguration choice in Enum.GetValues<ToolConfiguration>())
         {
-            RadioButton radio = new() { Content = names[(int)choice], GroupName = $"{tool}Configuration", IsChecked = now == choice };
+            RadioButton radio = new() { [ShownWords.ContentProperty] = names[(int)choice], GroupName = $"{tool}Configuration", IsChecked = now == choice };
             radio.IsCheckedChanged += (_, _) =>
             {
                 if (radio.IsChecked == true)
@@ -67,10 +58,10 @@ public sealed partial class SettingsDialog
         return choices;
     }
 
-    private static TextBox Text(string text, string placeholder, bool enabled, Action<string> changed)
+    private static TextBox Text(string text, string placeholder, Action<string> changed)
     {
-        TextBox box = new() { Text = text, PlaceholderText = placeholder, MaxWidth = OptionRow.EditorWidth, IsEnabled = enabled, VerticalAlignment = VerticalAlignment.Center };
-        box.TextChanged += (_, _) => changed((box.Text ?? string.Empty).Trim());
+        TextBox box = new() { Text = text, PlaceholderText = placeholder, MaxWidth = OptionRow.EditorWidth, VerticalAlignment = VerticalAlignment.Center };
+        TypedText.Hear(box, () => changed((box.Text ?? string.Empty).Trim()));
         return box;
     }
 }

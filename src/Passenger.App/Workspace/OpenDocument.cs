@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Avalonia;
 using Microsoft.CodeAnalysis.CSharp;
@@ -26,11 +27,15 @@ public sealed class OpenDocument : Observable
     private string? projectContext;
     private IReadOnlyList<LineMark> lineMarks = [];
     private IReadOnlyList<LineAnnotation> lineAnnotations = [];
+    private IReadOnlyList<LineAnnotation> complexityAnnotations = [];
     private IReadOnlyList<LineAnnotation> liveValues = [];
+    private IReadOnlyList<LineAnnotation> pinnedValues = [];
 
-    /// <summary>The line of each of <see cref="lineAnnotations"/> and of <see cref="liveValues"/>, carried by the text.</summary>
+    /// <summary>The line of each of <see cref="lineAnnotations"/>, <see cref="liveValues"/> and <see cref="pinnedValues"/>,
+    /// carried by the text.</summary>
     private AnchoredLine[] annotationLines = [];
     private AnchoredLine[] liveLines = [];
+    private AnchoredLine[] pinnedLines = [];
     private IReadOnlyList<SceneMark> sceneMarks = [];
 
     /// <summary>The line of each of <see cref="sceneMarks"/>, carried by the text.</summary>
@@ -81,10 +86,10 @@ public sealed class OpenDocument : Observable
     private bool closed;
 
     /// <summary>Why the asset's first decode failed, said once: its tabs close, as a file that could not be opened.</summary>
-    public event EventHandler<string>? PreviewFailed;
+    public event EventHandler<Words>? PreviewFailed;
 
     /// <summary>Why the asset's first decode failed, once it has; null while it shows or loads, and for text.</summary>
-    public string? PreviewFailure { get; private set; }
+    public Words? PreviewFailure { get; private set; }
 
     /// <summary>Whether the asset is being decoded off the UI thread: its first time (the tab says it is loading) or again.</summary>
     public bool IsDecoding => decoding is { IsCompleted: false };
@@ -117,7 +122,7 @@ public sealed class OpenDocument : Observable
             if (asset.PreviewFailure is { } failure)
             {
                 asset.Close();
-                throw new IOException(failure);
+                throw new FileRefusedException(failure);
             }
             return asset;
         }
@@ -131,9 +136,9 @@ public sealed class OpenDocument : Observable
         long length = stamp.Length;
         if (length > LargestText)
         {
-            throw new IOException($"{name} is {Sizes.Said(length)}: the editor opens a file of up to {Sizes.Said(LargestText)} as text");
+            throw new FileRefusedException(WorkspaceWords.TooLargeToOpen(name, Sizes.Words(length), Sizes.Words(LargestText)));
         }
-        FileText file = FileText.Load(path) ?? (asBytes ? FileText.Bytes(path) : throw new IOException($"{name} looks like a binary file."));
+        FileText file = FileText.Load(path) ?? (asBytes ? FileText.Bytes(path) : throw new FileRefusedException(WorkspaceWords.LooksBinary(name)));
         OpenDocument document = new(path, file, options);
         document.ReadAt(stamp);
         return document;
@@ -159,6 +164,36 @@ public sealed class OpenDocument : Observable
     /// <summary>The tool window this tab shows in the editor's place, for a tool window's tab (<see cref="OfTool"/>); null
     /// for a file's.</summary>
     public Editors.ToolTab? Tool { get; private init; }
+
+    /// <summary>What DB Deck shows in this tab of no file (<see cref="OfDatabase"/>); null for a file's.</summary>
+    public Database.IDatabaseTab? DatabaseTab { get; private init; }
+
+    /// <summary>The table whose rows this tab shows, where it shows one's.</summary>
+    public Database.DatabaseTableTab? DatabaseTable => DatabaseTab as Database.DatabaseTableTab;
+
+    /// <summary>A database tab's document (<paramref name="kind"/>: table, diagram), of no file: at a path of its own in its
+    /// connection's folder that none holds.</summary>
+    public static OpenDocument OfDatabase(Database.IDatabaseTab tab, string folder, string kind)
+    {
+        string path = System.IO.Path.Combine(folder, $".passenger-{kind}-{Guid.NewGuid():N}");
+        OpenDocument document = new(path, new FileText(string.Empty, new UTF8Encoding(false), false), Language.PlainText, null) { DatabaseTab = tab };
+        document.FollowReadOnly();
+        return document;
+    }
+
+    /// <summary>Whether its tab is of no file (a diff's, a tool window's, DB Deck's table or diagram): its path names no file
+    /// of its own to read, write or name as the one shown (a diff's is the file its right side is of, a tool window's its id,
+    /// DB Deck's made up), so whatever asks for the file shown passes it over (<see cref="Editors.EditorArea.ActiveFile"/>).</summary>
+    public bool OfNoFile => Diff is not null || Tool is not null || DatabaseTab is not null;
+
+    /// <summary>Its title or its tab's mark changed: a table's connection renamed or marked, a console's connection marked, a
+    /// tool window's title.</summary>
+    internal void TitleChanged() => Raise(nameof(Title));
+
+    /// <summary>Whether its tab holds changes not yet written anywhere but in it: a table's not yet submitted.</summary>
+    public bool HasPending => DatabaseTable is { Edits.IsEmpty: false };
+
+    internal void PendingChanged() => Raise(nameof(HasPending));
 
     /// <summary>What Save saves with this tab shown: the file, or the open file a diff's tab edits (itself where it edits none).</summary>
     public OpenDocument Saves => Diff?.Shown.File ?? this;
@@ -211,20 +246,20 @@ public sealed class OpenDocument : Observable
     {
         string path = Path;
         AssetPreview? decoded = null;
-        string? failed = null;
+        Words? failed = null;
         try
         {
             decoded = await BackgroundWork.Run(() => AssetPreview.Load(path));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            failed = error.Message;
+            failed = RefusedException.Of(error);
         }
         catch (Exception error)
         {
             // A fault of the IDE's rather than the file's: reported, and the tab never left loading for good.
             IdeErrors.Report(error);
-            failed = $"Passenger failed: {error.GetType().Name}: {error.Message}";
+            failed = WorkspaceWords.PassengerFailed(error.GetType().Name, RefusedException.Of(error));
         }
         // Moved meanwhile, it is read again where it is now.
         if (closed || decodeAgain || path != Path)
@@ -247,7 +282,7 @@ public sealed class OpenDocument : Observable
         }
         else if (!shown.IsPending)
         {
-            Notice = $"Preview reload failed; showing the previous version: {failed}";
+            Notice = WorkspaceWords.PreviewReloadFailed(failed ?? Words.Verbatim(string.Empty));
         }
         else
         {
@@ -268,6 +303,13 @@ public sealed class OpenDocument : Observable
         Path = path;
         Text = new TextDocument(file.Text);
         Decorations = new DocumentDecorations(Text);
+        Decorations.Changed += (_, kind) =>
+        {
+            if (kind == DecorationKind.Folds && ownFolds.Count > 0 && FoldRegions.Any(r => r is { Kind: FoldKind.Own, Folded: false }))
+            {
+                FoldRegions = WithOwn(FoldRegions);
+            }
+        };
         Encoding = file.Encoding;
         HasBom = file.HasBom;
         EncodingName = file.EncodingName;
@@ -286,15 +328,19 @@ public sealed class OpenDocument : Observable
             // Ahead of what moves with the change (the caret, then the breadcrumbs), which found afresh would read the file.
             ServerLines.After(change);
             Selections = TextEditing.MapThrough(Selections, change.Edits).Clamp(change.After.Length);
-            if (lineAnnotations.Count > 0 && Set(ref lineAnnotations, Carried(lineAnnotations, annotationLines), nameof(LineAnnotations)))
+            if (lineAnnotations.Count > 0 && Set(ref lineAnnotations, Carried(lineAnnotations, annotationLines, static (a, line) => a with { Line = line }), nameof(LineAnnotations)))
             {
                 Decorations.SetLineAnnotations(ShownAnnotations);
             }
-            if (liveValues.Count > 0 && Set(ref liveValues, Carried(liveValues, liveLines), nameof(LiveValues)))
+            if (liveValues.Count > 0 && Set(ref liveValues, Carried(liveValues, liveLines, static (a, line) => a with { Line = line }), nameof(LiveValues)))
             {
                 Decorations.SetLineAnnotations(ShownAnnotations);
             }
-            if (sceneMarks.Count > 0 && Carried(sceneMarks, sceneLines) is var carried && !ReferenceEquals(carried, sceneMarks))
+            if (pinnedValues.Count > 0 && Set(ref pinnedValues, Carried(pinnedValues, pinnedLines, static (a, line) => a with { Line = line }), nameof(PinnedValues)))
+            {
+                Decorations.SetLineAnnotations(ShownAnnotations);
+            }
+            if (sceneMarks.Count > 0 && Carried(sceneMarks, sceneLines, static (m, line) => m with { Line = line }) is var carried && !ReferenceEquals(carried, sceneMarks))
             {
                 Set(ref sceneMarks, carried, nameof(SceneMarks));
             }
@@ -309,12 +355,12 @@ public sealed class OpenDocument : Observable
         FollowReadOnly();
     }
 
-    private string? encodingWarning;
+    private Words? encodingWarning;
 
     /// <summary>What the editor's banner says once the text holds a character the file's encoding cannot (windows-1252
     /// has no '→'): that the next save writes the file as UTF-8, said before that save changes every other non-ASCII
     /// byte of it. Null while the encoding holds the whole text.</summary>
-    public string? EncodingWarning
+    public Words? EncodingWarning
     {
         get => encodingWarning;
         private set => Set(ref encodingWarning, value);
@@ -345,7 +391,7 @@ public sealed class OpenDocument : Observable
         {
             unheld = FileText.Unheld(Encoding, Text.Snapshot.ToString());
         }
-        EncodingWarning = unheld is null ? null : $"{EncodingName} cannot hold '{unheld}': the next save writes {Name} as UTF-8";
+        EncodingWarning = unheld is null ? null : WorkspaceWords.EncodingCannotHold(EncodingName, unheld, Name);
     }
 
     /// <summary>Raised after a save, once the file holds what it wrote, so the language server hears of it.</summary>
@@ -373,12 +419,12 @@ public sealed class OpenDocument : Observable
 
     /// <summary>Raised when a save wrote the file as UTF-8 because its own encoding could not hold the text, with what
     /// the status bar says of it.</summary>
-    public event EventHandler<string>? Converted;
+    public event EventHandler<Words>? Converted;
 
     /// <summary>Raised when an undo or redo of a line separator or encoding change could not write the file, or a save never
     /// landed (<see cref="Landing"/>), with what the status bar says; the file is left modified, for the next save to try
     /// again.</summary>
-    public event EventHandler<string>? WriteFailed;
+    public event EventHandler<Words>? WriteFailed;
 
     /// <summary>Colours from the in-process parser, replaced by the language server's layered over it
     /// once that is running; null for a language with neither.</summary>
@@ -400,28 +446,12 @@ public sealed class OpenDocument : Observable
         get => Decorations.Markers;
         set
         {
-            if (!ReferenceEquals(Decorations.Markers, value) && !SameMarkers(Decorations.Markers, value))
+            if (!Lists.Same(Decorations.Markers, value))
             {
                 Decorations.SetMarkers(value);
                 Raise();
             }
         }
-    }
-
-    private static bool SameMarkers(IReadOnlyList<Marker> carried, IReadOnlyList<Marker> reported)
-    {
-        if (carried.Count != reported.Count)
-        {
-            return false;
-        }
-        for (int i = 0; i < carried.Count; i++)
-        {
-            if (carried[i] != reported[i])
-            {
-                return false;
-            }
-        }
-        return true;
     }
 
     private int checks;
@@ -496,11 +526,11 @@ public sealed class OpenDocument : Observable
         }
     }
 
-    private string? notice;
+    private Words? notice;
 
     /// <summary>What the editor's banner says of the file beyond where it comes from: why its language server cannot
     /// run for it (no Node.js); null for nothing.</summary>
-    public string? Notice
+    public Words? Notice
     {
         get => notice;
         set => Set(ref notice, value);
@@ -547,6 +577,14 @@ public sealed class OpenDocument : Observable
         set => Set(ref lineMarks, value);
     }
 
+    /// <summary>The ranges drawn faded, as its owner (the debugger's code a stop won't run) sets them; none once the text
+    /// changes.</summary>
+    public IReadOnlyList<TextRange> Faded
+    {
+        get => Decorations.Faded;
+        set => Decorations.SetFaded(value);
+    }
+
     /// <summary>The tests' run icons beside the test methods and classes it declares.</summary>
     public IReadOnlyList<TestMark> TestMarks
     {
@@ -569,6 +607,40 @@ public sealed class OpenDocument : Observable
     }
 
     private IReadOnlyList<Testing.StepMark> stepMarks = [];
+
+    /// <summary>The coverage a run measured, marked on the file's lines and carried with its text; null for none. Marks set
+    /// in place of others let the others go.</summary>
+    public Testing.CoveredLines? Coverage
+    {
+        get => coverage;
+        set
+        {
+            Testing.CoveredLines? was = coverage;
+            if (Set(ref coverage, value))
+            {
+                was?.Clear();
+            }
+        }
+    }
+
+    private Testing.CoveredLines? coverage;
+
+    /// <summary>Which tests run the file's lines and how they last ended, as continuous testing mapped them, marked on its lines
+    /// and carried with its text; null while it tests nothing here. Marks set in place of others let the others go.</summary>
+    public Testing.ReachedLines? Reach
+    {
+        get => reach;
+        set
+        {
+            Testing.ReachedLines? was = reach;
+            if (Set(ref reach, value))
+            {
+                was?.Clear();
+            }
+        }
+    }
+
+    private Testing.ReachedLines? reach;
 
     /// <summary>The run icons beside what a run configuration runs from it: a program's entry point, a launch profile, a
     /// compose file's services, a Dockerfile's image.</summary>
@@ -613,33 +685,9 @@ public sealed class OpenDocument : Observable
             {
                 return;
             }
-            foreach (AnchoredLine line in sceneLines)
-            {
-                line.Detach();
-            }
-            sceneLines = new AnchoredLine[value.Count];
-            for (int i = 0; i < sceneLines.Length; i++)
-            {
-                sceneLines[i] = new AnchoredLine(value[i].Line);
-                sceneLines[i].Attach(Text);
-            }
+            sceneLines = Anchored(value, static m => m.Line, sceneLines);
             Set(ref sceneMarks, value);
         }
-    }
-
-    /// <summary>Scene marks with the lines their anchors carried them to; the same list when none moved.</summary>
-    private static IReadOnlyList<SceneMark> Carried(IReadOnlyList<SceneMark> marks, AnchoredLine[] lines)
-    {
-        SceneMark[]? moved = null;
-        for (int i = 0; i < lines.Length; i++)
-        {
-            if (lines[i].Follow())
-            {
-                moved ??= [.. marks];
-                moved[i] = moved[i] with { Line = lines[i].Line };
-            }
-        }
-        return moved ?? marks;
     }
 
     /// <summary>The colours its lines write or name (XAML's, C#'s), each a swatch in the gutter.</summary>
@@ -675,6 +723,46 @@ public sealed class OpenDocument : Observable
     /// <summary>Which of the regions first found in the file fold as it opens (the window's: those folded as it last
     /// closed, else those Settings folds by default); none while unset. A region that holds a caret stays open.</summary>
     public Func<FoldRegion, bool>? FoldsAtFirst { get; set; }
+
+    /// <summary>The stretches the person folded themselves, carried through every edit by their anchors; one an edit emptied
+    /// or the person unfolded is let go.</summary>
+    private readonly List<AnchoredRange> ownFolds = [];
+
+    /// <summary>The person's own folds the file opens with (kept with its other folds), laid as its regions are first found.</summary>
+    public IReadOnlyList<(int Start, int End)> OwnFoldsAtFirst { get; set; } = [];
+
+    /// <summary>The stretches the person folded themselves, as they stand now.</summary>
+    public IReadOnlyList<(int Start, int End)> OwnFolds => [.. ownFolds.Where(f => f.End > f.Start).Select(f => (f.Start, f.End))];
+
+    /// <summary>Folds a stretch of the person's own (Collapse Selection, Collapse Block), kept folded through every edit by
+    /// its anchors until it is unfolded or an edit takes its text away.</summary>
+    public void FoldOwn(TextRange range)
+    {
+        ownFolds.Add(Text.RangeAt(range, AnchorGravity.After, AnchorGravity.Before));
+        FoldRegions = WithOwn(FoldRegions);
+    }
+
+    /// <summary>The regions with the person's own folds laid over them, folded, where their anchors stand now: those the
+    /// regions hold unfolded (the person opened them) or an edit emptied are let go first.</summary>
+    private IReadOnlyList<FoldRegion> WithOwn(IReadOnlyList<FoldRegion> regions)
+    {
+        if (ownFolds.Count == 0)
+        {
+            return regions;
+        }
+        HashSet<(int, int)> opened = [.. FoldRegions.Where(r => r is { Kind: FoldKind.Own, Folded: false }).Select(r => (r.Start, r.End))];
+        ownFolds.RemoveAll(fold =>
+        {
+            bool gone = fold.End <= fold.Start || opened.Contains((fold.Start, fold.End));
+            if (gone)
+            {
+                fold.Remove();
+            }
+            return gone;
+        });
+        return [.. regions.Where(r => r.Kind != FoldKind.Own).Concat(ownFolds.Select(f => new FoldRegion(f.Start, f.End, FoldPlaceholder.Hidden, Folded: true, Kind: FoldKind.Own)))
+            .OrderBy(r => r.Start).ThenByDescending(r => r.End)];
+    }
 
     /// <summary>Whether the file's regions have been found, so which of them are folded is the person's to keep.</summary>
     public bool FoldsFound { get; private set; }
@@ -715,7 +803,7 @@ public sealed class OpenDocument : Observable
         get => lineAnnotations;
         set
         {
-            annotationLines = Anchored(value, annotationLines);
+            annotationLines = Anchored(value, static a => a.Line, annotationLines);
             if (Set(ref lineAnnotations, value))
             {
                 Decorations.SetLineAnnotations(ShownAnnotations);
@@ -730,7 +818,7 @@ public sealed class OpenDocument : Observable
         get => liveValues;
         set
         {
-            liveLines = Anchored(value, liveLines);
+            liveLines = Anchored(value, static a => a.Line, liveLines);
             if (Set(ref liveValues, value))
             {
                 Decorations.SetLineAnnotations(ShownAnnotations);
@@ -738,41 +826,73 @@ public sealed class OpenDocument : Observable
         }
     }
 
-    /// <summary>The lines of annotations, anchored in the text, those of the ones they replace let go.</summary>
-    private AnchoredLine[] Anchored(IReadOnlyList<LineAnnotation> annotations, AnchoredLine[] replaced)
+    /// <summary>The values pinned to its lines (<see cref="Debugging.PinnedValues"/>), each its expression and, at a stop, its
+    /// value: shown after <see cref="LineAnnotations"/>, whether or not anything is debugged.</summary>
+    public IReadOnlyList<LineAnnotation> PinnedValues
+    {
+        get => pinnedValues;
+        set
+        {
+            pinnedLines = Anchored(value, static a => a.Line, pinnedLines);
+            if (Set(ref pinnedValues, value))
+            {
+                Decorations.SetLineAnnotations(ShownAnnotations);
+            }
+        }
+    }
+
+    /// <summary>The increments for the function selected in the current C# parse, recomputed as the source changes.</summary>
+    internal IReadOnlyList<LineAnnotation> ComplexityAnnotations
+    {
+        get => complexityAnnotations;
+        set
+        {
+            if (Set(ref complexityAnnotations, value))
+            {
+                Decorations.SetLineAnnotations(ShownAnnotations);
+            }
+        }
+    }
+
+    /// <summary>The lines of what is shown on them (annotations, scene marks), anchored in the text, those of what it
+    /// replaces let go.</summary>
+    private AnchoredLine[] Anchored<T>(IReadOnlyList<T> shown, Func<T, int> lineOf, AnchoredLine[] replaced)
     {
         foreach (AnchoredLine line in replaced)
         {
             line.Detach();
         }
-        AnchoredLine[] lines = new AnchoredLine[annotations.Count];
+        AnchoredLine[] lines = new AnchoredLine[shown.Count];
         for (int i = 0; i < lines.Length; i++)
         {
-            lines[i] = new AnchoredLine(annotations[i].Line);
+            lines[i] = new AnchoredLine(lineOf(shown[i]));
             lines[i].Attach(Text);
         }
         return lines;
     }
 
-    /// <summary>Annotations with the lines their anchors carried them to; the same list when none moved.</summary>
-    private static IReadOnlyList<LineAnnotation> Carried(IReadOnlyList<LineAnnotation> annotations, AnchoredLine[] lines)
+    /// <summary>What is shown on lines with the lines their anchors carried it to (<paramref name="movedTo"/> one to a line);
+    /// the same list when none moved.</summary>
+    private static IReadOnlyList<T> Carried<T>(IReadOnlyList<T> shown, AnchoredLine[] lines, Func<T, int, T> movedTo)
     {
-        LineAnnotation[]? moved = null;
+        T[]? moved = null;
         for (int i = 0; i < lines.Length; i++)
         {
             if (lines[i].Follow())
             {
-                moved ??= [.. annotations];
-                moved[i] = moved[i] with { Line = lines[i].Line };
+                moved ??= [.. shown];
+                moved[i] = movedTo(moved[i], lines[i].Line);
             }
         }
-        return moved ?? annotations;
+        return moved ?? shown;
     }
 
-    /// <summary>What its editors show after its lines: the debugger's annotations, then the app's live values, a run's errors
-    /// and its failed steps' words.</summary>
-    public IReadOnlyList<LineAnnotation> ShownAnnotations => liveValues.Count == 0 && errorPins.Count == 0 && stepMarks.Count == 0 ? lineAnnotations
-        : [.. lineAnnotations, .. liveValues, .. errorPins.Select(p => new LineAnnotation(p.Line, p.Last, p.Warnings ? LineAnnotationLook.Muted : LineAnnotationLook.Error)),
+    /// <summary>What its editors show after its lines: complexity increments, the values the person pinned, nearest the
+    /// code, so a stop's own words and values after them never push one out of sight, debugger annotations, live values,
+    /// and the errors of a run or failed step.</summary>
+    public IReadOnlyList<LineAnnotation> ShownAnnotations => complexityAnnotations.Count == 0 && pinnedValues.Count == 0
+        && liveValues.Count == 0 && errorPins.Count == 0 && stepMarks.Count == 0 ? lineAnnotations
+        : [.. complexityAnnotations, .. pinnedValues, .. lineAnnotations, .. liveValues, .. errorPins.Select(p => new LineAnnotation(p.Line, p.Last, p.Warnings ? LineAnnotationLook.Muted : LineAnnotationLook.Error)),
             .. stepMarks.Where(m => m.Failure is not null).Select(m => new LineAnnotation(m.Line, m.Failure!, LineAnnotationLook.Error))];
 
     private IReadOnlyList<Editors.ErrorPin> errorPins = [];
@@ -814,6 +934,7 @@ public sealed class OpenDocument : Observable
         closed = true;
         Diff?.LetGo();
         Tool?.LetGo();
+        DatabaseTab?.Dispose();
         Asset?.Dispose();
         (Highlighter as IDisposable)?.Dispose();
         if (!ReferenceEquals(parser, Highlighter))
@@ -828,7 +949,7 @@ public sealed class OpenDocument : Observable
 
     /// <summary>What its tab is called: its name, a diff's title ("Shop.cs: HEAD and your version"), or for release notes the
     /// app carries what they are ("What's New in 0.2.0").</summary>
-    public string Title => Tool?.Window.Title ?? Diff?.Shown.Title ?? (Updates.ReleaseNotes.VersionOf(Path) is { } version ? Updates.ReleaseNotes.TitleOf(version) : Name);
+    public string Title => DatabaseTab?.Title ?? Tool?.Window.Title.Shown ?? Diff?.Shown.Title ?? (Updates.ReleaseNotes.VersionOf(Path) is { } version ? Updates.ReleaseNotes.TitleOf(version).Shown : Name);
 
     /// <summary>Whether this is release notes the app carries, which its tab shows rendered (What's New), read-only.</summary>
     public bool IsReleaseNotes => Updates.ReleaseNotes.VersionOf(Path) is not null;
@@ -864,8 +985,10 @@ public sealed class OpenDocument : Observable
     /// <summary>How Enter, Tab, a paste, a template and the language server's edits indent the file, and why.</summary>
     public FileIndent Indentation { get; private set; }
 
-    /// <summary>Reads the .editorconfig files over the file again (one changed on disk, the file moved) and follows them:
-    /// its indentation, and the line break a file with none yet starts with.</summary>
+    /// <summary>Reads the .editorconfig files over the file again and follows them: its indentation, and the line break a
+    /// file with none yet starts with. As one it was read from changes (<see cref="ConventionsWatch"/>) and the file moves;
+    /// and as a save or a layout (Reformat Code, Code Cleanup) begins, which writes by them, as a watcher hears a change
+    /// only a while after it is made.</summary>
     public void ReadConventions()
     {
         Conventions = EditorConfig.For(Path);
@@ -896,7 +1019,7 @@ public sealed class OpenDocument : Observable
     {
         if (WhyNotConverted(toTabs) is { } why)
         {
-            throw new IOException(why);
+            throw new IOException(why.English);
         }
         IndentOptions from = Indentation.Options;
         // Tabs as wide as a level, so the lines stand where they stood.
@@ -919,10 +1042,10 @@ public sealed class OpenDocument : Observable
     /// takes no tabs, the lines that begin inside a string are not known, as C#'s are from its syntax at once and another
     /// language's once its grammar has read the whole file (never, once it failed; a language with neither has none known
     /// unless it holds none), or its language would read a block of the result otherwise.</summary>
-    public string? WhyNotConverted(bool toTabs) =>
+    public Words? WhyNotConverted(bool toTabs) =>
         ReadOnlyWhy is { } readOnly ? readOnly
         : toTabs && Language.IndentsWithSpacesAlone ? Refusals.SpacesAlone(Name, Language.Name)
-        : parser is TextMateHighlighter { Failure: { } failure } ? Refusals.GrammarFailed(Name, Language.Name, failure.Message)
+        : parser is TextMateHighlighter { Failure: { } failure } ? Refusals.GrammarFailed(Name, Language.Name, RefusedException.Of(failure))
         : parser is TextMateHighlighter grammar && !grammar.HasRead(Text.Snapshot) ? Refusals.ReadingStrings(Name)
         : parser is null && !Language.HoldsNoStrings(Path) ? Refusals.UnreadStrings(Name)
         : Language.BlockWords is { } words && FirstBlockAtRisk(toTabs, words) is { } line ? Refusals.BlockAtRisk(Name, Language.Name, line + 1)
@@ -1004,36 +1127,36 @@ public sealed class OpenDocument : Observable
     }
 
     /// <summary>The line separator widget's tip, with what the .editorconfig says of it.</summary>
-    public string SeparatorTip
+    public Words SeparatorTip
     {
         get
         {
-            string tip = $"Line Separator: {Separator.Escaped()}";
+            Words tip = WorkspaceWords.SeparatorTip(Separator.Escaped());
             if (Conventions.EndOfLine is not { } asked)
             {
                 return tip;
             }
-            string said = Conventions.Said("end_of_line")!;
-            return asked == Separator ? $"{tip}\nAs the .editorconfig asks: {said}"
-                : separatorChosen ? $"{tip}\nChosen over the .editorconfig's {said}"
-                : $"{tip}\nThe next save makes it {asked}, as the .editorconfig asks: {said}";
+            Words said = Conventions.Said("end_of_line")!;
+            return asked == Separator ? WorkspaceWords.AsEditorConfigAsks(tip, said)
+                : separatorChosen ? WorkspaceWords.ChosenOverEditorConfig(tip, said)
+                : WorkspaceWords.NextSaveMakesIt(tip, Words.Named(asked), said);
         }
     }
 
     /// <summary>The encoding widget's tip, with what the .editorconfig says of it.</summary>
-    public string EncodingTip
+    public Words EncodingTip
     {
         get
         {
-            string tip = $"File Encoding: {EncodingName}";
+            Words tip = WorkspaceWords.EncodingTip(EncodingName);
             if (Conventions.Charset is not { } asked)
             {
                 return tip;
             }
-            string said = Conventions.Said("charset")!;
-            return asked.Name == EncodingName ? $"{tip}\nAs the .editorconfig asks: {said}"
-                : encodingChosen ? $"{tip}\nChosen over the .editorconfig's {said}"
-                : $"{tip}\nThe next save makes it {asked.Name}, as the .editorconfig asks: {said}";
+            Words said = Conventions.Said("charset")!;
+            return asked.Name == EncodingName ? WorkspaceWords.AsEditorConfigAsks(tip, said)
+                : encodingChosen ? WorkspaceWords.ChosenOverEditorConfig(tip, said)
+                : WorkspaceWords.NextSaveMakesIt(tip, asked.Name, said);
         }
     }
 
@@ -1056,7 +1179,7 @@ public sealed class OpenDocument : Observable
     {
         if (Asset is not null)
         {
-            throw new InvalidOperationException("Asset previews do not have a text encoding.");
+            throw new UnreachableException("Asset previews do not have a text encoding.");
         }
         byte[]? bytes;
         try
@@ -1132,14 +1255,14 @@ public sealed class OpenDocument : Observable
         }
         if (ReadOnlyWhy is { } readOnly)
         {
-            throw new IOException(readOnly);
+            throw new FileRefusedException(readOnly);
         }
         Stored before = Current;
         SelectionSet carets = Selections;
         TextEdit[] sorted = [.. edits.OrderBy(e => e.Start)];
         string changed = Text.Snapshot.Apply(sorted).ToString();
         // Written before anything changes, so a write that fails leaves the file and the editor as they were.
-        (FileText, string?)? written = write ? FileText.Save(Path, changed, after.Encoding, after.Bom, after.Separator == LineSeparator.CR, makeFolder: false) : null;
+        (FileText, Words?)? written = write ? FileText.Save(Path, changed, after.Encoding, after.Bom, after.Separator == LineSeparator.CR, makeFolder: false) : null;
         Text.Perform(sorted, carets, TextEditing.MapThrough(carets, sorted).Clamp(changed.Length),
             () => Undoable(() => Settle(before, write)),
             () => Undoable(() => Settle(after, write)));
@@ -1213,7 +1336,7 @@ public sealed class OpenDocument : Observable
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            WriteFailed?.Invoke(this, $"{Name} could not be saved: {error.Message}");
+            WriteFailed?.Invoke(this, EditorWords.CouldNotBeSaved(Name, RefusedException.Of(error)));
         }
     }
 
@@ -1251,30 +1374,33 @@ public sealed class OpenDocument : Observable
     }
 
     /// <summary>Regions found for the text as it stands. The first fold as <see cref="FoldsAtFirst"/> says; after, they keep
-    /// the folds of the ones they replace, matched by where they start. The regions carried through the keys are usually
-    /// the finder's already, and stay; with none folded the finder's own are taken.</summary>
+    /// the folds of the ones they replace, matched by where they start, a folded one whose code is now commented out kept
+    /// (<see cref="FoldList.Refolded"/>). The regions carried through the keys are usually the finder's already, and stay;
+    /// with none folded the finder's own are taken.</summary>
     private void TakeFolds(IReadOnlyList<FoldRegion> found)
     {
         if (!FoldsFound)
         {
             FoldsFound = true;
-            FoldRegions = Opening(found);
-            return;
-        }
-        if (Same(FoldRegions, found))
-        {
-            return;
-        }
-        List<int>? folded = null;
-        IReadOnlyList<FoldRegion> regions = FoldRegions;
-        for (int i = 0; i < regions.Count; i++)
-        {
-            if (regions[i].Folded)
+            TextSnapshot text = Text.Snapshot;
+            foreach ((int start, int end) in OwnFoldsAtFirst.Where(f => f.Start >= 0 && f.End <= text.Length && f.End > f.Start))
             {
-                (folded ??= []).Add(regions[i].Start);
+                ownFolds.Add(Text.RangeAt(TextRange.FromBounds(start, end), AnchorGravity.After, AnchorGravity.Before));
             }
+            FoldRegions = WithOwn(Opening(found));
+            return;
         }
-        FoldRegions = folded is null ? found : FoldList.Of(found).FoldedAt(folded);
+        if (ownFolds.Count == 0 && Same(FoldRegions, found))
+        {
+            return;
+        }
+        IReadOnlyList<FoldRegion> regions = FoldRegions;
+        bool folded = false;
+        for (int i = 0; i < regions.Count && !folded; i++)
+        {
+            folded = regions[i] is { Folded: true, Kind: not FoldKind.Own };
+        }
+        FoldRegions = WithOwn(folded ? FoldList.Of(found).Refolded(regions) : found);
     }
 
     /// <summary>The first regions, folded as the file opens: as <see cref="FoldsAtFirst"/> says, but for one hiding a caret.</summary>
@@ -1318,19 +1444,19 @@ public sealed class OpenDocument : Observable
     public bool IsDecompiled => Decompiled(Path);
 
     /// <summary>Whether a file (a canonical path) is one a language server made from an assembly's metadata (<see cref="IsDecompiled"/>).</summary>
-    public static bool Decompiled(string path) => path.Contains($"{System.IO.Path.DirectorySeparatorChar}MetadataAsSource{System.IO.Path.DirectorySeparatorChar}", StringComparison.Ordinal);
+    public static bool Decompiled(string path) => MetadataAsSource.Holds(path);
 
     /// <summary>Whether the editor shows it read-only, under a bar that says why: decompiled, the licence, notices or release
     /// notes the app carries, a workbook, an asset preview, a diff's tab, a binary file shown as its bytes, an MSBuild file of the .NET
     /// SDK or any file of a package as NuGet restored it, a copy of a container's file or of what the engine says of one, a
     /// copy of a source generator's code, or a stylesheet a page links on the web as it was downloaded: those its path decides
     /// read-only whether open or not (<see cref="ReadOnlyFiles"/>).</summary>
-    public bool IsReadOnly => Asset is not null || Diff is not null || Tool is not null || IsWorkbook || IsBinary || ReadOnlyFiles.Holds(Path);
+    public bool IsReadOnly => Asset is not null || Diff is not null || Tool is not null || DatabaseTab is not null || IsWorkbook || IsBinary || ReadOnlyFiles.Holds(Path);
 
     /// <summary>Why every change of it is refused, in Refusals' words, while it is read-only (<see cref="IsReadOnly"/>); null
     /// while it is not. Its text read-only by where it lies is refused as every write of such a file is, open or not, a
     /// package's naming the package (<see cref="ReadOnlyFiles.Refused"/>); a tab holding none of its file's text as read-only.</summary>
-    public string? ReadOnlyWhy => !IsReadOnly ? null : (HoldsText ? ReadOnlyFiles.Refused(Path, Name) : null) ?? Refusals.ReadOnly(Name);
+    public Words? ReadOnlyWhy => !IsReadOnly ? null : (HoldsText ? ReadOnlyFiles.Refused(Path, Name) : null) ?? Refusals.ReadOnly(Name);
 
     /// <summary>The text refuses every change while the file is read-only, whatever asks it: the one place that holds it so.</summary>
     private void FollowReadOnly() => Text.IsReadOnly = IsReadOnly;
@@ -1356,33 +1482,36 @@ public sealed class OpenDocument : Observable
     /// <summary>Whether its tab holds the file's text: an asset preview's and a workbook's hold an empty stand-in, a
     /// binary file's its bytes drawn as signs, release notes' their Markdown shown rendered and a diff's none, so nothing searches, reads,
     /// edits or writes it as the file's (<see cref="ShownAs"/> says what the file is instead).</summary>
-    public bool HoldsText => Asset is null && Diff is null && Tool is null && !IsWorkbook && !IsBinary && !IsReleaseNotes;
+    public bool HoldsText => Asset is null && Diff is null && Tool is null && DatabaseTab is null && !IsWorkbook && !IsBinary && !IsReleaseNotes;
 
     /// <summary>What a file whose tab holds no text is shown as, for what refuses its text to say; null for text.</summary>
-    public string? ShownAs => Asset is { Kind: AssetKind.Image } ? "an image, shown as a read-only preview"
-        : Asset is not null ? "a font, shown as a read-only preview"
-        : IsWorkbook ? "an Excel workbook, shown as its sheets' cells"
-        : IsBinary ? "a binary file, shown as its bytes' text"
-        : IsReleaseNotes ? "Passenger's release notes, shown rendered"
-        : Diff is not null ? "shown here as a diff" : null;
+    public Words? ShownAs => DatabaseTab is { } shown ? shown.ShownAs
+        : Asset is { Kind: AssetKind.Image } ? WorkspaceWords.ShownAsImage
+        : Asset is not null ? WorkspaceWords.ShownAsFont
+        : IsWorkbook ? WorkspaceWords.ShownAsWorkbook
+        : IsBinary ? WorkspaceWords.ShownAsBytes
+        : IsReleaseNotes ? WorkspaceWords.ShownAsReleaseNotes
+        : Diff is not null ? WorkspaceWords.ShownAsDiff : null;
 
     /// <summary>What the bar over a read-only file says it is and where it came from.</summary>
-    public string Origin => Asset is { Kind: AssetKind.Image } ? "An image, shown as its pixels, read-only"
-        : Asset is not null ? "A font, shown in its own glyphs, read-only"
-        : IsWorkbook ? "An Excel workbook, shown as its sheets' cells, read-only"
-        : IsBinary ? "A binary file, shown as its bytes' text, read-only"
-        : IsReleaseNotes ? "Passenger's release notes, as the app carries them, read-only"
-        : Diff is not null ? "A diff of two versions of the file, side by side"
-        : Product.Carries(Path) ? "Passenger's own file, as the app carries it, read-only"
-        : MSBuild.MSBuildFiles.IsInstalled(Path) ? "An MSBuild file of the .NET SDK or a package, as installed, read-only"
-        : Packages.PackageFolders.PackageOf(Path) is { } package ? $"{Refusals.Sentence(Refusals.PackagesOwn(package))}, read-only"
-        : Containers.ContainerFilesPane.IsCopy(Path) ? "A copy of what a container holds, or of what the engine says of it, read-only"
-        : Endpoints.RequestLog.IsCommandCopy(Path) ? "SQL a running app issued, or an EF Core query's the debugger read, copied to read, read-only"
-        : CSharp.GeneratedCode.IsCopy(Path) ? "Code a source generator made, as the C# language server has it, read-only"
-        : Web.RemoteStylesheets.IsCopy(Path) ? "A stylesheet a page links on the web, as it was downloaded, read-only"
+    public Words Origin => Asset is { Kind: AssetKind.Image } ? WorkspaceWords.OriginImage
+        : Asset is not null ? WorkspaceWords.OriginFont
+        : IsWorkbook ? WorkspaceWords.OriginWorkbook
+        : IsBinary ? WorkspaceWords.OriginBytes
+        : IsReleaseNotes ? WorkspaceWords.OriginReleaseNotes
+        : Diff is not null ? WorkspaceWords.OriginDiff
+        : Product.Carries(Path) ? WorkspaceWords.OriginCarried
+        : MSBuild.MSBuildFiles.IsInstalled(Path) ? WorkspaceWords.OriginMSBuild
+        : Packages.PackageFolders.PackageOf(Path) is { } package ? Refusals.PackagesFileReadOnly(package)
+        : Containers.ContainerFilesPane.IsCopy(Path) ? WorkspaceWords.OriginContainer
+        : Endpoints.RequestLog.IsCommandCopy(Path) ? WorkspaceWords.OriginSql
+        : CSharp.GeneratedCode.IsCopy(Path) ? WorkspaceWords.OriginGenerated
+        : Web.RemoteStylesheets.IsCopy(Path) ? WorkspaceWords.OriginStylesheet
+        : Database.DatabaseDdl.IsCopy(Path) ? WorkspaceWords.OriginDatabase
         : Path.Contains("SourceLink", StringComparison.OrdinalIgnoreCase) || Path.Contains("Embedded", StringComparison.OrdinalIgnoreCase)
-        ? "Source from the library's Source Link or PDB, read-only"
-        : "Decompiled code: the language server made this from the assembly, so it is read-only";
+        ? WorkspaceWords.OriginSourceLink
+        : Xaml.LibrarySources.Holds(Path) ? WorkspaceWords.OriginDecompiled
+        : WorkspaceWords.OriginServerDecompiled;
     /// <summary>The editable text, or an empty placeholder for an asset that must never be serialized over its file.</summary>
     public TextDocument Text { get; }
 
@@ -1395,10 +1524,11 @@ public sealed class OpenDocument : Observable
 
     /// <summary>Whether text has unsaved changes; a read-only asset is never considered modified.</summary>
     public bool IsModified => Asset is null && Text.IsModified;
-    public Avalonia.Media.Geometry Icon => Tool is { } tool && Avalonia.Application.Current is { } app
-        && app.TryGetResource(tool.Window.Icon, app.ActualThemeVariant, out object? found) && found is Avalonia.Media.Geometry glyph ? glyph
-        : Diff is not null ? Explorer.FileIcons.ForDiff : Explorer.FileIcons.ForFile(Path);
-    public string IconTint => Explorer.FileIcons.TintForFile(Path);
+    /// <summary>The theme's key of its tab's icon: its tool window's, a diff's, or its file's by its name.</summary>
+    public string IconKey => DatabaseTab is not null ? IconKeys.Database : Tool is { } tool ? tool.Window.Icon : Diff is not null ? Explorer.FileIcons.DiffKey : Explorer.FileIcons.FileKey(Path);
+
+    /// <summary>The theme's key of its tab's icon's tint, its file's.</summary>
+    public string IconBrushKey => Explorer.FileIcons.FileBrushKey(Path);
 
     /// <summary>The carets: the editor's while the file is shown there, as left otherwise, moved by every change to the text.</summary>
     public SelectionSet Selections { get; set; } = SelectionSet.Single(0);
@@ -1580,16 +1710,16 @@ public sealed class OpenDocument : Observable
         if (IsWorkbook)
         {
             // Its tab's text is no workbook's: written, it would empty the file.
-            throw new IOException($"{Name} is a workbook, shown read-only.");
+            throw new FileRefusedException(WorkspaceWords.WorkbookReadOnly(Name));
         }
         if (IsBinary)
         {
             // Its control characters are shown as signs: written, they would replace the bytes.
-            throw new IOException($"{Name} is a binary file, shown read-only.");
+            throw new FileRefusedException(WorkspaceWords.BinaryReadOnly(Name));
         }
         if (ReadOnlyWhy is { } readOnly)
         {
-            throw new IOException(readOnly);
+            throw new FileRefusedException(readOnly);
         }
         if (!IsModified && !overDisk)
         {
@@ -1620,9 +1750,9 @@ public sealed class OpenDocument : Observable
         Wrote(FileText.Save(Path, Text.Snapshot.ToString(), encoding, bom, crBreaks, makeFolder));
 
     /// <summary>Takes how a write stored the file, which now holds the text, or will once the save lands.</summary>
-    private void Wrote((FileText Written, string? Converted) write)
+    private void Wrote((FileText Written, Words? Converted) write)
     {
-        (FileText written, string? converted) = write;
+        (FileText written, Words? converted) = write;
         StoreAs(written);
         // Written, the text is in the encoding it was written in.
         EncodingWarning = null;
@@ -1658,7 +1788,7 @@ public sealed class OpenDocument : Observable
         {
             Text.MarkSaved(was);
             Raise(nameof(IsModified));
-            WriteFailed?.Invoke(this, $"{Name} could not be saved: {refused.Message}");
+            WriteFailed?.Invoke(this, EditorWords.CouldNotBeSaved(Name, RefusedException.Of(refused)));
         }
         return false;
     }
@@ -1684,8 +1814,15 @@ public sealed class OpenDocument : Observable
     }
 }
 
+/// <summary>A file the editor will not open or write as asked, its words kept (<see cref="IWordedFailure"/>): the window
+/// says why in the person's language, an agent and a log in English.</summary>
+public sealed class FileRefusedException(Words why, Exception? inner = null) : IOException(why.English, inner), IWordedFailure
+{
+    public Words Why { get; } = why;
+}
+
 /// <summary>A link the editor's banner offers after its notice: its words and what it does.</summary>
-public sealed record NoticeAction(string Text, Action Run);
+public sealed record NoticeAction(Words Text, Action Run);
 
 /// <summary>A file's length and last write time on disk, and when they were found.</summary>
 public readonly record struct DiskStamp(long Length, DateTime Written, DateTime Found)

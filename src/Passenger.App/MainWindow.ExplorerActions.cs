@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Passenger.App.Explorer;
+using Passenger.App.Vcs;
 using Passenger.Core;
 using Passenger.Workspace;
 using E = Passenger.Editor.EditorActions;
@@ -16,9 +17,7 @@ namespace Passenger.App;
 /// Rider's Visual Studio keymap gives Compare Files (CompareTwoFiles) the same Ctrl+D (Cmd+D on macOS).</summary>
 public partial class MainWindow
 {
-    private const string ExplorerGroup = "Explorer";
-    private const string NoRow = "Nothing is chosen in the Explorer";
-    private const string SelectOpenedFileTitle = "Select Opened File";
+    private static Words NoRow => ExplorerWords.NothingChosen;
 
     /// <summary>The Explorer's view the person last switched to in the open folder, which the folder keeps
     /// (<see cref="Workspace.WorkspaceState.ExplorerView"/>) and the Explorer opens it in.</summary>
@@ -27,72 +26,72 @@ public partial class MainWindow
     private void AddExplorerActions()
     {
         Explorer.MenuFor = ExplorerMenu;
-        Row(A.NewFile, "New File…", row => AskName("New File", string.Empty, name => CreateFile(NewGoesIn(row)!, name, string.Empty)), Holds);
-        Row(A.NewFolder, "New Folder…", row => AskName("New Folder", string.Empty, name => CreateFolder(NewGoesIn(row)!, name)), Holds);
+        Row(A.NewFile, ActionTitles.NewFile, row => AskName(WindowWords.NewFileTitle, string.Empty, name => CreateFile(NewGoesIn(row)!, name, string.Empty)), Holds);
+        Row(A.NewFolder, ActionTitles.NewFolder, row => AskName(WindowWords.NewFolderTitle, string.Empty, name => CreateFolderAsync(NewGoesIn(row)!, name)), Holds);
         // Class, Interface, Record, Struct and Enum share this place, chosen in its popup.
-        Row(A.NewType, "Class/Interface…", row => AskType(NewGoesIn(row)!), Holds);
+        Row(A.NewType, ActionTitles.NewType, row => AskType(NewGoesIn(row)!), Holds);
         AddNewItemAction();
         AddRepositoryFileActions();
-        Row(A.NewSolutionFolder, "New Solution Folder…", row => AskName("New Solution Folder", string.Empty, name => AddSolutionFolderAsync(row.SolutionPath, name)),
-            row => row.Kind is NodeKind.Solution or NodeKind.SolutionFolder ? null : "A solution folder goes in the solution or one of its folders");
-        Row(A.AddExistingProject, "Add Existing Project…", row => IdeErrors.Observe(AddExistingProjectsAsync(row.SolutionPath)),
-            row => row.Kind is NodeKind.Solution or NodeKind.SolutionFolder ? null : "A project is added to the solution or one of its folders", _ => "Existing Project…");
-        Row(A.AddExistingItem, "Add Existing Item…", row => IdeErrors.Observe(AddExistingItemsAsync(row.SolutionPath!)),
-            row => row is { Kind: NodeKind.SolutionFolder, SolutionPath: not null } ? null : "An existing item is added to a solution folder", _ => "Existing Item…");
-        Row(A.AddReference, "Add Reference…", row => ShowAddReference(Referencing(row)!),
-            row => row.IsShared ? Refusals.SharedProject(row.Name) : Referencing(row) is null ? $"{row.Name} takes no reference" : null,
-            row => row.Kind == NodeKind.Project ? "Reference…" : "Add Reference…");
-        Row(A.AddDockerSupport, "Add Docker Support…", row => ShowDockerSupport(row.Path!),
+        Row(A.NewSolutionFolder, ActionTitles.NewSolutionFolder, row => AskName(WindowWords.NewSolutionFolderTitle, string.Empty, name => AddSolutionFolderAsync(row.SolutionPath, name)),
+            row => row.Kind is NodeKind.Solution or NodeKind.SolutionFolder ? null : WindowWords.SolutionFolderGoesInSolution);
+        Row(A.AddExistingProject, ActionTitles.AddExistingProject, row => IdeErrors.Observe(AddExistingProjectsAsync(row.SolutionPath)),
+            row => row.Kind is NodeKind.Solution or NodeKind.SolutionFolder ? null : WindowWords.ProjectGoesInSolution, _ => WindowWords.ExistingProjectInMenu);
+        Row(A.AddExistingItem, ActionTitles.AddExistingItem, row => IdeErrors.Observe(AddExistingItemsAsync(row.SolutionPath!)),
+            row => row is { Kind: NodeKind.SolutionFolder, SolutionPath: not null } ? null : WindowWords.ItemGoesInSolutionFolder, _ => WindowWords.ExistingItemInMenu);
+        Row(A.AddReference, ActionTitles.AddReference, row => ShowAddReference(Referencing(row)!),
+            row => row.IsShared ? Refusals.SharedProject(row.Name) : Referencing(row) is not { } project ? WindowWords.TakesNoReference(row.Name) : Refusals.ReadOnlyProject(project),
+            row => row.Kind == NodeKind.Project ? WindowWords.ReferenceInMenu : ActionTitles.AddReference);
+        Row(A.AddDockerSupport, ActionTitles.AddDockerSupport, row => ShowDockerSupport(row.Path!),
             row => row.IsShared ? Refusals.SharedProject(row.Name)
-                : row is { Kind: NodeKind.Project, Path: { } project, IsProgram: false } ? DockerSupportWhyNot(project) : "Docker support is added to a project", _ => "Docker Support…");
-        Row(A.AddDockerCompose, "Add Docker Compose…", _ => ShowDockerCompose(),
-            row => row.Kind == NodeKind.Solution ? null : "Docker Compose is added to the solution", _ => "Docker Compose…");
+                : row is { Kind: NodeKind.Project, Path: { } project, IsProgram: false } ? DockerSupportWhyNot(project) : WindowWords.DockerSupportGoesInProject, _ => WindowWords.DockerSupportInMenu);
+        Row(A.AddDockerCompose, ActionTitles.AddDockerCompose, _ => ShowDockerCompose(),
+            row => row.Kind == NodeKind.Solution ? null : WindowWords.DockerComposeGoesInSolution, _ => WindowWords.DockerComposeInMenu);
         // The solution's, from its row or a solution folder's, and from Find Action wherever a solution is open.
-        actions!.Add(new IdeAction(A.AddAspireOrchestration, "Add Aspire Orchestration…", ExplorerGroup, _ => ShowAddAspireOrchestration())
+        actions!.Add(new IdeAction(A.AddAspireOrchestration, ActionTitles.AddAspireOrchestration, ActionGroups.Explorer, _ => ShowAddAspireOrchestration())
         {
             WhyNot = c => RowOf(c) is { } row
-                ? row.Kind is NodeKind.Solution or NodeKind.SolutionFolder ? null : "Aspire orchestration is added to the solution"
+                ? row.Kind is NodeKind.Solution or NodeKind.SolutionFolder ? null : WindowWords.AspireGoesInSolution
                 : Solution is null ? Refusals.NoSolution : null,
-            TitleIn = c => c.ExplorerRow is null ? "Add Aspire Orchestration…" : "Aspire Orchestration…",
+            TitleIn = c => c.ExplorerRow is null ? ActionTitles.AddAspireOrchestration : ActionTitles.AddAspireOrchestrationInMenu,
         });
-        Row(A.ManageNuGet, "Manage NuGet Packages", _ => ShowToolWindow(ToolWindowIds.NuGet),
-            row => row.IsShared ? Refusals.SharedProject(row.Name) : row is { Kind: NodeKind.Project } or { Kind: NodeKind.Dependencies, Owner: not null } ? null : $"{row.Name} has no packages");
+        Row(A.ManageNuGet, ActionTitles.ManageNuGet, _ => ShowToolWindow(ToolWindowIds.NuGet),
+            row => row.IsShared ? Refusals.SharedProject(row.Name) : row is { Kind: NodeKind.Project } or { Kind: NodeKind.Dependencies, Owner: not null } ? null : WindowWords.HasNoPackages(row.Name));
         // The solution's row, and Find Action wherever a solution is open: the NuGet window over every project.
-        actions!.Add(new IdeAction(A.ManageNuGetForSolution, "Manage NuGet Packages for Solution", ExplorerGroup, ManageSolutionPackages)
+        actions!.Add(new IdeAction(A.ManageNuGetForSolution, ActionTitles.ManageNuGetForSolution, ActionGroups.Explorer, ManageSolutionPackages)
         {
             WhyNot = c => RowOf(c) is { } row
-                ? row.Kind == NodeKind.Solution ? null : "The solution's packages are managed from its row"
+                ? row.Kind == NodeKind.Solution ? null : WindowWords.SolutionPackagesFromRow
                 : Solution is null ? Refusals.NoSolution : null,
         });
         // A shared project's file is its items file, which names its files.
-        Row(A.EditProjectFile, "Edit Project File", row => OpenFile(row.IsShared ? Passenger.Workspace.SharedProjects.ItemsFileOf(row.Path!) : row.Path!),
+        Row(A.EditProjectFile, ActionTitles.EditProjectFile, row => OpenFile(row.IsShared ? Passenger.Workspace.SharedProjects.ItemsFileOf(row.Path!) : row.Path!),
             row => row is { Kind: NodeKind.Project, Path: not null } ? null : Refusals.NotAProject(row.Name));
-        Row(A.UnloadProject, "Unload Project", row => SetUnloaded(row.Path!, true),
+        Row(A.UnloadProject, ActionTitles.UnloadProject, row => SetUnloaded(row.Path!, true),
             row => row is not { Kind: NodeKind.Project, Path: { } project } ? Refusals.NotAProject(row.Name) : row.IsShared ? Refusals.SharedProject(row.Name)
-                : Explorer.Tree.Unloaded.Contains(project) ? $"{row.Name} is unloaded" : null);
-        Row(A.ReloadProject, "Reload Project", row => SetUnloaded(row.Path!, false),
+                : Explorer.Tree.Unloaded.Contains(project) ? WindowWords.IsUnloaded(row.Name) : null);
+        Row(A.ReloadProject, ActionTitles.ReloadProject, row => SetUnloaded(row.Path!, false),
             row => row is not { Kind: NodeKind.Project, Path: { } project } ? Refusals.NotAProject(row.Name) : row.IsShared ? Refusals.SharedProject(row.Name)
-                : Explorer.Tree.Unloaded.Contains(project) ? null : $"{row.Name} is loaded");
+                : Explorer.Tree.Unloaded.Contains(project) ? null : WindowWords.IsLoaded(row.Name));
         // A shared project's file its items file leaves out, or names: the chosen ones taken in, or left out on disk.
-        Row(A.IncludeInProject, "Include in Project", row => SetShared(SharedRows(row, unlisted: true), include: true),
+        Row(A.IncludeInProject, ActionTitles.IncludeInProject, row => SetShared(SharedRows(row, unlisted: true), include: true),
             row => SharedRows(row, unlisted: true).Count > 0 ? null : Refusals.NotLeftOut(row.Name));
-        Row(A.ExcludeFromProject, "Exclude from Project", row => SetShared(SharedRows(row, unlisted: false), include: false),
+        Row(A.ExcludeFromProject, ActionTitles.ExcludeFromProject, row => SetShared(SharedRows(row, unlisted: false), include: false),
             row => SharedRows(row, unlisted: false).Count > 0 ? null : Refusals.NotSharedFile(row.Name));
         // Compare With... for one file, Compare Files for two chosen together.
-        actions!.Add(new IdeAction(A.CompareFiles, "Compare Files", ExplorerGroup, c => IdeErrors.Observe(CompareAsync(RowOf(c)!)))
+        actions!.Add(new IdeAction(A.CompareFiles, ActionTitles.CompareFiles, ActionGroups.Explorer, c => IdeErrors.Observe(CompareAsync(RowOf(c)!)))
         {
-            WhyNot = c => RowOf(c) is not { } row ? NoRow : row is { Kind: NodeKind.File, IsSolutionItem: false, Path: not null } ? null : "Choose a file in the Explorer",
-            TitleIn = c => RowOf(c) is { } row && Explorer.SelectedNodes.Contains(row) && Explorer.SelectedNodes.Count(n => n.IsFile) == 2 ? "Compare Files" : "Compare With…",
+            WhyNot = c => RowOf(c) is not { } row ? NoRow : row is { Kind: NodeKind.File, IsSolutionItem: false, Path: not null } ? null : VcsWords.ChooseFileInExplorer,
+            TitleIn = c => RowOf(c) is { } row && Explorer.SelectedNodes.Contains(row) && Explorer.SelectedNodes.Count(n => n.IsFile) == 2 ? ActionTitles.CompareFiles : ActionTitles.CompareWith,
             KeysOf = () => AppActions.KeysIn(A.CompareFiles) is var keys && keys != A.CompareFiles ? keys : null,
         });
         // The path of what is chosen in the Explorer, else of the file shown.
-        OnDisk(A.CopyPath, "Copy Path", path => IdeErrors.Observe(CopyPathAsync(path)));
-        OnDisk(A.RevealInFileManager, FileManager.Showing, ShowInFileManager, FileManager.Name);
-        OnDisk(A.OpenInTerminal, "Open in Terminal", path => IdeErrors.Observe(OpenTerminalAt(Directory.Exists(path) ? path : Path.GetDirectoryName(path)!)), "Terminal");
-        OnDisk(A.OpenInBrowser, "Open in Browser", path => Browse(new Uri(path)), "Browser",
-            path => Languages.Language.ForPath(path) == Languages.Language.Html ? null : $"{Path.GetFileName(path)} is not an HTML page");
+        OnDisk(A.CopyPath, ActionTitles.CopyPath, path => IdeErrors.Observe(CopyAsync(path)));
+        OnDisk(A.RevealInFileManager, OperatingSystem.IsMacOS() ? ActionTitles.RevealInFinder : ActionTitles.RevealInFileManager(FileManager.Name), ShowInFileManager, FileManager.Name);
+        OnDisk(A.OpenInTerminal, ActionTitles.OpenInTerminal, path => IdeErrors.Observe(OpenTerminalAt(Directory.Exists(path) ? path : Path.GetDirectoryName(path)!)), ActionTitles.OpenInTerminalInMenu);
+        OnDisk(A.OpenInBrowser, ActionTitles.OpenInBrowser, path => Browse(new Uri(path)), ActionTitles.OpenInBrowserInMenu,
+            path => Languages.Language.ForPath(path) == Languages.Language.Html ? null : WindowWords.NotAnHtmlPage(Path.GetFileName(path)));
         // Rider's RenameElement: the Explorer's row where its menu or keys ask, else what is at the editor's caret.
-        actions.Add(new IdeAction(A.Rename, "Rename…", "Code", c =>
+        actions.Add(new IdeAction(A.Rename, ActionTitles.Rename, ActionGroups.Code, c =>
         {
             if (RowOf(c) is { } row)
             {
@@ -104,25 +103,48 @@ public partial class MainWindow
             }
         })
         {
-            WhyNot = c => RowOf(c) is { } row ? row.Kept ?? (row.CanRename ? null : $"{row.Name} cannot be renamed") : assist.WhyNotRename(c),
+            WhyNot = c => RowOf(c) is { } row ? row.Kept ?? (row.CanRename ? null : WindowWords.CannotBeRenamed(row.Name)) : assist.WhyNotRename(c),
             Menus = [new MenuPlace("Refactor", 1, 0)],
         });
 
-        actions.Add(new IdeAction(A.SelectOpenedFile, SelectOpenedFileTitle, ExplorerGroup, SelectOpenedFile)
+        actions.Add(new IdeAction(A.SelectOpenedFile, ActionTitles.SelectOpenedFile, ActionGroups.Explorer, SelectOpenedFile)
         {
             WhyNot = c => c.File is null ? Refusals.NoFile : Explorer.Tree.Root is null ? Refusals.NoFolder : null,
             Words = ["Locate in Explorer", "Sync with Active Document", "Scroll from Source"],
         });
-        actions.Add(new IdeAction(A.SwitchExplorerView, "Switch Explorer View", ExplorerGroup, SwitchExplorerView)
+        actions.Add(new IdeAction(A.SwitchExplorerView, ActionTitles.SwitchExplorerView, ActionGroups.Explorer, SwitchExplorerView)
         {
             WhyNot = _ => Explorer.Tree.Root is null ? Refusals.NoFolder : Explorer.HasSolutionView ? null : Refusals.NoSolutionView,
             Words = ["Solution View", "Files View", "File System View", "Show Files on Disk"],
         });
         ActionButtons.Bind(Explorer.ViewSwitchButton, A.SwitchExplorerView, actions, id => Request(id));
 
-        static string? Holds(ExplorerNode row) => NewGoesIn(row) is { } into ? ExplorerNode.KeptOut(into) : $"Nothing new goes in {row.Name}";
+        static Words? Holds(ExplorerNode row) => NewGoesIn(row) is { } into ? row.KeptOutOf(into) : WindowWords.NothingNewGoesIn(row.Name);
         static string? Referencing(ExplorerNode row) => row.Kind == NodeKind.Project && !row.IsProgram ? row.Path
             : row.Kind == NodeKind.Dependencies && row.Owner is { } owner && !Passenger.Host.ProgramFiles.IsProgram(owner) ? owner : null;
+    }
+
+    /// <summary>The projects whose Dependencies listed what their source generators make, which a language server started
+    /// later lists too.</summary>
+    private readonly HashSet<string> generatedListed = new(PathNames.Comparer);
+
+    /// <summary>A source generator's document chosen in the Explorer's Dependencies: copied from the C# language server and
+    /// opened read-only, as Go to Declaration opens one, else said why not.</summary>
+    private async Task OpenGeneratedAsync(string made)
+    {
+        if (session.CSharp is not { } csharp)
+        {
+            Refuse(Refusals.NoCSharp);
+            return;
+        }
+        if (await csharp.Generated.CopyOfAsync(made) is { } copy)
+        {
+            OpenFile(copy);
+        }
+        else
+        {
+            Refuse(Refusals.GeneratedNoLonger(Lsp.DocumentUris.GeneratedName(made) ?? made));
+        }
     }
 
     /// <summary>Select Opened File: the Explorer shown with the file shown chosen in it, the keys on its row unless asked
@@ -144,7 +166,7 @@ public partial class MainWindow
         Dock.UpdateLayout();
         if (!Explorer.Locate(path))
         {
-            string said = $"{Path.GetFileName(path)} is in neither the solution nor the folder";
+            Words said = WindowWords.InNeitherSolutionNorFolder(Path.GetFileName(path));
             status.Text = said;
             ActionWork.Tell(false, said);
             return;
@@ -178,25 +200,27 @@ public partial class MainWindow
                 Dock.Show(ToolWindowIds.Explorer);
             }
         }
-        ActionWork.Tell(true, next == ExplorerViewKind.Files ? "The Explorer shows the folder's files on disk" : "The Explorer shows the solution");
+        ActionWork.Tell(true, next == ExplorerViewKind.Files ? WindowWords.ExplorerShowsFiles : WindowWords.ExplorerShowsSolution);
     }
 
     /// <summary>The Explorer's own items atop its header's options: whether it follows the file shown and opens a file on
     /// one click, then its view's.</summary>
     private IReadOnlyList<Control> ExplorerOptions()
     {
-        MenuItem follow = ToolWindows.ListMenus.Toggle("Always Select Opened File", settings.AlwaysSelectOpenedFile, on => ApplySettings(settings with { AlwaysSelectOpenedFile = on }));
-        MenuItem click = ToolWindows.ListMenus.Toggle("Open Files with Single Click", settings.OpenFilesWithSingleClick, on => ApplySettings(settings with { OpenFilesWithSingleClick = on }));
+        MenuItem follow = ToolWindows.ListMenus.Toggle(WindowWords.AlwaysSelectOpenedFile, settings.AlwaysSelectOpenedFile, on => ApplySettings(settings with { AlwaysSelectOpenedFile = on }));
+        MenuItem click = ToolWindows.ListMenus.Toggle(WindowWords.OpenFilesWithSingleClick, settings.OpenFilesWithSingleClick, on => ApplySettings(settings with { OpenFilesWithSingleClick = on }));
         IReadOnlyList<Control> own = Explorer.Options();
         return own.Count == 0 ? [follow, click] : [follow, click, new Separator(), .. own];
     }
 
-    /// <summary>The folder's indexed files by their paths from its root, as its index has them now: the Explorer's filter's.</summary>
-    private (string Root, IReadOnlyList<string> Files)? IndexedFiles() => session.Index.Root is { } root ? (root, session.Index.Files) : null;
+    /// <summary>The folder's indexed files by their paths from its root, as its index has them now, and its projects loaded:
+    /// the Explorer's filter's.</summary>
+    private (string Root, IReadOnlyList<string> Files, IReadOnlyList<ProjectModel> Projects)? IndexedFiles() =>
+        session.Index.Root is { } root ? (root, session.Index.Files, session.Projects) : null;
 
     /// <summary>One of the Explorer's own actions, on its row.</summary>
-    private void Row(string id, string title, Action<ExplorerNode> run, Func<ExplorerNode, string?> whyNot, Func<ExplorerNode, string>? titleIn = null) =>
-        actions!.Add(new IdeAction(id, title, ExplorerGroup, c => run(RowOf(c)!))
+    private void Row(string id, Words title, Action<ExplorerNode> run, Func<ExplorerNode, Words?> whyNot, Func<ExplorerNode, Words>? titleIn = null) =>
+        actions!.Add(new IdeAction(id, title, ActionGroups.Explorer, c => run(RowOf(c)!))
         {
             WhyNot = c => RowOf(c) is { } row ? whyNot(row) : NoRow,
             TitleIn = titleIn is null ? null : c => RowOf(c) is { } row ? titleIn(row) : title,
@@ -204,15 +228,16 @@ public partial class MainWindow
 
     /// <summary>An action on what is on disk: the Explorer's row while its menu or keys ask, else the file shown; one that
     /// takes only some files says why not of the others (<paramref name="whyNot"/>).</summary>
-    private void OnDisk(string id, string title, Action<string> run, string? titleInMenu = null, Func<string, string?>? whyNot = null) =>
-        actions!.Add(new IdeAction(id, title, ExplorerGroup, c => run(PathOnDisk(c)!))
+    private void OnDisk(string id, Words title, Action<string> run, Words? titleInMenu = null, Func<string, Words?>? whyNot = null) =>
+        actions!.Add(new IdeAction(id, title, ActionGroups.Explorer, c => run(PathOnDisk(c)!))
         {
-            WhyNot = c => PathOnDisk(c) is { } path ? whyNot?.Invoke(path) : RowOf(c) is { } row ? $"{row.Name} is in no folder on disk" : Refusals.NoFile,
+            WhyNot = c => PathOnDisk(c) is { } path ? whyNot?.Invoke(path) : RowOf(c) is { } row ? WindowWords.InNoFolderOnDisk(row.Name) : Refusals.NoFile,
             TitleIn = titleInMenu is null ? null : c => c.ExplorerRow is null ? title : titleInMenu,
+            KeysOf = () => AppActions.KeysIn(id) is var keys && keys != id ? keys : null,
         });
 
     private string? PathOnDisk(ActionContext context) => RowOf(context) is { } row
-        ? row.Kind is NodeKind.SolutionFolder or NodeKind.Dependencies or NodeKind.ProjectReference ? null : row.Path
+        ? row.Kind is NodeKind.SolutionFolder or NodeKind.Dependencies or NodeKind.ProjectReference or NodeKind.AssemblyReference ? null : row.Path
         : context.File?.Path;
 
     /// <summary>The Explorer's row an action acts on: the one whose menu it was chosen from, else the one chosen while the
@@ -238,10 +263,10 @@ public partial class MainWindow
         switch (row)
         {
             case { Kind: NodeKind.SolutionFolder, SolutionPath: { } renaming }:
-                AskName("Rename Solution Folder", row.Name, name => RenameSolutionFolderAsync(renaming, name));
+                AskName(WindowWords.RenameSolutionFolderTitle, row.Name, name => RenameSolutionFolderAsync(renaming, name));
                 break;
             case { Kind: NodeKind.Project, Path: { } project }:
-                AskName("Rename Project", Path.GetFileNameWithoutExtension(project), name => RenameProjectAsync(project, name));
+                AskName(WindowWords.RenameProjectTitle, Path.GetFileNameWithoutExtension(project), name => RenameProjectAsync(project, name));
                 break;
             case { Path: { } path }:
                 AskRename(path);
@@ -250,8 +275,8 @@ public partial class MainWindow
     }
 
     /// <summary>Delete on a row: what is the solution's own (a project, a solution folder, a file it lists) and a
-    /// project reference leave it, their files staying on disk; a file or folder goes to the Trash, and so does every one
-    /// chosen with it, asked once, but those inside another, a file with those nested under it.</summary>
+    /// project or assembly reference leave it, their files staying on disk; a file or folder goes to the Trash, and so
+    /// does every one chosen with it, asked once, but those inside another, a file with those nested under it.</summary>
     private async Task DeleteRowAsync(ExplorerNode row)
     {
         if (RowsDeleted(row) is { Count: > 1 } rows)
@@ -270,6 +295,9 @@ public partial class MainWindow
             case { Kind: NodeKind.ProjectReference, Owner: { } owner, Referenced: { } referenced }:
                 await RemoveReferenceAsync(owner, referenced);
                 break;
+            case { Kind: NodeKind.AssemblyReference, Owner: { } owner }:
+                await RemoveAssemblyReferenceAsync(owner, row.Name);
+                break;
             case { Kind: NodeKind.SharedProject, Owner: { } owner, Referenced: { } shared }:
                 await RemoveSharedImportAsync(owner, shared);
                 break;
@@ -283,18 +311,15 @@ public partial class MainWindow
     }
 
     /// <summary>Files and folders deleted to the Trash with the files nested under each file among them, as those go
-    /// where it is moved, the one question saying how many go with them.</summary>
+    /// where it is moved, the one question saying how many go with them; and with the companions a game engine keeps beside
+    /// each (<see cref="CompanionFiles"/>), unasked, as its own editor's Delete takes them.</summary>
     private async Task DeleteWithNestedAsync(IReadOnlyList<string> paths)
     {
         HashSet<string> chosen = new(paths, PathNames.Comparer);
         string[] nested = [.. DependentsOf(paths).Values.SelectMany(d => d).Where(d => !chosen.Contains(d)).Distinct(PathNames.Comparer)];
-        if (nested.Length == 0)
+        if (await ConfirmAsync(VcsWords.DeleteAnswer, DeleteQuestion(paths, nested.Length), VcsWords.DeleteAnswer, null))
         {
-            await DeleteAsync(paths);
-        }
-        else if (await Confirm("Delete", $"{DeleteQuestion(paths).TrimEnd('?')}, with {Plural.Of(nested.Length, "file")} nested under {Plural.Agreeing(paths.Count, "it", "them")}?", "Delete"))
-        {
-            await DeleteAsync([.. paths, .. nested], asked: true);
+            await DeleteAsync([.. paths, .. nested, .. CompanionFiles.Of([.. paths, .. nested], session.CompanionsOf)], asked: true);
         }
     }
 
@@ -302,10 +327,10 @@ public partial class MainWindow
     private IReadOnlyList<ExplorerNode> RowsDeleted(ExplorerNode row) =>
         Explorer.SelectedNodes is { Count: > 1 } chosen && chosen.Contains(row) ? chosen : [row];
 
-    /// <summary>Why Delete cannot take the row, or a row chosen with it: a folder the SDK reads, a row nothing deletes, or
-    /// among several, one that only leaves the solution or its project, which Remove takes chosen alone, its questions
-    /// its own.</summary>
-    private string? WhyNotDeleted(ExplorerNode row)
+    /// <summary>Why Delete cannot take the row, or a row chosen with it: a folder the SDK reads, a row nothing deletes, a
+    /// reference of a project whose file is read-only, or among several, one that only leaves the solution or its project,
+    /// which Remove takes chosen alone, its questions its own.</summary>
+    private Words? WhyNotDeleted(ExplorerNode row)
     {
         IReadOnlyList<ExplorerNode> rows = RowsDeleted(row);
         foreach (ExplorerNode each in rows)
@@ -316,34 +341,30 @@ public partial class MainWindow
             }
             if (!each.CanRemove)
             {
-                return $"{each.Name} cannot be deleted";
+                return WindowWords.CannotBeDeleted(each.Name);
+            }
+            if (each is { Kind: NodeKind.ProjectReference or NodeKind.AssemblyReference or NodeKind.SharedProject, Owner: { } project } && Refusals.ReadOnlyProject(project) is { } readOnly)
+            {
+                return readOnly;
             }
         }
         return rows.Count > 1 && rows.FirstOrDefault(n => n.LeavesFilesBehind) is { } leaving
-            ? Refusals.RemovedAlone(leaving.Name, leaving is { Kind: NodeKind.ProjectReference or NodeKind.SharedProject, Owner: { } owner } ? Path.GetFileNameWithoutExtension(owner) : "the solution")
+            ? leaving is { Kind: NodeKind.ProjectReference or NodeKind.AssemblyReference or NodeKind.SharedProject, Owner: { } owner } ? Refusals.RemovedAlone(leaving.Name, Path.GetFileNameWithoutExtension(owner))
+                : Refusals.RemovedAloneFromSolution(leaving.Name)
             : null;
     }
 
-    private async Task CopyPathAsync(string path)
-    {
-        if (Clipboard is { } clipboard)
-        {
-            await clipboard.SetTextAsync(path);
-            status.Text = $"Copied {path}";
-        }
-    }
-
-    /// <summary>A row's menu, its items the window's actions run on the row: Build, Rebuild and Clean for the solution or
-    /// the projects chosen, a program's Run and Debug, unit tests where they hold any, a project's packages, file and
-    /// unloading, Add where things go, Edit (the clipboard's actions, Delete or the solution's Remove, Rename, Find and
-    /// Replace in Files), the path of what is on disk, Open In, Tools' Compare, Local History and Git's history. A project's
-    /// Dependencies add a reference, and a project reference is removed. None for a row with nothing to do.</summary>
+    /// <summary>A row's menu, its items the window's actions run on the row: Build, Rebuild and Clean, a program's Run and
+    /// Debug, unit tests, a project's packages, file and unloading, Add where things go (New's kinds first); then the row's
+    /// everyday acts with their keys where each applies, the clipboard's (Copy Path among them), Delete or Remove and Rename;
+    /// then submenus for the rest: Find, Code, Open In, Tools, Local History and Git. A project's Dependencies add a
+    /// reference, and a project or assembly reference is removed. None with nothing to do.</summary>
     private IReadOnlyList<Control>? ExplorerMenu(ExplorerNode node)
     {
         bool onDisk = node.Kind is NodeKind.File or NodeKind.Folder or NodeKind.Project;
         bool holds = node.Kind is NodeKind.Folder or NodeKind.Project or NodeKind.Solution or NodeKind.File && !node.IsSolutionItem;
         bool solutionFolder = node.Kind == NodeKind.SolutionFolder;
-        bool dependency = node is { Kind: NodeKind.Dependencies or NodeKind.ProjectReference or NodeKind.SharedProject, Owner: not null };
+        bool dependency = node is { Kind: NodeKind.Dependencies or NodeKind.ProjectReference or NodeKind.AssemblyReference or NodeKind.SharedProject, Owner: not null };
         if (!onDisk && !holds && !solutionFolder && !dependency)
         {
             return null;
@@ -353,7 +374,7 @@ public partial class MainWindow
         {
             return Made([Item(A.AddReference), Item(A.ManageNuGet)]);
         }
-        if (node.Kind is NodeKind.ProjectReference or NodeKind.SharedProject && node.Referenced is not null)
+        if (node.Kind is NodeKind.ProjectReference or NodeKind.SharedProject && node.Referenced is not null || node.Kind == NodeKind.AssemblyReference)
         {
             return Made([Item(E.Delete)]);
         }
@@ -386,6 +407,10 @@ public partial class MainWindow
         if (TestProjectsOf(node).Any())
         {
             entries.AddRange([Item(A.RunTests), Item(A.DebugTests), separator]);
+        }
+        if (node is { Kind: NodeKind.File, Path: { } sql } && Passenger.App.Database.SqlConsole.Speaks(Languages.Language.ForPath(sql)))
+        {
+            entries.AddRange([Item(A.DatabaseRunFile), separator]);
         }
         if (node.Kind == NodeKind.Project && node.IsShared)
         {
@@ -421,8 +446,8 @@ public partial class MainWindow
                 {
                     add.Add(separator);
                 }
-                add.AddRange([Item(A.NewFile), Item(A.NewFolder), Item(A.NewType), Item(A.NewItem), separator, Item(A.NewEditorConfig), Item(A.NewGitIgnore),
-                    Item(A.NewGitAttributes)]);
+                add.AddRange([new MenuEntry(null, MainMenu.NewKinds), Item(A.NewFile), Item(A.NewFolder), Item(A.NewItem), separator, Item(A.NewEditorConfig),
+                    Item(A.NewGitIgnore), Item(A.NewGitAttributes)]);
             }
             if (node.Kind == NodeKind.Project && !node.IsShared)
             {
@@ -430,41 +455,40 @@ public partial class MainWindow
             }
             entries.AddRange([Sub("Add", add), separator]);
         }
-        List<MenuEntry> edit = [];
-        if (node.IsMovable)
+        // A solution folder is in no folder on disk, so it has no path to copy or show.
+        List<MenuEntry> clipboard = node.IsMovable ? [Item(E.Cut), Item(E.Copy)] : [];
+        if (!solutionFolder)
         {
-            edit.AddRange([Item(E.Cut), Item(E.Copy)]);
+            clipboard.Add(Item(A.CopyPath));
         }
         if (node.Into is not null)
         {
-            edit.Add(Item(E.Paste));
+            clipboard.Add(Item(E.Paste));
         }
         // A folder the SDK reads shows Delete and Rename greyed, saying why.
         bool kept = node.Kept is not null;
-        if (edit.Count > 0 && (node.CanRemove || node.CanRename || kept))
-        {
-            edit.Add(separator);
-        }
+        List<MenuEntry> removing = [];
         if (node.CanRemove || kept)
         {
-            edit.Add(Item(E.Delete));
+            removing.Add(Item(E.Delete));
         }
         if (node.CanRename || kept)
         {
-            edit.Add(Item(A.Rename));
+            removing.Add(Item(A.Rename));
         }
-        if (edit.Count > 0)
+        foreach (List<MenuEntry> group in (List<MenuEntry>[])[clipboard, removing])
         {
-            edit.Add(separator);
+            if (group.Count > 0)
+            {
+                entries.AddRange([.. group, separator]);
+            }
         }
-        edit.AddRange([Item(A.FindInFiles), Item(A.ReplaceInFiles)]);
-        entries.Add(Sub("Edit", edit));
+        entries.Add(Sub("Find", [Item(A.FindInFiles), Item(A.ReplaceInFiles)]));
         // What is chosen laid out, cleaned up or its usings optimized, every file in it as its own command does it.
         if (holds || solutionFolder || node.IsSolutionItem)
         {
-            entries.Add(Sub("Code", [Item(A.Reformat), Item(A.CodeCleanup), Item(A.OptimizeUsings)]));
+            entries.Add(Sub("Code", [Item(A.Reformat), Item(A.CodeCleanup), Item(A.OptimizeUsings), separator, Item(A.FindClones)]));
         }
-        // A solution folder is in no folder on disk, so it has no path to copy or show.
         if (!solutionFolder)
         {
             List<MenuEntry> openIn = [Item(A.RevealInFileManager), Item(A.OpenInTerminal)];
@@ -472,11 +496,16 @@ public partial class MainWindow
             {
                 openIn.Add(Item(A.OpenInBrowser));
             }
-            entries.AddRange([Item(A.CopyPath), Sub("Open In", openIn)]);
+            entries.Add(Sub("Open In", openIn));
         }
         if (node.Kind == NodeKind.File && !node.IsSolutionItem)
         {
-            entries.Add(Sub("Tools", [Item(A.CompareFiles)]));
+            entries.Add(Sub("Tools", Languages.Language.ForPath(node.Path ?? string.Empty) == Languages.Language.CSharp
+                ? [Item(A.CompareFiles), Item(A.ShowDependencyMap)] : [Item(A.CompareFiles)]));
+        }
+        else if (node.Kind is NodeKind.Project or NodeKind.Solution && !node.IsShared)
+        {
+            entries.Add(Sub("Tools", [Item(A.ShowDependencyMap), Item(A.CalculateCodeMetrics)]));
         }
         bool histories = node.Kind is NodeKind.File or NodeKind.Folder or NodeKind.Project or NodeKind.Solution && node.Path is not null && !node.IsSolutionItem;
         if (histories)
@@ -486,7 +515,7 @@ public partial class MainWindow
         if (node.Kind is NodeKind.File or NodeKind.Folder or NodeKind.Project or NodeKind.Solution && node.Path is { } versioned
             && session.Vcs.Repository?.IsInside(versioned) == true)
         {
-            List<MenuEntry> git = node.Kind == NodeKind.File ? [Item(A.CompareWithRevision), Item(A.CompareWithBranch)] : [];
+            List<MenuEntry> git = node.Kind == NodeKind.File ? [Item(A.CompareWithRevision), Item(A.CompareWithBranch), Item(A.GetFromBranch)] : [];
             git.AddRange([Item(A.ShowHistory), separator, Item(A.AddToGitIgnore), Item(A.GoToIgnoringLine)]);
             if (!histories)
             {
@@ -549,13 +578,13 @@ public partial class MainWindow
                     break;
             }
         }
-        string of = rows.Count > 1 ? $"of the {Numbers.Said(rows.Count)} chosen" : row.Kind == NodeKind.Solution ? "of the solution" : $"of {row.Name}";
+        Words of = rows.Count > 1 ? CSharp.AssistWords.OfChosen(rows.Count) : row.Kind == NodeKind.Solution ? CSharp.AssistWords.OfSolution : CSharp.AssistWords.OfNamed(Words.Verbatim(row.Name));
         return new CSharp.ChosenFiles(of, kind => [.. files.Concat(folders.SelectMany(f => FolderWalk.Files(f, built: true)))
                 .Concat(projects.SelectMany(p => FolderWalk.ProjectFiles(p)))
                 .Select(PathNames.Canonical).Distinct(PathNames.Comparer).Where(f => CSharp.CodeActions.Takes(kind, f)).Order(StringComparer.Ordinal)],
-            kind => files.Count + folders.Count + projects.Count == 0 ? Refusals.NothingToTidy(CSharp.CodeActions.TitleOf(kind), of)
+            kind => (files.Count + folders.Count + projects.Count == 0 ? Refusals.NothingToTidy(CSharp.CodeActions.TitleOf(kind), of)
                 : folders.Count + projects.Count == 0 && !files.Any(f => CSharp.CodeActions.Takes(kind, f)) ? Refusals.NothingToTidy(CSharp.CodeActions.TitleOf(kind), of)
-                : null);
+                : null));
     }
 
     /// <summary>The editor's keys the Explorer takes while it has them: Cut, Copy, Paste, Delete, Backspace, Undo and

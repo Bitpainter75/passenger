@@ -16,10 +16,8 @@
     <PackageReference Include="Microsoft.Build" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Build.Framework" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Build.Utilities.Core" ExcludeAssets="all" PrivateAssets="all" />
-    <!-- Left out whole, as neither is open source nor needed: DacFx's spatial types (pre-release terms), without which a
-         .bacpac's geography and hierarchyid columns still travel, and SqlClient's native networking for Windows, in
-         whose place SqlServer turns on the managed one every other system uses. -->
+    <!-- Left out whole, as it is neither open source nor needed: DacFx's spatial types (pre-release terms), without which
+         a .bacpac's geography and hierarchyid columns still travel. -->
     <PackageReference Include="Microsoft.SqlServer.Types" ExcludeAssets="all" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.Data.SqlClient.SNI.runtime" ExcludeAssets="all" PrivateAssets="all" />
   </ItemGroup>
 </Project>

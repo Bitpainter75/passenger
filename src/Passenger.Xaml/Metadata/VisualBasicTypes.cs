@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.CodeAnalysis.VisualBasic;
@@ -337,7 +338,7 @@ public static class VisualBasicTypes
             case IdentifierNameSyntax identifier:
                 return new TypeRef(identifier.Identifier.ValueText, [], Scope: scope);
             case TupleTypeSyntax tuple:
-                return new TypeRef($"System.ValueTuple`{tuple.Elements.Count}", [.. tuple.Elements.Select(e => e switch
+                return new TypeRef(string.Create(CultureInfo.InvariantCulture, $"System.ValueTuple`{tuple.Elements.Count}"), [.. tuple.Elements.Select(e => e switch
                 {
                     TypedTupleElementSyntax typed => Reference(typed.Type, scope, depth + 1),
                     NamedTupleElementSyntax { AsClause: { } named } => Reference(named.Type, scope, depth + 1),
@@ -401,7 +402,7 @@ public static class VisualBasicTypes
         return (string.Join('.', parts), global);
     }
 
-    private static string Arity(string name, int arity) => arity == 0 ? name : $"{name}`{arity}";
+    private static string Arity(string name, int arity) => arity == 0 ? name : string.Create(CultureInfo.InvariantCulture, $"{name}`{arity}");
 
     /// <summary>Whether a member's written access lets the project's own XAML reach it (anything but private, as
     /// <see cref="SourceTypes"/> takes it); null where none is written, which leaves it to the language's default.</summary>

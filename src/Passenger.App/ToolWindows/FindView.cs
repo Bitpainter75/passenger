@@ -31,25 +31,46 @@ public enum UsageSide
 
 /// <summary>A row of the Find window's tree: a kind of usage, a project, a file, or a usage, at its depth. A usage's row
 /// follows its file's text while it is open (<see cref="Follow"/>): its place moves with the code around it, and its line
-/// number and code are the line's as it reads now.</summary>
-public sealed class FindRow(string label, string? detail, int depth, Usage? usage, IReadOnlyList<FindRow> children) : Observable, ITreeRow
+/// number and code are the line's as it reads now. What it says is kept as Words, said in the language in force where it
+/// is read.</summary>
+public sealed class FindRow(Words said, Words? detail, int depth, Usage? usage, IReadOnlyList<FindRow> children) : Observable, ITreeRow
 {
     private bool expanded = true;
-    private string label = label;
-    private string? detail = detail;
+    private Words said = said;
+    private Words? detail = detail;
     private Usage? usage = usage;
 
-    public string Label
+    /// <summary>What the row says: a group's name, a usage's code.</summary>
+    public Words Said
     {
-        get => label;
-        private set => Set(ref label, value);
+        get => said;
+        private set
+        {
+            if (Set(ref said, value))
+            {
+                Raise(nameof(Label));
+            }
+        }
     }
 
-    public string? Detail
+    /// <summary>What the row says in the language in force.</summary>
+    public string Label => said.Shown;
+
+    /// <summary>What it says after: a group's count, a usage's line number.</summary>
+    public Words? DetailSaid
     {
         get => detail;
-        private set => Set(ref detail, value);
+        private set
+        {
+            if (Set(ref detail, value))
+            {
+                Raise(nameof(Detail));
+            }
+        }
     }
+
+    /// <summary>What it says after, in the language in force.</summary>
+    public string? Detail => detail?.Shown;
 
     public int Depth { get; } = depth;
 
@@ -77,8 +98,8 @@ public sealed class FindRow(string label, string? detail, int depth, Usage? usag
         }
         string now = text.GetLineText(line);
         usage = usage with { Line = line, Column = Math.Min(Place.Column ?? usage.Column, now.Length), LineText = now };
-        Label = now.Trim();
-        Detail = (line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Said = Words.Verbatim(now.Trim());
+        DetailSaid = Words.Verbatim((line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     /// <summary>Its file moved: a usage's row is in the file where it went, and a file's row takes its usages' file's
@@ -89,9 +110,9 @@ public sealed class FindRow(string label, string? detail, int depth, Usage? usag
         {
             usage = usage with { Path = PathNames.Moved(usage.Path, from, to) };
         }
-        else if (Children is [{ Usage: { } first }, ..] && Path.GetFileName(first.Path) is var name && name != label)
+        else if (Children is [{ Usage: { } first }, ..] && Words.Verbatim(Path.GetFileName(first.Path)) is var name && name != said)
         {
-            Label = name;
+            Said = name;
         }
     }
 
@@ -118,17 +139,17 @@ public sealed class FindView : DockPanel
     /// <summary>How long the code beside waits for typing in its file to pause before it shows the file again.</summary>
     private static readonly TimeSpan PreviewPause = TimeSpan.FromMilliseconds(300);
 
-    /// <summary>The group the usages in generated code are under.</summary>
+    /// <summary>The group the usages in generated code are under, as its row says it in English.</summary>
     public const string GeneratedGroup = "Generated code";
 
-    private static readonly (UsageKind Kind, string Name)[] Groups =
+    private static readonly (UsageKind Kind, Words Name)[] Groups =
     [
-        (UsageKind.Declaration, "Declaration"),
-        (UsageKind.Write, "Write access"),
-        (UsageKind.Read, "Read access"),
-        (UsageKind.Invocation, "Invocation"),
-        (UsageKind.Import, "Usage in import"),
-        (UsageKind.Other, "Usage"),
+        (UsageKind.Declaration, ToolWindowWords.DeclarationGroup),
+        (UsageKind.Write, ToolWindowWords.WriteGroup),
+        (UsageKind.Read, ToolWindowWords.ReadGroup),
+        (UsageKind.Invocation, ToolWindowWords.InvocationGroup),
+        (UsageKind.Import, ToolWindowWords.ImportGroup),
+        (UsageKind.Other, ToolWindowWords.UsageGroup),
     ];
 
     private readonly List<Search> searches = [];
@@ -183,8 +204,8 @@ public sealed class FindView : DockPanel
             ShowPreview();
             return Task.CompletedTask;
         });
-        YourCode = ToolButtons.Counted(IconKeys.Edit, TokenKeys.Icon, "Show only usages in your code", out yoursCount);
-        GeneratedCode = ToolButtons.Counted(IconKeys.Wand, TokenKeys.Icon, "Show only usages in generated code", out generatedCount);
+        YourCode = ToolButtons.Counted(IconKeys.Edit, TokenKeys.Icon, ToolWindowWords.OnlyYourUsages, out yoursCount);
+        GeneratedCode = ToolButtons.Counted(IconKeys.Wand, TokenKeys.Icon, ToolWindowWords.OnlyGeneratedUsages, out generatedCount);
         YourCode.Click += (_, _) => Choose(UsageSide.Yours);
         GeneratedCode.Click += (_, _) => Choose(UsageSide.Generated);
         sides = new StackPanel { Orientation = Orientation.Horizontal, Spacing = Gaps.Hair, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(Gaps.Normal, 0, 0, 0), IsVisible = false };
@@ -194,7 +215,7 @@ public sealed class FindView : DockPanel
         tabBar = ToolBars.Top(new DockPanel
         {
             Margin = new Thickness(Gaps.Normal, 0),
-            Children = { sides, new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = tabs } },
+            Children = { sides, TabStrips.ScrollingAcross(tabs) },
         });
         tabBar.IsVisible = false;
         Children.Add(tabBar);
@@ -217,14 +238,15 @@ public sealed class FindView : DockPanel
         ListMenus.Attach(list, () => Selected is not { Usage: { } chosen } ? [] :
         [
             ListMenus.Source(() => GoToRequested?.Invoke(this, chosen)),
-            ListMenus.Item("Copy Line", () => IdeErrors.Observe(ListMenus.CopyAsync(this, chosen.LineText.Trim()))),
-            ListMenus.Item("Copy Path", () => IdeErrors.Observe(ListMenus.CopyAsync(this, chosen.Path))),
+            ListMenus.Item(ToolWindowWords.CopyLine, () => IdeErrors.Observe(ClipboardText.CopyAsync(this, chosen.LineText.Trim()))),
+            ListMenus.Item(SharedWords.CopyPath, () => IdeErrors.Observe(ClipboardText.CopyAsync(this, chosen.Path))),
         ]);
         preview = new CodeEditor { FontSize = TypeRamp.Code, IsReadOnly = true, ReadOnlyWhy = Refusals.PreviewReadOnly, ShowErrorStripe = false, LineCommentPrefix = null, Document = new TextDocument() };
-        noneShown = new EmptyState { Text = "No usages in your code", IsVisible = false };
+        noneShown = new EmptyState(ToolWindowWords.NoUsagesInYourCode) { IsVisible = false };
         PaneSplit body = new(new Panel { Children = { list, noneShown } }, preview, "*,1,*");
-        placeholder = new EmptyState();
-        placeholder.SayWithKeys(AppActions.FindUsages, keys => $"{ActionTips.Named("Find Usages", keys)} lists a symbol's usages here");
+        placeholder = new EmptyState(ToolWindowWords.UsagesShownHere);
+        placeholder.Offer(AppActions.FindUsages, ActionTitles.FindUsages);
+        placeholder.ActionRequested += (_, action) => ActionRequested?.Invoke(this, action);
         note = MutedText.Wrapped(string.Empty);
         note.Margin = new Thickness(Gaps.Normal, Gaps.Tight);
         note.IsVisible = false;
@@ -236,6 +258,9 @@ public sealed class FindView : DockPanel
 
     /// <summary>A usage to go to.</summary>
     public event EventHandler<Usage>? GoToRequested;
+
+    /// <summary>An action its empty state's link asks the window for.</summary>
+    public event EventHandler<string>? ActionRequested;
 
     /// <summary>A file opened in the editor: the usages kept in it follow its text from now on, read as it is now.</summary>
     public void Attach(string path, TextDocument text)
@@ -390,11 +415,11 @@ public sealed class FindView : DockPanel
     /// <summary>The visible rows of the search shown.</summary>
     public IReadOnlyList<FindRow> Rows => rows;
 
-    /// <summary>The searches kept, by their tabs' titles, the latest last.</summary>
-    public IReadOnlyList<string> Searches => [.. searches.Select(s => s.Title)];
+    /// <summary>The searches kept, by their tabs' titles in English, the latest last.</summary>
+    public IReadOnlyList<string> Searches => [.. searches.Select(s => s.Title.English)];
 
-    /// <summary>The search shown, by its title.</summary>
-    public string? Shown => current?.Title;
+    /// <summary>The search shown, by its title in English.</summary>
+    public string? Shown => current?.Title.English;
 
     /// <summary>The usages or matches of the search shown, the side shown alone where one is, in the order its rows list
     /// them: Vim mode's quickfix list.</summary>
@@ -404,8 +429,45 @@ public sealed class FindView : DockPanel
 
     private static IEnumerable<Usage> Leaves(FindRow row) => row.Usage is { } usage ? [usage] : row.Children.SelectMany(Leaves);
 
+    /// <summary>Next or Previous Occurrence: the usage after the row chosen (before it, going back) in the order the rows
+    /// list them, wrapping, the first (the last) where none is chosen; its groups opened and its row chosen. With which of
+    /// how many it is; null where the search shown lists none.</summary>
+    public (Usage Usage, int Number, int Count)? Step(bool forward)
+    {
+        List<(FindRow Row, FindRow[] Above)> order = [];
+        foreach (FindRow root in current is { } search ? ShownGroups(search) : [])
+        {
+            Walk(root, [], order);
+        }
+        List<FindRow> usages = [.. order.Where(o => o.Row.Usage is not null).Select(o => o.Row)];
+        int from = Selected is { } chosen ? order.FindIndex(o => o.Row == chosen) : -1;
+        for (int step = 1; step <= order.Count && usages.Count > 0; step++)
+        {
+            int at = from < 0 ? (forward ? step - 1 : order.Count - step) : (((from + (forward ? step : -step)) % order.Count) + order.Count) % order.Count;
+            if (order[at] is { Row.Usage: { } usage } found)
+            {
+                foreach (FindRow group in found.Above)
+                {
+                    Expand(group);
+                }
+                list.SelectedItem = found.Row;
+                return (usage, usages.IndexOf(found.Row) + 1, usages.Count);
+            }
+        }
+        return null;
+
+        static void Walk(FindRow row, FindRow[] above, List<(FindRow, FindRow[])> order)
+        {
+            order.Add((row, above));
+            foreach (FindRow child in row.Children)
+            {
+                Walk(child, [.. above, row], order);
+            }
+        }
+    }
+
     /// <summary>What the search shown went without, as it says above its usages; null when it went without nothing.</summary>
-    public string? Without => current?.Without;
+    public Words? Without => current?.Without;
 
     /// <summary>The code beside the tree: the chosen usage's file, scrolled to it.</summary>
     public CodeEditor Preview => preview;
@@ -424,17 +486,17 @@ public sealed class FindView : DockPanel
     /// <summary>A new search's usages in a tab of their own, every group open and the first usage chosen, with what the
     /// search went without above them (<paramref name="without"/>), when it went without anything. Those in generated
     /// code are grouped alike under <see cref="GeneratedGroup"/>, after the rest.</summary>
-    public void Show(string title, IReadOnlyList<Usage> usages, string? without = null)
+    public void Show(Words title, IReadOnlyList<Usage> usages, Words? without = null)
     {
         List<Usage> yours = [.. usages.Where(u => !u.Generated)];
         List<Usage> generated = [.. usages.Where(u => u.Generated)];
-        FindRow? made = generated.Count == 0 ? null : new FindRow(GeneratedGroup, Core.Plural.Of(generated.Count, "usage"), 0, null, Kinds(generated, 1));
+        FindRow? made = generated.Count == 0 ? null : new FindRow(ToolWindowWords.GeneratedCodeGroup, ToolWindowWords.UsagesCounted(generated.Count), 0, null, Kinds(generated, 1));
         Keep(new Search(title, Kinds(yours, 0), yours.Count, made, generated.Count, without));
     }
 
     /// <summary>A text search's matches in a tab of their own, grouped by project, then file, the first chosen.</summary>
-    public void ShowMatches(string title, IReadOnlyList<Usage> matches) =>
-        Keep(new Search(title, Projects(matches, 0, "match", "matches"), matches.Count, null, 0, null));
+    public void ShowMatches(Words title, IReadOnlyList<Usage> matches) =>
+        Keep(new Search(title, Projects(matches, 0, ToolWindowWords.MatchesCounted), matches.Count, null, 0, null));
 
     /// <summary>A new search in a tab of its own, shown, its usages following their open files; the oldest goes past the
     /// limit.</summary>
@@ -454,29 +516,30 @@ public sealed class FindView : DockPanel
     private static List<FindRow> Kinds(IReadOnlyList<Usage> usages, int depth)
     {
         List<FindRow> roots = [];
-        foreach ((UsageKind kind, string name) in Groups)
+        foreach ((UsageKind kind, Words name) in Groups)
         {
             List<Usage> ofKind = [.. usages.Where(u => u.Kind == kind)];
             if (ofKind.Count == 0)
             {
                 continue;
             }
-            roots.Add(new FindRow(name, Core.Plural.Of(ofKind.Count, "usage"), depth, null, Projects(ofKind, depth + 1, "usage", null)));
+            roots.Add(new FindRow(name, ToolWindowWords.UsagesCounted(ofKind.Count), depth, null, Projects(ofKind, depth + 1, ToolWindowWords.UsagesCounted)));
         }
         return roots;
     }
 
-    /// <summary>Usages or matches grouped by project, then file, at a depth, each group counting them by its noun.</summary>
-    private static List<FindRow> Projects(IReadOnlyList<Usage> usages, int depth, string noun, string? nouns) =>
+    /// <summary>Usages or matches grouped by project, then file, at a depth, each group counting them as
+    /// <paramref name="counted"/> says.</summary>
+    private static List<FindRow> Projects(IReadOnlyList<Usage> usages, int depth, Func<double, Words> counted) =>
         [.. usages.GroupBy(u => u.Project).OrderBy(g => g.Key, StringComparer.Ordinal).Select(project =>
-            new FindRow(project.Key, Core.Plural.Of(project.Count(), noun, nouns), depth, null, [.. project.GroupBy(u => u.Path).OrderBy(g => g.Key, StringComparer.Ordinal).Select(file =>
-                new FindRow(Path.GetFileName(file.Key), Core.Plural.Of(file.Count(), noun, nouns), depth + 1, null, [.. file.OrderBy(u => u.Line).ThenBy(u => u.Column).Select(u =>
-                    new FindRow(u.LineText.Trim(), (u.Line + 1).ToString(), depth + 2, u, []))]))]))];
+            new FindRow(Words.Verbatim(project.Key), counted(project.Count()), depth, null, [.. project.GroupBy(u => u.Path).OrderBy(g => g.Key, StringComparer.Ordinal).Select(file =>
+                new FindRow(Words.Verbatim(Path.GetFileName(file.Key)), counted(file.Count()), depth + 1, null, [.. file.OrderBy(u => u.Line).ThenBy(u => u.Column).Select(u =>
+                    new FindRow(Words.Verbatim(u.LineText.Trim()), Words.Verbatim((u.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)), depth + 2, u, []))]))]))];
 
-    /// <summary>Shows a kept search again, as a click on its tab does.</summary>
+    /// <summary>Shows a kept search again, as a click on its tab does, by its title in English.</summary>
     public void ShowSearch(string title)
     {
-        if (searches.FirstOrDefault(s => s.Title == title) is { } search)
+        if (searches.FirstOrDefault(s => s.Title.English == title) is { } search)
         {
             ShowSearch(search);
         }
@@ -543,7 +606,7 @@ public sealed class FindView : DockPanel
     {
         current = search;
         rows.Show([.. TreeRows<FindRow>.Shown(ShownGroups(search), r => r.Children)]);
-        note.Text = search.Without;
+        ShownWords.Set(note, TextBlock.TextProperty, search.Without);
         note.IsVisible = search.Without is not null;
         Body.IsVisible = true;
         placeholder.IsVisible = false;
@@ -582,8 +645,8 @@ public sealed class FindView : DockPanel
     private void DrawSides()
     {
         sides.IsVisible = current?.Generated is not null;
-        yoursCount.Text = Numbers.Said(current?.YoursCount ?? 0);
-        generatedCount.Text = Numbers.Said(current?.GeneratedCount ?? 0);
+        ShownWords.SetText(yoursCount, Numbers.Words(current?.YoursCount ?? 0));
+        ShownWords.SetText(generatedCount, Numbers.Words(current?.GeneratedCount ?? 0));
         YourCode.IsChecked = sides.IsVisible && alone == UsageSide.Yours;
         GeneratedCode.IsChecked = sides.IsVisible && alone == UsageSide.Generated;
         noneShown.IsVisible = rows.Count == 0 && current is { Generated: not null } && alone == UsageSide.Yours;
@@ -651,7 +714,8 @@ public sealed class FindView : DockPanel
     private void Choose(FindRow row) => list.SelectedItem = row;
 
     /// <summary>A row for whichever group or usage the list hands its container: a group's chevron, a file's icon, its
-    /// name and count; a usage's line number and code.</summary>
+    /// name and count; a usage's line number and code. Narrowed, the name or code ends in an ellipsis, its whole words in
+    /// its tip, the line number and count kept whole.</summary>
     private Control Row()
     {
         TextBlock number = new TextBlock { Classes = { StyleClasses.Code }, MinWidth = 36, VerticalAlignment = VerticalAlignment.Center };
@@ -661,30 +725,32 @@ public sealed class FindView : DockPanel
         TextBlock label = new() { VerticalAlignment = VerticalAlignment.Center };
         TextBlock count = new() { Classes = { StyleClasses.Caption }, Margin = new Thickness(Gaps.Wide, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         count.Classes.Add(StyleClasses.Muted);
-        StackPanel panel = new() { Orientation = Orientation.Horizontal, Height = ListRow.Height, Children = { number, chevron, icon, label, count } };
+        ShrinkingRow.SetKeepsWidth(number, true);
+        ShrinkingRow.SetKeepsWidth(count, true);
+        ShrinkingRow panel = new() { Height = ListRow.Height, Children = { number, chevron, icon, label, count } };
         return panel.Showing<FindRow>(row =>
         {
-            panel.Margin = new Thickness(Gaps.Normal + (row.Depth * Gaps.Indent), 0, Gaps.Normal, 0);
+            panel.Margin = ListRow.Indent(row.Depth);
             bool usage = row.Usage is not null;
             number.IsVisible = usage;
-            number.Text = usage ? row.Detail : null;
+            ShownWords.Set(number, TextBlock.TextProperty, usage ? row.DetailSaid : null);
             chevron.IsVisible = !usage;
             chevron.IsOpen = row.IsExpanded;
             FindRow? file = !usage && row.Children.FirstOrDefault()?.Usage is not null ? row.Children[0] : null;
             icon.IsVisible = file is not null;
-            icon.Data = file is { Usage: { } first } ? Explorer.FileIcons.ForFile(first.Path) : null;
-            icon.ForegroundKey = file is { Usage: { } at } ? Explorer.FileIcons.TintForFile(at.Path) : null;
-            label.Text = row.Label;
+            icon.DataKey = file is { Usage: { } first } ? Explorer.FileIcons.FileKey(first.Path) : null;
+            icon.ForegroundKey = file is { Usage: { } at } ? Explorer.FileIcons.FileBrushKey(at.Path) : null;
+            ShownWords.Set(label, TextBlock.TextProperty, row.Said);
             label.Classes.Set(StyleClasses.Strong, !usage && row.Depth == 0);
             label.Classes.Set(StyleClasses.Code, usage);
             count.IsVisible = !usage;
-            count.Text = usage ? null : row.Detail;
+            ShownWords.Set(count, TextBlock.TextProperty, usage ? null : row.DetailSaid);
         });
     }
 
     /// <summary>A search: its usages in the person's own code grouped, and those in generated code under one group of their
     /// own where it has any, with how many each side has.</summary>
-    private sealed record Search(string Title, IReadOnlyList<FindRow> Yours, int YoursCount, FindRow? Generated, int GeneratedCount, string? Without)
+    private sealed record Search(Words Title, IReadOnlyList<FindRow> Yours, int YoursCount, FindRow? Generated, int GeneratedCount, Words? Without)
     {
         /// <summary>Every group at the top, whether shown or not.</summary>
         public IReadOnlyList<FindRow> Roots => Generated is { } made ? [.. Yours, made] : Yours;

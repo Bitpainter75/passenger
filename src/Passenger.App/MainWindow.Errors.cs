@@ -1,5 +1,6 @@
 using Avalonia.Interactivity;
 using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App;
 
@@ -13,9 +14,15 @@ public partial class MainWindow
         IdeErrors.Raised += OnIdeError;
         Closed += (_, _) => IdeErrors.Raised -= OnIdeError;
         ShowErrorCount();
-        actions!.Add(new IdeAction(AppActions.ShowLog, $"Show Log in {FileManager.Name}", "Help", _ => ShowLog())
+        actions!.Add(new IdeAction(AppActions.ShowLog, ActionTitles.ShowLog(FileManager.Name), ActionGroups.Help, _ => ShowLog())
         {
             Menus = [new MenuPlace("Help", 1, 0)],
+        });
+        // The page opens in the person's browser, in front of their windows, and nobody reads it from an agent's own Passenger.
+        actions.Add(new IdeAction(AppActions.ReportProblem, ActionTitles.ReportProblem, ActionGroups.Help, _ => ReportProblem(null))
+        {
+            WhyNot = context => AskedByAgent(context) ? Refusals.ReportIsThePersons : null,
+            Menus = [new MenuPlace("Help", 1, 1)],
         });
     }
 
@@ -25,7 +32,7 @@ public partial class MainWindow
         ShowErrorCount();
         if (PassengerApp.Front is not { IsVisible: true } front || front == this)
         {
-            Say($"IDE error: {error.Message}", ErrorsPlace);
+            Say(WindowWords.IdeError(error.Worded ?? Words.Verbatim(error.Message)), ErrorsPlace);
         }
     }
 
@@ -34,7 +41,7 @@ public partial class MainWindow
     {
         int count = IdeErrors.Errors.Count;
         ErrorsButton.IsVisible = count > 0;
-        ErrorsCount.Text = IdeErrors.Unlisted > 0 ? $"{Numbers.Said(count)}+" : Numbers.Said(count);
+        ShownWords.SetText(ErrorsCount, IdeErrors.Unlisted > 0 ? WindowWords.CountAndMore(count) : Numbers.Words(count));
     }
 
     private void OnErrorsClicked(object? sender, RoutedEventArgs e) => ShowErrors();
@@ -44,6 +51,7 @@ public partial class MainWindow
     {
         ErrorsPopup popup = new(IdeErrors.Errors, IdeErrors.Unlisted);
         popup.LogAsked += (_, _) => ShowLog();
+        popup.ReportAsked += (_, error) => ReportProblem(error);
         popup.Done += (_, _) =>
         {
             popups.Close();
@@ -51,6 +59,34 @@ public partial class MainWindow
         };
         popups.Show(popup);
         return popup;
+    }
+
+    /// <summary>Opens the person's browser at GitHub's new issue page for Passenger filled in (<see cref="ProblemReport"/>), of
+    /// an error IDE Internal Errors shows, or Help's with none, for the person to read, change and submit there; the address
+    /// is made off the window's thread, nothing private in it and no open folder's path. Refused to an agent's input, as
+    /// an agent's ide_action is.</summary>
+    public void ReportProblem(IdeError? error)
+    {
+        UiThread.Check();
+        if (RefusedToAgentsInput(Refusals.ReportIsThePersons))
+        {
+            return;
+        }
+        string theme = ReportFacts.ThemeOf(Themes.Look, Themes.Scheme, ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark, Themes.InHighContrast);
+        string language = ReportFacts.LanguageOf(UiLanguage.InForce);
+        List<string> folders = [];
+        foreach (MainWindow window in PassengerApp.Windows.Append(this).Distinct())
+        {
+            folders.AddRange(window.session.Folder is { } open ? [open, .. window.session.Reached] : window.session.Reached);
+        }
+        IdeErrors.Observe(BrowseReportAsync());
+
+        async Task BrowseReportAsync()
+        {
+            Uri address = await BackgroundWork.Run(() => ProblemReport.Address(error, ReportFacts.Of(theme, language), ReportPrivacy.OfThisMachine(folders), ProblemReport.Longest));
+            Browse(address);
+            Say(WindowWords.ReportOpened);
+        }
     }
 
     /// <summary>Help, Show Log in Finder (Explorer on Windows): the log chosen in the logs folder.</summary>

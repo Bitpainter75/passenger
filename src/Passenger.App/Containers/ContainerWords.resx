@@ -1,0 +1,981 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="NoContainerChosen" xml:space="preserve">
+    <value>No container is chosen in the Containers window</value>
+    <comment>A container's action refused: no container is chosen.</comment>
+  </data>
+  <data name="Cannot" xml:space="preserve">
+    <value>{name} cannot {action}</value>
+    <comment>A container's action refused for what is chosen; {action} is the container engine's command (start, stop, restart, pause, remove, pull).</comment>
+  </data>
+  <data name="NoServiceChosen" xml:space="preserve">
+    <value>No Compose service is chosen in the Containers window</value>
+    <comment>A Compose service's action refused: none is chosen.</comment>
+  </data>
+  <data name="ScoutChecking" xml:space="preserve">
+    <value>Docker Scout is checking the base images of {file}, sending their package lists to Docker's Scout service</value>
+    <comment>Check Base Images for Vulnerabilities, begun on a Dockerfile.</comment>
+  </data>
+  <data name="NotADockerfile" xml:space="preserve">
+    <value>The file shown is not a Dockerfile</value>
+    <comment>Check Base Images for Vulnerabilities refused: the file shown is no Dockerfile.</comment>
+  </data>
+  <data name="NothingChosen" xml:space="preserve">
+    <value>No container, image, volume or network is chosen in the Containers window</value>
+    <comment>Inspect refused: nothing it inspects is chosen.</comment>
+  </data>
+  <data name="NoTab" xml:space="preserve">
+    <value>Nothing chosen in the Containers window has a {tab} tab</value>
+    <comment>A Containers window tab's action refused: nothing chosen has that tab.</comment>
+  </data>
+  <data name="StartDockerDesktop" xml:space="preserve">
+    <value>start Docker Desktop</value>
+    <comment>The status bar's link that starts Docker Desktop, after words saying the engine is not running.</comment>
+  </data>
+  <data name="StartingDockerDesktop" xml:space="preserve">
+    <value>Starting Docker Desktop…</value>
+    <comment>The status bar while Docker Desktop starts.</comment>
+  </data>
+  <data name="DockerDesktopDidNotStart" xml:space="preserve">
+    <value>Docker Desktop did not start: {why}</value>
+    <comment>Docker Desktop could not be started, and why.</comment>
+  </data>
+  <data name="PruneTitle" xml:space="preserve">
+    <value>Prune</value>
+    <comment>Prune's question's title.</comment>
+  </data>
+  <data name="PruneAsks" xml:space="preserve">
+    <value>Remove {what}? This cannot be undone.</value>
+    <comment>Prune's question: {what} names what goes (stopped containers, dangling images, unused volumes or networks).</comment>
+  </data>
+  <data name="Prune" xml:space="preserve">
+    <value>Prune</value>
+    <comment>Prune's question's answer that prunes.</comment>
+  </data>
+  <data name="RemoveVolumeTitle" xml:space="preserve">
+    <value>Remove Volume</value>
+    <comment>A volume's Remove question's title.</comment>
+  </data>
+  <data name="RemoveVolumeAsks" xml:space="preserve">
+    <value>Remove the volume {volume} and the data it holds? This cannot be undone.</value>
+    <comment>A volume's Remove question.</comment>
+  </data>
+  <data name="Remove" xml:space="preserve">
+    <value>Remove</value>
+    <comment>A volume's Remove question's answer that removes it.</comment>
+  </data>
+  <data name="NotRemoved" xml:space="preserve">
+    <value>Not removed</value>
+    <comment>A volume's Remove question was answered no.</comment>
+  </data>
+  <data name="NotInspected" xml:space="preserve">
+    <value>{name} could not be inspected: {why}</value>
+    <comment>Inspect failed for a container, image, volume or network, and why.</comment>
+  </data>
+  <data name="RemovedUnmaskedCopy" xml:space="preserve">
+    <value>Removed {file}, Inspect's copy written before Passenger masked the secrets in it</value>
+    <comment>Passenger removed a copy Inspect wrote before secrets were masked.</comment>
+  </data>
+  <data name="RemovedUnmaskedCopies" xml:space="preserve">
+    <value>Removed {count, number} of Inspect's copies written before Passenger masked the secrets in them</value>
+    <comment>Passenger removed several copies Inspect wrote before secrets were masked.</comment>
+  </data>
+  <data name="NoShell" xml:space="preserve">
+    <value>{image} has no shell (sh) to open in {container}</value>
+    <comment>Open Shell refused: the container's image has no sh.</comment>
+  </data>
+  <data name="StartForShell" xml:space="preserve">
+    <value>Start {container} to open a shell in it</value>
+    <comment>Open Shell refused: the container is not running.</comment>
+  </data>
+  <data name="NoDockerLogin" xml:space="preserve">
+    <value>No docker login for {registry} was found in {file}: run docker login {registry} in a terminal, then publish again</value>
+    <comment>A push to a registry found no login in docker's configuration file ({file}).</comment>
+  </data>
+  <data name="Emulation" xml:space="preserve">
+    <value>its image is for {image}, which this {engine} engine runs under emulation, where the debugger may not attach</value>
+    <comment>Why a debugger may not attach in a container whose image is for another processor ({image}: amd64, arm64) than its engine's ({engine}).</comment>
+  </data>
+  <data name="ReleaseBuild" xml:space="preserve">
+    <value>A Release build: optimized, so under Just My Code none of its code is yours and no breakpoint in it stops</value>
+    <comment>What a person should know of a program in a container built Release, before attaching.</comment>
+  </data>
+  <data name="ToolsFor" xml:space="preserve">
+    <value>Passenger's container tools for {rid}</value>
+    <comment>What a download of Passenger's container tools is said to be, {rid} the container's system (linux-x64).</comment>
+  </data>
+  <data name="OwnBuildMakesTools" xml:space="preserve">
+    <value>a build of your own makes them with just container-tools {rid}</value>
+    <comment>Said after a failed download of the container tools by a Passenger built from source, which no release carries them for.</comment>
+  </data>
+  <data name="CopyingTools" xml:space="preserve">
+    <value>Copying Passenger's container tools into {container}</value>
+    <comment>The stage of copying Passenger's container tools into a container to debug or profile its program.</comment>
+  </data>
+  <data name="RemoveFromDependsOn" xml:space="preserve">
+    <value>Remove {name} from depends_on</value>
+    <comment>A compose file's fix: remove a service its depends_on names but the file does not declare.</comment>
+  </data>
+  <data name="NoServiceNamed" xml:space="preserve">
+    <value>the file has no service {name}</value>
+    <comment>Why the fix RemoveFromDependsOn is offered.</comment>
+  </data>
+  <data name="ChangeTo" xml:space="preserve">
+    <value>Change to {name}</value>
+    <comment>A compose file's fix: change a name the file does not declare to a near one it does.</comment>
+  </data>
+  <data name="DeclaredKind" xml:space="preserve">
+    <value>{kind, select, service {a service the file declares} network {a network the file declares} volume {a volume the file declares} secret {a secret the file declares} config {a config the file declares} other {a {kind} the file declares}}</value>
+    <comment>Why the fix ChangeTo is offered: the name it changes to is one of the file's ({kind}: service, network, volume, secret, config).</comment>
+  </data>
+  <data name="PodmanNoBuildKit" xml:space="preserve">
+    <value>Dockerfiles are not checked with BuildKit: Podman has none (it builds with Buildah), and Passenger starts no BuildKit container for its checks</value>
+    <comment>Said where a Dockerfile's problems are, with Podman as the container engine.</comment>
+  </data>
+  <data name="ListingRoot" xml:space="preserve">
+    <value>Listing /…</value>
+    <comment>The Containers window's Files tab while it lists a container's top folder.</comment>
+  </data>
+  <data name="FolderEmpty" xml:space="preserve">
+    <value>The folder is empty</value>
+    <comment>The Containers window's Files tab where a container's folder holds nothing.</comment>
+  </data>
+  <data name="Timestamps" xml:space="preserve">
+    <value>Timestamps</value>
+    <comment>The Containers window's Log tab's toggle that shows each line's time.</comment>
+  </data>
+  <data name="WaitingForReading" xml:space="preserve">
+    <value>Waiting for the engine's first reading…</value>
+    <comment>The Containers window's Stats tab before the engine's first figures come.</comment>
+  </data>
+  <data name="ReadingEngine" xml:space="preserve">
+    <value>Reading what the engine holds…</value>
+    <comment>The Containers window while it first reads the engine.</comment>
+  </data>
+  <data name="ChooseToSeeLog" xml:space="preserve">
+    <value>Choose a container or a Compose project to see its log and stats</value>
+    <comment>The Containers window's pane with nothing chosen.</comment>
+  </data>
+  <data name="EngineHoldsNothing" xml:space="preserve">
+    <value>The engine holds no containers, images, volumes or networks</value>
+    <comment>The Containers window where the engine holds nothing.</comment>
+  </data>
+  <data name="Stopped" xml:space="preserve">
+    <value>Stopped</value>
+    <comment>A container command stopped before it ended, said after its words (docker stop web failed: Stopped).</comment>
+  </data>
+  <data name="CommandDone" xml:space="preserve">
+    <value>{command}: done</value>
+    <comment>A container command that succeeded, by its words (docker stop web).</comment>
+  </data>
+  <data name="CommandFailed" xml:space="preserve">
+    <value>{command} failed: {why}</value>
+    <comment>A container command that failed, by its words, and why.</comment>
+  </data>
+  <data name="NotStartedTip" xml:space="preserve">
+    <value>Not started: {why}; {startsIt}</value>
+    <comment>The tip of a service its run left unstarted in the Containers window: why, and what starts it.</comment>
+  </data>
+  <data name="UseImage" xml:space="preserve">
+    <value>Use {image}</value>
+    <comment>A Dockerfile's fix: use the base image Docker Scout recommends.</comment>
+  </data>
+  <data name="ScoutRecommends" xml:space="preserve">
+    <value>The base image Docker Scout recommends in place of {image}</value>
+    <comment>Why the fix UseImage is offered.</comment>
+  </data>
+  <data name="NotMadeTitle" xml:space="preserve">
+    <value>{count, plural, one {A container Passenger did not make for this folder} other {Containers Passenger did not make for this folder}}</value>
+    <comment>The title of the question before a run replaces containers of its Compose project Passenger did not make.</comment>
+  </data>
+  <data name="WouldReplace" xml:space="preserve">
+    <value>{count, plural, one {{configuration} would replace {containers} of the Compose project {project}: Compose makes it again with Passenger's settings for this run.} other {{configuration} would replace {containers} of the Compose project {project}: Compose makes them again with Passenger's settings for this run.}}</value>
+    <comment>The question's first paragraph: {containers} lists the containers, {count} how many.</comment>
+  </data>
+  <data name="ReplaceThem" xml:space="preserve">
+    <value>Replace Them</value>
+    <comment>The default button of the question asked where a container run would replace containers Passenger did not make for the folder; ReplaceThenRun names it.</comment>
+  </data>
+  <data name="ReplaceThenRun" xml:space="preserve">
+    <value>{count, plural, one {Replace Them runs it, and the container is then the run's: Stop removes it. Cancel runs nothing and leaves it as it is.} other {Replace Them runs it, and the containers are then the run's: Stop removes them. Cancel runs nothing and leaves them as they are.}}</value>
+    <comment>The question's second paragraph, on what each answer does.</comment>
+  </data>
+  <data name="NothingAtAllChosen" xml:space="preserve">
+    <value>No container, project, image, volume or network is chosen in the Containers window</value>
+    <comment>A container action refused: nothing is chosen.</comment>
+  </data>
+  <data name="ComposeFilesElsewhere" xml:space="preserve">
+    <value>{project}'s compose files are not on this computer</value>
+    <comment>Pull refused for a Compose project whose files are not here.</comment>
+  </data>
+  <data name="NamelessImage" xml:space="preserve">
+    <value>An image with no name has nothing to pull</value>
+    <comment>Pull refused for an image with no name.</comment>
+  </data>
+  <data name="KindCannot" xml:space="preserve">
+    <value>A {kind} cannot {action}</value>
+    <comment>A container action refused for what is chosen; {kind} is the engine's (image, volume, network), {action} the engine's command (start, stop, pause).</comment>
+  </data>
+  <data name="Doing" xml:space="preserve">
+    <value>{action, select, start {Starting {name}…} stop {Stopping {name}…} restart {Restarting {name}…} pause {Pausing {name}…} unpause {Unpausing {name}…} remove {Removing {name}…} pull {Pulling {name}…} other {{action} {name}…}}</value>
+    <comment>A container action's stage while it runs; {name} is the container, the project or (pull) the image.</comment>
+  </data>
+  <data name="PruneWhat" xml:space="preserve">
+    <value>{kind, select, image {every dangling image} volume {every volume no container uses} network {every network no container uses} other {every stopped container}}</value>
+    <comment>What a prune removes, said in PruneAsks.</comment>
+  </data>
+  <data name="NoDockerfileAdds" xml:space="preserve">
+    <value>no Dockerfile: Docker Support adds one</value>
+    <comment>A project in the Add Docker Support dialog that has no Dockerfile yet.</comment>
+  </data>
+  <data name="ImageFor" xml:space="preserve">
+    <value>{image}, for {projects}</value>
+    <comment>A backing service in the Add Docker Support dialog: its image and the projects that use it.</comment>
+  </data>
+  <data name="PuttingBack" xml:space="preserve">
+    <value>Putting {name} back: copying it from another disk…</value>
+    <comment>Undo of setting up container files where the folder is on another disk than the Trash.</comment>
+  </data>
+  <data name="SettingAside" xml:space="preserve">
+    <value>Setting {name} aside: copying it to another disk…</value>
+    <comment>Setting a folder aside where it is on another disk than the Trash.</comment>
+  </data>
+  <data name="ForComposeFile" xml:space="preserve">
+    <value>Generated for {file}</value>
+    <comment>Edit Configurations: where a Compose configuration comes from, in its note: its compose file.</comment>
+  </data>
+  <data name="ForComposeFiles" xml:space="preserve">
+    <value>Generated for {file} with {others}</value>
+    <comment>Edit Configurations: where a Compose configuration comes from, in its note: its compose file and the files laid over it.</comment>
+  </data>
+  <data name="ForDockerfile" xml:space="preserve">
+    <value>Generated for {project}'s {dockerfile}</value>
+    <comment>Edit Configurations: where a Dockerfile configuration comes from, in its note.</comment>
+  </data>
+  <data name="ForSdkContainer" xml:space="preserve">
+    <value>Generated for {project}, whose project has the .NET SDK make its container</value>
+    <comment>Edit Configurations: where an SDK container configuration comes from, in its note.</comment>
+  </data>
+  <data name="ForComposeProject" xml:space="preserve">
+    <value>Generated for the Docker Compose project {project}</value>
+    <comment>Edit Configurations: where a Docker Compose project's (.dcproj) configuration comes from, in its note.</comment>
+  </data>
+  <data name="FromComposeProfile" xml:space="preserve">
+    <value>Generated from the launch profile {profile} of the Docker Compose project {project}</value>
+    <comment>Edit Configurations: where a Docker Compose project's launch profile's configuration comes from, in its note.</comment>
+  </data>
+  <data name="WindowsContainer" xml:space="preserve">
+    <value>{project}'s Dockerfile builds a Windows container (its DockerDefaultTargetOS), and Passenger runs Linux containers</value>
+    <comment>Why a Dockerfile configuration cannot run here, after its name and "cannot run here:"; DockerDefaultTargetOS is an MSBuild property, kept as written.</comment>
+  </data>
+  <data name="AddDockerSupportCommand" xml:space="preserve">
+    <value>Add Docker Support</value>
+    <comment>The name Undo and Local History give Add Docker Support's change of a project's files.</comment>
+  </data>
+  <data name="AddDockerComposeCommand" xml:space="preserve">
+    <value>Add Docker Compose</value>
+    <comment>The name Undo and Local History give Add Docker Compose's change of a solution's files.</comment>
+  </data>
+  <data name="TheFolder" xml:space="preserve">
+    <value>the folder {name}</value>
+    <comment>What else a command changes besides files, as the question before its Undo names it: a folder a new service's setup made.</comment>
+  </data>
+  <data name="FolderNotKept" xml:space="preserve">
+    <value>{name} was not kept to be made again</value>
+    <comment>Why Redo cannot make a new service's folder again: what Undo set aside of it is gone.</comment>
+  </data>
+  <data name="FolderNotPutBack" xml:space="preserve">
+    <value>{name} could not be put back: {why}</value>
+    <comment>Why Redo could not put a new service's folder back; {why} is the system's words.</comment>
+  </data>
+  <data name="FolderNotSetAside" xml:space="preserve">
+    <value>{name} could not be set aside: {why}</value>
+    <comment>Why Undo could not set a new service's folder aside; {why} is the system's words.</comment>
+  </data>
+  <data name="ComposeNeedsSolution" xml:space="preserve">
+    <value>Add Docker Compose needs a solution: open one, and its projects become the compose file's services</value>
+    <comment>The status bar as Add Docker Compose is asked with no solution open.</comment>
+  </data>
+  <data name="ContainersOf" xml:space="preserve">
+    <value>Containers of {service}</value>
+    <comment>The title of Scale's box: how many containers the Compose service runs.</comment>
+  </data>
+  <data name="ScaleRange" xml:space="preserve">
+    <value>A number from 0 to 100</value>
+    <comment>Why Scale's box refused what was typed.</comment>
+  </data>
+  <data name="ReadingDetails" xml:space="preserve">
+    <value>Reading what the engine says of {container}…</value>
+    <comment>A container's Details tab while docker inspect is asked of it.</comment>
+  </data>
+  <data name="EngineSaysNothing" xml:space="preserve">
+    <value>The engine says nothing of {container}</value>
+    <comment>A container's Details tab where docker inspect answered nothing of it.</comment>
+  </data>
+  <data name="DetailsImage" xml:space="preserve">
+    <value>Image</value>
+    <comment>A row of a container's Details tab: its image; and the Details tab's heading over an image's.</comment>
+  </data>
+  <data name="DetailsRestarts" xml:space="preserve">
+    <value>Restarts</value>
+    <comment>A row of a container's Details tab: how many times the engine restarted it.</comment>
+  </data>
+  <data name="RestartsWith" xml:space="preserve">
+    <value>{count, number, integer} (restarted {policy})</value>
+    <comment>A container's restarts in its Details tab: how many, and its restart policy (always, unless stopped, on failure).</comment>
+  </data>
+  <data name="PolicyAlways" xml:space="preserve">
+    <value>always</value>
+    <comment>A container's restart policy always, in its restarts (restarted always).</comment>
+  </data>
+  <data name="PolicyUnlessStopped" xml:space="preserve">
+    <value>unless stopped</value>
+    <comment>A container's restart policy unless-stopped, in its restarts (restarted unless stopped).</comment>
+  </data>
+  <data name="PolicyOnFailure" xml:space="preserve">
+    <value>on failure</value>
+    <comment>A container's restart policy on-failure, in its restarts (restarted on failure).</comment>
+  </data>
+  <data name="DetailsLastExit" xml:space="preserve">
+    <value>Last exit</value>
+    <comment>A row of a container's Details tab: how it last ended.</comment>
+  </data>
+  <data name="LastExit" xml:space="preserve">
+    <value>Exit code {code}, {when}</value>
+    <comment>A container's last exit in its Details tab: its exit code and when (a time of day, or a date and time).</comment>
+  </data>
+  <data name="DetailsError" xml:space="preserve">
+    <value>Error</value>
+    <comment>A row of a container's Details tab: the engine's error starting or running it.</comment>
+  </data>
+  <data name="DetailsContainer" xml:space="preserve">
+    <value>Container</value>
+    <comment>A container's Details tab's heading over what the engine says of it.</comment>
+  </data>
+  <data name="DetailsCheck" xml:space="preserve">
+    <value>Check</value>
+    <comment>A row of a container's Details tab: the command its health check runs.</comment>
+  </data>
+  <data name="DetailsStatus" xml:space="preserve">
+    <value>Status</value>
+    <comment>A row of a container's Details tab: its health check's state (healthy, unhealthy, starting).</comment>
+  </data>
+  <data name="UnhealthyStreak" xml:space="preserve">
+    <value>unhealthy: its last {count, plural, one {# check} other {# checks}} failed</value>
+    <comment>A container's health in its Details tab where its last checks failed: how many.</comment>
+  </data>
+  <data name="ProbeAt" xml:space="preserve">
+    <value>{when}, exit {code}</value>
+    <comment>A row of a container's Details tab: one of its health check's runs, when it started and its exit code.</comment>
+  </data>
+  <data name="ProbeUntimed" xml:space="preserve">
+    <value>A check, exit {code}</value>
+    <comment>A row of a container's Details tab: one of its health check's runs, with no time read, and its exit code.</comment>
+  </data>
+  <data name="PrintedNothing" xml:space="preserve">
+    <value>(printed nothing)</value>
+    <comment>A health check's run's output in a container's Details tab where it printed nothing.</comment>
+  </data>
+  <data name="DetailsPorts" xml:space="preserve">
+    <value>Ports</value>
+    <comment>A container's Details tab's heading over its ports.</comment>
+  </data>
+  <data name="NotPublished" xml:space="preserve">
+    <value>Not published</value>
+    <comment>A port a container exposes but publishes on no port of the host, in its Details tab.</comment>
+  </data>
+  <data name="HostPort" xml:space="preserve">
+    <value>Host port {port}</value>
+    <comment>A port a container publishes, in its Details tab, while it is not running: the host's port.</comment>
+  </data>
+  <data name="DetailsDependsOn" xml:space="preserve">
+    <value>Depends on</value>
+    <comment>A container's Details tab's heading over the services it waits for.</comment>
+  </data>
+  <data name="OnceHealthy" xml:space="preserve">
+    <value>Once it is healthy</value>
+    <comment>When a container starts after a service it depends on (service_healthy).</comment>
+  </data>
+  <data name="OnceSucceeded" xml:space="preserve">
+    <value>Once it has run to success</value>
+    <comment>When a container starts after a service it depends on (service_completed_successfully).</comment>
+  </data>
+  <data name="OnceStarted" xml:space="preserve">
+    <value>Once it has started</value>
+    <comment>When a container starts after a service it depends on (service_started).</comment>
+  </data>
+  <data name="RestartedWithIt" xml:space="preserve">
+    <value>{condition}, restarted with it</value>
+    <comment>When a container starts after a service it depends on, and that it restarts as the service does.</comment>
+  </data>
+  <data name="DetailsMounts" xml:space="preserve">
+    <value>Mounts</value>
+    <comment>A container's Details tab's heading over its mounts.</comment>
+  </data>
+  <data name="MountReadOnly" xml:space="preserve">
+    <value>{mount} (read-only)</value>
+    <comment>A mount in a Details tab (a container's, an Aspire resource's volume) that is read-only: its kind and source.</comment>
+  </data>
+  <data name="DetailsNetworks" xml:space="preserve">
+    <value>Networks</value>
+    <comment>A container's Details tab's heading over its networks.</comment>
+  </data>
+  <data name="DetailsName" xml:space="preserve">
+    <value>Name</value>
+    <comment>A row of an image's Details tab: its name.</comment>
+  </data>
+  <data name="DetailsId" xml:space="preserve">
+    <value>Id</value>
+    <comment>A row of an image's Details tab: its id.</comment>
+  </data>
+  <data name="DetailsSize" xml:space="preserve">
+    <value>Size</value>
+    <comment>A row of an image's Details tab: its size.</comment>
+  </data>
+  <data name="DetailsVulnerabilities" xml:space="preserve">
+    <value>Vulnerabilities</value>
+    <comment>An image's Details tab's heading over what Docker Scout says of it.</comment>
+  </data>
+  <data name="ScoutName" xml:space="preserve">
+    <value>Docker Scout</value>
+    <comment>The product's name, a row of an image's Details tab: what it says of the image.</comment>
+  </data>
+  <data name="ScoutCheckingImage" xml:space="preserve">
+    <value>Checking {image}…</value>
+    <comment>An image's Details tab while Docker Scout checks the image.</comment>
+  </data>
+  <data name="CheckWithScout" xml:space="preserve">
+    <value>Check with Docker Scout</value>
+    <comment>The link in an image's Details tab asking Docker Scout of its known vulnerabilities.</comment>
+  </data>
+  <data name="ScoutAsk" xml:space="preserve">
+    <value>Ask Docker Scout for {image}'s known vulnerabilities</value>
+    <comment>The tip of Check with Docker Scout.</comment>
+  </data>
+  <data name="CheckAgain" xml:space="preserve">
+    <value>Check again</value>
+    <comment>The link in an image's Details tab asking Docker Scout again.</comment>
+  </data>
+  <data name="ScoutAskAgain" xml:space="preserve">
+    <value>Ask Docker Scout for {image}'s known vulnerabilities again</value>
+    <comment>The tip of Check again.</comment>
+  </data>
+  <data name="DetailsFound" xml:space="preserve">
+    <value>Found</value>
+    <comment>A row of an image's Details tab: Docker Scout's counts of its vulnerabilities by severity.</comment>
+  </data>
+  <data name="DetailsBaseImage" xml:space="preserve">
+    <value>Base image</value>
+    <comment>A row of an image's Details tab: the tag of its base Docker Scout recommends.</comment>
+  </data>
+  <data name="ScoutRecommendsTag" xml:space="preserve">
+    <value>Scout recommends its tag {tag}</value>
+    <comment>The base image's tag Docker Scout recommends, in an image's Details tab.</comment>
+  </data>
+  <data name="CveFixed" xml:space="preserve">
+    <value>{severity}: {package}, fixed in {version}</value>
+    <comment>A vulnerability in an image's Details tab: its severity as Scout says it (critical, high), the package and its version, and the version that fixes it.</comment>
+  </data>
+  <data name="CveUnfixed" xml:space="preserve">
+    <value>{severity}: {package}, no fix yet</value>
+    <comment>A vulnerability in an image's Details tab no version fixes yet: its severity as Scout says it (critical, high), the package and its version.</comment>
+  </data>
+  <data name="ScoutSends" xml:space="preserve">
+    <value>Docker Scout makes the image's package list (its SBOM) on this machine and sends it to Docker's Scout service under your Docker login, to match it with known vulnerabilities; an image this machine lacks it reads from its registry first. Passenger sends nothing itself.</value>
+    <comment>What a check with Docker Scout sends, said before the person asks for one.</comment>
+  </data>
+  <data name="EndedForMemory" xml:space="preserve">
+    <value>Ended by the kernel for want of memory</value>
+    <comment>A container's error in its Details tab where the kernel ended it for want of memory (OOMKilled).</comment>
+  </data>
+  <data name="EndedForMemoryAfter" xml:space="preserve">
+    <value>ended by the kernel for want of memory</value>
+    <comment>After the engine's error in a container's Details tab, a semicolon before it: the kernel also ended it for want of memory.</comment>
+  </data>
+  <data name="StartToBrowse" xml:space="preserve">
+    <value>Start {container} to browse its files</value>
+    <comment>Why the Containers window's Files tab lists nothing: the container is not running.</comment>
+  </data>
+  <data name="NoLsToList" xml:space="preserve">
+    <value>{image} has no ls to list its files</value>
+    <comment>Why the Containers window's Files tab lists nothing: the container's image has no ls command.</comment>
+  </data>
+  <data name="NotCopiedOut" xml:space="preserve">
+    <value>{path} is no file of the container's that Passenger copies out</value>
+    <comment>Why a container's file was not opened: its path is none Passenger copies into its cache.</comment>
+  </data>
+  <data name="NotAFile" xml:space="preserve">
+    <value>{path} is not a file</value>
+    <comment>Why a container's file was not opened: what the path names is not a file.</comment>
+  </data>
+  <data name="CopyTookTooLong" xml:space="preserve">
+    <value>Copying {path} out of the container took too long</value>
+    <comment>Why a container's file was not opened: docker cp did not end in time.</comment>
+  </data>
+  <data name="NotCopiedBecause" xml:space="preserve">
+    <value>{path} could not be copied out of the container: {why}</value>
+    <comment>Why a container's file was not opened, with the system's words.</comment>
+  </data>
+  <data name="CopyFailed" xml:space="preserve">
+    <value>docker cp failed</value>
+    <comment>Why a container's file was not opened, where docker cp failed saying nothing.</comment>
+  </data>
+  <data name="IsAFolder" xml:space="preserve">
+    <value>{path} is a folder</value>
+    <comment>Why a container's file was not opened: the path names a folder.</comment>
+  </data>
+  <data name="LargerThan16" xml:space="preserve">
+    <value>{path} is larger than 16 MB</value>
+    <comment>Why a container's file was not opened: it is larger than the most Passenger copies out (16 MB).</comment>
+  </data>
+  <data name="CopyLeadsOut" xml:space="preserve">
+    <value>{path} could not be copied: its place in Passenger's cache leads out of it</value>
+    <comment>Why a container's file was not opened: a link would lead its copy out of Passenger's cache.</comment>
+  </data>
+  <data name="FilesNoContainer" xml:space="preserve">
+    <value>No container is chosen</value>
+    <comment>Why the Containers window's Files tab opened no file: no container is chosen.</comment>
+  </data>
+  <data name="HasDockerfile" xml:space="preserve">
+    <value>{project} has a Dockerfile already: {path}</value>
+    <comment>Why Add Docker Support wrote nothing: the project has a Dockerfile.</comment>
+  </data>
+  <data name="DockerSupportNotAdded" xml:space="preserve">
+    <value>Docker Support could not be added to {project}: {why}</value>
+    <comment>Why Add Docker Support did not end as asked.</comment>
+  </data>
+  <data name="SolutionFolderPlace" xml:space="preserve">
+    <value>{solution}'s folder</value>
+    <comment>Where Add Docker Support put a .dockerignore: the solution's folder (DockerfileAdded's {at}).</comment>
+  </data>
+  <data name="NuGetConfigLine" xml:space="preserve">
+    <value>the line keeping nuget.config, which may hold a feed's password, out of the image</value>
+    <comment>What an Add gave a .dockerignore that kept nuget.config, at the end of what the status bar says it did.</comment>
+  </data>
+  <data name="DockerfileAdded" xml:space="preserve">
+    <value>Added a Dockerfile to {project}</value>
+    <comment>The status bar once Add Docker Support wrote a Dockerfile.</comment>
+  </data>
+  <data name="DockerfileAndIgnoreAdded" xml:space="preserve">
+    <value>Added a Dockerfile to {project}, and a .dockerignore at {at}</value>
+    <comment>The status bar once Add Docker Support wrote a Dockerfile and a .dockerignore where the build's context had none; {at} is the solution's folder or a path.</comment>
+  </data>
+  <data name="DockerfileAndIgnoreLine" xml:space="preserve">
+    <value>Added a Dockerfile to {project}, and to the .dockerignore at {at} {line}</value>
+    <comment>The status bar once Add Docker Support wrote a Dockerfile and gave the .dockerignore there a line; {line} is NuGetConfigLine.</comment>
+  </data>
+  <data name="BuildsWithSdk" xml:space="preserve">
+    <value>{project} builds its image with the SDK: dotnet publish /t:{target} makes {image}</value>
+    <comment>The status bar once Add Docker Support set the SDK's container properties in a project: the MSBuild target (PublishContainer) and the image's name.</comment>
+  </data>
+  <data name="ProjectNotChanged" xml:space="preserve">
+    <value>{project} could not be changed: {why}</value>
+    <comment>Why Add Docker Support with the SDK did not end as asked: the project file could not be changed.</comment>
+  </data>
+  <data name="HasComposeFile" xml:space="preserve">
+    <value>{solution} has a compose file already: {path}</value>
+    <comment>Why Add Docker Compose wrote nothing: the solution's folder has a compose file.</comment>
+  </data>
+  <data name="NoProjectRuns" xml:space="preserve">
+    <value>{solution} has no project that runs, for compose.yaml to run</value>
+    <comment>Why Add Docker Compose did not open: no project of the solution makes a program.</comment>
+  </data>
+  <data name="ComposeNeedsSolutionAlone" xml:space="preserve">
+    <value>Add Docker Compose needs a solution</value>
+    <comment>Why Add Docker Compose wrote nothing: no solution is open.</comment>
+  </data>
+  <data name="NoProjectChosenForCompose" xml:space="preserve">
+    <value>No project was chosen for compose.yaml</value>
+    <comment>Why Add Docker Compose wrote nothing: none of the projects asked is the solution's.</comment>
+  </data>
+  <data name="ComposeNotAdded" xml:space="preserve">
+    <value>compose.yaml could not be added to {solution}: {why}</value>
+    <comment>Why Add Docker Compose did not end as asked.</comment>
+  </data>
+  <data name="ComposeAdded" xml:space="preserve">
+    <value>Added compose.yaml to {solution}</value>
+    <comment>The status bar once Add Docker Compose wrote compose.yaml.</comment>
+  </data>
+  <data name="ComposeAndDockerfilesAdded" xml:space="preserve">
+    <value>Added compose.yaml to {solution}, and a Dockerfile to {projects}</value>
+    <comment>The status bar once Add Docker Compose wrote compose.yaml and Dockerfiles for the projects that had none.</comment>
+  </data>
+  <data name="AddedToItsIgnore" xml:space="preserve">
+    <value>{said}; added to its .dockerignore {line}</value>
+    <comment>What Add Docker Compose did, then that it gave the .dockerignore a line; {line} is NuGetConfigLine.</comment>
+  </data>
+  <data name="NoComposeToJoin" xml:space="preserve">
+    <value>The solution has no compose file to add a service to</value>
+    <comment>Why a project could not join the solution's compose file: it has none.</comment>
+  </data>
+  <data name="JoinedCompose" xml:space="preserve">
+    <value>{project} joined {file} as the service {service}</value>
+    <comment>The status bar once a project joined the solution's compose file as a service.</comment>
+  </data>
+  <data name="AddedToTheIgnore" xml:space="preserve">
+    <value>{said}; added to the .dockerignore {line}</value>
+    <comment>What joining a compose file did, then that it gave the .dockerignore a line; {line} is NuGetConfigLine.</comment>
+  </data>
+  <data name="NotJoinedCompose" xml:space="preserve">
+    <value>{project} could not join {file}: {why}</value>
+    <comment>Why a project could not join the solution's compose file.</comment>
+  </data>
+  <data name="NoItemsFolder" xml:space="preserve">
+    <value>{solution} has no {folder} folder after one was added</value>
+    <comment>Why compose.yaml was not listed in the solution: its Solution Items folder was not there after Passenger added it.</comment>
+  </data>
+  <data name="NotAService" xml:space="preserve">
+    <value>{project} is not a service: it makes no program to run in a container</value>
+    <comment>Why Add Docker Support is greyed on a project: it makes no program (a library, a test project).</comment>
+  </data>
+  <data name="StillBeingRead" xml:space="preserve">
+    <value>{project} is still being read: Docker's files are written once its image, aspnet or runtime, is known</value>
+    <comment>Why Docker's files are not written yet: MSBuild is still evaluating the project.</comment>
+  </data>
+  <data name="LocalConnectionReached" xml:space="preserve">
+    <value>{service} runs {project}, whose {file} gives the connection string {name} at {local}, which in its container is the container itself: set {variable} in the service''s environment to {reached}''s connection string</value>
+    <comment>A compose file's warning on a .NET service whose settings give a connection string at this machine's own host: the service of the file it reaches.</comment>
+  </data>
+  <data name="LocalConnectionUnreached" xml:space="preserve">
+    <value>{service} runs {project}, whose {file} gives the connection string {name} at {local}, which in its container is the container itself: set {variable} in the service''s environment to where it runs (a service of this file by its name, host.docker.internal for this machine)</value>
+    <comment>A compose file's warning on a .NET service whose settings give a connection string at this machine's own host, the service it reaches not known.</comment>
+  </data>
+  <data name="ConnectionNeverSet" xml:space="preserve">
+    <value>{service} runs {project}, which reads the connection string {name}: the service''s environment never sets {variable}</value>
+    <comment>A compose file's warning on a .NET service that reads a connection string its environment never sets.</comment>
+  </data>
+  <data name="ToConnectionString" xml:space="preserve">
+    <value>to {service}''s connection string</value>
+    <comment>What a compose file's fix sets a connection string's variable to: the connection string of a service of the file.</comment>
+  </data>
+  <data name="ToValueYouFill" xml:space="preserve">
+    <value>to a value you fill in</value>
+    <comment>What a compose file's fix sets a connection string's variable to: a value the person types.</comment>
+  </data>
+  <data name="ProjectsCount" xml:space="preserve">
+    <value>{count, plural, one {# project} other {# projects}}</value>
+    <comment>The count at the right of the Containers window's Compose heading: how many Compose projects it lists.</comment>
+  </data>
+  <data name="AppHostsCount" xml:space="preserve">
+    <value>{count, plural, one {# AppHost} other {# AppHosts}}</value>
+    <comment>The count at the right of the Containers window's Aspire heading: how many AppHosts it lists (AppHost is Aspire's name).</comment>
+  </data>
+  <data name="ContainersCount" xml:space="preserve">
+    <value>{count, plural, one {# container} other {# containers}}</value>
+    <comment>The muted words after a Compose service's name in the Containers window where it runs several containers.</comment>
+  </data>
+  <data name="NotStarted" xml:space="preserve">
+    <value>Not started</value>
+    <comment>The muted words after a .NET service's name in the Containers window where its run left it unstarted (its configuration says Don't start).</comment>
+  </data>
+  <data name="NamedStatus" xml:space="preserve">
+    <value>{name}: {status}</value>
+    <comment>A container in the tip on a row's state mark in the Containers window: its name, then its status as the engine says it (Up 2 minutes); several are listed one after another.</comment>
+  </data>
+  <data name="ContainerTip" xml:space="preserve">
+    <value>{name} ({id})
+{image}
+{status}</value>
+    <comment>The tip on a container's row in the Containers window: its name and id, its image, and its status as the engine says it, each on a line of its own.</comment>
+  </data>
+  <data name="ContainersHeading" xml:space="preserve">
+    <value>Containers</value>
+    <comment>A heading of the Containers window: the containers no Compose project, AppHost or test made.</comment>
+  </data>
+  <data name="ImagesHeading" xml:space="preserve">
+    <value>Images</value>
+    <comment>A heading of the Containers window: the engine's images.</comment>
+  </data>
+  <data name="VolumesHeading" xml:space="preserve">
+    <value>Volumes</value>
+    <comment>A heading of the Containers window: the engine's volumes.</comment>
+  </data>
+  <data name="NetworksHeading" xml:space="preserve">
+    <value>Networks</value>
+    <comment>A heading of the Containers window: the engine's networks.</comment>
+  </data>
+  <data name="NoKnownVulnerabilities" xml:space="preserve">
+    <value>No known vulnerabilities</value>
+    <comment>What Docker Scout found of an image with no known vulnerabilities: an image's Details tab, a Dockerfile's base image.</comment>
+  </data>
+  <data name="SeverityCount" xml:space="preserve">
+    <value>{count, number} {severity}</value>
+    <comment>How many of an image's known vulnerabilities have a severity, its severity as Docker Scout names it (critical, high, medium, low, unspecified); several are listed one after another, critical first (2 critical, 5 high).</comment>
+  </data>
+  <data name="ScoutMissing" xml:space="preserve">
+    <value>Docker Scout is not installed: it comes with Docker Desktop, or install the docker-scout CLI plugin (github.com/docker/scout-cli)</value>
+    <comment>Why Docker Scout could not check an image: the docker CLI has no scout plugin. docker-scout is the plugin's name.</comment>
+  </data>
+  <data name="ScoutCouldNotCheck" xml:space="preserve">
+    <value>Docker Scout could not check {image}: {said}</value>
+    <comment>Why Docker Scout could not check an image: then what the docker CLI said.</comment>
+  </data>
+  <data name="ScoutReportUnread" xml:space="preserve">
+    <value>Docker Scout's report on {image} does not read: {problem}</value>
+    <comment>Why Docker Scout's answer on an image was not read: then the JSON reader's message.</comment>
+  </data>
+  <data name="ScoutSaid" xml:space="preserve">
+    <value>Docker Scout: {problem}</value>
+    <comment>A warning on a Dockerfile's FROM line where Docker Scout could not check its image: then why.</comment>
+  </data>
+  <data name="ScoutFound" xml:space="preserve">
+    <value>Docker Scout: {image} has {counts}</value>
+    <comment>A warning on a Dockerfile's FROM line whose image has critical or high vulnerabilities: its counts by severity (1 critical, 1 high, 1 medium).</comment>
+  </data>
+  <data name="ScoutFoundRecommends" xml:space="preserve">
+    <value>Docker Scout: {image} has {counts}; Scout recommends {recommended}</value>
+    <comment>A warning on a Dockerfile's FROM line whose image has critical or high vulnerabilities: its counts by severity (1 critical, 1 high, 1 medium), then the image with the tag Docker Scout recommends in its place.</comment>
+  </data>
+  <data name="RowHasNoTab" xml:space="preserve">
+    <value>{row} has no {tab} tab in the Containers window</value>
+    <comment>A Containers window tab's action refused: the row chosen (a project, an image, a volume…) has no such tab.</comment>
+  </data>
+  <data name="NoDockerCommand" xml:space="preserve">
+    <value>No docker command was found: install Docker Desktop, OrbStack, Colima, Rancher Desktop or Podman</value>
+    <comment>The container engine's problem where no docker command is on the PATH.</comment>
+  </data>
+  <data name="NoDockerCommandOrWslc" xml:space="preserve">
+    <value>No docker command was found: install Docker Desktop, OrbStack, Colima, Rancher Desktop or Podman, or WSL, whose wslc runs {containers}</value>
+    <comment>The container engine's problem on Windows where neither docker nor wslc is found; {containers} is WSL Containers' name.</comment>
+  </data>
+  <data name="NoWslcCommand" xml:space="preserve">
+    <value>No wslc command was found: {containers} comes with WSL (wsl --install, or wsl --update)</value>
+    <comment>The container engine's problem where WSL Containers is chosen and no wslc is found; {containers} is its name.</comment>
+  </data>
+  <data name="EngineDidNotAnswer" xml:space="preserve">
+    <value>The container engine did not answer: {problem}</value>
+    <comment>The container engine's problem where docker version could not run; {problem} is why, in the system's words.</comment>
+  </data>
+  <data name="EngineNotRunning" xml:space="preserve">
+    <value>{engine} isn't running: {start}</value>
+    <comment>The container engine's problem where its CLI answers but its engine does not; {engine} is Docker or Podman, {start} what to do (EngineStart…).</comment>
+  </data>
+  <data name="EngineNotRunningIn" xml:space="preserve">
+    <value>{engine} isn't running (context {context}): {start}</value>
+    <comment>The container engine's problem where the engine of a docker context does not answer; {engine} is Docker or Podman, {context} the context's name, {start} what to do (EngineStart…).</comment>
+  </data>
+  <data name="EngineStartPodmanSocket" xml:space="preserve">
+    <value>start its socket (systemctl --user start podman.socket)</value>
+    <comment>What to do where Podman isn't running on Linux, after EngineNotRunning's colon.</comment>
+  </data>
+  <data name="EngineStartPodmanMachine" xml:space="preserve">
+    <value>start its machine (podman machine start)</value>
+    <comment>What to do where Podman's machine isn't running, after EngineNotRunning's colon.</comment>
+  </data>
+  <data name="EngineStartLinux" xml:space="preserve">
+    <value>start it (sudo systemctl start docker), or another context's (docker context use)</value>
+    <comment>What to do where Docker isn't running on Linux, after EngineNotRunning's colon.</comment>
+  </data>
+  <data name="EngineStartElsewhere" xml:space="preserve">
+    <value>start it, or choose another context (docker context use)</value>
+    <comment>What to do where Docker isn't running and no Docker Desktop is installed, after EngineNotRunning's colon.</comment>
+  </data>
+  <data name="WindowsContainersOnly" xml:space="preserve">
+    <value>Docker runs Windows containers: switch Docker Desktop to Linux containers</value>
+    <comment>The container engine's problem where Docker Desktop runs Windows containers.</comment>
+  </data>
+  <data name="PodmanSocketDown" xml:space="preserve">
+    <value>Podman's API socket, which docker compose talks to, is not running: systemctl --user enable --now podman.socket</value>
+    <comment>The container engine's problem where Podman's API socket is not running.</comment>
+  </data>
+  <data name="PodmanNoComposeV2" xml:space="preserve">
+    <value>podman compose found no Docker Compose v2 to run: install docker-compose on the PATH or as Docker's CLI plugin (podman-compose does not serve)</value>
+    <comment>The container engine's problem where Podman's own command finds no Docker Compose v2.</comment>
+  </data>
+  <data name="NoComposeV2" xml:space="preserve">
+    <value>Docker Compose v2 (docker compose) is not installed beside the docker command</value>
+    <comment>The container engine's problem where docker has no compose command.</comment>
+  </data>
+  <data name="WslcDidNotAnswer" xml:space="preserve">
+    <value>{containers} did not answer: {problem}</value>
+    <comment>The container engine's problem where wslc info could not run; {containers} is WSL Containers' name, {problem} why, in the system's words.</comment>
+  </data>
+  <data name="WslcNotAnswering" xml:space="preserve">
+    <value>{containers} isn't answering: {said}</value>
+    <comment>The container engine's problem where wslc answers but its session manager does not; {containers} is WSL Containers' name, {said} what wslc said.</comment>
+  </data>
+  <data name="EngineDoesNotAnswer" xml:space="preserve">
+    <value>{engine} does not answer</value>
+    <comment>Why a step needing the container engine cannot run, where the engine said no problem of its own; {engine} is Docker, Podman or WSL Containers.</comment>
+  </data>
+  <data name="EngineNotReady" xml:space="preserve">
+    <value>the container engine is not ready</value>
+    <comment>Why containers cannot be listed or run, where the engine said no problem of its own; a clause after another's colon.</comment>
+  </data>
+  <data name="LookingForProgram" xml:space="preserve">
+    <value>Looking for {service}'s program in its container…</value>
+    <comment>A .NET service's metrics pane in the Containers window while its program is looked for in its container.</comment>
+  </data>
+  <data name="LookingAgain" xml:space="preserve">
+    <value>{why}; looking again…</value>
+    <comment>A .NET service's metrics pane once a lookup found no program, {why}, until the next lookup.</comment>
+  </data>
+  <data name="ServiceSaid" xml:space="preserve">
+    <value>{service}: {problem}</value>
+    <comment>Why a .NET service's program was not reached: the service's name, then what it said.</comment>
+  </data>
+  <data name="DashboardElsewhere" xml:space="preserve">
+    <value>its dashboard runs on {endpoint}, whose loopback this machine cannot read</value>
+    <comment>Why a container run's logs and traces cannot be read: the engine is on another machine, {endpoint} its address; a clause after the run's name.</comment>
+  </data>
+  <data name="DashboardPortUnread" xml:space="preserve">
+    <value>its dashboard's port could not be read ({said})</value>
+    <comment>Why a container run's logs and traces cannot be read: docker compose port failed, {said} what it said; a clause after the run's name.</comment>
+  </data>
+  <data name="NamesNoComposeFile" xml:space="preserve">
+    <value>It names no compose file</value>
+    <comment>Why a run configuration's compose services cannot be read: it names no compose file.</comment>
+  </data>
+  <data name="ComposeFileMissing" xml:space="preserve">
+    <value>{file} is not there</value>
+    <comment>Why a run configuration's compose services cannot be read: its compose file, {file}, is gone.</comment>
+  </data>
+  <data name="LogUnfollowed" xml:space="preserve">
+    <value>{container}: {why}</value>
+    <comment>The Containers window's log of several containers: one container's log could not be followed, its name, then why.</comment>
+  </data>
+  <data name="SetInEnvironment" xml:space="preserve">
+    <value>Set {variable} in {service}'s environment</value>
+    <comment>A fix of a compose file: set a variable a service's code reads in that service's environment; {variable} and {service} as written.</comment>
+  </data>
+  <data name="DeclareAtTopLevel" xml:space="preserve">
+    <value>Declare {name} at the top level</value>
+    <comment>A fix of a compose file: declare a network, volume, secret or config a service uses under its top-level key; {name} as written.</comment>
+  </data>
+  <data name="UnderKeyReadFrom" xml:space="preserve">
+    <value>under {key}, read from {file}</value>
+    <comment>The detail of the fix declaring a secret or config at a compose file's top level: {key} the top-level key (secrets), {file} the file it is read from, as written.</comment>
+  </data>
+  <data name="UnderKey" xml:space="preserve">
+    <value>under {key}</value>
+    <comment>The detail of the fix declaring a name at a compose file's top level: {key} the top-level key (networks), as written.</comment>
+  </data>
+  <data name="StatsEndedWith" xml:space="preserve">
+    <value>docker stats ended with {code}</value>
+    <comment>Why a container's stats stopped: docker stats ended saying nothing; {code} its exit code (exit code 1). docker stats is a command, as written.</comment>
+  </data>
+  <data name="StatsEnded" xml:space="preserve">
+    <value>docker stats ended: {said}</value>
+    <comment>Why a container's stats stopped: docker stats ended; {said} what it said last, in its words. docker stats is a command, as written.</comment>
+  </data>
+  <data name="BuildKitCheckFailed" xml:space="preserve">
+    <value>BuildKit: BuildKit's check failed</value>
+    <comment>A warning BuildKit's checks gave a Dockerfile with no words of its own.</comment>
+  </data>
+  <data name="ServiceSays" xml:space="preserve">
+    <value>{service}: {said}</value>
+    <comment>A container run's console: a line about one of its services, {service} its name, {said} what happened to it.</comment>
+  </data>
+  <data name="PortTakenFirst" xml:space="preserve">
+    <value>{service}'s port {was} was taken before the engine could publish it: published on {now} instead</value>
+    <comment>A container run's console: a service's port another program took first, {was} the port asked, {now} the one it was published on; {service} the service's name.</comment>
+  </data>
+  <data name="OverrideUnwritten" xml:space="preserve">
+    <value>Passenger's override could not be written again: {why}</value>
+    <comment>A container run's console, as an error: the Compose override Passenger writes for the run could not be written again; {why} the system's words.</comment>
+  </data>
+  <data name="WatchEnded" xml:space="preserve">
+    <value>Compose's watch of {services} ended with {code}</value>
+    <comment>A container run's console, as an error: docker compose watch ended while the run lasts; {services} the services it watched, {code} its exit code (exit code 1).</comment>
+  </data>
+  <data name="WatchUnstarted" xml:space="preserve">
+    <value>Compose's watch could not start: {why}</value>
+    <comment>A container run's console, as an error: docker compose watch could not start; {why} the system's words.</comment>
+  </data>
+  <data name="NoBuildChanged" xml:space="preserve">
+    <value>No service's build changed: nothing restarted</value>
+    <comment>A container run's console: a restart of the services whose builds changed found none.</comment>
+  </data>
+  <data name="BuildsChanged" xml:space="preserve">
+    <value>{count, plural, one {its build changed} other {their builds changed}}</value>
+    <comment>Why a container run's services start or restart, where nothing else is said: their builds changed; {count} how many services.</comment>
+  </data>
+  <data name="StartingBecause" xml:space="preserve">
+    <value>Starting {services}: {why}</value>
+    <comment>A container run's console: services it starts, {services} their names, {why} why.</comment>
+  </data>
+  <data name="RestartingBecause" xml:space="preserve">
+    <value>Restarting {services}: {why}</value>
+    <comment>A container run's console: services it restarts, {services} their names, {why} why.</comment>
+  </data>
+  <data name="ToolsStale" xml:space="preserve">
+    <value>{why} ({stale}, not this Passenger's {version}: just container-tools {rid} makes this version's)</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. {why} why the download failed, a sentence; {stale} the tools found and their version; {version} Passenger's version; just container-tools {rid} a command, as written.</comment>
+  </data>
+  <data name="NoToolsFor" xml:space="preserve">
+    <value>{container}'s image is for {architecture}, for which Passenger has no container tools</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. {architecture} the image's processor (arm/v7).</comment>
+  </data>
+  <data name="ProcessorUnsaid" xml:space="preserve">
+    <value>The container engine did not say its processor: {why}</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. {why} what the engine said, a sentence.</comment>
+  </data>
+  <data name="NoImageNamed" xml:space="preserve">
+    <value>docker inspect named no image of {container}</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. docker inspect is a command, as written.</comment>
+  </data>
+  <data name="ContainerSystemUnread" xml:space="preserve">
+    <value>Could not read the system of container {container}: {why}</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. {why} why, a sentence.</comment>
+  </data>
+  <data name="PathUnanswered" xml:space="preserve">
+    <value>Container {container} did not say within {limit} whether it has {path}</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. {limit} how long Passenger waited; {path} a path in the container.</comment>
+  </data>
+  <data name="ImageSystemUnread" xml:space="preserve">
+    <value>Could not read the system of image {image}: {why}</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. {image} the image's name; {why} why, a sentence.</comment>
+  </data>
+  <data name="ToolsMismatch" xml:space="preserve">
+    <value>Passenger's container tools at {folder} are version {other}, and this Passenger is {version}: they were not used (just container-tools {name} makes this version's)</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. {folder} their folder; {other} and {version} versions; just container-tools {name} a command, as written.</comment>
+  </data>
+  <data name="ToolsNotCopied" xml:space="preserve">
+    <value>Could not copy Passenger's container tools into {container}: {why}</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. {why} why, a sentence.</comment>
+  </data>
+  <data name="ToolsDidNotRun" xml:space="preserve">
+    <value>Passenger's container tools copied into {container} did not run: {why}</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. {why} why, a sentence.</comment>
+  </data>
+  <data name="ProgramsTooMany" xml:space="preserve">
+    <value>Passenger's tools in {container} answered more than the {most} a list of programs takes, which was not read: {why}</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. {most} a size; {why} why, a sentence.</comment>
+  </data>
+  <data name="ProgramsUnlisted" xml:space="preserve">
+    <value>Passenger's tools could not list the programs in {container}: {why}</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. {why} why, a sentence.</comment>
+  </data>
+  <data name="NoPrograms" xml:space="preserve">
+    <value>Passenger's tools in {container} listed no programs</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. </comment>
+  </data>
+  <data name="ProgramsUnread" xml:space="preserve">
+    <value>Passenger's tools in {container} answered what is no list of programs: {why}</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. {why} why, a sentence.</comment>
+  </data>
+  <data name="ProgramNotStarted" xml:space="preserve">
+    <value>no .NET program running {assembly} started in its container {container} within a minute</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. {assembly} the program's assembly; a clause said after a colon.</comment>
+  </data>
+  <data name="ProgramGone" xml:space="preserve">
+    <value>{program} no longer runs in {container}</value>
+    <comment>Why Passenger's container tools (its helper copied into a container to attach the debugger or profile a program there) could not be used, a sentence said where attaching or profiling failed. {container} the container's name. {program} the program.</comment>
+  </data>
+  <data name="CopyOtherVersion" xml:space="preserve">
+    <value>the copy at {folder} is version {other}</value>
+    <comment>Why Passenger's own container tools found on this machine were passed over, a clause said inside parentheses after why their download failed; {folder} its folder; {other} its version.</comment>
+  </data>
+</root>

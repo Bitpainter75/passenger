@@ -20,8 +20,6 @@ namespace Passenger.App.Testing;
 /// Trace protocol messages on every message it sends.</summary>
 public sealed class VsTestRunner : ITestRunner
 {
-    private const string RunSettings = "<RunSettings><RunConfiguration><DesignMode>true</DesignMode></RunConfiguration></RunSettings>";
-
     /// <summary>Names a file for VSTest's own diagnostic log, for a run that goes wrong inside it.</summary>
     [IdentifierHome]
     public const string LogVariable = "PASSENGER_VSTEST_LOG";
@@ -76,13 +74,13 @@ public sealed class VsTestRunner : ITestRunner
         }
         catch (InvalidOperationException unnamed)
         {
-            throw new InvalidOperationException($"VSTest cannot start: the folder's .NET SDK could not be named ({unnamed.Message})", unnamed);
+            throw new RefusedException(TestingWords.VsTestNoSdk(SystemFailures.Of(unnamed)), unnamed);
         }
         string host = Dotnet.Host(folder);
         string console = System.IO.Path.Combine(Dotnet.Root(folder), "sdk", sdk, "vstest.console.dll");
         if (!File.Exists(console))
         {
-            throw new FileNotFoundException($"The SDK {sdk} has no vstest.console", console);
+            throw new HelperMissingException(TestingWords.VsTestMissing(Words.Verbatim(sdk)), console);
         }
         VsTestRunner runner = new(console, host, await SessionAsync(console, host));
         IdeLog.Write(IdeLog.Tests, $"vstest.console of the SDK {sdk} started for {folder}");
@@ -96,6 +94,7 @@ public sealed class VsTestRunner : ITestRunner
     }
 
     /// <summary>vstest.console started, run by the dotnet given, its session begun.</summary>
+    [VerbatimWords("VSTest's own conversation answered wrongly, which only a change of VSTest's reaches and the log names")]
     private static async Task<VsTestConsoleWrapper> SessionAsync(string console, string host)
     {
         ConsoleParameters parameters = new()
@@ -122,7 +121,7 @@ public sealed class VsTestRunner : ITestRunner
     /// <summary>The tests in built test assemblies, as their adapters find them, each with its project's run settings, and
     /// those VSTest could not look through, with what it said. Canceled, VSTest stops finding them and ends its test hosts;
     /// one that does not within a few seconds leaves the runner unusable, to be ended.</summary>
-    public async Task<FoundTests> DiscoverAsync(IReadOnlyList<TestAssembly> assemblies, Action<string>? log = null, CancellationToken cancel = default)
+    public async Task<FoundTests> DiscoverAsync(IReadOnlyList<TestAssembly> assemblies, Action<Words>? log = null, CancellationToken cancel = default)
     {
         List<TestCase> found = [];
         List<UnfoundTests> unfound = [];
@@ -153,7 +152,7 @@ public sealed class VsTestRunner : ITestRunner
     /// look through, so each it did not look through whole is looked through again alone: one aborted alone is one whose
     /// tests cannot be found, said with VSTest's words; what the first look said is not said again.</summary>
     private async Task<(List<TestCase> Found, List<UnfoundTests> Unfound)> DiscoverWith(IReadOnlyList<TestAssembly> assemblies, string settings,
-        Action<string>? log, CancellationToken cancel)
+        Action<Words>? log, CancellationToken cancel)
     {
         Looked all = await LookAsync([.. assemblies.Select(a => a.Path)], settings, log, cancel);
         if (!all.Aborted)
@@ -166,9 +165,9 @@ public sealed class VsTestRunner : ITestRunner
         }
         HashSet<string> whole = new(all.Whole, PathNames.Comparer);
         HashSet<string> saidOnce = new(all.Notable, StringComparer.Ordinal);
-        Action<string>? saidAgain = log is null ? null : line =>
+        Action<Words>? saidAgain = log is null ? null : line =>
         {
-            if (!saidOnce.Contains(line))
+            if (!saidOnce.Contains(line.English))
             {
                 log(line);
             }
@@ -190,7 +189,7 @@ public sealed class VsTestRunner : ITestRunner
     }
 
     /// <summary>One discovery of assemblies with these settings: what VSTest found and said.</summary>
-    private async Task<Looked> LookAsync(List<string> assemblies, string settings, Action<string>? log, CancellationToken cancel)
+    private async Task<Looked> LookAsync(List<string> assemblies, string settings, Action<Words>? log, CancellationToken cancel)
     {
         Discovery handler = new(log);
         VsTestConsoleWrapper session = console;
@@ -227,8 +226,8 @@ public sealed class VsTestRunner : ITestRunner
     /// time and whether it was stopped, which cancellation does, keeping the outcomes of what has run. The tests of each
     /// project's run settings run with them, the environment given set in the test hosts VSTest starts as the settings'
     /// EnvironmentVariables are.</summary>
-    public async Task<RunSummary> RunAsync(IReadOnlyList<TestItem> tests, Action<IReadOnlyList<TestOutcome>> outcomes, Action<string>? log = null,
-        ITestDebugLauncher? debugger = null, IReadOnlyDictionary<string, string>? environment = null, GodotStart? godot = null, CancellationToken cancel = default)
+    public async Task<RunSummary> RunAsync(IReadOnlyList<TestItem> tests, Action<IReadOnlyList<TestOutcome>> outcomes, Action<Words>? log = null,
+        ITestDebugLauncher? debugger = null, IReadOnlyDictionary<string, string>? environment = null, GodotStart? godot = null, CoverageRun? coverage = null, CancellationToken cancel = default)
     {
         // xUnit gives a test the same id in each target framework's assembly: its assembly tells them apart.
         Dictionary<(Guid, string), TestItem> running = [];
@@ -246,7 +245,13 @@ public sealed class VsTestRunner : ITestRunner
         {
             bool headless = group.Key.Game && PassengerApp.ShowsNoWindow;
             IReadOnlyList<string> arguments = group.Key.Game ? godot?.Arguments ?? [] : [];
-            // Debugged with Hot Reload, each test assembly's host is started for it and its own hook, one at a time.
+            // A Godot game's tests run in Godot, and a debugged host's code stays as built for the debugger and Hot Reload.
+            CoverageRun? measured = coverage is not null && (group.Key.Game || debugger is not null) ? null : coverage;
+            if (coverage is not null && measured is null)
+            {
+                coverage.Missed(group.Key.Game ? "GdUnit4's tests run in Godot, where coverage is not measured" : "A debugged run's coverage is not measured");
+            }
+            // Debugged, each test assembly's host is started for it, with its own hook for Hot Reload, one at a time.
             List<(List<TestCase> Cases, TestHostReload? Reload)> parts = debugger is not null && !group.Key.Game
                 ? [.. group.GroupBy(c => c.Source, StringComparer.Ordinal)
                     .Select(each => (Cases: each.ToList(), Reload: debugger.Reload(each.Key, environment ?? new Dictionary<string, string>())))]
@@ -254,13 +259,21 @@ public sealed class VsTestRunner : ITestRunner
             bool stopped = false;
             foreach ((List<TestCase> cases, TestHostReload? reload) in parts)
             {
-                Dictionary<string, string>? given = reload is null ? environment?.ToDictionary() : new(environment ?? new Dictionary<string, string>());
-                foreach ((string name, string value) in reload?.Variables ?? new Dictionary<string, string>())
+                // Its host recorded from its start where recording is on, its recorder's region made as it is about to start.
+                (RecorderRegion Region, IReadOnlyDictionary<string, string> Variables)? recorded = debugger is not null && !group.Key.Game
+                    ? debugger.Recorder(environment ?? new Dictionary<string, string>()) : null;
+                Dictionary<string, string>? given = reload is null && recorded is null ? environment?.ToDictionary() : new(environment ?? new Dictionary<string, string>());
+                foreach ((string name, string value) in (reload?.Variables ?? new Dictionary<string, string>()).Concat(recorded?.Variables ?? new Dictionary<string, string>()))
                 {
                     given![name] = value;
                 }
-                string settings = await BackgroundWork.Run(() => Settings(given, log, group.Key.File, arguments, headless), cancel);
-                RunSummary part = await RunWith(cases, settings, running, outcomes, log, debugger, environment, cancel, reload);
+                // Recorded without Hot Reload's hook, the hook only places the entry each thread starts through, which recording moves.
+                if (reload is null && recorded is not null && cases.Count > 0)
+                {
+                    given = new(Debugging.UpdateHandlerHook.PlacingInTestHost(cases[0].Source, given!));
+                }
+                string settings = await BackgroundWork.Run(() => Settings(given, log, group.Key.File, arguments, headless, measured), cancel);
+                RunSummary part = await RunWith(cases, settings, running, outcomes, log, debugger, environment, measured, cancel, reload, recorded?.Region);
                 summary = summary is null ? part : summary.And(part);
                 if (stopped = part.Canceled)
                 {
@@ -277,27 +290,29 @@ public sealed class VsTestRunner : ITestRunner
 
     /// <summary>Runs test cases with these settings (<see cref="RunAsync"/>).</summary>
     private async Task<RunSummary> RunWith(List<TestCase> chosen, string settings, Dictionary<(Guid, string), TestItem> running, Action<IReadOnlyList<TestOutcome>> outcomes,
-        Action<string>? log, ITestDebugLauncher? debugger, IReadOnlyDictionary<string, string>? environment, CancellationToken cancel, TestHostReload? reload = null)
+        Action<Words>? log, ITestDebugLauncher? debugger, IReadOnlyDictionary<string, string>? environment, CoverageRun? coverage, CancellationToken cancel, TestHostReload? reload = null,
+        RecorderRegion? recorder = null)
     {
-        DebugLauncher? launcher = debugger is null ? null : new DebugLauncher(debugger, environment, reload);
+        DebugLauncher? launcher = debugger is null ? null : new DebugLauncher(debugger, environment, reload, recorder);
         try
         {
-            return await RunWith(chosen, settings, running, outcomes, log, launcher, cancel);
+            return await RunWith(chosen, settings, running, outcomes, log, launcher, coverage, cancel);
         }
         finally
         {
-            // A hook no attach took (its host never started, or started no debugger) is let go here.
-            if (launcher is { Attached: false } && reload is not null)
+            // A hook or a recorder's region no attach took (its host never started, or started no debugger) is let go here.
+            if (launcher is not { Attached: true })
             {
-                reload.Hook.Dispose();
+                reload?.Hook.Dispose();
+                recorder?.Dispose();
             }
         }
     }
 
     private async Task<RunSummary> RunWith(List<TestCase> chosen, string settings, Dictionary<(Guid, string), TestItem> running, Action<IReadOnlyList<TestOutcome>> outcomes,
-        Action<string>? log, DebugLauncher? debugger, CancellationToken cancel)
+        Action<Words>? log, DebugLauncher? debugger, CoverageRun? coverage, CancellationToken cancel)
     {
-        Run handler = new(running, outcomes, log);
+        Run handler = new(running, outcomes, log, coverage);
         VsTestConsoleWrapper session = console;
         long began = Stopwatch.GetTimestamp();
         // Not held: a debugged run waits here while stopped at a breakpoint.
@@ -388,16 +403,13 @@ public sealed class VsTestRunner : ITestRunner
     }
 
     /// <summary>A run's settings: the project's run settings file's, if it names one, with VSTest's design mode, as an IDE
-    /// runs it, and the environment, each variable an element as VSTest reads them, over the file's of the same name; a name
-    /// XML cannot hold is left out and said, as is a file that cannot be read; GdUnit4's Godot given <paramref name="godot"/>
-    /// ahead of the settings' own parameters, and run headless where <paramref name="headless"/> says. A worker's: it reads
-    /// the file.</summary>
-    private static string Settings(IReadOnlyDictionary<string, string>? environment, Action<string>? log, string? file, IReadOnlyList<string> godot, bool headless)
+    /// runs it, and NUnit's part (<see cref="NUnitSettings"/>), and the environment, each variable an element as VSTest reads
+    /// them, over the file's of the same name; a name XML cannot hold is left out and said, as is a file that cannot be read;
+    /// GdUnit4's Godot given <paramref name="godot"/> ahead of the settings' own parameters, and run headless where
+    /// <paramref name="headless"/> says; with Coverlet's collector where a run's coverage is measured. A worker's: it reads the file.</summary>
+    private static string Settings(IReadOnlyDictionary<string, string>? environment, Action<Words>? log, string? file, IReadOnlyList<string> godot, bool headless,
+        CoverageRun? coverage = null)
     {
-        if (environment is not { Count: > 0 } && file is null && !headless && godot.Count == 0)
-        {
-            return RunSettings;
-        }
         XElement root = new("RunSettings");
         if (file is not null)
         {
@@ -405,6 +417,7 @@ public sealed class VsTestRunner : ITestRunner
         }
         XElement configuration = Child(root, "RunConfiguration");
         configuration.SetElementValue("DesignMode", "true");
+        NUnitSettings.Given(root);
         if (environment is { Count: > 0 })
         {
             XElement variables = Child(configuration, "EnvironmentVariables");
@@ -421,7 +434,7 @@ public sealed class VsTestRunner : ITestRunner
                 }
                 catch (XmlException)
                 {
-                    log?.Invoke($"The environment variable {name} cannot be given to the tests: VSTest names each in XML, which cannot hold that name");
+                    log?.Invoke(TestingWords.VariableUnnamable(Words.Verbatim(name)));
                 }
             }
         }
@@ -429,6 +442,7 @@ public sealed class VsTestRunner : ITestRunner
         {
             GdUnit4Settings.Given(root, godot, headless);
         }
+        coverage?.Into(root);
         return root.ToString(SaveOptions.DisableFormatting);
 
         static XElement Child(XElement parent, string name)
@@ -573,7 +587,7 @@ public sealed class VsTestRunner : ITestRunner
     /// its errors as one text.</summary>
     private sealed record Looked(IReadOnlyList<TestCase> Found, bool Aborted, IReadOnlyList<string> Whole, IReadOnlyList<string> Notable, string Said);
 
-    private sealed class Discovery(Action<string>? log) : ITestDiscoveryEventsHandler2
+    private sealed class Discovery(Action<Words>? log) : ITestDiscoveryEventsHandler2
     {
         private readonly List<TestCase> found = [];
         private readonly List<string> notable = [];
@@ -619,7 +633,8 @@ public sealed class VsTestRunner : ITestRunner
         public void HandleRawMessage(string rawMessage) => Raw(rawMessage);
     }
 
-    private sealed class Run(IReadOnlyDictionary<(Guid, string), TestItem> running, Action<IReadOnlyList<TestOutcome>> outcomes, Action<string>? log) : ITestRunEventsHandler
+    private sealed class Run(IReadOnlyDictionary<(Guid, string), TestItem> running, Action<IReadOnlyList<TestOutcome>> outcomes, Action<Words>? log, CoverageRun? coverage)
+        : ITestRunEventsHandler
     {
         private readonly List<TestOutcome> all = [];
 
@@ -678,6 +693,14 @@ public sealed class VsTestRunner : ITestRunner
         public void HandleTestRunComplete(TestRunCompleteEventArgs testRunCompleteArgs, TestRunChangedEventArgs? lastChunkArgs, ICollection<AttachmentSet>? runContextAttachments, ICollection<string>? executorUris)
         {
             HandleTestRunStatsChange(lastChunkArgs);
+            // Coverlet's collector names a report of each test host's run among the run's attachments, by its own name.
+            foreach (UriDataAttachment attachment in coverage is null ? [] : runContextAttachments?.SelectMany(set => set.Attachments) ?? [])
+            {
+                if (attachment.Uri.IsAbsoluteUri && attachment.Uri.IsFile && Path.GetFileName(attachment.Uri.LocalPath).Equals("coverage.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    coverage!.Wrote(attachment.Uri.LocalPath);
+                }
+            }
             if (BrokenRuns.Told(testRunCompleteArgs.Error) is { } error)
             {
                 log?.Invoke(error);
@@ -685,7 +708,7 @@ public sealed class VsTestRunner : ITestRunner
             RunSummary summary;
             lock (all)
             {
-                string? why = testRunCompleteArgs.IsAborted && !testRunCompleteArgs.IsCanceled ? BrokenOff(testRunCompleteArgs.Error) : testRunCompleteArgs.Error?.Message;
+                Words? why = testRunCompleteArgs.IsAborted && !testRunCompleteArgs.IsCanceled ? BrokenOff(testRunCompleteArgs.Error) : testRunCompleteArgs.Error is { } failure ? RefusedException.Of(failure) : null;
                 summary = new RunSummary(testRunCompleteArgs.ElapsedTimeInRunningTests, testRunCompleteArgs.IsCanceled, testRunCompleteArgs.IsAborted, why)
                 {
                     Outcomes = [.. all],
@@ -694,7 +717,7 @@ public sealed class VsTestRunner : ITestRunner
             }
             string how = testRunCompleteArgs.IsCanceled ? "stopped" : testRunCompleteArgs.IsAborted ? "aborted" : "complete";
             IdeLog.Write(IdeLog.Tests, $"Run {how}: {Plural.Of(summary.Outcomes.Count, "result")} in {Durations.Said(testRunCompleteArgs.ElapsedTimeInRunningTests)}"
-                + (summary.Error is { } failed ? $": {failed}" : string.Empty));
+                + (summary.Error is { } failed ? $": {failed.English}" : string.Empty));
             Done.TrySetResult(summary);
         }
 
@@ -702,7 +725,7 @@ public sealed class VsTestRunner : ITestRunner
 
         public void HandleLogMessage(TestMessageLevel level, string? message)
         {
-            string? cause = null;
+            Words? cause = null;
             if (message is not null)
             {
                 lock (all)
@@ -726,19 +749,20 @@ public sealed class VsTestRunner : ITestRunner
             {
                 return outcome;
             }
-            string? why;
+            Words? why;
             lock (all)
             {
                 why = gdUnit.Why(Path.GetFileNameWithoutExtension(result.TestCase.Source));
             }
-            return why is null ? outcome : outcome with { Message = outcome.Message is { Length: > 0 } message ? $"{message}\n{why}" : why };
+            return why is null ? outcome
+                : outcome with { Message = null, Said = outcome.Message is { Length: > 0 } message ? Clauses.Below(outcome.Said ?? Words.Verbatim(message), why) : why };
         }
 
         public void HandleRawMessage(string rawMessage) => Raw(rawMessage);
 
         /// <summary>Why a run broke off (<see cref="BrokenRuns.Said"/>): the error VSTest gave its end, else the last it said,
         /// and the test running then, as VSTest last named it, else the one test asked that told nothing; under the lock.</summary>
-        private string? BrokenOff(Exception? error)
+        private Words? BrokenOff(Exception? error)
         {
             HashSet<TestItem> told = new(all.Select(outcome => outcome.Test), ReferenceEqualityComparer.Instance);
             List<TestItem> then = [.. active.Select(test => running.GetValueOrDefault((test.Id, test.Source))).OfType<TestItem>().Where(test => !told.Contains(test))];
@@ -752,8 +776,11 @@ public sealed class VsTestRunner : ITestRunner
 
     /// <summary>VSTest's way to debug: it hands over the test host it would start, and the IDE starts it under its
     /// debugger instead, or attaches to the one it started, with Hot Reload and its hook where the host was started for
-    /// them (<paramref name="reload"/>, taken by the first attach). VSTest waits on its own thread for each answer.</summary>
-    private sealed class DebugLauncher(ITestDebugLauncher debugger, IReadOnlyDictionary<string, string>? environment, TestHostReload? reload) : ITestHostLauncher3
+    /// them (<paramref name="reload"/>, taken by the first attach, as the region its recorder took is, <paramref name="recorder"/>).
+    /// VSTest waits on its own thread for each answer.</summary>
+    [VerbatimWords("VSTest's own conversation answered wrongly, which only a change of VSTest's reaches and the log names")]
+    private sealed class DebugLauncher(ITestDebugLauncher debugger, IReadOnlyDictionary<string, string>? environment, TestHostReload? reload,
+        RecorderRegion? recorder) : ITestHostLauncher3
     {
         private int attached;
 
@@ -787,14 +814,14 @@ public sealed class VsTestRunner : ITestRunner
 
         // VSTest starts a .NET test host itself and waits on this, on its own thread, before it runs a test in it.
         public bool AttachDebuggerToProcess(int pid, CancellationToken cancellationToken) =>
-            Synchronously.Run(() => debugger.AttachAsync(pid, Interlocked.Exchange(ref attached, 1) == 0 ? reload : null));
+            Synchronously.Run(() => Interlocked.Exchange(ref attached, 1) == 0 ? debugger.AttachAsync(pid, reload, recorder) : debugger.AttachAsync(pid));
 
         public bool AttachDebuggerToProcess(AttachDebuggerInfo attachDebuggerInfo, CancellationToken cancellationToken) =>
             AttachDebuggerToProcess(attachDebuggerInfo.ProcessId, cancellationToken);
     }
 
     /// <summary>What VSTest or a test adapter said: a warning or an error is notable.</summary>
-    private static void Said(TestMessageLevel level, string? message, Action<string>? log)
+    private static void Said(TestMessageLevel level, string? message, Action<Words>? log)
     {
         if (message is not null)
         {

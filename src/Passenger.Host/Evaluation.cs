@@ -118,6 +118,8 @@ internal static class Evaluation
         Project first = each[0];
         HashSet<string> excluded = OutsideRoots(first);
         List<EvaluatedItem> items = Items(each);
+        bool unity = first.GetItems(MSBuildNames.ProjectCapability).Any(c => c.EvaluatedInclude.Equals(UnityArguments.Capability, StringComparison.OrdinalIgnoreCase));
+        string? definition = unity ? UnityAssemblyDefinitions.Of(items) : null;
         return new EvaluatedProject
         {
             Path = path,
@@ -125,13 +127,16 @@ internal static class Evaluation
             OutputType = NonEmpty(first.GetPropertyValue(MSBuildNames.OutputType)),
             TargetFrameworks = frameworks,
             IsTestProject = each.Any(p => p.GetPropertyValue(MSBuildNames.IsTestProject).Equals("true", StringComparison.OrdinalIgnoreCase)),
+            UnityTests = unity && (first.GetPropertyValue(UnityAssemblyDefinitions.TestAssembly).Equals("true", StringComparison.OrdinalIgnoreCase)
+                || definition is not null && UnityAssemblyDefinitions.FileHoldsTests(definition)),
             IsAspireHost = each.Any(p => AspireHosts.Is(p.GetPropertyValue(AspireHosts.Property), p.GetItems(MSBuildNames.PackageReference).Select(i => i.EvaluatedInclude))),
             IsWeb = each.Any(p => WebSdks.Any(sdk => p.GetPropertyValue(sdk).Equals("true", StringComparison.OrdinalIgnoreCase))),
-            Dependencies = [.. each.Select((p, i) => Dependencies(p, named[i]))],
+            Dependencies = [.. each.Select((p, i) => Dependencies(p, named[i], excluded))],
             Symbols = [.. each.Select(DefinedSymbols.Of).OfType<FrameworkSymbols>()],
             Items = items,
             Properties = Carried(first, excluded),
-            Inputs = Inputs(file, each, excluded, [.. LookedFor(path, first), .. ConfigsLookedFor(each), .. IncludedHeads(path, items)]),
+            Inputs = Inputs(file, each, excluded, [.. LookedFor(path, first), .. ConfigsLookedFor(each), .. IncludedHeads(path, items),
+                .. definition is null ? [] : new[] { Stamps.File(definition) }]),
             Folders = Folders(path, folders, items.Select(i => i.Path)),
         };
     }
@@ -212,8 +217,9 @@ internal static class Evaluation
     }
 
     /// <summary>A framework's packages, each with the version restore takes (its own, its VersionOverride, else under
-    /// central package management its PackageVersion's), and the projects it references.</summary>
-    private static FrameworkDependencies Dependencies(Project project, string? framework)
+    /// central package management its PackageVersion's), the projects it references, and the assemblies it references by
+    /// itself, written in its own files (outside <paramref name="excluded"/>, the SDK and package folders).</summary>
+    private static FrameworkDependencies Dependencies(Project project, string? framework, HashSet<string> excluded)
     {
         Dictionary<string, string> central = new(StringComparer.OrdinalIgnoreCase);
         if (project.GetPropertyValue(CarriedProperties.ManagePackageVersionsCentrally).Equals("true", StringComparison.OrdinalIgnoreCase))
@@ -238,7 +244,26 @@ internal static class Evaluation
             TargetingPacks = TargetingPacks(project, shared),
             WindowsTargeting = WindowsTargeting.Given(project),
             TargetPath = NonEmpty(project.GetPropertyValue(CarriedProperties.TargetPath)),
+            Assemblies = [.. project.GetItems(MSBuildNames.Reference)
+                .Where(r => !r.GetMetadataValue(MSBuildNames.IsImplicitlyDefined).Equals("true", StringComparison.OrdinalIgnoreCase)
+                    && r.Xml?.ContainingProject?.FullPath is { Length: > 0 } file && !excluded.Any(root => PathNames.IsUnder(file, root)))
+                .Select(r => AssemblyOf(project, r)).DistinctBy(a => a.Name, StringComparer.OrdinalIgnoreCase)],
         };
+    }
+
+    /// <summary>The assembly a Reference names: by the file its HintPath names, else by its own path where it names a file
+    /// (a .dll or .exe), else by its name alone.</summary>
+    private static AssemblyDependency AssemblyOf(Project project, ProjectItem reference)
+    {
+        string include = reference.EvaluatedInclude.Trim();
+        if (Path.GetExtension(include) is { } extension && (extension.Equals(".dll", StringComparison.OrdinalIgnoreCase) || extension.Equals(".exe", StringComparison.OrdinalIgnoreCase)))
+        {
+            string file = Path.GetFullPath(BuildReads.Separated(include), project.DirectoryPath);
+            return new AssemblyDependency(Path.GetFileNameWithoutExtension(file), file);
+        }
+        string name = include.Split(',', 2)[0].Trim();
+        string hint = reference.GetMetadataValue(MSBuildNames.HintPath).Trim();
+        return new AssemblyDependency(name, hint.Length > 0 ? Path.GetFullPath(BuildReads.Separated(hint), project.DirectoryPath) : null);
     }
 
     /// <summary>The reference pack of each shared framework a project references, as the SDK picks it: the
@@ -267,7 +292,8 @@ internal static class Evaluation
 
     /// <summary>The project's files, every evaluation's, each once: of the file item types and those the project names as
     /// such, but those it hides (Visible false), each a shared project brings in naming its items file, and each a NuGet
-    /// package's own build file names from that package's folder (<see cref="PackageLayout"/>) marked so.</summary>
+    /// package's own build file names from that package's folder (<see cref="PackageLayout"/>) marked so, its Link only
+    /// where the package placed it (<see cref="PlacedBy"/>).</summary>
     internal static List<EvaluatedItem> Items(IReadOnlyList<Project> evaluations)
     {
         List<EvaluatedItem> items = [];
@@ -291,12 +317,32 @@ internal static class Evaluation
                     }
                     string? from = item.Xml?.ContainingProject?.FullPath;
                     string? shared = from is not null && from.EndsWith(EvaluatedItem.SharedItemsExtension, StringComparison.OrdinalIgnoreCase) ? from : null;
-                    bool packaged = from is not null && packageFolders.Any(f => PackageLayout.VersionFolder(from, f) is { } package && PathNames.IsUnder(full, package.Folder));
-                    items.Add(new EvaluatedItem(type, full, NonEmpty(item.GetMetadataValue(MSBuildNames.Link)), NonEmpty(item.GetMetadataValue(MSBuildNames.DependentUpon)), shared, packaged));
+                    string? packaged = from is null ? null
+                        : packageFolders.Select(f => PackageLayout.VersionFolder(from, f)?.Folder).FirstOrDefault(p => p is not null && PathNames.IsUnder(full, p));
+                    string? link = packaged is null || PlacedBy(item, packaged) ? NonEmpty(item.GetMetadataValue(MSBuildNames.Link)) : null;
+                    items.Add(new EvaluatedItem(type, full, link, NonEmpty(item.GetMetadataValue(MSBuildNames.DependentUpon)), shared, packaged is not null));
                 }
             }
         }
         return items;
+    }
+
+    /// <summary>Whether a package's own build file placed its item (a canonical package version's folder): its Link, or the
+    /// LinkBase the SDK makes a Link of, written there at any step of the metadata's making, so the Link the SDK gives
+    /// every file from elsewhere by its name alone places nothing.</summary>
+    private static bool PlacedBy(ProjectItem item, string package)
+    {
+        foreach (string name in (string[])[MSBuildNames.Link, MSBuildNames.LinkBase])
+        {
+            for (ProjectMetadata? step = item.GetMetadata(name); step is not null; step = step.Predecessor)
+            {
+                if (step.Xml?.ContainingProject?.FullPath is { } written && PathNames.IsUnder(written, package))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /// <summary>The NuGet package folders a project's restore takes packages from (its root and fallback folders), full.</summary>

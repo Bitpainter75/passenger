@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml.Linq;
 using Passenger.Core;
 using Passenger.Host;
@@ -111,7 +112,7 @@ public sealed record SolutionModel(string Path, string Name, IReadOnlyList<Solut
             return "where it lists no file";
         }
         List<string> names = [.. files.Select(System.IO.Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal).Take(Named)];
-        return $"where it lists {string.Join(", ", names)}{(files.Count > Named ? $" and {files.Count - Named} more" : string.Empty)}";
+        return $"where it lists {string.Join(", ", names)}{(files.Count > Named ? string.Create(CultureInfo.InvariantCulture, $" and {files.Count - Named} more") : string.Empty)}";
     }
 
     private static SolutionModel LoadSlnx(string path)
@@ -256,7 +257,7 @@ public sealed record UnreadSolution(string Path, string Why, int Line, int Colum
     public static UnreadSolution Of(string path, System.Xml.XmlException error)
     {
         string why = error.Message;
-        string place = $" Line {error.LineNumber}, position {error.LinePosition}.";
+        string place = string.Create(CultureInfo.InvariantCulture, $" Line {error.LineNumber}, position {error.LinePosition}.");
         if (error.LineNumber > 0 && why.EndsWith(place, StringComparison.Ordinal))
         {
             why = why[..^place.Length];
@@ -329,6 +330,18 @@ public sealed record ProjectModel(
     /// <summary>Why MSBuild could not evaluate it, when it could not.</summary>
     public string? Problem => Evaluated?.Problem;
 
+    /// <summary>The items it holds as its evaluation names them, files and Folders, from its folder or from elsewhere (a link,
+    /// a NuGet package's own build file's), but those a shared project brings in, which are that project's; none before it is
+    /// evaluated.</summary>
+    public IEnumerable<EvaluatedItem> HeldItems => Evaluated?.Items.Where(i => i.Shared is null) ?? [];
+
+    /// <summary>The assemblies it references by themselves, every framework's, each once by its name, a file's path
+    /// canonical; none before it is evaluated.</summary>
+    public IReadOnlyList<AssemblyDependency> AssemblyReferences => Evaluated is { } evaluated
+        ? [.. evaluated.Dependencies.SelectMany(d => d.Assemblies).DistinctBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(a => a.Path is { } file ? a with { Path = PathNames.Canonical(file) } : a)]
+        : [];
+
     /// <summary>A property its evaluation carries (<see cref="CarriedProperties"/>) as MSBuild evaluated it, wherever it was
     /// set; null when it has no value, or before the project is evaluated.</summary>
     public string? Property(string name) => Evaluated?.Properties?.GetValueOrDefault(name)?.Value;
@@ -340,11 +353,19 @@ public sealed record ProjectModel(
     /// references a test SDK, an adapter or a Testing Platform test framework.</summary>
     public bool IsTestProject => DeclaredTest || Packages.Any(p => TestPackages.Contains(p.Name));
 
+    /// <summary>Whether it is a project Unity generated for a test assembly, whose tests Unity's editor runs, never VSTest.</summary>
+    public bool IsUnityTests => Evaluated?.UnityTests == true;
+
     /// <summary>Whether it builds something that runs: an executable or an Android app (<see cref="IsAndroidApp"/>), not a
     /// library, a test or a Blazor Web App's client (<see cref="IsBrowserClient"/>).</summary>
     public bool IsRunnable => (string.Equals(OutputType, "Exe", StringComparison.OrdinalIgnoreCase)
         || string.Equals(OutputType, "WinExe", StringComparison.OrdinalIgnoreCase)
         || IsAndroidApp) && !IsTestProject && !IsBrowserClient;
+
+    /// <summary>Whether its program runs as a Windows app package, as evaluated: a Windows App SDK project whose build lays
+    /// out its MSIX package (<see cref="MSBuildNames.EnableMsixTooling"/>) of a package type other than None.</summary>
+    public bool IsPackagedWindowsApp => string.Equals(Property(MSBuildNames.EnableMsixTooling), "true", StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(Property(MSBuildNames.WindowsPackageType), MSBuildNames.Unpackaged, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether .NET for Android builds an app of it, as evaluated (<see cref="CarriedProperties.AndroidApplication"/>):
     /// its <see cref="OutputType"/> is then Library, turned from the Exe the project gives.</summary>
@@ -483,14 +504,14 @@ public sealed record ProjectModel(
 
     /// <summary>Why its program cannot run here, as Run, Debug and Profile say it ("WPF runs only on Windows"), for the
     /// framework given or its first; null when it can.</summary>
-    public string? RunsOnlyOnWindows(string? framework = null)
+    public Words? RunsOnlyOnWindows(string? framework = null)
     {
         string? running = framework is { Length: > 0 } ? framework : TargetFrameworks.FirstOrDefault();
         foreach ((string name, string desktop) in WindowsOnly)
         {
             if (running is null || string.Equals(name, running, StringComparison.OrdinalIgnoreCase))
             {
-                return $"{desktop} {(desktop.Contains(" and ", StringComparison.Ordinal) ? "run" : "runs")} only on Windows";
+                return ProjectWords.RunsOnlyOnWindows(desktop switch { "WPF" => "wpf", "Windows Forms" => "forms", _ => "both" });
             }
         }
         return null;
@@ -558,6 +579,10 @@ public sealed record ProjectModel(
     /// test project, whose tests build theirs.</summary>
     public bool OwnsConfiguration => IsRunnable || IsTestProject;
 
+    /// <summary>Each project's path with the projects among <paramref name="projects"/> that reference it.</summary>
+    public static ILookup<string, ProjectModel> Referrers(IReadOnlyList<ProjectModel> projects) =>
+        projects.SelectMany(p => p.ProjectReferences.Select(r => (Reference: r, Referrer: p))).ToLookup(r => r.Reference, r => r.Referrer, PathNames.Comparer);
+
     /// <summary>The projects among <paramref name="projects"/> whose configuration its code runs with: itself where it owns
     /// one (<see cref="OwnsConfiguration"/>), else each program referencing it, directly or through projects that own none,
     /// in their order; none where no program runs it. A test's configuration is its own, so a test project runs none of it.</summary>
@@ -567,8 +592,7 @@ public sealed record ProjectModel(
         {
             return [this];
         }
-        ILookup<string, ProjectModel> referrers = projects.SelectMany(p => p.ProjectReferences.Select(r => (Reference: r, Referrer: p)))
-            .ToLookup(r => r.Reference, r => r.Referrer, PathNames.Comparer);
+        ILookup<string, ProjectModel> referrers = Referrers(projects);
         HashSet<string> seen = new(PathNames.Comparer) { Path };
         HashSet<string> running = new(PathNames.Comparer);
         Queue<string> next = new([Path]);

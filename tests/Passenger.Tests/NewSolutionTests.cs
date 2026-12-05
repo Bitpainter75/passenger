@@ -201,7 +201,8 @@ public sealed class NewSolutionTests : IDisposable
 
     /// <summary>New Solution's WPF Application, listed everywhere: off Windows it is marked Windows only and says before
     /// Create that it builds here but runs only on Windows; made, restored and built here (with EnableWindowsTargeting off
-    /// Windows, written into none of its files), its solution opens with the app built.</summary>
+    /// Windows, written into none of its files), its solution opens with the app built. Passenger's own WinUI App, made on
+    /// Windows alone, is listed there alone.</summary>
     private void A_WPF_app_from_New_Solution_is_marked_where_it_cannot_run_and_opens_built()
     {
         using IDisposable theme = TestsTheme();
@@ -209,6 +210,8 @@ public sealed class NewSolutionTests : IDisposable
         MainWindow window = Started();
         Ui.Click(window.Welcome.NewSolutionButton);
         NewProjectDialog dialog = Templates(window);
+        Assert.True(dialog.Templates.Any(t => t.OwnProject && t.ShortNames.Contains("winui")) == OperatingSystem.IsWindows(),
+            $"Passenger's own WinUI App is {(OperatingSystem.IsWindows() ? "not " : string.Empty)}listed here: [{string.Join(", ", dialog.Families.Select(f => f.Name))}]");
         dialog.Folder = place;
         NewServiceSetupTests.Choose(dialog, "wpf");
         Assert.True((dialog.WindowsNote is { } note && note.StartsWith("WPF runs only on Windows: Passenger builds the project here", StringComparison.Ordinal)) != OperatingSystem.IsWindows(),
@@ -442,10 +445,15 @@ public sealed class NewSolutionTests : IDisposable
             ], added);
         }
 
-        Assert.Equal(["src", "  Shop.Core", "  Shop.Data"],
-            window.ExplorerView.Tree.Rows.SkipWhile(r => r.Name != "src").TakeWhile((r, i) => i == 0 || r.Depth > 1).Select(r => new string(' ', (r.Depth - 1) * 2) + r.Name));
-        Assert.Equal(NodeKind.Project, window.ExplorerView.Selected?.Kind);
-        Assert.Equal("Shop.Data", window.ExplorerView.Selected?.Name);
+        // A first look at a solution this small opens each project: the one just made stands open as its sibling does.
+        ExplorerNode[] src = [.. window.ExplorerView.Tree.Rows.SkipWhile(r => r.Name != "src").TakeWhile((r, i) => i == 0 || r.Depth > 1)];
+        string shown = string.Join(" | ", src.Select(r => r.Name + (r.IsExpanded ? "+" : "")));
+        Assert.True(src.Where(r => r.Depth <= 2).Select(r => r.Name).SequenceEqual(["src", "Shop.Core", "Shop.Data"])
+            && src.Where(r => r.Kind == NodeKind.Project).All(r => r.IsExpanded) && window.ExplorerView.Selected is { Kind: NodeKind.Project, Name: "Shop.Data" },
+            $"The solution folder src shows {shown}, {window.ExplorerView.Selected?.Name ?? "nothing"} chosen, where New Project's Shop.Data stands open and chosen beside Shop.Core, open as a solution this small opens each project");
+        string made = PathNames.Canonical(Path.Combine(place, "src", "Shop.Data", "Shop.Data.csproj"));
+        Assert.True(window.ExplorerView.OpenRows().GetValueOrDefault(solution)?.Contains(made) == true,
+            $"The rows the window keeps open under the solution leave out Shop.Data, so the folder opened again shows it closed: [{string.Join(", ", window.ExplorerView.OpenRows().GetValueOrDefault(solution) ?? [])}]");
         Assert.Contains("Shop.Data", window.WorkspaceModel!.Projects.Select(p => p.Name));
         Assert.False(ReferenceEquals(server, window.CSharpService), "The language server was not started again with the new project");
         Assert.Equal(solution, window.CSharpService?.Session?.Solution);
@@ -547,7 +555,7 @@ public sealed class NewSolutionTests : IDisposable
         Assert.True(expected.Count > 0, $"dotnet new list listed no project templates:\n{said}");
         List<string> missing = [];
         // Those not installed, the known packages' kinds dotnet new has not got, are no row of its list, nor Passenger's own.
-        List<ProjectTemplate> unmatched = [.. dialog.Templates.Where(t => t.Pack is null && !t.GodotGame)];
+        List<ProjectTemplate> unmatched = [.. dialog.Templates.Where(t => t.Pack is null && !t.PassengersOwn)];
         foreach (Listed row in expected)
         {
             ProjectTemplate? match = unmatched.FirstOrDefault(t => t.ShortNames.SequenceEqual(row.ShortNames) && t.Languages.SequenceEqual(row.Languages)

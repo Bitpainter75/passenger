@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using Avalonia;
 using Passenger.Core;
 using Passenger.Text;
@@ -43,6 +44,7 @@ public sealed class TestNode : Observable, ITreeRow
     private long ticks;
     private bool isExpanded;
     private bool codeChanged;
+    private int shownTests;
 
     /// <summary>How many outcomes the method's run is waiting for.</summary>
     private int expected;
@@ -51,6 +53,7 @@ public sealed class TestNode : Observable, ITreeRow
     {
         Kind = kind;
         Name = name;
+        Said = Words.Verbatim(name);
         Parent = parent;
         Depth = parent is null ? 0 : parent.Depth + 1;
         isExpanded = kind is not (TestNodeKind.Method or TestNodeKind.Row);
@@ -61,10 +64,14 @@ public sealed class TestNode : Observable, ITreeRow
 
     public TestNodeKind Kind { get; }
     public string Name { get; }
+
+    /// <summary>The words its row says: its name, or the words of a group Passenger names (a grade of time, the tests with no
+    /// category), whose name stays the one it is known by.</summary>
+    public Words Said { get; internal set; }
     public TestNode? Parent { get; private set; }
     public List<TestNode> Children { get; } = [];
     public int Depth { get; private set; }
-    public Thickness Indent => new(Depth * Gaps.Indent, 0, 0, 0);
+    public Thickness Indent => ListRow.Indent(Depth);
 
     /// <summary>A class's, method's or data row's test, whatever groups it is under: by it the same row is found again
     /// when the grouping changes, keeping its results and whether it is open.</summary>
@@ -157,6 +164,14 @@ public sealed class TestNode : Observable, ITreeRow
 
     bool ITreeRow.Expands => HasChildren;
 
+    /// <summary>How many of the tests under it the tree's outcomes, search and session let through, as the outcomes' filters
+    /// count them: each data row, else each method, a test under two categories once.</summary>
+    public int ShownTests
+    {
+        get => shownTests;
+        internal set => Set(ref shownTests, value);
+    }
+
     /// <summary>The methods under this row, or the method itself; none under a data row.</summary>
     public IEnumerable<TestNode> Methods => Kind switch
     {
@@ -210,28 +225,27 @@ public sealed class TestNode : Observable, ITreeRow
     /// <summary>What the details pane shows: each result's outcome, message, stack, output and the files it carries, after
     /// what they stand for where it is not the test as it is (<see cref="Standing"/>).</summary>
     public string Details => Standing is { } words
-        ? $"{words}\n\n{DetailsOf(results)}"
-        : DetailsOf(results);
+        ? $"{words.Shown}\n\n{DetailsOf(results, language: UiLanguage.InForce)}"
+        : DetailsOf(results, language: UiLanguage.InForce);
 
     /// <summary>What a method's results say over them where they are not of the test as it is: when an earlier session's
     /// run began, or that its code has changed since this session's run; null for neither.</summary>
-    public string? Standing => EarlierRun is { } ran ? EarlierWords(ran, CodeChanged)
-        : CodeChanged && results.Count > 0 ? ChangedSinceWords
+    public Words? Standing => EarlierRun is { } ran ? EarlierWords(ran, CodeChanged)
+        : CodeChanged && results.Count > 0 ? TestingWords.ChangedSince
         : null;
-
-    /// <summary>What this session's results say over them once the test's code has changed since they ran.</summary>
-    public const string ChangedSinceWords = "The test's code has changed since it ran";
 
     /// <summary>What results kept from an earlier session's run say over them: when that run began, and whether the
     /// test's code has changed since.</summary>
-    public static string EarlierWords(DateTimeOffset ran, bool changed) =>
-        $"From an earlier run, at {ran.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}"
-        + (changed ? "; the test's code has changed since" : string.Empty);
+    public static Words EarlierWords(DateTimeOffset ran, bool changed)
+    {
+        Words at = Moments.Words(ran);
+        return changed ? TestingWords.EarlierRunChanged(at) : TestingWords.EarlierRun(at);
+    }
 
     /// <summary>Results as the details pane shows them, each output whole, or with <paramref name="outputTail"/> only its last
     /// lines, at most that many, and a note of what was left out.</summary>
-    public static string DetailsOf(IReadOnlyList<TestOutcome> results, int? outputTail = null) =>
-        string.Join("\n\n", results.Select(r => DetailOf(r, results.Count > 1, outputTail)));
+    public static string DetailsOf(IReadOnlyList<TestOutcome> results, int? outputTail = null, UiLanguage? language = null) =>
+        string.Join("\n\n", results.Select(r => DetailOf(r, results.Count > 1, outputTail, language ?? UiLanguage.English)));
 
     /// <summary>How many of a method's failed results an agent's answer writes out.</summary>
     public const int MostFailuresWritten = 10;
@@ -243,7 +257,7 @@ public sealed class TestNode : Observable, ITreeRow
     {
         if (results is [{ } lone])
         {
-            return DetailOf(lone, named: lone.Row is not null, outputTail);
+            return DetailOf(lone, named: lone.Row is not null, outputTail, UiLanguage.English);
         }
         List<TestOutcome> failed = [.. results.Where(r => r.State == TestState.Failed)];
         int left = Math.Max(0, failed.Count - MostFailuresWritten);
@@ -256,23 +270,29 @@ public sealed class TestNode : Observable, ITreeRow
             Ended(TestState.NotRun) is > 0 and int notRun ? $"{Numbers.Said(notRun)} not run" : null,
             Ended(TestState.Running) is > 0 and int running ? $"{Numbers.Said(running)} still running" : null,
         }.OfType<string>()];
-        IEnumerable<string> written = failed.Take(MostFailuresWritten).Select(r => DetailOf(r, named: true, outputTail));
+        IEnumerable<string> written = failed.Take(MostFailuresWritten).Select(r => DetailOf(r, named: true, outputTail, UiLanguage.English));
         string rest = string.Join(", ", counted) + (left > 0 ? ": the Unit Tests window shows each" : string.Empty);
         return string.Join("\n\n", counted.Length == 0 ? written : written.Append(rest));
     }
 
-    /// <summary>A result as the details pane shows it, after its row's name where <paramref name="named"/>.</summary>
-    private static string DetailOf(TestOutcome result, bool named, int? outputTail)
+    /// <summary>A result as the details pane shows it in <paramref name="language"/>, after its row's name where
+    /// <paramref name="named"/>.</summary>
+    private static string DetailOf(TestOutcome result, bool named, int? outputTail, UiLanguage language)
     {
-        string header = named ? $"{ResultName(result)}: {result.State}" : result.State.ToString();
-        string? attachments = result.Attachments.Count > 0 ? $"Attachments:\n{string.Join('\n', result.Attachments.Select(a => $"  {a.Name}: {a.Path}"))}" : null;
-        string? output = result.Output?.TrimEnd() is { } written ? $"Output:\n{(outputTail is { } tail ? Tail(written, tail) : written)}" : null;
-        return string.Join('\n', new[] { header, result.Message, result.StackTrace, output, attachments }.Where(t => !string.IsNullOrWhiteSpace(t)));
+        string state = result.State.ToString();
+        string header = (named ? TestingWords.ResultNamedState(ResultName(result), state) : TestingWords.ResultState(state)).In(language);
+        string? attachments = result.Attachments.Count > 0
+            ? TestingWords.ResultAttachments(string.Join('\n', result.Attachments.Select(a => $"  {a.Name}: {a.Path}"))).In(language) : null;
+        string? output = result.Output?.TrimEnd() is { } written
+            ? TestingWords.ResultOutput(outputTail is { } tail ? Tail(written, tail) : result.OutputLeftOut > 0 ? TestingWords.EarlierLeftOut(result.OutputLeftOut, written).In(language) : written).In(language)
+            : null;
+        string? stack = result.StackTrace is { } trace && result.StackTraceLeftOut > 0 ? TestingWords.MoreLeftOut(trace, result.StackTraceLeftOut).In(language) : result.StackTrace;
+        return string.Join('\n', new[] { header, result.Said?.In(language) ?? result.Message, stack, output, attachments }.Where(t => !string.IsNullOrWhiteSpace(t)));
     }
 
     /// <summary>An output's last lines, at most a number of them and about 80 characters each (a longer last line's end),
     /// after a note of how much came before them.</summary>
-    private static string Tail(string output, int lines)
+    private static Words Tail(string output, int lines)
     {
         int most = lines * 80;
         int start = output.Length;
@@ -295,7 +315,7 @@ public sealed class TestNode : Observable, ITreeRow
             return output;
         }
         int left = output.AsSpan(0, start).Count('\n') + (output[start - 1] == '\n' ? 0 : 1);
-        return $"[{Plural.Of(left, "earlier line")} of output ({Numbers.Said(start)} characters) left out; the Unit Tests window shows them]\n{output[start..]}";
+        return TestingWords.OutputLeftOut(left, start, output[start..]);
     }
 
     /// <summary>The pictures its results carry, the frames of a failing headless test's windows among them, in its results'
@@ -519,7 +539,14 @@ public sealed class TestTree
     public Func<TestNode, ulong?>? CodeOf { get; set; }
 
     private HashSet<TestState> outcomes = [];
-    private string emptyText = string.Empty;
+    private Words emptyText = Words.Verbatim(string.Empty);
+    private readonly List<TestSession> sessions = [];
+
+    /// <summary>The session shown; null while every test is.</summary>
+    private TestSession? shown;
+
+    /// <summary>The session last shown, which Append to Session and Run Current Session take while every test is shown.</summary>
+    private TestSession? lastShown;
 
     public TreeRows<TestNode> Rows { get; } = [];
 
@@ -529,8 +556,17 @@ public sealed class TestTree
     /// <summary>Results came in during a run, of which there may be thousands: worth following a moment later.</summary>
     public event EventHandler? ResultApplied;
 
-    /// <summary>The grouping, the outcomes shown or the search changed.</summary>
+    /// <summary>The grouping, the outcomes shown, the search, the sessions or the one shown changed.</summary>
     public event EventHandler? ViewChanged;
+
+    /// <summary>The test sessions, in their tabs' order.</summary>
+    public IReadOnlyList<TestSession> Sessions => sessions;
+
+    /// <summary>The session the tree shows the tests of; null while it shows every test.</summary>
+    public TestSession? Shown => shown;
+
+    /// <summary>The session Append to Session adds to and Run Current Session runs: the one shown, else the one last shown.</summary>
+    public TestSession? Current => shown ?? lastShown;
 
     /// <summary>The tree's top rows: its projects in the default grouping, else the first level's groups.</summary>
     public IReadOnlyList<TestNode> Roots { get; private set; } = [];
@@ -548,12 +584,12 @@ public sealed class TestTree
     public string Search { get; private set; } = string.Empty;
 
     /// <summary>What the window says while the tree has no rows: why there are none yet.</summary>
-    public string EmptyText
+    public Words EmptyText
     {
         get => emptyText;
         set
         {
-            if (emptyText != value)
+            if (!emptyText.Equals(value))
             {
                 emptyText = value;
                 EmptyTextChanged?.Invoke(this, EventArgs.Empty);
@@ -624,7 +660,7 @@ public sealed class TestTree
     }
 
     /// <summary>How many tests are in each state, indexed by <see cref="TestState"/>: each data row of a method that has
-    /// them, else each method, counted once whatever it is grouped by.</summary>
+    /// them, else each method, counted once whatever it is grouped by; of the session shown alone.</summary>
     public int[] Counts()
     {
         int[] counts = new int[Enum.GetValues<TestState>().Length];
@@ -632,16 +668,119 @@ public sealed class TestTree
         {
             if (method.Children.Count == 0)
             {
-                counts[(int)method.State]++;
+                Count(method);
                 continue;
             }
             foreach (TestNode row in method.Children)
             {
-                counts[(int)row.State]++;
+                Count(row);
             }
         }
         return counts;
+
+        void Count(TestNode test)
+        {
+            if (shown is null || shown.Holds(test))
+            {
+                counts[(int)test.State]++;
+            }
+        }
     }
+
+    /// <summary>A new session of these tests, under this name or, where another has it, the name with a number after it;
+    /// shown at once.</summary>
+    public TestSession NewSession(string name, IEnumerable<SessionTest> tests)
+    {
+        string unique = name;
+        for (int number = 2; sessions.Any(s => s.Name == unique); number++)
+        {
+            unique = string.Create(CultureInfo.InvariantCulture, $"{name} ({number})");
+        }
+        TestSession made = new(unique, tests);
+        sessions.Add(made);
+        ShowSession(made);
+        return made;
+    }
+
+    /// <summary>Renames a session, the name with a number after it where another has it; the name it took.</summary>
+    public string Rename(TestSession session, string name)
+    {
+        string unique = name;
+        for (int number = 2; sessions.Any(s => s != session && s.Name == unique); number++)
+        {
+            unique = string.Create(CultureInfo.InvariantCulture, $"{name} ({number})");
+        }
+        session.Name = unique;
+        ViewChanged?.Invoke(this, EventArgs.Empty);
+        return unique;
+    }
+
+    /// <summary>Adds these tests to a session; false where it held them all already.</summary>
+    public bool AddTo(TestSession session, IEnumerable<SessionTest> tests) => Changed(session, session.Add(tests));
+
+    /// <summary>Takes these tests out of a session; false where it held none of them.</summary>
+    public bool TakeOut(TestSession session, IEnumerable<SessionTest> tests) => Changed(session, session.Remove(tests));
+
+    private bool Changed(TestSession session, bool changed)
+    {
+        if (changed)
+        {
+            if (session == shown)
+            {
+                OpenPassing();
+                ShowRows();
+            }
+            ViewChanged?.Invoke(this, EventArgs.Empty);
+        }
+        return changed;
+    }
+
+    /// <summary>Closes a session, the one beside it shown where it was, every test where it was the last.</summary>
+    public void CloseSession(TestSession session)
+    {
+        int at = sessions.IndexOf(session);
+        if (at < 0)
+        {
+            return;
+        }
+        sessions.RemoveAt(at);
+        TestSession? beside = sessions.Count == 0 ? null : sessions[Math.Min(at, sessions.Count - 1)];
+        if (lastShown == session)
+        {
+            lastShown = beside;
+        }
+        if (shown == session)
+        {
+            ShowSession(beside);
+            return;
+        }
+        ViewChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Shows a session's tests alone, or every test for none; one shown is the one Append and Run Current take.</summary>
+    public void ShowSession(TestSession? session)
+    {
+        shown = session is not null && sessions.Contains(session) ? session : null;
+        lastShown = shown ?? lastShown;
+        OpenPassing();
+        ShowRows();
+        ViewChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The sessions as the folder kept them, the one it showed shown again.</summary>
+    public void Restore(IEnumerable<TestSession> kept, string? showing)
+    {
+        sessions.Clear();
+        sessions.AddRange(kept);
+        lastShown = sessions.FirstOrDefault(s => s.Name == showing) ?? sessions.LastOrDefault();
+        shown = sessions.FirstOrDefault(s => s.Name == showing);
+        OpenPassing();
+        ShowRows();
+        ViewChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>What a run of a session runs: each method it holds whole, and the data rows it holds of the others.</summary>
+    public List<TestNode> RunsOf(TestSession session, IEnumerable<TestNode> methods) => [.. methods.SelectMany(session.Runs).Distinct()];
 
     /// <summary>Opens every row that has rows under it.</summary>
     public void ExpandAll()
@@ -725,7 +864,7 @@ public sealed class TestTree
         }
     }
 
-    /// <summary>A method with no results of its own takes what was kept of it; whether it made rows that show.</summary>
+    /// <summary>A method with no results of its own takes what was kept of it; whether it made rows.</summary>
     private bool TakeKept(TestNode method)
     {
         if (method.Results.Count > 0 || method.Identity is not { } identity || running.Contains(identity))
@@ -870,7 +1009,7 @@ public sealed class TestTree
                 method.Children.Remove(stale);
                 stale.Leave();
                 method.RaiseShape();
-                reshaped |= method.IsExpanded;
+                reshaped = true;
             }
             node.End();
         }
@@ -895,14 +1034,7 @@ public sealed class TestTree
             return;
         }
         node.IsExpanded = !node.IsExpanded;
-        if (node.IsExpanded)
-        {
-            Rows.Open(node, Visible(node, includeSelf: false, Passing()));
-        }
-        else
-        {
-            Rows.Close(node);
-        }
+        Rows.Follow(node, () => Visible(node, includeSelf: false, Passing()));
     }
 
     /// <summary>Opens the rows that hold a node, so it is one of the rows shown.</summary>
@@ -923,34 +1055,84 @@ public sealed class TestTree
     }
 
     /// <summary>Every row of the tree, shown or not.</summary>
-    private IEnumerable<TestNode> Every()
-    {
-        Stack<TestNode> left = new(Roots.Reverse());
-        while (left.TryPop(out TestNode? node))
-        {
-            yield return node;
-            for (int child = node.Children.Count - 1; child >= 0; child--)
-            {
-                left.Push(node.Children[child]);
-            }
-        }
-    }
+    private IEnumerable<TestNode> Every() => Trees.DepthFirst(Roots, n => n.Children);
 
     private void ShowRows()
     {
         HashSet<TestNode>? passing = Passing();
+        CountShown(passing);
         Rows.Show([.. Roots.SelectMany(r => Visible(r, includeSelf: true, passing))]);
     }
 
-    /// <summary>The rows the outcomes and search chosen let through: each test with one of the outcomes whose name, or
-    /// the name of a row above it, has the text, and every row above such a test; null while every row is.</summary>
+    /// <summary>Gives each row with tests under it how many of them <paramref name="passing"/> lets through (every one for
+    /// null), a test under two categories counted once by the groups above them.</summary>
+    private void CountShown(HashSet<TestNode>? passing)
+    {
+        HashSet<TestIdentity>? seen = Grouping.Contains(TestGroupLevel.Category) ? [] : null;
+        Stack<TestNode>? left = seen is null ? null : new();
+        foreach (TestNode root in Roots)
+        {
+            Count(root);
+        }
+
+        int Count(TestNode node)
+        {
+            if (node.IsLeaf)
+            {
+                return Passes(node) ? 1 : 0;
+            }
+            int sum = 0;
+            foreach (TestNode child in node.Children)
+            {
+                sum += Count(child);
+            }
+            node.ShownTests = seen is not null && left is not null && node.Kind is TestNodeKind.Project or TestNodeKind.Framework or TestNodeKind.Folder or TestNodeKind.Namespace
+                ? Distinct(node, seen, left)
+                : sum;
+            return sum;
+        }
+
+        // A group the categories are under: each test once, by its identity.
+        int Distinct(TestNode group, HashSet<TestIdentity> tests, Stack<TestNode> under)
+        {
+            tests.Clear();
+            int unknown = 0;
+            under.Push(group);
+            while (under.TryPop(out TestNode? node))
+            {
+                if (!node.IsLeaf)
+                {
+                    foreach (TestNode child in node.Children)
+                    {
+                        under.Push(child);
+                    }
+                }
+                else if (Passes(node) && node.Identity is { } identity)
+                {
+                    tests.Add(identity);
+                }
+                else if (Passes(node))
+                {
+                    unknown++;
+                }
+            }
+            return tests.Count + unknown;
+        }
+
+        bool Passes(TestNode test) => passing is null || passing.Contains(test);
+    }
+
+    /// <summary>The rows the outcomes and search chosen let through: each test of the session shown with one of the
+    /// outcomes whose name, or the name of a row above it, has the text, and every row above such a test; null while every
+    /// row is.</summary>
     private HashSet<TestNode>? Passing()
     {
-        if (outcomes.Count == 0 && Search.Length == 0)
+        if (outcomes.Count == 0 && Search.Length == 0 && shown is null)
         {
             return null;
         }
         HashSet<TestNode> passing = new(ReferenceEqualityComparer.Instance);
+        TestSession? session = this.shown;
         foreach (TestNode root in Roots)
         {
             Walk(root, named: false);
@@ -963,7 +1145,7 @@ public sealed class TestTree
             bool shown = false;
             if (node.IsLeaf)
             {
-                shown = named && (outcomes.Count == 0 || outcomes.Contains(node.State));
+                shown = named && (outcomes.Count == 0 || outcomes.Contains(node.State)) && (session is null || session.Holds(node));
             }
             else
             {
@@ -1035,7 +1217,7 @@ public sealed class TestTree
             TestNode? parent = null;
             foreach (Segment segment in path)
             {
-                parent = Node(parent, segment.Kind, segment.Name, null, segment.Id);
+                parent = Node(parent, segment.Kind, segment.Name, null, segment.Id, said: segment.Said);
             }
             TestNode @class = Node(parent, TestNodeKind.Class, type.Label, new TestIdentity(entry.IdentityFramework, entry.Project.Project, type.Full, OfClass: true));
             bool reused = false;
@@ -1129,7 +1311,8 @@ public sealed class TestTree
         byFile = files;
 
         // The place's node: this build's, else the one before there, else the same test's elsewhere (emptied), else a new one.
-        TestNode Node(TestNode? parent, TestNodeKind kind, string name, TestIdentity? identity, string? project = null, Action<TestNode>? reusing = null)
+        TestNode Node(TestNode? parent, TestNodeKind kind, string name, TestIdentity? identity, string? project = null, Action<TestNode>? reusing = null,
+            Words? said = null)
         {
             TestPlace place = new(parent, kind, name, project, identity);
             if (made.TryGetValue(place, out TestNode? node))
@@ -1161,6 +1344,7 @@ public sealed class TestTree
             node.Items.Clear();
             node.FromCode = null;
             node.Item = null;
+            node.Said = said ?? Words.Verbatim(name);
             made[place] = node;
             if (parent is null)
             {
@@ -1268,13 +1452,13 @@ public sealed class TestTree
                 case TestGroupLevel.Category:
                     List<string> categories = [.. TestGroupings.Categories(entry.FromCode?.Traits ?? entry.Items.SelectMany(i => i.Traits)).Distinct(StringComparer.Ordinal)];
                     paths = categories.Count == 0
-                        ? [.. paths.Select(p => (List<Segment>)[.. p, new Segment(TestNodeKind.Category, TestGroupings.Uncategorized, 1)])]
+                        ? [.. paths.Select(p => (List<Segment>)[.. p, new Segment(TestNodeKind.Category, TestGroupings.Uncategorized, 1, Said: TestGroupings.UncategorizedSaid)])]
                         : [.. paths.SelectMany(p => categories.Select(c => (List<Segment>)[.. p, new Segment(TestNodeKind.Category, c, 0)]))];
                     break;
                 case TestGroupLevel.Duration:
                     TestNode? ran = earlier.GetValueOrDefault(entry.Identity);
-                    (string grade, int rank) = TestGroupings.Grade(ran is { Results.Count: > 0 } ? ran.Duration : (TimeSpan?)null);
-                    Add(new Segment(TestNodeKind.Duration, grade, rank));
+                    (string grade, Words said, int rank) = TestGroupings.Grade(ran is { Results.Count: > 0 } ? ran.Duration : (TimeSpan?)null);
+                    Add(new Segment(TestNodeKind.Duration, grade, rank, Said: said));
                     break;
             }
         }
@@ -1349,7 +1533,8 @@ public sealed class TestTree
         TestNode row = new(TestNodeKind.Row, name, method) { Identity = method.Identity is { } identity ? identity with { Row = name } : null };
         method.Children.Add(row);
         method.RaiseShape();
-        reshaped |= method.IsExpanded;
+        // One more test the groups above it count, though its method is closed.
+        reshaped = true;
         return row;
     }
 
@@ -1426,8 +1611,8 @@ public sealed class TestTree
     }
 
     /// <summary>A group a method is under: its kind, its name, its place among its kind's (a project's among the test
-    /// projects), and what tells it apart where its name does not (a project's file).</summary>
-    private readonly record struct Segment(TestNodeKind Kind, string Name, int Rank, string? Id = null);
+    /// projects), what tells it apart where its name does not (a project's file), and the words of a group Passenger names.</summary>
+    private readonly record struct Segment(TestNodeKind Kind, string Name, int Rank, string? Id = null, Words? Said = null);
 
     private sealed record Placed(Entry Entry, List<Segment> Path, (string Label, string Full) Class);
 }

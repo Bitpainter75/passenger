@@ -41,7 +41,7 @@ internal sealed partial class CodeCompletion
     {
         this.context = context;
         this.popups = popups;
-        itemCard = new InfoCard("Documentation", context.Browse);
+        itemCard = new InfoCard(AssistWords.Documentation, context.Browse);
         popups.Add(completion);
         popups.Add(itemCard, Close);
         ListKeys.Act(completion.List, new ListActs { Open = () => IdeErrors.Observe(Commit()) });
@@ -100,17 +100,17 @@ internal sealed partial class CodeCompletion
 
     /// <summary>The filters by the kind of member shown under the list's rows, by their names, while it shows.</summary>
     public IReadOnlyList<string> FilterNames => completion.IsVisible && completion.Filters.IsVisible
-        ? [.. MemberKindsOf.All.Where(k => completion.Filters.Offered.HasFlag(k)).Select(MemberKindsOf.Words)]
+        ? [.. MemberKindsOf.All.Where(k => completion.Filters.Offered.HasFlag(k)).Select(k => MemberKindsOf.Named(k).English)]
         : [];
 
     /// <summary>Turns a filter by the kind of member on or off, where the open list offers it; false where it does not.</summary>
     public bool ToggleFilter(MemberKinds kind) => completion.IsVisible && completion.Filters.Toggle(kind);
 
     /// <summary>Why a filter by the kind of member can't be turned on or off now; null where the open list offers it.</summary>
-    public string? WhyNotFilter(MemberKinds kind) => completion.IsVisible && completion.Filters.IsVisible && completion.Filters.Offered.HasFlag(kind) ? null : Refusals.NoMembersListed;
+    public Words? WhyNotFilter(MemberKinds kind) => completion.IsVisible && completion.Filters.IsVisible && completion.Filters.Offered.HasFlag(kind) ? null : Refusals.NoMembersListed;
 
     /// <summary>The filter of the kind of member it names.</summary>
-    public Avalonia.Controls.Primitives.ToggleButton Filter(string named) => completion.Filters.Of(MemberKindsOf.All.Single(k => MemberKindsOf.Words(k) == named));
+    public Avalonia.Controls.Primitives.ToggleButton Filter(string named) => completion.Filters.Of(MemberKindsOf.All.Single(k => MemberKindsOf.Named(k).English == named));
 
     /// <summary>What was typed of the name the completion list shows its rows for, while it shows.</summary>
     public string? NarrowedBy => completion.IsVisible ? filtered?.Typed : null;
@@ -199,8 +199,8 @@ internal sealed partial class CodeCompletion
         {
             return;
         }
-        string said = PopupPlacement.Chosen(row.Item.Label, KindWords(row.Item), completion.ChosenAt, completion.Rows.Count);
-        popups.Tell(opening ? $"Completion, {said}" : said, moving ? Urgency.Assertive : Urgency.Polite, completion);
+        Words said = PopupPlacement.Chosen(Words.Verbatim(row.Item.Label), KindWords(row.Item), completion.ChosenAt, completion.Rows.Count);
+        popups.Tell((opening ? AssistWords.CompletionTold(said) : said).Shown, moving ? Urgency.Assertive : Urgency.Polite, completion);
     }
 
     /// <summary>Tells a screen reader the chosen item's documentation, the words of the card beside the list, as Quick
@@ -228,44 +228,44 @@ internal sealed partial class CodeCompletion
             return;
         }
         documentationAsked = null;
-        popups.Tell(itemCard.IsVisible ? itemCard.Text : $"No documentation for {item.Label}", Urgency.Polite, itemCard);
+        popups.Tell(itemCard.IsVisible ? itemCard.Text : AssistWords.NoDocumentationFor(Words.Verbatim(item.Label)).Shown, Urgency.Polite, itemCard);
     }
 
     /// <summary>What a kind of item is called, said after its name.</summary>
-    private static string? KindWords(CompletionItem item) => item.Names switch
+    private static Words? KindWords(CompletionItem item) => item.Names switch
     {
-        Roslyn.Extension.CompletionKind.Local => "local",
-        Roslyn.Extension.CompletionKind.Parameter => "parameter",
-        Roslyn.Extension.CompletionKind.NamedArgument => "named argument",
-        Roslyn.Extension.CompletionKind.ExtensionMethod => "extension method",
+        Roslyn.Extension.CompletionKind.Local => AssistWords.CompletionKindLocal,
+        Roslyn.Extension.CompletionKind.Parameter => AssistWords.CompletionKindParameter,
+        Roslyn.Extension.CompletionKind.NamedArgument => AssistWords.CompletionKindNamedArgument,
+        Roslyn.Extension.CompletionKind.ExtensionMethod => AssistWords.CompletionKindExtensionMethod,
         _ => KindWords(item.Kind),
     };
 
-    private static string? KindWords(CompletionItemKind? kind) => kind switch
+    private static Words? KindWords(CompletionItemKind? kind) => kind switch
     {
-        CompletionItemKind.Method or CompletionItemKind.Function => "method",
-        CompletionItemKind.Constructor => "constructor",
-        CompletionItemKind.Field => "field",
-        CompletionItemKind.Variable => "variable",
-        CompletionItemKind.Class => "class",
-        CompletionItemKind.Interface => "interface",
-        CompletionItemKind.Module => "namespace",
-        CompletionItemKind.Property => "property",
-        CompletionItemKind.Unit => "unit",
-        CompletionItemKind.Value => "value",
-        CompletionItemKind.Enum => "enum",
-        CompletionItemKind.Keyword => "keyword",
-        CompletionItemKind.Snippet => "template",
-        CompletionItemKind.Color => "colour",
-        CompletionItemKind.File => "file",
-        CompletionItemKind.Reference => "reference",
-        CompletionItemKind.Folder => "folder",
-        CompletionItemKind.EnumMember => "enum member",
-        CompletionItemKind.Constant => "constant",
-        CompletionItemKind.Struct => "struct",
-        CompletionItemKind.Event => "event",
-        CompletionItemKind.Operator => "operator",
-        CompletionItemKind.TypeParameter => "type parameter",
+        CompletionItemKind.Method or CompletionItemKind.Function => AssistWords.CompletionKindMethod,
+        CompletionItemKind.Constructor => AssistWords.CompletionKindConstructor,
+        CompletionItemKind.Field => AssistWords.CompletionKindField,
+        CompletionItemKind.Variable => AssistWords.CompletionKindVariable,
+        CompletionItemKind.Class => AssistWords.CompletionKindClass,
+        CompletionItemKind.Interface => AssistWords.CompletionKindInterface,
+        CompletionItemKind.Module => AssistWords.CompletionKindNamespace,
+        CompletionItemKind.Property => AssistWords.CompletionKindProperty,
+        CompletionItemKind.Unit => AssistWords.CompletionKindUnit,
+        CompletionItemKind.Value => AssistWords.CompletionKindValue,
+        CompletionItemKind.Enum => AssistWords.CompletionKindEnum,
+        CompletionItemKind.Keyword => AssistWords.CompletionKindKeyword,
+        CompletionItemKind.Snippet => AssistWords.CompletionKindTemplate,
+        CompletionItemKind.Color => AssistWords.CompletionKindColour,
+        CompletionItemKind.File => AssistWords.CompletionKindFile,
+        CompletionItemKind.Reference => AssistWords.CompletionKindReference,
+        CompletionItemKind.Folder => AssistWords.CompletionKindFolder,
+        CompletionItemKind.EnumMember => AssistWords.CompletionKindEnumMember,
+        CompletionItemKind.Constant => AssistWords.CompletionKindConstant,
+        CompletionItemKind.Struct => AssistWords.CompletionKindStruct,
+        CompletionItemKind.Event => AssistWords.CompletionKindEvent,
+        CompletionItemKind.Operator => AssistWords.CompletionKindOperator,
+        CompletionItemKind.TypeParameter => AssistWords.CompletionKindTypeParameter,
         _ => null,
     };
 
@@ -425,6 +425,59 @@ internal sealed partial class CodeCompletion
         return true;
     }
 
+    /// <summary>Smart Type Completion: the server's items at the caret whose type fits the one C# expects there, alone, as
+    /// Passenger's extension finds them (<see cref="Roslyn.Extension.FittingNames"/>); said why where no type is expected or
+    /// nothing fits.</summary>
+    public async Task FittingAsync(LspDocument lsp)
+    {
+        using (BackgroundWork.Scope())
+        {
+            Ask ask = AskHere();
+            CancellationTokenSource cancel = Asking();
+            try
+            {
+                int caret = Editor.Selections.Primary.Caret;
+                TextSnapshot asked = Editor.Document.Snapshot;
+                Task<(CompletionList? List, int Version)> listing = lsp.CompletionAsync(caret, null, cancel.Token, false);
+                Task<Roslyn.Extension.FittingNames> fitting = lsp.ExtensionAsync<Roslyn.Extension.FittingNames>(Roslyn.Extension.Handlers.TypeFits,
+                    new Roslyn.Extension.Caret(lsp.PlaceOf(caret)), cancel.Token);
+                await Task.WhenAll(listing, fitting);
+                (CompletionList? list, _) = await listing;
+                Roslyn.Extension.FittingNames fits = await fitting;
+                if (cancel.IsCancellationRequested)
+                {
+                    return;
+                }
+                HashSet<string> names = new(fits.Names, StringComparer.Ordinal);
+                CompletionItem[] fit = [.. (list?.Items ?? []).Where(i => names.Contains(Unbracketed(i.Label)))];
+                if (fits.Expected is not { } expected || fit.Length == 0)
+                {
+                    Close();
+                    context.Say(fits.Expected is { } type ? Refusals.NothingFits(Words.Verbatim(type)) : Refusals.NoTypeExpected);
+                    return;
+                }
+                Made(lsp, list, [fit], null, null, asked, caret, incomplete: false, before: null, fitting: true);
+            }
+            catch (OperationCanceledException)
+            {
+                // Asked again, or let go: nothing to show.
+            }
+            catch (LanguageServerFailed failed)
+            {
+                context.Failed(ActionTitles.SmartTypeCompletion, failed);
+            }
+            finally
+            {
+                if (ReferenceEquals(asking, ask))
+                {
+                    LetGoOfAsking();
+                }
+            }
+        }
+
+        static string Unbracketed(string label) => label.EndsWith('>') && label.IndexOf('<', StringComparison.Ordinal) is > 0 and int open ? label[..open] : label;
+    }
+
     /// <summary>A list asked for anew, any still coming let go: what tells it it has been asked for again since.</summary>
     public CancellationTokenSource Asking()
     {
@@ -571,10 +624,10 @@ internal sealed partial class CodeCompletion
     }
 
     /// <summary>The list opened of the server's items asked at <paramref name="caret"/>, its parts in order, a language's
-    /// own first and the templates last; one grown by items as they came starts where the one it grew from
-    /// (<paramref name="before"/>) did.</summary>
+    /// own first and the templates last, but for a list of what fits a type (<paramref name="fitting"/>); one grown by items
+    /// as they came starts where the one it grew from (<paramref name="before"/>) did.</summary>
     private Completion Made(LspDocument lsp, CompletionList? list, IReadOnlyList<CompletionItem>[] parts, OwnItems? named, WebDocument? web,
-        TextSnapshot asked, int caret, bool incomplete, Completion? before)
+        TextSnapshot asked, int caret, bool incomplete, Completion? before, bool fitting = false)
     {
         IReadOnlyList<CompletionItem> served = parts.FirstOrDefault(p => p.Count > 0) ?? parts[0];
         int start = named?.Start ?? (served.FirstOrDefault(i => i.TextEdit is not null)?.TextEdit is { } edit
@@ -587,7 +640,7 @@ internal sealed partial class CodeCompletion
             templatesOffered.Clear();
             foreach (LiveTemplate template in Templates.In(scope))
             {
-                templatesOffered[new CompletionItem { Label = template.Abbreviation, Kind = CompletionItemKind.Snippet, Detail = template.Description, SortText = "!" + template.Abbreviation }] = template;
+                templatesOffered[new CompletionItem { Label = template.Abbreviation, Kind = CompletionItemKind.Snippet, Detail = template.Described.Shown, SortText = "!" + template.Abbreviation }] = template;
             }
             templatesFor = (Templates, scope);
         }
@@ -600,7 +653,7 @@ internal sealed partial class CodeCompletion
             }
         }
         IReadOnlyList<CompletionItem> ahead = named?.Items ?? [];
-        CompletionItem[] offered = [.. templatesOffered.Keys, .. postfixOffered.Keys];
+        CompletionItem[] offered = fitting ? [] : [.. templatesOffered.Keys, .. postfixOffered.Keys];
         int listStart = before?.Start ?? Math.Min(start, Editor.Selections.Primary.Caret);
         string listTail = named is { Tail: { } tail } ? tail : web is not null ? Tail(asked, served, caret) : string.Empty;
         string lead = web is not null && start < caret && caret <= asked.Length ? asked.GetText(start, caret - start) : string.Empty;
@@ -610,7 +663,7 @@ internal sealed partial class CodeCompletion
             Tail = listTail,
             WordCharacters = named?.WordCharacters ?? string.Empty,
             Lead = lead,
-            Coming = before is null && list?.Later is not null,
+            Coming = !fitting && before is null && list?.Later is not null,
         };
         Filter();
         return open;
@@ -812,8 +865,12 @@ internal sealed partial class CodeCompletion
     private sealed class RankedList(Completion list)
     {
         private readonly Lazy<(CompletionRanking Ranking, CompletionRow?[] Rows)> ranked = new(() => (new CompletionRanking([.. list.Items.Select(item =>
-            new CompletionRanking.Entry(item.FilterText ?? item.Label, item.FilterText is not null, item.Preselect == true, item.SortText ?? item.Label, item.MatchPriority))]),
+            new CompletionRanking.Entry(Matched(list, item.FilterText ?? item.Label), item.FilterText is not null, item.Preselect == true, item.SortText ?? item.Label, item.MatchPriority))]),
             new CompletionRow?[list.Items.Count]));
+
+        /// <summary>The text an item or what was typed is matched by: folded, case and accents passed over, in a list of words
+        /// (<see cref="Completion.OfWords"/>), else as it is written.</summary>
+        private static string Matched(Completion list, string text) => list.OfWords ? WordsMatch.Folded(text) : text;
 
         /// <summary>The kind of member each item names, and every kind among them.</summary>
         private readonly Lazy<(MemberKinds[] Each, MemberKinds All)> kinds = new(() =>
@@ -831,7 +888,7 @@ internal sealed partial class CodeCompletion
         {
             (CompletionRanking ranking, CompletionRow?[] rows) = ranked.Value;
             MemberKinds[] each = kinds.Value.Each;
-            int[] shown = ranking.Shown(typed, bare, alike, MostShown, kept == MemberKinds.None ? null : i => (each[i] & kept) != 0);
+            int[] shown = ranking.Shown(Matched(list, typed), Matched(list, bare), alike, MostShown, kept == MemberKinds.None ? null : i => (each[i] & kept) != 0);
             CompletionRow[] made = new CompletionRow[shown.Length];
             for (int i = 0; i < shown.Length; i++)
             {
@@ -975,7 +1032,7 @@ internal sealed partial class CodeCompletion
         Editor.ApplyEdits(fitted, lands ? SelectionSet.Single(landing) : null);
         if (item.Command is { } command)
         {
-            context.Say(CodeActions.NotRun(item.Label, command));
+            context.Say(CodeActions.NotRun(Words.Verbatim(item.Label), command));
         }
         // Chosen by Enter, Tab or a click: a commit character typed is what follows the name.
         if (CallsMethods && end is null && lands && item.Kind == CompletionItemKind.Method && item.InsertTextFormat != InsertTextFormat.Snippet
@@ -1073,7 +1130,7 @@ internal sealed partial class CodeCompletion
         }
         if (asked.Map([made]) is not [TextEdit placed])
         {
-            context.Say("The completion was not inserted: the code it changes was edited meanwhile");
+            context.Say(AssistWords.CompletionNotInserted);
             return;
         }
         Editor.ApplyEdits([placed], SelectionSet.Single(placed.Start + into));
@@ -1125,42 +1182,21 @@ internal sealed partial class CodeCompletion
         LspDocument? lsp = context.Current?.Lsp;
         CancellationTokenSource cancel = new();
         describing = cancel;
-        using IDisposable held = BackgroundWork.Scope();
         try
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(120), cancel.Token);
+            using (BackgroundWork.Scope())
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(120), cancel.Token);
+            }
             CompletionItem item = row.Item;
-            if (item.Data is not null && item.Documentation is null && lsp is not null)
+            if (item.Data is not null && item.Documentation is null && lsp is not null && context.Editors.Active is { } shown)
             {
-                item = await lsp.ResolveAsync(item, cancel.Token) ?? item;
+                await context.AnsweredAsync(shown, lsp, (served, asking) => served.ResolveAsync(item, asking), resolved => Describe(row, resolved ?? item, cancel), cancel.Token);
             }
-            if (cancel.IsCancellationRequested || !completion.IsVisible || !CompletionItem.Same(completion.Selected?.Item, row.Item))
+            else
             {
-                return;
+                Describe(row, item, cancel);
             }
-            itemCard.Clear();
-            Languages.Language? shownIn = context.Editors.Active is { } active && active.Text == Editor.Document ? active.Language : null;
-            bool overloads = item.Overloads is { Count: > 1 };
-            if (overloads)
-            {
-                // Every overload the item names, those the call its name already makes no longer fits set back.
-                itemCard.AddOverloads(item.Overloads!, item.OverloadFits, shownIn);
-            }
-            else if (item.Detail is { Length: > 0 } detail)
-            {
-                itemCard.AddServed(detail, null, shownIn);
-            }
-            if (Shapes.Text(item.Documentation) is { Length: > 0 } documentation)
-            {
-                itemCard.AddMarkdown(documentation, item.Code, overloadsShown: overloads,
-                    rich: shownIn == Languages.Language.CSharp && item.Documentation is { ValueKind: JsonValueKind.Object } markup && !HoverMarkdown.IsPlain(markup));
-            }
-            if (!itemCard.IsEmpty)
-            {
-                itemCard.IsVisible = true;
-                popups.PlaceBeside(itemCard, completion);
-            }
-            Described(row.Item);
         }
         catch (OperationCanceledException)
         {
@@ -1171,6 +1207,38 @@ internal sealed partial class CodeCompletion
             // No card beside the list.
             Described(row.Item);
         }
+    }
+
+    /// <summary>The card beside the list for the row still chosen, from its item as the server resolved it.</summary>
+    private void Describe(CompletionRow row, CompletionItem item, CancellationTokenSource cancel)
+    {
+        if (cancel.IsCancellationRequested || !completion.IsVisible || !CompletionItem.Same(completion.Selected?.Item, row.Item))
+        {
+            return;
+        }
+        itemCard.Clear();
+        Languages.Language? shownIn = context.Editors.Active is { } active && active.Text == Editor.Document ? active.Language : null;
+        bool overloads = item.Overloads is { Count: > 1 };
+        if (overloads)
+        {
+            // Every overload the item names, those the call its name already makes no longer fits set back.
+            itemCard.AddOverloads(item.Overloads!, item.OverloadFits, shownIn);
+        }
+        else if (item.Detail is { Length: > 0 } detail)
+        {
+            itemCard.AddServed(detail, null, shownIn);
+        }
+        if (Shapes.Text(item.Documentation) is { Length: > 0 } documentation)
+        {
+            itemCard.AddMarkdown(documentation, item.Code, overloadsShown: overloads,
+                rich: shownIn == Languages.Language.CSharp && item.Documentation is { ValueKind: JsonValueKind.Object } markup && !HoverMarkdown.IsPlain(markup));
+        }
+        if (!itemCard.IsEmpty)
+        {
+            itemCard.IsVisible = true;
+            popups.PlaceBeside(itemCard, completion);
+        }
+        Described(row.Item);
     }
 
     /// <summary>A character of the word a completion list narrows by: a C# name's, a web language's name's in its file
@@ -1225,6 +1293,10 @@ internal sealed partial class CodeCompletion
     public sealed record Completion(IReadOnlyList<CompletionItem> Items, int Start, IReadOnlyList<string> CommitCharacters, bool IsIncomplete)
     {
         public bool ResourceNames { get; init; }
+
+        /// <summary>Whether its items are words a person reads (a feature's steps and keywords), matched ignoring case and
+        /// accents (<see cref="WordsMatch"/>), where a list of names is matched as they are written.</summary>
+        public bool OfWords { get; init; }
 
         /// <summary>A settings file's keys alone, Passenger's own, offered where its JSON server does not run.</summary>
         public bool Settings { get; init; }

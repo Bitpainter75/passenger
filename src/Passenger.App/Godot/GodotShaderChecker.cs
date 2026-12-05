@@ -14,7 +14,7 @@ internal sealed record GodotShaderUniform(string Name, GodotType Type, long Hint
     private const long Flags = 6;
 
     /// <summary>What Godot makes of it, in words: <c>float, in 0.0 to 10.0, step 0.001</c>.</summary>
-    public string Described
+    public Words Described
     {
         get
         {
@@ -22,11 +22,12 @@ internal sealed record GodotShaderUniform(string Name, GodotType Type, long Hint
             string[] parts = HintString.Split(',');
             return Hint switch
             {
-                GodotHints.Range when parts.Length >= 2 => $"{type}, in {parts[0]} to {parts[1]}{(parts.Length > 2 ? $", step {Step(parts[2])}" : string.Empty)}",
-                GodotHints.Enum => $"{type}, one of {string.Join(", ", parts)}",
-                GodotHints.ResourceType => $"{HintString} ({type})",
-                GodotHints.ColorNoAlpha => $"{type}, without alpha",
-                _ => type,
+                GodotHints.Range when parts.Length > 2 => GodotWording.UniformInRangeStep(type, parts[0], parts[1], Step(parts[2])),
+                GodotHints.Range when parts.Length == 2 => GodotWording.UniformInRange(type, parts[0], parts[1]),
+                GodotHints.Enum => GodotWording.UniformOneOf(type, string.Join(", ", parts)),
+                GodotHints.ResourceType => GodotWording.UniformOfResource(HintString, type),
+                GodotHints.ColorNoAlpha => GodotWording.UniformWithoutAlpha(type),
+                _ => Words.Verbatim(type),
             };
         }
     }
@@ -47,7 +48,7 @@ internal sealed record GodotShaderUniform(string Name, GodotType Type, long Hint
             GodotShaderLanguage.DataType.Int or GodotShaderLanguage.DataType.Uint when uniform.Hint == GodotShaderLanguage.Hint.Enum =>
                 (GodotType.Int, GodotHints.Enum, string.Join(',', uniform.HintEnumNames)),
             GodotShaderLanguage.DataType.Int or GodotShaderLanguage.DataType.Uint => (GodotType.Int, GodotHints.Range, uniform.Hint == GodotShaderLanguage.Hint.Range ? range
-                : uniform.Type == GodotShaderLanguage.DataType.Uint ? $"0,{uint.MaxValue}" : $"{int.MinValue},{int.MaxValue}"),
+                : uniform.Type == GodotShaderLanguage.DataType.Uint ? $"0,{uint.MaxValue}" : string.Create(CultureInfo.InvariantCulture, $"{int.MinValue},{int.MaxValue}")),
             GodotShaderLanguage.DataType.Ivec2 or GodotShaderLanguage.DataType.Uvec2 => (array ? GodotType.PackedInt32Array : GodotType.Vector2I, 0L, ""),
             GodotShaderLanguage.DataType.Ivec3 or GodotShaderLanguage.DataType.Uvec3 => (array ? GodotType.PackedInt32Array : GodotType.Vector3I, 0L, ""),
             GodotShaderLanguage.DataType.Ivec4 or GodotShaderLanguage.DataType.Uvec4 => (array ? GodotType.PackedInt32Array : GodotType.Vector4I, 0L, ""),

@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Workspace;
 
 namespace Passenger.App;
@@ -17,7 +19,10 @@ public interface ICheckChoice
     /// <summary>The project it stands for, whose kind its row draws before its name; null for a choice of anything else.</summary>
     ProjectModel? Project => null;
 
-    string Detail { get; }
+    /// <summary>The file it stands for where that is no project (an assembly), whose icon its row draws before its name.</summary>
+    string? File => null;
+
+    Words Detail { get; }
 
     bool CanChoose { get; }
 
@@ -27,7 +32,7 @@ public interface ICheckChoice
 /// <summary>A choice a list of check rows offers, with what it stands for (a project or a backing service Add > Docker
 /// Compose offers, a service project Add Aspire Orchestration does), checked while it is to be taken; one that cannot be
 /// (a service the engine cannot run) is greyed, unchecked.</summary>
-public sealed class CheckChoice(string name, string detail, bool chosen, object value) : Observable, ICheckChoice
+public sealed class CheckChoice(string name, Words detail, bool chosen, object value) : Observable, ICheckChoice
 {
     private bool isChosen = chosen;
 
@@ -37,7 +42,7 @@ public sealed class CheckChoice(string name, string detail, bool chosen, object 
 
     public ProjectModel? Project { get; init; } = value as ProjectModel;
 
-    public string Detail { get; } = detail;
+    public Words Detail { get; } = detail;
 
     public bool CanChoose
     {
@@ -62,7 +67,7 @@ public sealed class CheckChoice(string name, string detail, bool chosen, object 
 
 /// <summary>A row a person checks or clears (Add Reference's projects, Add Docker Compose's services, Add Aspire
 /// Orchestration's, a nuget.config's feeds), as tall as every list's row (<see cref="ListRow.Height"/>): its box at its
-/// start, centred in it, then what it names (a project by its <see cref="ProjectLabel"/>), and what it is in the rest of
+/// start, centred in it, then what it names (a project or a file by its <see cref="ProjectLabel"/>), and what it is in the rest of
 /// the row's width, each cut short with an ellipsis where it has no more, what it is first.</summary>
 public static class CheckRows
 {
@@ -99,7 +104,7 @@ public static class CheckRows
         CheckBox check = Box();
         check.Focusable = false;
         ProjectLabel name = new();
-        TextBlock detail = new() { Classes = { StyleClasses.Muted, StyleClasses.Caption }, Margin = new Thickness(Gaps.Wide, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        TextBlock detail = ListRow.BesideText();
         DockPanel.SetDock(check, Dock.Left);
         DockPanel.SetDock(name, Dock.Left);
         DockPanel row = new() { Height = ListRow.Height, Margin = new Thickness(Gaps.Small, 0), Children = { check, name, detail } };
@@ -118,8 +123,15 @@ public static class CheckRows
             check.IsChecked = choice.IsChosen;
             check.IsEnabled = choice.CanChoose;
             setting = false;
-            name.Show(choice.Project, choice.Name);
-            detail.Text = choice.Detail;
+            if (choice.File is { } file)
+            {
+                name.ShowFile(file, choice.Name);
+            }
+            else
+            {
+                name.Show(choice.Project, choice.Name);
+            }
+            ShownWords.Set(detail, TextBlock.TextProperty, choice.Detail);
             ListRow.Dim(row, !choice.CanChoose);
         });
     }

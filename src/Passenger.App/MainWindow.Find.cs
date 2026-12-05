@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Microsoft.CodeAnalysis.CSharp;
 using Passenger.App.CSharp;
+using Passenger.App.Run;
 using Passenger.App.ToolWindows;
 using Passenger.App.Workspace;
 using Passenger.Core;
@@ -25,11 +26,12 @@ public partial class MainWindow
 
     private void AddFind()
     {
-        Dock.Add(new Docking.ToolWindow(ToolWindowIds.Find, "Find", IconKeys.Search, () =>
+        Dock.Add(new Docking.ToolWindow(ToolWindowIds.Find, ToolWindowTitles.Find, IconKeys.Search, () =>
         {
             find = new FindView(path => Editors.TextOf(path)?.ToString(), path => Editors.Find(path) is { HoldsText: true } open ? open.Text : null,
                 path => Editors.ParseOptions(path)) { Alone = findSettings.UsagesAlone };
             find.GoToRequested += (_, usage) => NavigateTo(usage.Path, new TextPosition(usage.Line, usage.Column));
+            find.ActionRequested += (_, action) => Request(action);
             // Kept for every later search: one who sets generated code aside wants it aside each time.
             find.AloneChanged += (_, _) =>
             {
@@ -41,7 +43,7 @@ public partial class MainWindow
         {
             Serves = ToolWindowServes.EveryFolder,
             Action = AppActions.ShowFind,
-            ActionTitle = "Find Tool Window",
+            ActionTitle = ActionTitles.ShowFind,
             ExpandAll = () => Find.ExpandAll(),
             CollapseAll = () => Find.CollapseAll(),
         });
@@ -55,6 +57,10 @@ public partial class MainWindow
             }
         };
         Editors.Closed += (_, document) => find?.Detach(document.Path);
+        Add(AppActions.NextOccurrence, ActionTitles.NextOccurrence, ActionGroups.Navigate, _ => StepOccurrence(forward: true), _ => WhyNotStepOccurrence(),
+            ("Navigate", 3, 8), words: ["Next Usage in Find Results", "Next Match in Find Results"]);
+        Add(AppActions.PreviousOccurrence, ActionTitles.PreviousOccurrence, ActionGroups.Navigate, _ => StepOccurrence(forward: false), _ => WhyNotStepOccurrence(),
+            ("Navigate", 3, 9), words: ["Previous Usage in Find Results", "Previous Match in Find Results"]);
         // A file moved, here or with a folder another program moved, is where its usages are from then on.
         Editors.Moved += (_, move) => find?.Move(move.From, move.To);
         Editors.Followed += (_, move) => find?.Move(move.From, move.To);
@@ -70,6 +76,48 @@ public partial class MainWindow
             }
         };
     }
+
+    /// <summary>The results Next and Previous Occurrence step through and Vim's :cdo and :cfdo run in, in their order: the
+    /// Find window's usages or matches, else the problems Problems lists in a file (the solution's where it lists them,
+    /// else the file's shown), each with its place; <c>Problems</c> null where the Find window's are the results.</summary>
+    private (IReadOnlyList<Usage> Places, IReadOnlyList<Problem>? Problems) Results()
+    {
+        if (find?.Places is { Count: > 0 } found)
+        {
+            return (found, null);
+        }
+        Problem[] problems = [.. (Bottom.Problems.SolutionProblems ?? Bottom.Problems.FileProblems).Where(p => p.Path is not null)];
+        return ([.. problems.Select(p => new Usage(p.Path!, p.Position.Line, p.Position.Column, 0, string.Empty, UsageKind.Other, string.Empty))], problems);
+    }
+
+    /// <summary>Next or Previous Occurrence, from any window, over the results (<see cref="Results"/>): the Find window's
+    /// usage or match after the one chosen there (before it, going back), else Problems' problem after the one chosen there,
+    /// wrapping, chosen there and gone to, the status bar saying it and which of how many it is (<see cref="FindView.Step"/>).</summary>
+    private void StepOccurrence(bool forward)
+    {
+        if (Results().Problems is not { } problems)
+        {
+            if (find?.Step(forward) is ({ } usage, int number, int count))
+            {
+                NavigateTo(usage.Path, new TextPosition(usage.Line, usage.Column));
+                Say(WindowWords.OccurrenceStepped(Words.Verbatim(usage.LineText.Trim()), Numbers.Words(number), count));
+            }
+            return;
+        }
+        if (problems.Count == 0)
+        {
+            return;
+        }
+        int from = Bottom.Problems.Selected is { } chosen ? problems.ToList().IndexOf(chosen) : -1;
+        int at = from < 0 ? (forward ? 0 : problems.Count - 1) : (from + (forward ? 1 : problems.Count - 1)) % problems.Count;
+        Problem problem = problems[at];
+        NavigateTo(problem.Path!, problem.Position);
+        Bottom.Problems.ChooseRow(problem);
+        Say(WindowWords.OccurrenceStepped(problem.Worded ?? Words.Verbatim(problem.Message), Numbers.Words(at + 1), problems.Count));
+    }
+
+    /// <summary>Why Next or Previous Occurrence has nothing to step through: neither the Find window nor Problems lists a place.</summary>
+    private Words? WhyNotStepOccurrence() => Results().Places.Count > 0 ? null : Refusals.NoOccurrences;
 
     /// <summary>Bumped by each search shown, so one that lands after a later one is dropped.</summary>
     private int usageSearches;
@@ -94,7 +142,7 @@ public partial class MainWindow
     /// Usages' go to its popup while the person still waits where they asked, else to the Find window.</summary>
     private async Task ShowUsagesAsync(UsagesFound found)
     {
-        (string title, IReadOnlyList<LspLocation> locations, string? note) = (found.Title, found.Usages, found.Note);
+        (Words title, IReadOnlyList<LspLocation> locations, Words? note) = (found.Title, found.Usages, found.Note);
         int search = ++usageSearches;
         IReadOnlySet<string> generated = new HashSet<string>();
         if (session.CSharp is { } csharp)
@@ -156,9 +204,9 @@ public partial class MainWindow
 
     /// <summary>Show Usages' popup under the offset it was asked at: a usage chosen is gone to, and Open in Find Window
     /// lists them there.</summary>
-    private void ShowUsagesPopup(CodeEditor editor, int at, string title, IReadOnlyList<Usage> usages, string? note)
+    private void ShowUsagesPopup(CodeEditor editor, int at, Words title, IReadOnlyList<Usage> usages, Words? note)
     {
-        Navigation.UsagesPopup popup = new(title, usages, note);
+        Navigation.UsagesPopup popup = new(title, usages, note?.Shown);
         popup.FindWindowRequested += (_, _) =>
         {
             popups.Close();
@@ -176,7 +224,7 @@ public partial class MainWindow
     }
 
     /// <summary>Usages in a tab of the Find window, which takes the keys where the person still waits for them.</summary>
-    private void ShowInFind(string title, IReadOnlyList<Usage> usages, string? note)
+    private void ShowInFind(Words title, IReadOnlyList<Usage> usages, Words? note)
     {
         Find.Show(title, usages, note);
         ShowToolWindow(ToolWindowIds.Find);
@@ -191,10 +239,10 @@ public partial class MainWindow
 
     /// <summary>What the status bar says of a search: how many usages it found, how many of them are in generated code,
     /// and what it went without.</summary>
-    private static string Found(string title, IReadOnlyList<Usage> usages, string? note)
+    private static Words Found(Words title, IReadOnlyList<Usage> usages, Words? note)
     {
         int generated = usages.Count(u => u.Generated);
-        return $"{title}: {Numbers.Said(usages.Count)} found{(generated > 0 ? $", {Numbers.Said(generated)} in generated code" : string.Empty)}"
-            + (note is null ? string.Empty : $"; {char.ToLowerInvariant(note[0])}{note[1..]}");
+        Words found = generated > 0 ? WindowWords.UsagesFoundGenerated(title, usages.Count, generated) : WindowWords.UsagesFound(title, usages.Count);
+        return note is null ? found : Clauses.Then(found, note.Uncapitalized());
     }
 }

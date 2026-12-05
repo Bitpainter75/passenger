@@ -6,18 +6,23 @@ using Passenger.App.Workspace;
 
 namespace Passenger.App.Navigation;
 
-/// <summary>Go to File: a query over every file in the folder, ranked as it is typed, the recent files when it is
-/// empty. Up and Down move through the results, Enter opens one, Escape leaves.</summary>
+/// <summary>Go to File: a query over every file in the folder, and those its projects hold that its walk passes over (a
+/// linked file from elsewhere, a package's), ranked as it is typed, the recent files when it is empty. Up and Down move
+/// through the results, Enter opens one, Escape leaves.</summary>
 public sealed partial class GoToFilePopup : SearchPopup<FileHit>
 {
     private readonly FileIndex index;
     private readonly IReadOnlyList<string> recent;
+    private readonly IReadOnlyList<string> beside;
 
-    public GoToFilePopup(FileIndex index, IReadOnlyList<string> recent)
-        : base("Go to File", "File name, CamelHumps or a path with /", PopupFrame.Wide)
+    /// <summary>The popup over a folder's index, <paramref name="beside"/> the files its walk passes over that its projects
+    /// hold, as <see cref="FileIndex.Search"/> takes them.</summary>
+    public GoToFilePopup(FileIndex index, IReadOnlyList<string> recent, IReadOnlyList<string> beside)
+        : base(NavigationWords.GoToFile, NavigationWords.FilePlaceholder, PopupFrame.Wide)
     {
         this.index = index;
         this.recent = recent;
+        this.beside = beside;
         QueryChanged();
     }
 
@@ -47,15 +52,15 @@ public sealed partial class GoToFilePopup : SearchPopup<FileHit>
         string root = index.Root ?? string.Empty;
         IEnumerable<string> paths = query.Trim().Length == 0
             ? recent.Select(full => Core.PathNames.Shown(full, root))
-            : index.Search(query);
-        Show([.. paths.Select(p => new FileHit(Path.Combine(root, p), p))], query.Trim().Length == 0 ? "No recent files" : "Nothing matches");
+            : index.Search(query, beside: beside);
+        Show([.. paths.Select(p => new FileHit(Path.Combine(root, p), p))], query.Trim().Length == 0 ? NavigationWords.NoRecentFiles : SharedWords.NothingMatches);
     }
 
     /// <summary>A file's row: its icon, its name and its folder at the row's end, as every popup row's detail.</summary>
     protected override Control Row() => Editors.HiddenTabsPopup.TabRow<FileHit>((hit, icon, name, folder) =>
     {
-        icon.Data = hit.Icon;
-        icon.ForegroundKey = hit.IconTint;
+        icon.DataKey = hit.IconKey;
+        icon.ForegroundKey = hit.IconBrushKey;
         name.Text = hit.Name;
         folder.Text = hit.Folder;
     });
@@ -66,6 +71,6 @@ public sealed record FileHit(string FullPath, string RelativePath)
 {
     public string Name => Path.GetFileName(RelativePath);
     public string Folder => Path.GetDirectoryName(RelativePath) is { Length: > 0 } folder ? folder : string.Empty;
-    public Geometry Icon => FileIcons.ForFile(FullPath);
-    public string IconTint => FileIcons.TintForFile(FullPath);
+    public string IconKey => FileIcons.FileKey(FullPath);
+    public string IconBrushKey => FileIcons.FileBrushKey(FullPath);
 }

@@ -28,6 +28,10 @@ public class ModuleInfo : IDisposable
     public ModuleMetadataReader MetadataReader { get; private set; }
     public bool SymbolsFromDecompiled { get; set; }
 
+    /// <summary>The module's decompiled symbols read beside its own, which are others (a symbol server's, its build's), for
+    /// the breakpoints set in its decompiled documents: null until one is.</summary>
+    internal ModuleMetadataReader? DecompiledBeside { get; set; }
+
     /// <summary>Base address of the module's image in memory, which another module of the same image shares (the assembly
     /// loaded into another load context); one emitted as the program runs has none, and a key of its own.</summary>
     public CORDB_ADDRESS BaseAddress { get; }
@@ -40,8 +44,18 @@ public class ModuleInfo : IDisposable
     /// <summary>Made as the program runs (System.Reflection.Emit): no file, no image, its metadata the runtime's own.</summary>
     public bool IsDynamic { get; }
 
+    /// <summary>This load of it, in the order the debugger heard of them: another load of the same assembly (another load
+    /// context) is another module with an id of its own.</summary>
+    public int Id { get; }
+
+    private static int lastId;
+
+    /// <summary>Whether the runtime compiles its code optimized, as the module was set up for the debugger.</summary>
+    public bool CompiledOptimized { get; set; }
+
     public ModuleInfo(ICorDebugModule module, string modulePath, ModuleMetadataReader metadataReader, bool isUserCode, CORDB_ADDRESS? emittedKey = null)
     {
+        Id = Interlocked.Increment(ref lastId);
         Module = module;
         ModulePath = modulePath;
         IsUserCode = isUserCode;
@@ -58,7 +72,7 @@ public class ModuleInfo : IDisposable
     /// when it has not.</summary>
     internal bool Editable { get; set; }
 
-    internal string? WhyNotEditable { get; set; } = "The module was loaded before the debugger could ask the runtime about it";
+    internal Core.Words? WhyNotEditable { get; set; } = Dap.DebuggerWords.LoadedBeforeAsked;
 
     /// <summary>The module's metadata as Hot Reload's updates have made it, in memory that does not move; null before any.</summary>
     internal byte[]? CurrentMetadata { get; set; }
@@ -78,6 +92,7 @@ public class ModuleInfo : IDisposable
     public void Dispose()
     {
         MetadataReader.Dispose();
+        DecompiledBeside?.Dispose();
         foreach (ModuleMetadataReader superseded in _superseded)
         {
             superseded.Dispose();

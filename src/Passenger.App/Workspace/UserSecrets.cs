@@ -24,9 +24,12 @@ public static class UserSecrets
 
     /// <summary>The folder of an id's secrets, there or not; null for an id that names no one folder (empty, a separator in it,
     /// a dot or two alone).</summary>
-    public static string? FolderOf(string? id) =>
-        id is not { Length: > 0 } || id is "." or ".." || id.IndexOfAny([.. Path.GetInvalidFileNameChars(), '/', '\\']) >= 0
-            ? null : Path.Combine(Root, id);
+    public static string? FolderOf(string? id) => NamesFolder(id) ? Path.Combine(Root, id!) : null;
+
+    /// <summary>Whether an id names one folder of its own under a store of secrets kept by it: not empty, no separator in it,
+    /// not a dot or two alone.</summary>
+    public static bool NamesFolder(string? id) =>
+        id is { Length: > 0 } && id is not ("." or "..") && id.IndexOfAny([.. Path.GetInvalidFileNameChars(), '/', '\\']) < 0;
 
     /// <summary>An id's secrets.json, there or not; null for an id that names no one folder.</summary>
     public static string? FileOf(string? id) => FolderOf(id) is { } folder ? Path.Combine(folder, "secrets.json") : null;
@@ -39,7 +42,7 @@ public static class UserSecrets
 
     /// <summary>A project's user secrets for a command to keep a value in: its id (<see cref="Of"/>), else a new GUID, as
     /// <c>dotnet user-secrets init</c> gives one, with the change that sets it in the project file; or why it can have none.</summary>
-    public static (UserSecretsFile? Secrets, string? Problem) Ensure(string project, string? evaluated, Func<string, string?> text)
+    public static (UserSecretsFile? Secrets, Words? Problem) Ensure(string project, string? evaluated, Func<string, string?> text)
     {
         string name = Path.GetFileNameWithoutExtension(project);
         string? id = Of(project, evaluated, text);
@@ -49,17 +52,17 @@ public static class UserSecrets
             string made = Guid.NewGuid().ToString();
             if (text(project) is not { } now)
             {
-                return (null, $"{name} has no UserSecretsId, and {Path.GetFileName(project)} does not read to be given one");
+                return (null, WorkspaceWords.NoSecretsIdUnread(name, Path.GetFileName(project)));
             }
             if (ProjectEdits.WithProperty(now, project, Passenger.Host.CarriedProperties.UserSecretsId, made) is { Text: null, Problem: var problem })
             {
-                return (null, $"{name} has no UserSecretsId, and could not be given one: {problem}");
+                return (null, WorkspaceWords.NoSecretsIdUngiven(name, problem ?? Words.Verbatim(string.Empty)));
             }
             id = made;
             given = new XamlFileChange(project, then => ProjectEdits.WithProperty(then, project, Passenger.Host.CarriedProperties.UserSecretsId, made) is { Text: { } changed } && changed != then
                 ? [Passenger.Text.TextEdit.Between(then, changed)] : []);
         }
         return FileOf(id) is { } file ? (new UserSecretsFile(id, PathNames.Canonical(file), given), null)
-            : (null, $"{name}'s UserSecretsId, {id}, names no folder for its secrets");
+            : (null, WorkspaceWords.SecretsIdNamesNoFolder(name, Words.Verbatim(id)));
     }
 }

@@ -1,10 +1,13 @@
 using Passenger.App;
+using Passenger.Core;
 
 namespace Passenger.UnitTests.Theme;
 
 /// <summary>The window's typeface a setting names: the carried Inter where it names none or Inter, the system's own UI
 /// font by system-ui (macOS's hidden San Francisco where it draws, else the platform's default family), an installed
-/// family spelt as installed, and a name nothing has as missing; Settings lists the installed ones a person may choose.</summary>
+/// family spelt as installed, and a name nothing has as missing; Settings lists the installed ones a person may choose.
+/// What adds a font for a language no installed font draws (Chinese, Hindi, Punjabi: Passenger carries no font for a
+/// script) is the command installing one on the distribution and release os-release names, else the family to look for.</summary>
 public class WindowFontNamesTests
 {
     private static readonly string[] Installed = ["Segoe UI", "Arial", "JetBrains Mono", ".AppleSystemUIFont", "Noto Sans"];
@@ -22,7 +25,22 @@ public class WindowFontNamesTests
         ], System_ui_is_the_systems_own_family_whatever_it_is_here)),
         ("an installed family is taken by any letter case and spelt as installed", An_installed_family_is_taken_by_any_letter_case_and_spelt_as_installed),
         ("the system font is San Francisco where macOS draws it and the platforms default elsewhere", The_system_font_is_San_Francisco_where_macOS_draws_it_and_the_platforms_default_elsewhere),
-        ("the system choice names its family unless the system hides it", The_system_choice_names_its_family_unless_the_system_hides_it));
+        ("the system choice names its family unless the system hides it", The_system_choice_names_its_family_unless_the_system_hides_it),
+        ("a language no font draws names the command installing one on the distribution os release names or else the font", () => Cases.Each<(string, string?, string?, string)>(
+        [
+            ("zh-Hans", "NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\n", "sudo apt install fonts-noto-cjk", "Noto Sans CJK"),
+            ("zh-Hans", "ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"9.5\"\n", "sudo dnf install google-noto-sans-cjk-ttc-fonts", "Noto Sans CJK"),
+            ("zh-Hans", "ID=\"ol\"\nID_LIKE=\"fedora\"\nVERSION_ID=\"9.6\"\n", "sudo dnf install google-noto-sans-cjk-ttc-fonts", "Noto Sans CJK"),
+            ("zh-Hans", "ID=\"centos\"\nID_LIKE=\"rhel fedora\"\nVERSION_ID=\"10\"\n", "sudo dnf install google-noto-sans-cjk-fonts", "Noto Sans CJK"),
+            ("zh-Hans", "ID=\"opensuse-tumbleweed\"\nID_LIKE=\"opensuse suse\"\n", "sudo zypper install noto-sans-sc-fonts", "Noto Sans CJK"),
+            ("zh-Hans", null, null, "Noto Sans CJK"),
+            ("hi", "NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\n", "sudo apt install fonts-noto-core", "Noto Sans Devanagari"),
+            ("hi", "ID=arch\n", "sudo pacman -S noto-fonts", "Noto Sans Devanagari"),
+            ("hi", "ID=\"opensuse-leap\"\nID_LIKE=\"suse opensuse\"\n", "sudo zypper install noto-sans-devanagari-fonts", "Noto Sans Devanagari"),
+            ("pa", "ID=fedora\n", "sudo dnf install google-noto-sans-gurmukhi-fonts", "Noto Sans Gurmukhi"),
+            ("pa", "ID=alpine\n", "sudo apk add font-noto-gurmukhi", "Noto Sans Gurmukhi"),
+            ("pa", "ID=nixos\n", null, "Noto Sans Gurmukhi"),
+        ], A_language_no_font_draws_names_the_command_installing_one_on_the_distribution_os_release_names_or_else_the_font)));
 
     private void No_name_or_Inter_is_the_carried_Inter(string? name) =>
         Assert.Equal(new WindowFontChoice(WindowFontKind.Carried, WindowFontNames.Carried), WindowFontNames.Of(name, Installed, "Segoe UI"));
@@ -41,7 +59,11 @@ public class WindowFontNamesTests
 
     private void The_system_choice_names_its_family_unless_the_system_hides_it()
     {
-        Assert.Equal("System font (Segoe UI)", WindowFontNames.SystemShown("Segoe UI"));
-        Assert.Equal("System font", WindowFontNames.SystemShown(WindowFontNames.MacSystem));
+        Assert.Equal("System font (Segoe UI)", WindowFontNames.SystemShown("Segoe UI").English);
+        Assert.Equal("System font", WindowFontNames.SystemShown(WindowFontNames.MacSystem).English);
     }
+
+    private void A_language_no_font_draws_names_the_command_installing_one_on_the_distribution_os_release_names_or_else_the_font(
+        (string Tag, string? OsRelease, string? Command, string Family) row) =>
+        Assert.Equal(new LinuxFonts.Lack(row.Command, row.Family), LinuxFonts.For(row.Tag, row.OsRelease));
 }

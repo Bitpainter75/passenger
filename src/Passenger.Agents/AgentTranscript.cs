@@ -1,3 +1,4 @@
+using Passenger.Core;
 using System.Text;
 
 namespace Passenger.Agents;
@@ -185,7 +186,7 @@ public sealed class AgentTranscript(string agent)
                 TurnOver();
                 if (ended.ExitCode is not (0 or null) || ended.Errors.Length > 0)
                 {
-                    string how = ended.ExitCode is { } code and not 0 ? $"{agent} ended with exit code {code}" : $"{agent} ended";
+                    string how = (ended.ExitCode is { } code and not 0 ? AgentSaid.AgentEndedHow(agent, ExitCodes.Words(code)) : AgentSaid.AgentEnded(agent)).Shown;
                     Add(new NoticeEntry(ended.Errors.Length > 0 ? $"{how}\n{ended.Errors}" : how, ended.ExitCode is not (0 or null)));
                 }
                 break;

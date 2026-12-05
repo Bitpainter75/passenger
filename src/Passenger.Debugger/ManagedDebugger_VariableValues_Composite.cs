@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.Debugger.Interop;
 
 namespace Passenger.Debugger;
@@ -21,7 +22,7 @@ public partial class ManagedDebugger
             List<ICorDebugValue> tupleMemberValues = [];
             for (int i = 1; i <= Math.Min(arity, 7); i++)
             {
-                mdFieldDef token = metadata.FindField(value.Class.Token, $"{prefix}Item{i}", 0, 0);
+                mdFieldDef token = metadata.FindField(value.Class.Token, string.Create(CultureInfo.InvariantCulture, $"{prefix}Item{i}"), 0, 0);
                 tupleMemberValues.Add(value.GetFieldValue(value.Class, token));
             }
 
@@ -64,18 +65,7 @@ public partial class ManagedDebugger
         }
 
         List<(string Name, ICorDebugValue Value)> anonymousMemberValues = [];
-        foreach (mdFieldDef token in metadata.EnumFields(value.Class.Token))
-        {
-            (string szField, mdTypeDef pClass, CorFieldAttr pdwAttr, nint ppvSigBlob, int pcbSigBlob, CorElementType pdwCPlusTypeFlag, nint ppValue, int pcchValue) field = metadata.GetFieldProps(token);
-            string name = field.szField;
-            if (!name.StartsWith('<') || !name.EndsWith(">i__Field", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            name = name[1..name.IndexOf('>')];
-            anonymousMemberValues.Add((name, value.GetFieldValue(value.Class, token)));
-        }
+        AnonymousMembers(value, anonymousMemberValues);
 
         // As with tuples, capture all fields before formatting can resume the debuggee.
         foreach ((string? name, ICorDebugValue? memberValue) in anonymousMemberValues)

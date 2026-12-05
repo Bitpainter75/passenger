@@ -16,26 +16,28 @@ namespace Passenger.Tests;
 /// Folder, and then each; its trust taken back in Settings, and its answer forgotten.</summary>
 public sealed class WorkspaceTrustTests
 {
-    /// <summary>A folder not trusted runs none of its code until the person trusts it, and trusting starts what was
-    /// held back: its targets, Git's programs, the monitor and the language server, its own TypeScript where the
-    /// carried one served meanwhile, a project added to its solution without the restore that would run its MSBuild
-    /// files, a mobile project kept from before with none of its targets run, and the SDK its global.json, or one above
-    /// a trusted folder, names.</summary>
+    /// <summary>A folder not trusted runs none of its code until the person trusts it, and trusting starts what was held back:
+    /// its targets, Git's programs, the monitor and the language server, its XAML read asking no share but the person's
+    /// package cache, its own TypeScript where the carried one served meanwhile, a project added to its solution without the
+    /// restore that would run its MSBuild files, a mobile project kept from before with none of its targets run, the SDK its
+    /// global.json, or one above a trusted folder, names, and no build or compose run asked from beside the toolbar.</summary>
     [AvaloniaFact]
     public void An_untrusted_folder_runs_none_of_its_code_until_the_person_trusts_it()
     {
         Flow.StepApart<WorkspaceTrustTests>("an untrusted folder runs none of its code until trusted then its targets git monitor and language server run", t => t.An_untrusted_folder_runs_none_of_its_code_until_trusted_then_its_targets_git_monitor_and_language_server_run());
+        Flow.StepApart<WorkspaceTrustTests>("a folder not trusted has its XAML read asking the disk of no share its assets file or its XAML names but the person's own package cache", t => t.A_folder_not_trusted_has_its_XAML_read_asking_the_disk_of_no_share_its_assets_file_or_its_XAML_names_but_the_persons_own_package_cache());
         Flow.StepApart<WorkspaceTrustTests>("an untrusted folder is served by the carried TypeScript until trusted then by its own", t => t.An_untrusted_folder_is_served_by_the_carried_TypeScript_until_trusted_then_by_its_own());
         Flow.StepApart<WorkspaceTrustTests>("a project added to a solution not trusted is made without its restore which would run the folder's MSBuild files", t => t.A_project_added_to_a_solution_not_trusted_is_made_without_its_restore_which_would_run_the_folders_MSBuild_files());
         Flow.StepApart<WorkspaceTrustTests>("a mobile project kept from before is shown in a folder not trusted and none of its targets run until trusted", t => t.A_mobile_project_kept_from_before_is_shown_in_a_folder_not_trusted_and_none_of_its_targets_run_until_trusted());
         Flow.StepApart<WorkspaceTrustTests>("a folder not trusted never runs the SDK its global.json names until trusted", t => t.A_folder_not_trusted_never_runs_the_sdk_its_global_json_names_until_trusted());
         Flow.StepApart<WorkspaceTrustTests>("a trusted folder never runs the SDK a global.json above it names until that folder is trusted too", t => t.A_trusted_folder_never_runs_the_sdk_a_global_json_above_it_names_until_that_folder_is_trusted_too());
+        Flow.StepApart<WorkspaceTrustTests>("a folder not trusted builds and runs nothing of its own from a XAML preview or a compose file's run icon", t => t.A_folder_not_trusted_builds_and_runs_nothing_of_its_own_from_a_XAML_preview_or_a_compose_files_run_icon());
     }
 
     /// <summary>Trust is the person's: asked once and kept, a parent covering its folders and a folder in a Git
     /// repository trusted with the repository, a kept trust below the repository's top asked again naming it, a new
     /// solution made in a repository not trusted opening untrusted, and trust taken back in Settings ending the
-    /// language server, saying what runs on and asking again at the next open.</summary>
+    /// language server, saying what runs on, greying its Rerun and asking again at the next open.</summary>
     [AvaloniaFact]
     public void Trust_is_asked_once_kept_covers_what_it_should_and_is_taken_back_only_in_settings()
     {
@@ -82,7 +84,7 @@ public sealed class WorkspaceTrustTests
             Ui.ClickButton(Asked(window), WorkspaceTrustDialog.Untrusted);
             Ui.Settle();
 
-            Assert.Equal(Refusals.UntrustedSaid, window.TrustSaid);
+            Assert.Equal(Refusals.Untrusted.Shown, window.TrustSaid);
             Assert.True(window.Vcs.Branch is { Length: > 0 }, "Git's status was not read in the folder not trusted, where it runs without the repository's programs");
             Assert.False(File.Exists(monitored), "Git ran the repository's fsmonitor in a folder not trusted");
             Assert.Null(window.Session.CSharp);
@@ -93,19 +95,176 @@ public sealed class WorkspaceTrustTests
             foreach (string action in (string[])[AppActions.Build, AppActions.RunProgram, AppActions.Debug, AppActions.RunAllTests, AppActions.Profile,
                 AppActions.Push, AppActions.Fetch, AppActions.UpdateProject, AppActions.ChooseBuildConfiguration])
             {
-                Assert.Equal(Refusals.Untrusted, window.Actions.WhyNot(action, window.Actions.Context()));
+                Assert.Equal(Refusals.Untrusted.Shown, window.Actions.WhyNot(action, window.Actions.Context())?.Shown);
             }
 
-            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title);
+            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title.English);
             Ui.WaitFor(() => File.Exists(monitored), "Git's status to run the repository's fsmonitor once the folder is trusted");
             Ui.WaitFor(() => File.Exists(built), () => $"a design-time build to run Directory.Build.targets' Exec once the folder is trusted (the C# server {window.Session.CSharp?.State ?? "never started"})",
                 TimeSpan.FromMinutes(3));
             Assert.Null(window.TrustSaid);
             Assert.True(window.Session.Models.Evaluations > 0, "The projects were not evaluated once the folder was trusted");
-            Assert.Null(window.Actions.WhyNot(AppActions.Build, window.Actions.Context()));
-            Assert.Null(window.Actions.WhyNot(AppActions.Fetch, window.Actions.Context()));
-            Ui.WaitFor(() => window.Actions.WhyNot(AppActions.ChooseBuildConfiguration, window.Actions.Context()) is null,
-                () => $"the build configurations offered once the folder is trusted, where Choose Build Configuration says {window.Actions.WhyNot(AppActions.ChooseBuildConfiguration, window.Actions.Context())}");
+            Assert.Null(window.Actions.WhyNot(AppActions.Build, window.Actions.Context())?.Shown);
+            Assert.Null(window.Actions.WhyNot(AppActions.Fetch, window.Actions.Context())?.Shown);
+            Ui.WaitFor(() => window.Actions.WhyNot(AppActions.ChooseBuildConfiguration, window.Actions.Context())?.Shown is null,
+                () => $"the build configurations offered once the folder is trusted, where Choose Build Configuration says {window.Actions.WhyNot(AppActions.ChooseBuildConfiguration, window.Actions.Context())?.Shown}");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    /// <summary>Beside the toolbar's Build and Run, what would build or run a folder not trusted is refused too: Build for
+    /// XAML Preview greys and the preview starts no previewer, a build asked of the window any other way (an editor's Play,
+    /// a preview's) is refused before MSBuild reads the project, and a compose service's run icon runs nothing, refused
+    /// before Compose is asked.</summary>
+    private void A_folder_not_trusted_builds_and_runs_nothing_of_its_own_from_a_XAML_preview_or_a_compose_files_run_icon()
+    {
+        string folder = PathNames.Canonical(TestFolders.Create("untrusted-beside-"));
+        string marks = PathNames.Canonical(TestFolders.Create("untrusted-beside-marks-"));
+        string built = Path.Combine(marks, "built.marker");
+        // Its target runs first in any build of it, a restore's too.
+        File.WriteAllText(Path.Combine(folder, "Shop.csproj"), $"""
+            <Project Sdk="Microsoft.NET.Sdk" InitialTargets="Mark">
+              <PropertyGroup>
+                <OutputType>WinExe</OutputType>
+                <TargetFramework>{TestProjects.Framework}</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Avalonia" Version="{AvaloniaApp.Version}" />
+              </ItemGroup>
+              <Target Name="Mark">
+                <WriteLinesToFile File="{built}" Lines="built" Overwrite="true" />
+              </Target>
+            </Project>
+
+            """);
+        string view = Path.Combine(folder, "MainWindow.axaml");
+        File.WriteAllText(view, """
+            <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Shop.MainWindow">
+                <TextBlock Text="Hello" />
+            </Window>
+
+            """);
+        string compose = Path.Combine(folder, "compose.yaml");
+        File.WriteAllText(compose, "services:\n  web:\n    image: passenger-never-pulled\n");
+        using IDisposable asked = WorkspaceTrust.Ask(folder);
+        MainWindow window = Ui.OpenFolder(folder, languageServer: false);
+        try
+        {
+            Ui.ClickButton(Asked(window), WorkspaceTrustDialog.Untrusted);
+            Assert.Null(window.OpenFile(view));
+            Ui.Settle();
+            Assert.Equal(Refusals.Untrusted.Shown, window.Actions.WhyNot(AppActions.BuildForPreview, window.Actions.Context())?.Shown);
+            // Nor does its preview start a previewer on what the folder holds built, saying why in its place.
+            Assert.True(window.Perform(AppActions.XamlPreview), $"XAML Preview was refused: {window.Status}");
+            Ui.WaitFor(() => window.PreviewOf(window.EditorArea.Active!)?.Status.Shown == Refusals.Untrusted.Shown,
+                () => $"the XAML preview to say the folder is not trusted, not '{window.PreviewOf(window.EditorArea.Active!)?.Status.Shown}'");
+            Passenger.App.Run.BuildOutcome? outcome = null;
+            window.Build(Passenger.App.Run.BuildKind.Build, then: ended => outcome = ended);
+            Ui.Settle();
+            Assert.True(outcome is { Status: Passenger.App.Run.BuildStatus.Refused } refused && refused.Message.Shown == Refusals.Untrusted.Shown,
+                $"A build asked of a folder not trusted ended {outcome?.Status}: {outcome?.Message.Shown}");
+            Assert.False(File.Exists(built), "A build ran the project's target in a folder not trusted");
+
+            Assert.Null(window.OpenFile(compose));
+            Ui.Settle();
+            RunTarget service = Assert.Single(window.RunTargets(window.EditorArea.Active!), t => t.Service == "web");
+            Assert.Equal(Refusals.Untrusted.Shown, Ui.Await(window.RunTarget(service), "the run icon's run of the compose service")?.Shown);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    /// <summary>The assets file a folder not trusted holds (one committed with it) is read for its XAML, but no path its files
+    /// name is asked of the disk where asking reaches a share's host, unless in the person's own package cache, theirs wherever
+    /// it lies: no package folder the assets file names so, whose assembly the XAML would take, nor an include its XAML names
+    /// so, said nothing of beside a missing one of its own. Shares stand in as spellings FoundPaths refuses: a share's of a
+    /// folder this disk holds, and an include climbing to an automount root (each a device's on Windows).</summary>
+    private void A_folder_not_trusted_has_its_XAML_read_asking_the_disk_of_no_share_its_assets_file_or_its_XAML_names_but_the_persons_own_package_cache()
+    {
+        string folder = PathNames.Canonical(TestFolders.Create("untrusted-assets-"));
+        string packages = PathNames.Canonical(TestFolders.Create("untrusted-assets-packages-"));
+        string assembly = Path.Combine(packages, "shared.controls", "1.0.0", "lib", TestProjects.Framework, "Shared.Controls.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(assembly)!);
+        File.Copy(typeof(FoundPaths).Assembly.Location, assembly);
+        string share = OperatingSystem.IsWindows() ? @"\\.\" + packages : "/" + packages;
+        Assert.True(FoundPaths.WhyNotAsked(share) is FoundPathRefusal.Share or FoundPathRefusal.Device && Directory.Exists(share),
+            $"{share} is not a path FoundPaths refuses that this disk answers for, so the step holds nothing");
+        string included = OperatingSystem.IsWindows() ? @"\\.\" + Path.Combine(folder, "Theme.axaml")
+            : string.Concat(Enumerable.Repeat("../", folder.Split('/', StringSplitOptions.RemoveEmptyEntries).Length)) + "net/passenger-share.invalid/Theme.axaml";
+        Assert.True(FoundPaths.WhyNotAsked(Path.GetFullPath(Path.Combine(folder, included))) is FoundPathRefusal.Automounted or FoundPathRefusal.Device,
+            $"The include {included} reaches no path FoundPaths refuses, so the step holds nothing");
+        // Avalonia from the person's own package cache, so the XAML's types are known and its includes checked.
+        string cache = AvaloniaApp.Metadata("NuGetPackageRoot");
+        // Spelled as a share's where the run's NuGet configuration stands for the person's; Windows keeps theirs, which names none.
+        string persons = OperatingSystem.IsWindows() ? cache : "/" + cache;
+        Assert.True(OperatingSystem.IsWindows() || (FoundPaths.WhyNotAsked(persons) is FoundPathRefusal.Share && Directory.Exists(persons)),
+            $"{persons} is not a share's spelling of the person's package cache that this disk answers for, so the step holds nothing of it");
+        string avalonia = $"avalonia/{AvaloniaApp.Version.ToLowerInvariant()}";
+        string referenced = Directory.EnumerateDirectories(Path.Combine(cache, avalonia, "ref")).MaxBy(d => FrameworkNames.VersionOf(Path.GetFileName(d)))!;
+        string compile = System.Text.Json.JsonSerializer.Serialize(Directory.EnumerateFiles(referenced, "*.dll")
+            .ToDictionary(f => $"ref/{Path.GetFileName(referenced)}/{Path.GetFileName(f)}", _ => new Dictionary<string, string>()));
+        File.WriteAllText(Path.Combine(folder, "Shop.csproj"), $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>WinExe</OutputType>
+                <TargetFramework>{TestProjects.Framework}</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Avalonia" Version="{AvaloniaApp.Version}" />
+                <PackageReference Include="Shared.Controls" Version="1.0.0" />
+              </ItemGroup>
+            </Project>
+
+            """);
+        TestFolders.Write(folder, "obj/project.assets.json", $$"""
+            {
+              "version": 3,
+              "targets": { "{{TestProjects.Framework}}": {
+                "Avalonia/{{AvaloniaApp.Version}}": { "type": "package", "compile": {{compile}} },
+                "Shared.Controls/1.0.0": { "type": "package", "compile": { "lib/{{TestProjects.Framework}}/Shared.Controls.dll": {} } } } },
+              "libraries": {
+                "Avalonia/{{AvaloniaApp.Version}}": { "type": "package", "path": "{{avalonia}}" },
+                "Shared.Controls/1.0.0": { "type": "package", "path": "shared.controls/1.0.0" } },
+              "packageFolders": { {{System.Text.Json.JsonSerializer.Serialize(persons)}}: {}, {{System.Text.Json.JsonSerializer.Serialize(share)}}: {} },
+              "project": { "frameworks": { "{{TestProjects.Framework}}": { "frameworkReferences": { "Microsoft.NETCore.App": { "privateAssets": "all" } } } } }
+            }
+
+            """);
+        string view = Path.Combine(folder, "MainWindow.axaml");
+        File.WriteAllText(view, $"""
+            <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Shop.MainWindow">
+                <Window.Styles>
+                    <StyleInclude Source="{included}" />
+                    <StyleInclude Source="Missing.axaml" />
+                </Window.Styles>
+                <TextBlock Text="Hello" />
+            </Window>
+
+            """);
+        using IDisposable asked = WorkspaceTrust.Ask(folder);
+        MainWindow window = Ui.OpenFolder(folder, languageServer: false);
+        try
+        {
+            Ui.ClickButton(Asked(window), WorkspaceTrustDialog.Untrusted);
+            Assert.Null(window.OpenFile(view));
+            Ui.Settle();
+            Passenger.App.Workspace.OpenDocument document = window.EditorArea.Active!;
+            Passenger.Xaml.XamlProject read = Ui.Await(window.XamlService.For(document)!.Loaded, "MainWindow.axaml's project read")
+                ?? throw new Xunit.Sdk.XunitException("MainWindow.axaml was not read as Avalonia's XAML");
+            Assert.True(read.Inputs.AssetsFile is { } assets && PathNames.Same(assets, Path.Combine(folder, "obj", "project.assets.json")),
+                $"The XAML was read with the assets file {read.Inputs.AssetsFile ?? "none"}, not the folder's own");
+            string[] reached = [.. read.Inputs.References.Concat(read.Inputs.PackageFolders.Values).Where(p => p.Contains("shared.controls", StringComparison.OrdinalIgnoreCase))];
+            Assert.True(reached.Length == 0, $"The XAML of a folder not trusted took [{string.Join(", ", reached)}] from the package folder its assets file names as {share}, asking the disk of it");
+            Assert.True(read.Inputs.References.Any(r => Path.GetFileName(r) == "Avalonia.Controls.dll" && r.StartsWith(persons, StringComparison.Ordinal)),
+                $"The XAML took no Avalonia.Controls.dll from the person's own package cache ({Passenger.Packages.NuGetSettings.PersonsPackageCache() ?? "none read"}), which the assets file names as {persons}, so a person whose cache is on a share has no package's types in XAML: [{string.Join(", ", read.Inputs.References.Where(r => r.Contains("avalonia", StringComparison.OrdinalIgnoreCase)))}]");
+            Ui.WaitFor(() => document.Markers.Any(m => m.Message.Contains("'Missing.axaml'", StringComparison.Ordinal)), "the folder's own include that is not there said to be missing");
+            string[] said = [.. document.Markers.Select(m => m.Message).Where(m => m.Contains(included, StringComparison.Ordinal))];
+            Assert.True(said.Length == 0, $"The XAML of a folder not trusted said of its include {included} \"{string.Join("; ", said)}\", having asked the disk of the path it reaches");
         }
         finally
         {
@@ -133,16 +292,26 @@ public sealed class WorkspaceTrustTests
         {
             Open(window, first);
             DialogButtonsTests.Check(Asked(window));
+            // A sentence each for trusting and not, the tools trusting runs folded under What runs, which a click opens.
+            WorkspaceTrustDialog question = Asked(window);
+            string told = Avalonia.Automation.AutomationProperties.GetHelpText(question) ?? string.Empty;
+            TextBlock runs = Assert.Single(question.WhatRuns.Rows.Children.OfType<TextBlock>());
+            Assert.True(told.Contains(WindowWords.TrustedRunsParent(WindowWords.TrustParent, Path.GetFileName(parent)).Shown, StringComparison.Ordinal)
+                && told.Contains(WindowWords.UntrustedReads.Shown, StringComparison.Ordinal) && !runs.IsEffectivelyVisible,
+                $"The trust question says '{told}', its tools {(runs.IsEffectivelyVisible ? "listed before its words" : "folded")}, where it says a sentence each for trusting and not");
+            Ui.Click(question.WhatRuns.Opener);
+            Assert.True(runs.IsEffectivelyVisible && runs.Text?.Contains("Godot's headless editor", StringComparison.Ordinal) == true,
+                "What runs, clicked, does not list the tools trusting the folder runs");
             Ui.ClickButton(Asked(window), WorkspaceTrustDialog.Untrusted);
             Ui.Settle();
             Assert.False(window.Session.Trusted);
-            Assert.Equal(Refusals.UntrustedSaid, window.TrustSaid);
+            Assert.Equal(Refusals.Untrusted.Shown, window.TrustSaid);
 
             Open(window, elsewhere);
             Ui.ClickButton(Asked(window), WorkspaceTrustDialog.Untrusted);
             Open(window, first);
             Assert.Null(window.AskingTrust);
-            Assert.Equal(Refusals.UntrustedSaid, window.TrustSaid);
+            Assert.Equal(Refusals.Untrusted.Shown, window.TrustSaid);
 
             Open(window, second);
             Ui.ClickButton(Asked(window), WorkspaceTrustDialog.TrustParent);
@@ -193,10 +362,10 @@ public sealed class WorkspaceTrustTests
             DialogButtonsTests.Check(question);
             Assert.Equal((app, repository), (question.Folder, question.Trusting));
             Assert.Equal($"Trust the code in {Path.GetFileName(repository)}?", question.Title);
-            Assert.Contains(WorkspaceTrustDialog.InRepository(app, repository), Avalonia.Automation.AutomationProperties.GetHelpText(question), StringComparison.Ordinal);
+            Assert.Contains(WorkspaceTrustDialog.InRepository(app, repository).Shown, Avalonia.Automation.AutomationProperties.GetHelpText(question), StringComparison.Ordinal);
             Ui.ClickButton(question, WorkspaceTrustDialog.Untrusted);
             Ui.Settle();
-            Assert.Equal(Refusals.UntrustedInRepository(repository), window.TrustSaid);
+            Assert.Equal(Refusals.UntrustedInRepository(repository).Shown, window.TrustSaid);
 
             SettingsDialog settings = window.ShowSettings();
             Ui.Settle();
@@ -217,9 +386,9 @@ public sealed class WorkspaceTrustTests
             Ui.Settle();
             Assert.False(window.Session.Trusted, "The folder's window stayed trusted once its repository's trust was taken back");
             Assert.False(WorkspaceTrust.Trusts(app) || WorkspaceTrust.Trusts(tools), "A folder in the repository stayed trusted once the repository's trust was taken back");
-            Assert.Equal(Refusals.UntrustedInRepository(repository), window.TrustSaid);
+            Assert.Equal(Refusals.UntrustedInRepository(repository).Shown, window.TrustSaid);
 
-            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title);
+            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title.English);
             Ui.Settle();
             Assert.True(window.Session.Trusted && WorkspaceTrust.Trusts(tools), "The banner's Trust Folder did not trust the folder's Git repository");
         }
@@ -323,7 +492,7 @@ public sealed class WorkspaceTrustTests
                 () => $"the status bar to name Passenger's TypeScript in the folder not trusted ({window.LanguageShown})");
             Assert.False(File.Exists(ran), "The folder's own tsserver ran before the folder was trusted");
 
-            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title);
+            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title.English);
             Ui.WaitFor(() => File.Exists(ran), () => $"the folder's own tsserver to run once it is trusted ({window.LanguageShown})");
         }
         finally
@@ -369,12 +538,15 @@ public sealed class WorkspaceTrustTests
 
             Assert.False(window.Session.Trusted, "The folder's window stayed trusted once its trust was taken back");
             Assert.Null(window.Session.CSharp);
-            Assert.Equal(Refusals.Untrusted, window.Actions.WhyNot(AppActions.Build, window.Actions.Context()));
+            Assert.Equal(Refusals.Untrusted.Shown, window.Actions.WhyNot(AppActions.Build, window.Actions.Context())?.Shown);
             Assert.True(window.Runner.IsRunning, "Taking the trust back ended the program the person started");
-            Assert.Equal(Refusals.UntrustedRunsOn(["the program"]), window.TrustSaid);
+            Assert.Equal(Refusals.UntrustedRunsOn(["the program"]).Shown, window.TrustSaid);
+            // A Rerun would start the program again: the Run window's greys, as the action does.
+            Assert.Equal(Refusals.Untrusted.Shown, window.BottomPanel.Run.RerunRefused?.Shown);
+            Assert.Equal(Refusals.Untrusted.Shown, window.Actions.WhyNot(AppActions.Rerun, window.Actions.Context())?.Shown);
             window.Perform(AppActions.Stop);
             Ui.WaitFor(() => !window.Runner.IsRunning, "the program to stop");
-            Ui.WaitFor(() => window.TrustSaid == Refusals.UntrustedSaid, () => $"the banner to say only that the folder is not trusted once the program ended ({window.TrustSaid})");
+            Ui.WaitFor(() => window.TrustSaid == Refusals.Untrusted.Shown, () => $"the banner to say only that the folder is not trusted once the program ended ({window.TrustSaid})");
 
             Ui.Click(row.Forget);
             Assert.Null(settings.TrustedFolders.Of(folder));
@@ -417,7 +589,7 @@ public sealed class WorkspaceTrustTests
             dialog.Framework = TestProjects.Framework;
             NewServiceSetupTests.Created(dialog, "the class library");
 
-            Assert.Equal($"Lib did not restore: {Refusals.Untrusted}", NewServiceSetupTests.SetUp(window));
+            Assert.Equal($"Lib did not restore: {Refusals.Untrusted.English}", NewServiceSetupTests.SetUp(window));
             Assert.True(File.Exists(Path.Combine(folder, "Lib", "Lib.csproj")), $"No Lib.csproj was made: {window.Status}");
             Assert.Contains("Lib/Lib.csproj", File.ReadAllText(Path.Combine(folder, "Shop.slnx")), StringComparison.Ordinal);
             Assert.False(File.Exists(Path.Combine(folder, "Lib", "obj", "project.assets.json")), "The project made in the folder not trusted was restored");
@@ -478,9 +650,9 @@ public sealed class WorkspaceTrustTests
             Assert.NotNull(window.Session.Configurations.Chosen);
             Assert.Equal(0, window.Session.Models.Evaluations);
             Assert.False(File.Exists(asked), "MSBuild ran the mobile project's target in the folder not trusted, from what its cache kept");
-            Assert.Equal(Refusals.Untrusted, window.Actions.WhyNot(AppActions.ChooseRunTarget, window.Actions.Context()));
+            Assert.Equal(Refusals.Untrusted.Shown, window.Actions.WhyNot(AppActions.ChooseRunTarget, window.Actions.Context())?.Shown);
 
-            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title);
+            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title.English);
             Ui.WaitFor(() => File.Exists(asked), () => $"the workload's question to run once the folder is trusted: {Ui.Said(window)}", TimeSpan.FromMinutes(2));
         }
         finally
@@ -528,7 +700,7 @@ public sealed class WorkspaceTrustTests
             Assert.True(File.Exists(Path.Combine(folder, "Lib", "Lib.csproj")), $"No Lib.csproj was made: {window.Status}");
             Assert.False(File.Exists(ran), $"The SDK the folder's global.json names ran in the folder not trusted, asked {(File.Exists(ran) ? File.ReadAllText(ran) : null)}");
 
-            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title);
+            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title.English);
             Ui.Settle();
             Ui.Run(window, AppActions.NewProject);
             Ui.WaitFor(() => File.Exists(ran), () => $"New Project's read of the templates to run the SDK the folder's global.json names once it is trusted: {Ui.Said(window)}",
@@ -641,13 +813,13 @@ public sealed class WorkspaceTrustTests
             Ui.Landed(() => commit.Rows.OfType<CommitRow>().Count() == 2, "Notes.txt and Picture.bin listed as changed");
             CommitRow picture = commit.Rows.OfType<CommitRow>().Single(r => r.Change.Name == "Picture.bin");
             Assert.False(picture.CanChoose, "Picture.bin, which its filter would store, is offered for commit in a folder not trusted, where the filter does not run");
-            Assert.Equal(Why, picture.Change.Uncommittable);
+            Assert.Equal(Why, picture.Change.Uncommittable?.English);
             Assert.Equal(["Notes.txt"], commit.Chosen.Select(c => c.Name));
             Assert.Contains(commit.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == Why && t.IsEffectivelyVisible);
             CommitResult refused = Ui.Landed(window.Vcs.CommitAsync([picture.Change], "The picture", amend: false, push: false), "the commit's answer");
             Assert.Equal(Why, refused.Commit.Message);
 
-            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title);
+            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title.English);
             Ui.Landed(() => commit.Rows.OfType<CommitRow>().Any(r => r.Change.Name == "Picture.bin" && r.CanChoose), "Picture.bin offered for commit once the folder is trusted");
         }
         finally
@@ -692,7 +864,7 @@ public sealed class WorkspaceTrustTests
             Ui.Settle();
             Assert.False(rollback.IsEnabled, "Rollback of Picture.bin is offered in a folder not trusted, where git would write it out as it keeps it");
             Assert.Equal($"Rollback: {Why}", ToolTip.GetTip(rollback));
-            Assert.Equal(Why, window.Actions.WhyNot(AppActions.Stash, window.Actions.Context()));
+            Assert.Equal(Why, window.Actions.WhyNot(AppActions.Stash, window.Actions.Context())?.Shown);
             VcsOutcome refused = Ui.Landed(window.Vcs.RollbackAsync([.. commit.Rows.OfType<CommitRow>().Select(r => r.Change)]), "the rollback's answer");
             Assert.Equal((false, Why), (refused.Succeeded, refused.Message));
             Assert.Equal("two\n", File.ReadAllText(picture));
@@ -711,8 +883,8 @@ public sealed class WorkspaceTrustTests
             Assert.Equal((false, Why), (switched.Succeeded, switched.Message));
             Assert.Equal(("main", "two\n"), (window.Vcs.Branch, File.ReadAllText(picture)));
 
-            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title);
-            Ui.Landed(() => window.Actions.WhyNot(AppActions.Stash, window.Actions.Context()) is null, "Stash Changes offered once the folder is trusted");
+            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title.English);
+            Ui.Landed(() => window.Actions.WhyNot(AppActions.Stash, window.Actions.Context())?.Shown is null, "Stash Changes offered once the folder is trusted");
             MenuItem trusted = window.GitBranches.Menu(pictured).OfType<MenuItem>().Single(i => (string?)i.Header == "Checkout");
             Ui.Settle();
             Assert.True(trusted.IsEnabled, "Checkout of pictured is still greyed once the folder is trusted");

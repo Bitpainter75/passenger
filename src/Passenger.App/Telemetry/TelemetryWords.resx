@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="TraceRow" xml:space="preserve">
+    <value>{title} · {took}{failed, select, true { · Error} other {}}</value>
+    <comment>A row of the Aspire window's Traces list: the trace's title (its root span's name, as the program named it), how long it took (TookMilliseconds or TookUnknown) and, where a span of it failed, that it did.</comment>
+  </data>
+  <data name="SpanRow" xml:space="preserve">
+    <value>{source} · {name} · {took} · {status}</value>
+    <comment>A row of the Aspire window's span hierarchy: the service that made the span, its name as the program named it, how long it took (TookMilliseconds or TookUnknown) and its status as OpenTelemetry names it (Ok, Error, Unset), kept as the program sent it.</comment>
+  </data>
+  <data name="TookMilliseconds" xml:space="preserve">
+    <value>{milliseconds, number} ms</value>
+    <comment>How long a trace or span took, in milliseconds, said in a row of the Aspire window's traces.</comment>
+  </data>
+  <data name="TookUnknown" xml:space="preserve">
+    <value>Duration unavailable</value>
+    <comment>Said in a row of the Aspire window's traces in place of how long a trace or span took, where the dashboard sent none.</comment>
+  </data>
+  <data name="StructuredLogs" xml:space="preserve">
+    <value>Structured logs</value>
+    <comment>The Telemetry tab's page and list of a run's structured logs.</comment>
+  </data>
+  <data name="Traces" xml:space="preserve">
+    <value>Traces</value>
+    <comment>The Telemetry tab's page and list of a run's traces.</comment>
+  </data>
+  <data name="SpanHierarchy" xml:space="preserve">
+    <value>Trace span hierarchy</value>
+    <comment>The accessible name of the list of a trace's spans.</comment>
+  </data>
+  <data name="ShowLogTrace" xml:space="preserve">
+    <value>Show the structured log's trace and span</value>
+    <comment>The logs page's button going to the chosen log's trace.</comment>
+  </data>
+  <data name="LogHasNoTrace" xml:space="preserve">
+    <value>The log chosen names no trace</value>
+    <comment>Why the logs page's Show the structured log's trace and span is greyed: the chosen log was written outside any trace.</comment>
+  </data>
+  <data name="ShowSpanLogs" xml:space="preserve">
+    <value>Show a retained log of this trace and span</value>
+    <comment>The traces page's button going to the chosen span's logs.</comment>
+  </data>
+  <data name="LogsStreamHere" xml:space="preserve">
+    <value>Structured logs stream here while this page is shown.</value>
+    <comment>The logs page's words before anything is read.</comment>
+  </data>
+  <data name="TracesStreamHere" xml:space="preserve">
+    <value>Traces stream here while this page is shown.</value>
+    <comment>The traces page's words before anything is read.</comment>
+  </data>
+  <data name="Connecting" xml:space="preserve">
+    <value>Connecting to dashboard telemetry…</value>
+    <comment>A page's words while it connects to the dashboard.</comment>
+  </data>
+  <data name="LiveTraces" xml:space="preserve">
+    <value>Live · {count, plural, one {# retained trace} other {# retained traces}}</value>
+    <comment>The traces page's words as they stream: how many the dashboard keeps.</comment>
+  </data>
+  <data name="LiveLogs" xml:space="preserve">
+    <value>Live · {count, plural, one {# retained structured log} other {# retained structured logs}}</value>
+    <comment>The logs page's words as they stream: how many the dashboard keeps.</comment>
+  </data>
+  <data name="Ended" xml:space="preserve">
+    <value>Telemetry ended. Refresh to reconnect.</value>
+    <comment>A page's words once the dashboard's stream ended.</comment>
+  </data>
+  <data name="FailedReconnect" xml:space="preserve">
+    <value>{reason}. Refresh to reconnect.</value>
+    <comment>A page's words once its read failed; {reason} says what failed.</comment>
+  </data>
+  <data name="NoDashboard" xml:space="preserve">
+    <value>{run}'s dashboard is not up: it has no logs or traces to read</value>
+    <comment>Why a run's logs and traces cannot be read.</comment>
+  </data>
+  <data name="Unread" xml:space="preserve">
+    <value>The dashboard's logs and traces could not be read: {reason}</value>
+    <comment>A failed read of a dashboard; {reason} is its own words, secrets masked.</comment>
+  </data>
+  <data name="NoProgram" xml:space="preserve">
+    <value>{name} runs no .NET program on this machine to read metrics from</value>
+    <comment>The Stats page's words for a run with no .NET program here.</comment>
+  </data>
+  <data name="WaitingForMetrics" xml:space="preserve">
+    <value>Waiting for {name}'s first metrics…</value>
+    <comment>The Stats page's words until the program's first readings come.</comment>
+  </data>
+  <data name="Failed" xml:space="preserve">
+    <value>{name}: {why}</value>
+    <comment>The Stats page's words where reading the program's metrics failed.</comment>
+  </data>
+  <data name="WaitingForPort" xml:space="preserve">
+    <value>Waiting for {name}'s runtime to open its diagnostic port…</value>
+    <comment>The Stats page's words while the program's runtime starts.</comment>
+  </data>
+  <data name="AskingAgain" xml:space="preserve">
+    <value>{name}: {why}; asking again…</value>
+    <comment>The Stats page's words where a read failed and is asked again.</comment>
+  </data>
+  <data name="EndedBefore" xml:space="preserve">
+    <value>{name} ended before its first metrics</value>
+    <comment>The Stats page's words where the program ended before any reading.</comment>
+  </data>
+  <data name="EndedAfter" xml:space="preserve">
+    <value>{name} ended: its metrics stop at its end</value>
+    <comment>The Stats page's words once the program ended.</comment>
+  </data>
+  <data name="NoneThisSecond" xml:space="preserve">
+    <value>none this second</value>
+    <comment>A histogram's line for a second it measured nothing.</comment>
+  </data>
+  <data name="SentEverySecond" xml:space="preserve">
+    <value>{name}: sent every second</value>
+    <comment>The Stats page's words for metrics a source sends (a Godot game's monitors).</comment>
+  </data>
+  <data name="ReadEverySecond" xml:space="preserve">
+    <value>{name}, process {process}{container, select, true { in its container} other {}}: read every second</value>
+    <comment>The Stats page's words once the program's metrics are read; {process} is its id.</comment>
+  </data>
+  <data name="NoLogWithTrace" xml:space="preserve">
+    <value>No log with a trace is selected</value>
+    <comment>Show Trace refused: the log chosen carries no trace.</comment>
+  </data>
+  <data name="NoTraceSpan" xml:space="preserve">
+    <value>No trace span is selected</value>
+    <comment>Show Related Logs refused: no span of a trace is chosen.</comment>
+  </data>
+  <data name="SendsElsewhere" xml:space="preserve">
+    <value>{name} sends its logs and traces where its own {variables} {count, plural, one {says} other {say}}, so Passenger's dashboard is not started for it</value>
+    <comment>A run's note: the program's own OpenTelemetry variables send its telemetry elsewhere.</comment>
+  </data>
+  <data name="Uncollected" xml:space="preserve">
+    <value>{name} runs without its logs and traces collected: {why}</value>
+    <comment>A run's note: Passenger's dashboard did not start, and why.</comment>
+  </data>
+  <data name="GoToDashboard" xml:space="preserve">
+    <value>{name}'s logs and traces go to Aspire's dashboard ({dashboard}), which the Containers window's Telemetry tab and an agent's telemetry read</value>
+    <comment>A run's note: its telemetry goes to Passenger's dashboard.</comment>
+  </data>
+  <data name="SentGoToDashboard" xml:space="preserve">
+    <value>{name}'s {sent} go to Aspire's dashboard ({dashboard}), which the Containers window's Telemetry tab and an agent's telemetry read</value>
+    <comment>A run's note: the kinds of telemetry named ({sent}) go to Passenger's dashboard.</comment>
+  </data>
+  <data name="Signal" xml:space="preserve">
+    <value>{signal, select, logs {logs} traces {traces} other {metrics}}</value>
+    <comment>A kind of telemetry a program sends, in a list after SentGoToDashboard's {name}'s ({signal}: logs, traces, metrics).</comment>
+  </data>
+  <data name="RestElsewhere" xml:space="preserve">
+    <value>The rest of what {name} sends goes where its own {variables} {count, plural, one {says} other {say}}, without the dashboard's key</value>
+    <comment>A run's note: the rest of its telemetry goes where its own variables say.</comment>
+  </data>
+  <data name="KeepsOwn" xml:space="preserve">
+    <value>{name} keeps its own {variables}, as its environment sets</value>
+    <comment>A run's note: the program keeps its own OpenTelemetry variables.</comment>
+  </data>
+  <data name="DashboardComposeUnwritten" xml:space="preserve">
+    <value>its dashboard's compose file could not be written: {problem}</value>
+    <comment>Why a run's logs and traces are not collected: the dashboard's compose file could not be written, {problem} the system's words; a clause after the run's name.</comment>
+  </data>
+  <data name="DashboardDidNotComeUp" xml:space="preserve">
+    <value>its dashboard did not come up: {said}</value>
+    <comment>Why a run's logs and traces are not collected: its dashboard's container did not start, {said} what the engine said; a clause after the run's name.</comment>
+  </data>
+  <data name="DashboardPortsUnread" xml:space="preserve">
+    <value>its dashboard's ports could not be read ({said})</value>
+    <comment>Why a run's logs and traces are not collected: docker compose port failed, {said} what it said; a clause after the run's name.</comment>
+  </data>
+  <data name="KeptUntilStop" xml:space="preserve">
+    <value>{name}'s logs and traces stay in its Telemetry tab until Stop or its next run</value>
+    <comment>A run's console, or the status bar, as its program ends by itself: the dashboard its run collected logs and traces in is kept.</comment>
+  </data>
+  <data name="CountedMedianUnder" xml:space="preserve">
+    <value>{rate}/s, median {median}, 95% under {upper}</value>
+    <comment>A histogram's value in the Stats tab: {rate} how many it counted a second, {median} its median, {upper} what 95% of them were under, each in its unit.</comment>
+  </data>
+  <data name="CountedMedian" xml:space="preserve">
+    <value>{rate}/s, median {median}</value>
+    <comment>A histogram's value in the Stats tab: {rate} how many it counted a second, {median} its median, in its unit.</comment>
+  </data>
+  <data name="MedianUnder" xml:space="preserve">
+    <value>median {median}, 95% under {upper}</value>
+    <comment>A histogram's value in the Stats tab: {median} its median, {upper} what 95% of them were under, each in its unit.</comment>
+  </data>
+  <data name="Median" xml:space="preserve">
+    <value>median {median}</value>
+    <comment>A histogram's value in the Stats tab: {median} its median, in its unit.</comment>
+  </data>
+  <data name="PerSecond" xml:space="preserve">
+    <value>{amount}/s</value>
+    <comment>A rate in the Stats tab: {amount} how many a second, in the instrument's unit; s the symbol for a second.</comment>
+  </data>
+  <data name="InUnit" xml:space="preserve">
+    <value>{amount} {unit}</value>
+    <comment>A metric's value in the Stats tab in its instrument's unit: {amount} the number, {unit} the unit as OpenTelemetry names it (a UCUM symbol such as ms, % or Cel), as written.</comment>
+  </data>
+  <data name="MetricTip" xml:space="preserve">
+    <value>{meter}: {instrument}</value>
+    <comment>A metric's tip in the Metrics pane: the meter that records it and its instrument, both as the program names them.</comment>
+  </data>
+  <data name="MetricInUnitTip" xml:space="preserve">
+    <value>{meter}: {instrument} ({unit})</value>
+    <comment>A metric's tip in the Metrics pane: the meter that records it, its instrument and its unit as OpenTelemetry names it (ms, By), all as written.</comment>
+  </data>
+</root>

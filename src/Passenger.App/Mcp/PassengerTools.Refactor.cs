@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Text.Json;
 using ModelContextProtocol.Server;
 using Passenger.App.CSharp;
@@ -25,7 +26,7 @@ public sealed partial class PassengerTools
 
     [McpServerTool(Name = McpTools.Refactor, Title = "Refactor across the solution", Destructive = true), Description(
         "Runs one of the IDE's C# refactorings (kind) at path, line, column (a selection to endLine:endColumn), as its command " +
-        "and dialog do: every file it touches (callers, implementations, usings, new files) changed as one Undo step, saved. " +
+        "and dialog do, saving every file it touches. " +
         "options is one JSON object, by kind:\nchange_signature (a method or constructor): {name, returnType, parameters: " +
         "[{from: \"oldName\", name?, type?, modifier?, defaultValue?} for each kept, in the new order; {type, name, callValue " +
         "(what every call passes), modifier?, defaultValue?} for a new one]}; a parameter left out is removed.\nmove (a type): " +
@@ -37,9 +38,8 @@ public sealed partial class PassengerTools
         "introduce_parameter (an expression selected), encapsulate_field (a field): the language server's, {action, choice} " +
         "naming one where it offers several.\noptimize_imports, code_cleanup: {scope: file, project or solution}, by default " +
         "path's file, a .csproj path's project, or with no path the solution; code_cleanup reformats XAML too.\nWithout " +
-        "options, the kinds with a dialog (change_signature, move, extract_interface, pull_members_up, push_members_down) " +
-        "answer it (dialog), its defaults as options to change and send back; describe true does so for any kind, changing " +
-        "nothing. Applied, it answers each file created, changed, moved or deleted, the lines its edits start on, and what it " +
+        "options, a kind with a dialog (change_signature, move, extract_interface, pull_members_up, push_members_down) " +
+        "answers as describe true does for any. Applied, it answers each file created, changed, moved or deleted, the lines its edits start on, and what it " +
         "left alone.\nIn a GDScript: extract_variable, extract_function, introduce_parameter ({name}, over a selection), inline, " +
         "safe_delete, change_signature of a function or signal ({name, parameters: [{from, name?, type?, defaultValue?} | " +
         "{name, type?, defaultValue?, callValue}]}) and move ({script}), scenes' connections and C# followed, refused naming any " +
@@ -89,7 +89,7 @@ public sealed partial class PassengerTools
         (OpenDocument document, LspDocument lsp) = await CSharpOnly(path, named, cancel);
         if (document.ReadOnlyWhy is { } readOnly)
         {
-            throw new InvalidOperationException($"{Refactoring(named, null)} was not applied: {readOnly}");
+            throw new InvalidOperationException($"{Refactoring(named, null)} was not applied: {readOnly.English}");
         }
         int offset = Offset(document, line.Value, column.Value);
         naming.Names(Refactoring(named, NameAt(document, offset)));
@@ -109,7 +109,7 @@ public sealed partial class PassengerTools
             await SaveLandedAsync(cancel);
         }
         return answer;
-    }, AgentCall.Say, cancel));
+    }, said => AgentCall.Say(said?.English), cancel));
 
     /// <summary>What Local History names an agent's refactoring of a kind, as the window names the refactoring, with the
     /// name it works on where one is at its place.</summary>
@@ -173,10 +173,10 @@ public sealed partial class PassengerTools
         CSharp.CodeActions actions = window.Assist.Actions;
         if (refactoring == CSharp.GDScriptRefactoring.ChangeSignature && (describe || given is null))
         {
-            (Signature? signature, string? why) = await actions.GDScriptSignatureAsync(document, start);
+            (Signature? signature, Words? why) = await actions.GDScriptSignatureAsync(document, start);
             if (signature is null)
             {
-                throw new InvalidOperationException($"Change Signature is not available here: {why}");
+                throw new InvalidOperationException($"Change Signature is not available here: {why?.English}");
             }
             return Described(kind, $"Change Signature of {signature.Name} in {signature.Container}", new
             {
@@ -188,7 +188,7 @@ public sealed partial class PassengerTools
         }
         if (describe)
         {
-            return Described(kind, $"{kind} at {Relative(document.Path)}:{line}:{column}", new { Options = new { Name = refactoring == CSharp.GDScriptRefactoring.ExtractFunction ? "new_function" : "value" } });
+            return Described(kind, string.Create(CultureInfo.InvariantCulture, $"{kind} at {Relative(document.Path)}:{line}:{column}"), new { Options = new { Name = refactoring == CSharp.GDScriptRefactoring.ExtractFunction ? "new_function" : "value" } });
         }
         string? name = given is { } options ? JsonMembers.Text(options, refactoring == CSharp.GDScriptRefactoring.Move ? "script" : "name") : null;
         if (refactoring == CSharp.GDScriptRefactoring.Move)
@@ -203,8 +203,8 @@ public sealed partial class PassengerTools
         IReadOnlyList<Passenger.Workspace.GDScript.GDScriptParameterChange>? parameters = null;
         if (refactoring == CSharp.GDScriptRefactoring.ChangeSignature && given is { } signatureOptions)
         {
-            (Signature? signature, string? why) = await actions.GDScriptSignatureAsync(document, start);
-            Signature had = signature ?? throw new InvalidOperationException($"Change Signature is not available here: {why}");
+            (Signature? signature, Words? why) = await actions.GDScriptSignatureAsync(document, start);
+            Signature had = signature ?? throw new InvalidOperationException($"Change Signature is not available here: {why?.English}");
             name ??= had.Name;
             parameters = JsonMembers.Value(signatureOptions, "parameters") is { ValueKind: JsonValueKind.Array } asked
                 ? [.. asked.EnumerateArray().Select(p => GDScriptParameterOf(p, had))]
@@ -216,19 +216,29 @@ public sealed partial class PassengerTools
     /// <summary>A GDScript parameter as an agent asks for it: one kept by its old name (from), else a new one with what calls pass.</summary>
     private static Passenger.Workspace.GDScript.GDScriptParameterChange GDScriptParameterOf(JsonElement parameter, Signature had)
     {
-        string? from = parameter.ValueKind == JsonValueKind.String ? parameter.GetString() : JsonMembers.Text(parameter, "from");
-        if (from is not null)
+        if (Kept(parameter, had) is (int was, Parameter old))
         {
-            int was = had.Parameters.ToList().FindIndex(p => p.Name == from);
-            if (was < 0)
-            {
-                throw new ArgumentException($"{had.Name} has no parameter '{from}'; it has {string.Join(", ", had.Parameters.Select(p => p.Name))}");
-            }
-            Parameter old = had.Parameters[was];
             return new(was, JsonMembers.Text(parameter, "name") ?? old.Name, JsonMembers.Text(parameter, "type") ?? old.Type, JsonMembers.Text(parameter, "defaultValue") ?? old.DefaultValue, string.Empty);
         }
         string made = JsonMembers.Text(parameter, "name") ?? throw new ArgumentException("A new parameter needs a name (and from, for one that was there: its old name)");
         return new(-1, made, JsonMembers.Text(parameter, "type") ?? string.Empty, JsonMembers.Text(parameter, "defaultValue") ?? string.Empty, JsonMembers.Text(parameter, "callValue") ?? string.Empty);
+    }
+
+    /// <summary>The parameter an agent's change keeps, named by its old name (the change itself, or its from), with its place;
+    /// null for a new one, and refused where the signature has none of that name.</summary>
+    private static (int At, Parameter Old)? Kept(JsonElement parameter, Signature had)
+    {
+        string? from = parameter.ValueKind == JsonValueKind.String ? parameter.GetString() : JsonMembers.Text(parameter, "from");
+        if (from is null)
+        {
+            return null;
+        }
+        int was = had.Parameters.ToList().FindIndex(p => p.Name == from);
+        if (was < 0)
+        {
+            throw new ArgumentException($"{had.Name} has no parameter '{from}'; it has {string.Join(", ", had.Parameters.Select(p => p.Name))}");
+        }
+        return (was, had.Parameters[was]);
     }
 
     /// <summary>The file a refactoring works on, which only C# files have: any other language is told what it has instead.</summary>
@@ -242,6 +252,7 @@ public sealed partial class PassengerTools
                 "rename renames an element's name, code_actions and apply_code_action extract a resource or a style, and code_cleanup reformats it"),
             MSBuildServed => throw Lacks(served, Titled(kind), MSBuildHas),
             ShaderServed => throw Lacks(served, Titled(kind), ShaderHas),
+            ConfigServed => throw Lacks(served, Titled(kind), ConfigHas),
             _ => throw Lacks(served, Titled(kind), "rename, code_actions and apply_code_action are its language server's refactorings"),
         };
     }
@@ -253,7 +264,7 @@ public sealed partial class PassengerTools
         Signature signature = await CSharp.CodeActions.DescribeAtAsync<Signature>(lsp, offset, Handlers.DescribeSignature);
         if (signature.Problem is { } problem)
         {
-            throw new InvalidOperationException(problem);
+            throw new InvalidOperationException(problem.English);
         }
         bool method = signature.Kind == "method";
         if (describing)
@@ -293,15 +304,8 @@ public sealed partial class PassengerTools
         {
             foreach (JsonElement parameter in asked.EnumerateArray())
             {
-                string? from = parameter.ValueKind == JsonValueKind.String ? parameter.GetString() : JsonMembers.Text(parameter, "from");
-                if (from is not null)
+                if (Kept(parameter, signature) is (int was, Parameter old))
                 {
-                    int was = signature.Parameters.ToList().FindIndex(p => p.Name == from);
-                    if (was < 0)
-                    {
-                        throw new ArgumentException($"{signature.Name} has no parameter '{from}'; it has {string.Join(", ", signature.Parameters.Select(p => p.Name))}");
-                    }
-                    Parameter old = signature.Parameters[was];
                     parameters.Add(new ParameterChange(was, JsonMembers.Text(parameter, "modifier") ?? old.Modifier, JsonMembers.Text(parameter, "type") ?? old.Type,
                         JsonMembers.Text(parameter, "name") ?? old.Name, JsonMembers.Text(parameter, "defaultValue") ?? old.DefaultValue, string.Empty));
                 }
@@ -322,7 +326,7 @@ public sealed partial class PassengerTools
         InterfaceSource source = await CSharp.CodeActions.DescribeAtAsync<InterfaceSource>(lsp, offset, Handlers.DescribeInterface);
         if (source.Problem is { } problem)
         {
-            throw new InvalidOperationException(problem);
+            throw new InvalidOperationException(problem.English);
         }
         if (describing)
         {
@@ -347,7 +351,7 @@ public sealed partial class PassengerTools
         TypeSource type = await CSharp.CodeActions.DescribeAtAsync<TypeSource>(lsp, offset, Handlers.DescribeType);
         if (type.Problem is { } problem)
         {
-            throw new InvalidOperationException(problem);
+            throw new InvalidOperationException(problem.English);
         }
         if (describing)
         {
@@ -385,7 +389,7 @@ public sealed partial class PassengerTools
         }
         throw new ArgumentException(space is null
             ? "move takes file (a new file beside the type's) or namespace, as the window's Move to Another File and Move to Namespace do"
-            : $"{RefactoringChecks.InNamespaceAlready(type.Name, space)}: move takes the namespace it goes to, or file");
+            : $"{RefactoringChecks.InNamespaceAlready(type.Name, space).English}: move takes the namespace it goes to, or file");
     }
 
     private async Task<RefactorAnswer> MembersAsync(OpenDocument document, LspDocument lsp, int offset, JsonElement? options, bool describing, bool up, Patience patience)
@@ -394,7 +398,7 @@ public sealed partial class PassengerTools
         Hierarchy hierarchy = await CSharp.CodeActions.DescribeAtAsync<Hierarchy>(lsp, offset, Handlers.DescribeHierarchy);
         if (CSharp.CodeActions.MembersMoveProblem(hierarchy, up) is { } problem)
         {
-            throw new InvalidOperationException(problem);
+            throw new InvalidOperationException(problem.English);
         }
         if (describing)
         {
@@ -425,15 +429,15 @@ public sealed partial class PassengerTools
 
     private async Task<RefactorAnswer> SafeDeleteAsync(OpenDocument document, int offset, JsonElement? options, bool describing, CancellationToken cancel)
     {
-        (CSharp.CodeActions.Doomed? found, string? whyNot) = await window.Assist.Actions.FindDoomedAsync(document, offset);
+        (CSharp.CodeActions.Doomed? found, Words? whyNot) = await window.Assist.Actions.FindDoomedAsync(document, offset);
         if (found is not { } doomed)
         {
-            throw new InvalidOperationException(whyNot ?? "Nothing to delete here");
+            throw new InvalidOperationException(whyNot?.English ?? "Nothing to delete here");
         }
         using (doomed)
         {
             IReadOnlyList<Place> uses = await Places(doomed.Uses, cancel);
-            string what = $"the {doomed.Removal.Kind} '{doomed.Removal.Name}'";
+            string what = CSharp.CodeActions.Declared(doomed.Removal).English;
             if (describing)
             {
                 return new RefactorAnswer("safe_delete", $"Safe Delete would take {what} out of {Relative(doomed.Path)}, "
@@ -443,7 +447,7 @@ public sealed partial class PassengerTools
             if (uses.Count > 0 && !anyway)
             {
                 throw new InvalidOperationException($"Safe Delete left {what} where it is: it has {Plural.Of(uses.Count, "usage")} that would no longer compile "
-                    + $"once it is deleted ({string.Join("; ", uses.Select(u => $"{u.Path}:{u.Line}: {u.Text}"))}). Fix them first, or give options {{\"deleteAnyway\": true}}");
+                    + $"once it is deleted ({string.Join("; ", uses.Select(u => string.Create(CultureInfo.InvariantCulture, $"{u.Path}:{u.Line}: {u.Text}")))}). Fix them first, or give options {{\"deleteAnyway\": true}}");
             }
             return Applied("safe_delete", await window.Assist.Actions.DeleteAsync(doomed)) with { Usages = uses.Count > 0 ? uses : null };
         }
@@ -465,11 +469,11 @@ public sealed partial class PassengerTools
         IReadOnlyList<CodeAction> offered = await CSharp.CodeActions.OfferedAsync(lsp, range, refactoring);
         if (offered.Count == 0)
         {
-            throw new InvalidOperationException($"{refactoring.Name} is not available here: {refactoring.Missing}");
+            throw new InvalidOperationException(AssistWords.NotAvailableHereBecause(refactoring.Name, refactoring.Missing).English);
         }
         if (describing)
         {
-            return Described(kind, $"{refactoring.Name} here", new
+            return Described(kind, $"{refactoring.Name.English} here", new
             {
                 Actions = offered.Select(a => new { a.Title, Choices = CSharp.CodeActions.ChoicesOf(a, refactoring).Select(c => c.Text) }),
             });
@@ -477,13 +481,13 @@ public sealed partial class PassengerTools
         string? title = JsonMembers.Text(options, "action");
         string? choice = JsonMembers.Text(options, "choice");
         CodeAction action = title is null
-            ? offered.Count == 1 ? offered[0] : throw new ArgumentException($"{refactoring.Name} offers {Numbers.Said(offered.Count)} actions here; name one as action: {string.Join("; ", offered.Select(a => a.Title))}")
-            : offered.FirstOrDefault(a => a.Title == title) ?? throw new ArgumentException($"{refactoring.Name} offers no '{title}' here; it offers {string.Join("; ", offered.Select(a => a.Title))}");
+            ? offered.Count == 1 ? offered[0] : throw new ArgumentException($"{refactoring.Name.English} offers {Numbers.Said(offered.Count)} actions here; name one as action: {string.Join("; ", offered.Select(a => a.Title))}")
+            : offered.FirstOrDefault(a => a.Title == title) ?? throw new ArgumentException($"{refactoring.Name.English} offers no '{title}' here; it offers {string.Join("; ", offered.Select(a => a.Title))}");
         IReadOnlyList<ActionChoice> all = ClientCommands.Choices(action);
         IReadOnlyList<ActionChoice> choices = CSharp.CodeActions.ChoicesOf(action, refactoring);
         if (all.Count > 0 && choices.Count == 0)
         {
-            throw new InvalidOperationException($"{refactoring.Name} is not available here: the language server offers none of its kind");
+            throw new InvalidOperationException($"{refactoring.Name.English} is not available here: the language server offers none of its kind");
         }
         (CodeAction chosen, string? scope) = (action, null);
         if (choices.Count > 0)
@@ -495,7 +499,7 @@ public sealed partial class PassengerTools
             (chosen, scope) = (taken.Action, taken.Scope);
         }
         (RefactorOutcome made, _) = await window.Assist.Actions.ApplyAsync(document, chosen, scope, refactoring.Name, asked, patience);
-        return Applied(kind, made.Said.Length > 0 || made.Problem is not null ? made : made with { Said = $"{refactoring.Name} done" });
+        return Applied(kind, !made.Said.IsEmpty || made.Problem is not null ? made : made with { Said = AssistWords.Done(refactoring.Name) });
     }
 
     /// <summary>Optimize Imports or Code Cleanup, as the window's command makes it, on a file or on each C# file of a
@@ -523,12 +527,12 @@ public sealed partial class PassengerTools
                     return new RefactorAnswer(kind, $"Code Cleanup would reformat {Relative(markup.Path)}", [], []);
                 }
                 CSharp.CodeActions.Reformatted formatted = await FormatXamlAsync(markup, name);
-                return new RefactorAnswer(kind, formatted.Said, formatted.Changed ? [new RefactorFile(Relative(markup.Path), Words(RefactoredChange.Changed), [], formatted.Said)] : [], []);
+                return new RefactorAnswer(kind, formatted.Said.English, formatted.Changed ? [new RefactorFile(Relative(markup.Path), Words(RefactoredChange.Changed), [], formatted.Said.English)] : [], []);
             }
             (OpenDocument document, LspDocument lsp) = await CSharpOnly(path, kind, cancel);
             if (document.ReadOnlyWhy is { } readOnly)
             {
-                throw new InvalidOperationException($"{name} was not applied: {readOnly}");
+                throw new InvalidOperationException($"{name} was not applied: {readOnly.English}");
             }
             if (describe)
             {
@@ -556,18 +560,17 @@ public sealed partial class PassengerTools
         cancel.ThrowIfCancellationRequested();
         await LandedAsync(cancel);
         return new RefactorAnswer(kind, $"{name} changed {Numbers.Said(tidied.Changed.Count)} of the {Plural.Of(files.Count, "C# file")} of the {scope}",
-            [.. tidied.Changed.Select(c => new RefactorFile(Relative(c.Path), Words(RefactoredChange.Changed), [], c.Done))], [.. tidied.Left.Select(l => l.Said)]);
+            [.. tidied.Changed.Select(c => new RefactorFile(Relative(c.Path), Words(RefactoredChange.Changed), [], c.Done.English))], [.. tidied.Left.Select(l => l.Said.English)]);
     }
 
-    /// <summary>The wait a change of the solution's whole code takes (<see cref="SettledServer"/>), then why each C# file the
-    /// server holds in no project yet, or whose project it has not loaded again, is left (<see cref="UntakenAsync"/>), by its
-    /// path: null for one it holds. An agent's Optimize Imports and Code Cleanup over a project and the window's runs over
-    /// the Explorer's choice take it alike.</summary>
+    /// <summary>The wait a change of the solution's whole code takes (<see cref="WholeCodeServerAsync"/>), then why each C#
+    /// file the server holds in no project yet, or whose project it has not loaded again, is left, by its path: null for one
+    /// it holds. An agent's Optimize Imports and Code Cleanup over a project and the window's runs over the Explorer's choice
+    /// take it alike.</summary>
     internal async Task<Func<string, string?>> WholeCodeAsync(CancellationToken cancel)
     {
         // Answers before the server has loaded the solution as it stands come from a file it knows alone, or from the code before.
-        await SettledServer(cancel);
-        IReadOnlyList<(string Path, string Project)> untaken = await UntakenAsync(cancel) ?? [];
+        (_, IReadOnlyList<(string Path, string Project)> untaken) = await WholeCodeServerAsync(cancel);
         return file => untaken.FirstOrDefault(u => PathNames.Same(u.Path, file)
             || CSharpService.IsReload(u) && Session.ProjectOf(file) is { } owner && PathNames.Same(owner.Path, u.Project)) is { Path: not null } waited
             ? NotTakenIn([waited]) : null;
@@ -578,10 +581,10 @@ public sealed partial class PassengerTools
     {
         if (cleanup)
         {
-            return CSharp.CodeActions.CleanedUp(await window.Assist.Actions.CleanUpAsync(lsp, document));
+            return CSharp.CodeActions.CleanedUp(await window.Assist.Actions.CleanUpAsync(lsp, document)).English;
         }
         (bool removed, bool sorted) = await window.Assist.Actions.TidyUsings(lsp, document);
-        return CSharp.CodeActions.Optimized(removed, sorted);
+        return CSharp.CodeActions.Optimized(removed, sorted).English;
     }
 
     /// <summary>The C# files of a project (the one a path names or holds) or of the solution, as Find in Files' scopes
@@ -615,10 +618,10 @@ public sealed partial class PassengerTools
 
     /// <summary>A refactoring's outcome as the agent reads it: refused with why, or each file it changed and what it left.</summary>
     private RefactorAnswer Applied(string kind, RefactorOutcome made) => made.Problem is { } problem
-        ? throw new InvalidOperationException(problem)
-        : new RefactorAnswer(kind, made.Said, [.. made.Files.Select(f => new RefactorFile(Relative(f.Path), Words(f.Change), f.Lines, To: f.To is { } to ? Relative(to) : null))],
-            [.. made.Left.Select(name => $"{name}: {Refusals.EditedMeanwhile(1)}, so it was left as it is"),
-                .. made.Unchanged.Select(use => $"{Relative(use.Path)}:{use.Line}:{use.Column}: {use.Why}, so it was left as it is")]);
+        ? throw new RefusedException(problem)
+        : new RefactorAnswer(kind, made.Said.English, [.. made.Files.Select(f => new RefactorFile(Relative(f.Path), Words(f.Change), f.Lines, To: f.To is { } to ? Relative(to) : null))],
+            [.. made.Left.Select(name => $"{name}: {Refusals.EditedMeanwhile(1).English}, so it was left as it is"),
+                .. made.Unchanged.Select(use => string.Create(CultureInfo.InvariantCulture, $"{Relative(use.Path)}:{use.Line}:{use.Column}: {use.Why.English}, so it was left as it is"))]);
 
     /// <summary>What a refactoring did to a file, as an agent reads it ("moved").</summary>
     private static string Words(RefactoredChange change) => JsonNamingPolicy.CamelCase.ConvertName(change.ToString());

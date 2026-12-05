@@ -25,8 +25,8 @@ namespace Passenger.Tests;
 /// <summary>The Solution view's file commands: Cut, Copy and Paste by their keys and its Edit menu, and drags, move or copy
 /// files and folders into another folder or another project's, an open file's tab, undo and edits going with it; Add,
 /// Reference... adds and takes out a project reference, however the others are laid out, which the Dependencies, the
-/// build and the language server follow, the rest of the project file as it was; Add, Class/Interface... writes each kind
-/// of type; Open In, Terminal starts a shell in the folder; and Tools' Compare shows two files' differences.</summary>
+/// build and the language server follow, the rest of the project file as it was; Add's New writes each kind of type and a
+/// text file; Open In, Terminal starts a shell in the folder; and Tools' Compare shows two files' differences.</summary>
 [AboutMacOS]
 public sealed class SolutionViewTests : IDisposable
 {
@@ -72,7 +72,7 @@ public sealed class SolutionViewTests : IDisposable
         Flow.StepApart<SolutionViewTests>("a folder copied and pasted copies all it holds named as Riders Duplicate asks and a file dragged moves or with the copy key copies", t => t.A_folder_copied_and_pasted_copies_all_it_holds_named_as_Riders_Duplicate_asks_and_a_file_dragged_moves_or_with_the_copy_key_copies());
         Flow.StepApart<SolutionViewTests>("Add reference beside one that shares its line with its groups tags writes a project MSBuild loads and remove puts it back", t => t.Add_reference_beside_one_that_shares_its_line_with_its_groups_tags_writes_a_project_MSBuild_loads_and_remove_puts_it_back());
         Flow.StepApart<SolutionViewTests>("a project file and the solution open with unsaved edits keep them through add reference and new solution folder with no question", t => t.A_project_file_and_the_solution_open_with_unsaved_edits_keep_them_through_add_reference_and_new_solution_folder_with_no_question());
-        Flow.StepApart<SolutionViewTests>("Add refused by its folder says why with no ide error and add class interface writes each of Riders kinds of type in its folders namespace", t => t.Add_refused_by_its_folder_says_why_with_no_ide_error_and_add_class_interface_writes_each_of_Riders_kinds_of_type_in_its_folders_namespace());
+        Flow.StepApart<SolutionViewTests>("Add refused by its folder says why with no ide error and Adds New makes each kind of type and a text file from a name alone", t => t.Add_refused_by_its_folder_says_why_with_no_ide_error_and_Adds_New_makes_each_kind_of_type_and_a_text_file_from_a_name_alone());
         Flow.StepApart<SolutionViewTests>("the menus show their actions keys compare shows two files differences and open in terminal starts a shell in the folder", t => t.The_menus_show_their_actions_keys_compare_shows_two_files_differences_and_open_in_terminal_starts_a_shell_in_the_folder());
         Flow.StepApart<SolutionViewTests>("a file added keeps the open dependencies open and opens no other projects", t => t.A_file_added_keeps_the_open_dependencies_open_and_opens_no_other_projects());
         Flow.StepApart<SolutionViewTests>("a solution filter opens its solution with its projects alone built and analysed and a change to it is followed", t => t.A_solution_filter_opens_its_solution_with_its_projects_alone_built_and_analysed_and_a_change_to_it_is_followed());
@@ -93,14 +93,15 @@ public sealed class SolutionViewTests : IDisposable
         Flow.StepApart<SolutionViewTests>("two files of one name put into one folder are refused before either goes", t => t.Two_files_of_one_name_put_into_one_folder_are_refused_before_either_goes());
         Flow.StepApart<SolutionViewTests>("Add reference adds one the build and language server follow and remove takes it out leaving the project file as it was", t => t.Add_reference_adds_one_the_build_and_language_server_follow_and_remove_takes_it_out_leaving_the_project_file_as_it_was());
         Flow.StepApart<SolutionViewTests>("Add reference is one command undo takes back leaving the project file as it was", t => t.Add_reference_is_one_command_undo_takes_back_leaving_the_project_file_as_it_was());
+        Flow.StepApart<SolutionViewTests>("Add reference browses to an assembly the build compiles against and remove undo and unchecking take it out", t => t.Add_reference_browses_to_an_assembly_the_build_compiles_against_and_remove_undo_and_unchecking_take_it_out());
         Flow.StepApart<SolutionViewTests>("Add reference to a Windows 1252 project keeps its other bytes and Local History keeps the project as it was", t => t.Add_reference_to_a_Windows_1252_project_keeps_its_other_bytes_and_Local_History_keeps_the_project_as_it_was());
         Flow.StepApart<SolutionViewTests>("a project renamed or moved takes the solutions launch profiles with it in the same command of Undo", t => t.A_project_renamed_or_moved_takes_the_solutions_launch_profiles_with_it_in_the_same_command_of_Undo());
     }
 
     /// <summary>A solution filter takes in a project added under it and follows its projects renamed, moved or removed,
     /// a package's files are listed only where linked and refuse every change saying whose they are, Properties and
-    /// wwwroot list first, and every project is drawn and said by what it builds, as one flow, each step in an instance
-    /// of its own.</summary>
+    /// wwwroot list first, every project is drawn and said by what it builds, and a project's and the solution's rows take
+    /// their own files' Git colours, as one flow, each step in an instance of its own.</summary>
     [AvaloniaFact]
     public void The_solution_view_lists_what_filters_and_packages_name_and_refuses_what_is_not_the_persons()
     {
@@ -110,8 +111,10 @@ public sealed class SolutionViewTests : IDisposable
         Flow.StepApart<SolutionViewTests>("a package folders file a project names is listed only where linked and refuses rename delete and cut saying whose it is", t => t.A_package_folders_file_a_project_names_is_listed_only_where_linked_and_refuses_rename_delete_and_cut_saying_whose_it_is());
         Flow.StepApart<SolutionViewTests>("nothing is pasted or made new beside a linked file of a package saying whose folder it is", t => t.Nothing_is_pasted_or_made_new_beside_a_linked_file_of_a_package_saying_whose_folder_it_is());
         Flow.StepApart<SolutionViewTests>("a projects own items below a package folder it names stay listed and only a packages own are left out", t => t.A_projects_own_items_below_a_package_folder_it_names_stay_listed_and_only_a_packages_own_are_left_out());
+        Flow.StepApart<SolutionViewTests>("a packages build props files are listed read only where its link places them or under the package and found by find in files and go to file", t => t.A_packages_build_props_files_are_listed_read_only_where_its_link_places_them_or_under_the_package_and_found_by_find_in_files_and_go_to_file());
         Flow.StepApart<SolutionViewTests>("properties and a web projects wwwroot list first with their icons and refuse rename delete and move saying why while a file inside renames", t => t.Properties_and_a_web_projects_wwwroot_list_first_with_their_icons_and_refuse_rename_delete_and_move_saying_why_while_a_file_inside_renames());
         Flow.StepApart<SolutionViewTests>("every project is drawn by what it builds and a screen reader and a hover say it", t => t.Every_project_is_drawn_by_what_it_builds_and_a_screen_reader_and_a_hover_say_it());
+        Flow.StepApart<SolutionViewTests>("a projects and the solutions rows show their own files git status and no other files", t => t.A_projects_and_the_solutions_rows_show_their_own_files_git_status_and_no_other_files());
     }
 
     /// <summary>Rows opened, closed, made or moved above the file chosen leave the view and the keys on it, a folder
@@ -243,7 +246,7 @@ public sealed class SolutionViewTests : IDisposable
         Assert.True(asked.Count == 2 && asked.All(a => a.StartsWith("Files Already Exist", StringComparison.Ordinal)), $"The paste asked: {string.Join(" | ", asked)}");
         Copied("The paste");
         Assert.True(InTrash().SequenceEqual(["Old.cs", Kept]), $"The paste did not move the Order.cs and Lines it replaced to the Trash, which holds [{string.Join(", ", InTrash())}]");
-        Assert.Equal("Copy Lines and Order.cs to Catalog", window.EditorArea.Commands.ToUndo(null)?.Name);
+        Assert.Equal("Copy Lines and Order.cs to Catalog", window.EditorArea.Commands.ToUndo(null)?.Name.English);
 
         asked.Clear();
         Ended("Undo");
@@ -427,7 +430,13 @@ public sealed class SolutionViewTests : IDisposable
         string models = Path.Combine(folder, "Shop.App", "Models");
         MainWindow window = Open();
 
-        Ui.ChooseFromRowMenu(window, Show(window, models), "Edit", "Copy");
+        // A row's everyday acts stand at its menu's top with their keys, where each applies, the rest in submenus.
+        string[] everyday = ["Cut", "Copy", "Paste", "Delete…", "Rename…"];
+        OnTopWithKeys(window, Show(window, Path.Combine(models, "Order.cs")), everyday);
+        OnTopWithKeys(window, Show(window, models), everyday);
+        OnTopWithKeys(window, Row(window, NodeKind.Project, "Shop.App"), ["Paste", "Remove…", "Rename…"]);
+
+        Ui.ChooseFromRowMenu(window, Show(window, models), "Copy");
         Assert.False(Show(window, models).IsCut, "A copied folder is dimmed as a cut one is");
         Ui.ClickRow(window, Row(window, NodeKind.Project, "Shop.Core"));
         Ui.Run(window, EditorActions.Paste);
@@ -438,7 +447,7 @@ public sealed class SolutionViewTests : IDisposable
         Assert.Equal(Order, File.ReadAllText(Path.Combine(models, "Order.cs")));
         Assert.Same(Row(window, NodeKind.Folder, "Models", copy), window.ExplorerView.Selected);
 
-        Ui.ChooseFromRowMenu(window, Row(window, NodeKind.Project, "Shop.App"), "Edit", "Paste");
+        Ui.ChooseFromRowMenu(window, Row(window, NodeKind.Project, "Shop.App"), "Paste");
         NamePopup popup = Assert.IsType<NamePopup>(window.Popup);
         Assert.Equal("Models", popup.Text);
         Ui.Press(window, "ENTER");
@@ -585,7 +594,7 @@ public sealed class SolutionViewTests : IDisposable
         Task<string?> adding;
         using (new FileStream(app, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            adding = window.SetReferencesAsync(app, [core]);
+            adding = EnglishOf(window.SetReferencesAsync(app, [core]));
             Ui.PumpUntil(() => said.Any(s => s.StartsWith("Waiting", StringComparison.Ordinal) || s.StartsWith("Added", StringComparison.Ordinal)),
                 "Add Reference to say it waits for the held Shop.App.csproj");
             Assert.DoesNotContain("Shop.Core.csproj", File.ReadAllText(app), StringComparison.Ordinal);
@@ -607,10 +616,85 @@ public sealed class SolutionViewTests : IDisposable
         Ui.WaitFor(() => window.Projects.Any(p => p.Path == PathNames.Canonical(app) && p.IsEvaluated), "MSBuild to evaluate Shop.App");
         Heard(window, app, () => Assert.Null(Ui.Await(window.SetReferencesAsync(app, [core]), "the reference added")));
         Assert.Contains("Shop.Core.csproj", File.ReadAllText(app), StringComparison.Ordinal);
-        Assert.Equal("Change Shop.App's References", window.EditorArea.Commands.ToUndo(null)?.Name);
+        Assert.Equal("Change Shop.App's References", window.EditorArea.Commands.ToUndo(null)?.Name.English);
         Heard(window, app, () => MigrationsTests.UndoFromExplorer(window, app));
         Assert.True(original.AsSpan().SequenceEqual(File.ReadAllBytes(app)),
             $"Undo of Add Reference left the project file changed:\n{Encoding.UTF8.GetString(File.ReadAllBytes(app))}");
+        window.Close();
+    }
+
+    /// <summary>Add Reference's Browse… takes the .NET assembly picked, refusing a file that holds none, writes it as Visual
+    /// Studio does, and the build compiles against it; its row under Dependencies is removed, the removal is one command Undo
+    /// puts back, and the dialog shows it checked, unchecking taking it out with the project file as it was. A project
+    /// file marked read-only greys Add Reference saying so.</summary>
+    private void Add_reference_browses_to_an_assembly_the_build_compiles_against_and_remove_undo_and_unchecking_take_it_out()
+    {
+        string solution = Path.Combine(folder, "Shop.slnx");
+        string app = Path.Combine(folder, "Shop.App", "Shop.App.csproj");
+        string vendor = TestFolders.Create("vendor-");
+        TestFolders.Write(vendor, "Vendor.csproj", Library);
+        TestFolders.Write(vendor, "Clock.cs", "namespace Vendor;\n\npublic static class Clock\n{\n    public static int Now => 4;\n}\n");
+        ChildResult built = Ui.Await(Waiting.Apart(() => ChildProcesses.RunAsync(ChildProcesses.DotnetCommand(["build", Path.Combine(vendor, "Vendor.csproj"), "-o", Path.Combine(folder, "libs")]),
+            limit: Restore.Limit)), "dotnet build of the assembly to reference", Restore.Limit + TestFolders.Spare);
+        Assert.True(built.Succeeded, $"The assembly to reference did not build:\n{built.Output}{built.Error}");
+        string assembly = PathNames.Canonical(Path.Combine(folder, "libs", "Vendor.dll"));
+        string native = TestFolders.Write(folder, "libs/native.dll", "MZ, but no image");
+        Write("Shop.App/Program.cs", "System.Console.WriteLine(Vendor.Clock.Now);\n");
+        byte[] original = File.ReadAllBytes(app);
+        MainWindow window = Ui.OpenFolder(folder, languageServer: false);
+        ProjectModel Project() => window.Projects.First(p => p.Path == PathNames.Canonical(app));
+        Ui.WaitFor(() => Project().IsEvaluated, "MSBuild to evaluate Shop.App");
+        File.SetAttributes(app, File.GetAttributes(app) | FileAttributes.ReadOnly);
+        Assert.Equal("Shop.App.csproj is read-only", window.Actions.WhyNot(AppActions.AddReference,
+            new ActionContext(window.EditorArea.Active, window.EditorArea.CodeEditor, null, null, null) { ExplorerRow = Row(window, NodeKind.Project, "Shop.App") })?.English);
+        File.SetAttributes(app, File.GetAttributes(app) & ~FileAttributes.ReadOnly);
+        List<(string Title, bool Several)> picks = [];
+        window.PickFiles = (title, kinds, several) =>
+        {
+            picks.Add((title.English, several));
+            Assert.Equal<string>(["*.dll", "*.exe"], Assert.Single(kinds!).Patterns!);
+            return Task.FromResult<IReadOnlyList<string>>([assembly, native]);
+        };
+
+        Ui.ChooseFromRowMenu(window, Row(window, NodeKind.Project, "Shop.App"), "Add", "Reference…");
+        AddReferenceDialog dialog = Assert.Single(window.OwnedWindows.OfType<AddReferenceDialog>());
+        Ui.Click(dialog.Browse);
+        Assert.Equal([("Add an Assembly Reference to Shop.App", true)], picks);
+        ReferenceChoice picked = Assert.Single(dialog.Choices, c => c.File is not null);
+        Assert.Equal(("Vendor", assembly, true), (picked.Name, picked.Path, picked.IsChosen));
+        Assert.Equal("native.dll is not a .NET assembly", dialog.Problem);
+        Heard(window, app, () => Ui.Click(dialog.OkButton));
+        Assert.Equal("Added a reference to Vendor to Shop.App", window.Status);
+        string added = Encoding.UTF8.GetString(original).Replace("\r\n</Project>", "\r\n  <ItemGroup>\r\n    <Reference Include=\"Vendor\">\r\n"
+            + "      <HintPath>..\\libs\\Vendor.dll</HintPath>\r\n    </Reference>\r\n  </ItemGroup>\r\n\r\n</Project>", StringComparison.Ordinal);
+        Assert.Equal(added, Encoding.UTF8.GetString(File.ReadAllBytes(app)));
+        Builds(solution, "an assembly reference was added");
+        Quiet(window);
+
+        Ui.WaitFor(() => Project().AssemblyReferences.Count == 1, "MSBuild to evaluate Shop.App with the assembly it references");
+        Ui.ClickRow(window, Dependencies(window, "Shop.App"));
+        Ui.Press(window, "RIGHT");
+        ExplorerNode reference = Assert.Single(window.ExplorerView.Tree.Rows, r => r.Kind == NodeKind.AssemblyReference);
+        Assert.Equal(("Vendor", assembly, Path.Combine("libs", "Vendor.dll")), (reference.Name, reference.Referenced, reference.Tip?.English));
+        List<string> asked = Answer(window);
+        Ui.ClickRow(window, reference);
+        Heard(window, app, () => Ui.Press(window, OperatingSystem.IsMacOS() ? "BACK_SPACE" : "DELETE"));
+        Assert.Equal(["Remove Reference"], asked);
+        Assert.Equal("Removed the reference to Vendor from Shop.App", window.Status);
+        Assert.True(original.AsSpan().SequenceEqual(File.ReadAllBytes(app)), $"With the assembly reference removed, the project file is not as it was:\n{File.ReadAllText(app)}");
+        Assert.Equal("Remove the Reference to Vendor from Shop.App", window.EditorArea.Commands.ToUndo(null)?.Name.English);
+        Heard(window, app, () => MigrationsTests.UndoFromExplorer(window, app));
+        Assert.Equal(added, Encoding.UTF8.GetString(File.ReadAllBytes(app)));
+
+        Ui.WaitFor(() => Project().AssemblyReferences.Count == 1, "MSBuild to evaluate Shop.App with the assembly put back");
+        Ui.ChooseFromRowMenu(window, Row(window, NodeKind.Project, "Shop.App"), "Add", "Reference…");
+        dialog = Assert.Single(window.OwnedWindows.OfType<AddReferenceDialog>());
+        ReferenceChoice listed = Assert.Single(dialog.Choices, c => c.File is not null);
+        Assert.True(listed is { Name: "Vendor", IsChosen: true } && listed.Path == assembly, $"Add Reference did not list the assembly referenced, checked: {listed.Name} {listed.Path} {listed.IsChosen}");
+        listed.IsChosen = false;
+        Heard(window, app, () => Ui.Click(dialog.OkButton));
+        Assert.Equal("Removed the reference to Vendor from Shop.App", window.Status);
+        Assert.True(original.AsSpan().SequenceEqual(File.ReadAllBytes(app)), $"With the assembly unchecked, the project file is not as it was:\n{File.ReadAllText(app)}");
         window.Close();
     }
 
@@ -713,27 +797,39 @@ public sealed class SolutionViewTests : IDisposable
     }
 
     /// <summary>A file, folder or class its folder refuses is refused in the popup saying why, with no IDE error; once the
-    /// folder takes them, Add, Class/Interface... writes each kind of type in its folder's namespace.</summary>
-    private void Add_refused_by_its_folder_says_why_with_no_ide_error_and_add_class_interface_writes_each_of_Riders_kinds_of_type_in_its_folders_namespace()
+    /// folder takes them, Add's New, first in Add, offers a C# project's kinds of type and a text file, each asking a name
+    /// alone, writes each type in its folder's namespace and the text file by its name, its extension given or not.</summary>
+    private void Add_refused_by_its_folder_says_why_with_no_ide_error_and_Adds_New_makes_each_kind_of_type_and_a_text_file_from_a_name_alone()
     {
         string models = Path.Combine(folder, "Shop.App", "Models");
         MainWindow window = Open();
         ExplorerNode row = Show(window, models);
         using (Unwritable(models))
         {
-            foreach ((string item, string name, string made) in new[] { ("New File…", "Notes.txt", "Notes.txt"), ("New Folder…", "Drafts", "Drafts"), ("Class/Interface…", "Invoice", "Invoice.cs") })
+            foreach ((string[] item, string name, string made) in new[] { (new[] { "New File…" }, "Notes.txt", "Notes.txt"), (["New Folder…"], "Drafts", "Drafts"), (["New", "Class"], "Invoice", "Invoice.cs") })
             {
-                Ui.ChooseFromRowMenu(window, row, "Add", item);
-                NamePopup popup = Assert.IsType<NamePopup>(window.Popup);
+                NamePopup popup = AskedName(window, row, ["Add", .. item]);
                 window.KeyTextInput(name);
                 Ui.Press(window, "ENTER");
                 Assert.True(window.IsPopupOpen && popup.Problem == $"{made} could not be made: access denied",
-                    $"{item} in a folder that refuses it {(window.IsPopupOpen ? $"said '{popup.Problem}'" : "closed its popup")}, not why {made} was not made");
+                    $"{string.Join(" | ", item)} in a folder that refuses it {(window.IsPopupOpen ? $"said '{popup.Problem}'" : "closed its popup")}, not why {made} was not made");
                 Assert.False(Path.Exists(Path.Combine(models, made)), $"{made} was made in a folder that refuses it");
                 Ui.Press(window, "ESCAPE");
             }
         }
         Assert.Empty(IdeErrors.Errors);
+
+        Ui.RightClick(Ui.Row(window.ExplorerView, Show(window, models)));
+        ContextMenu menu = window.ExplorerView.OpenMenu ?? throw new Xunit.Sdk.XunitException("A right-click on Models opened no menu");
+        MenuItem add = menu.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Add");
+        string[] adds = [.. add.Items.OfType<Control>().Select(Shown)];
+        string[] kinds = [.. add.Items.OfType<MenuItem>().First().Items.OfType<Control>().Select(Shown)];
+        menu.Close();
+        Ui.Settle();
+        Assert.True(adds.Take(4).SequenceEqual(["New", "New File…", "New Folder…", "New Item…"]) && !adds.Contains("Class/Interface…"),
+            $"A C# project's folder's Add is [{string.Join(", ", adds)}], not New first, then New File, New Folder and New Item");
+        Assert.True(kinds.SequenceEqual(["Class", "Interface", "Record", "Struct", "Enum", "—", "Text File"]),
+            $"A C# library's folder's Add | New offers [{string.Join(", ", kinds)}], not its kinds of type, then a text file");
 
         string[] declarations =
         [
@@ -746,23 +842,59 @@ public sealed class SolutionViewTests : IDisposable
         string[] names = ["Invoice", "IInvoice", "InvoiceLine", "Money", "Status"];
         for (int kind = 0; kind < names.Length; kind++)
         {
-            Ui.ChooseFromRowMenu(window, Show(window, models), "Add", "Class/Interface…");
-            NamePopup popup = Assert.IsType<NamePopup>(window.Popup);
-            Assert.Equal("Class", popup.Kind);
-            for (int down = 0; down < kind; down++)
-            {
-                Ui.Press(window, "DOWN");
-            }
-            Assert.Equal(MainWindow.TypeKinds[kind], popup.Kind);
+            NamePopup popup = AskedName(window, Show(window, models), "Add", "New", MainWindow.TypeKinds[kind]);
+            Assert.Null(popup.Kind);
             window.KeyTextInput(names[kind]);
             Ui.Press(window, "ENTER");
-            Assert.False(window.IsPopupOpen, $"The {popup.Kind} {names[kind]} was refused: {popup.Problem}");
+            Assert.False(window.IsPopupOpen, $"The {MainWindow.TypeKinds[kind]} {names[kind]} was refused: {popup.Problem}");
             string written = Path.Combine(models, names[kind] + ".cs");
             Assert.Equal($"namespace Shop.App.Models;\n\n{declarations[kind]}", File.ReadAllText(written));
             Assert.Equal(written, window.EditorArea.Active?.Path);
         }
         Assert.Equal(["Class", "Interface", "Record", "Struct", "Enum"], MainWindow.TypeKinds);
+        foreach ((string name, string made) in new[] { ("Notes", "Notes.txt"), ("Drafts/Plan.txt", "Drafts/Plan.txt") })
+        {
+            NamePopup popup = AskedName(window, Show(window, models), "Add", "New", "Text File");
+            window.KeyTextInput(name);
+            Ui.Press(window, "ENTER");
+            Assert.False(window.IsPopupOpen, $"The text file {name} was refused: {popup.Problem}");
+            string written = Path.Combine(models, made.Replace('/', Path.DirectorySeparatorChar));
+            Assert.True(File.Exists(written) && File.ReadAllText(written).Length == 0, $"Add | New | Text File named {name} did not make an empty {made}");
+            Assert.Equal(written, window.EditorArea.Active?.Path);
+        }
         window.Close();
+
+        static string Shown(Control item) => item is MenuItem named ? (string)named.Header! : "—";
+    }
+
+    /// <summary>The name popup an item of a row's menu asks with, chosen as a person chooses it (<see cref="Ui.ChooseFromRowMenu"/>);
+    /// where none comes, a failure saying what the window did instead: whether the item's click ran, the popups it showed meanwhile
+    /// and the one open, where the keys went, its status, its errors, the windows it owns and an agent's flow.</summary>
+    private static NamePopup AskedName(MainWindow window, ExplorerNode row, params string[] path)
+    {
+        Ui.RightClick(Ui.Row(window.ExplorerView, row));
+        Assert.True(window.ExplorerView.SelectedNodes.Any(n => n.Kind == row.Kind && n.Path == row.Path),
+            $"A right-click on {row.Name} left [{string.Join(", ", window.ExplorerView.SelectedNodes.Select(n => n.Name))}] chosen, so its menu is another row's");
+        ContextMenu menu = window.ExplorerView.OpenMenu ?? throw new Xunit.Sdk.XunitException($"A right-click on {row.Name} opened no menu");
+        IEnumerable<MenuItem> items = menu.Items.OfType<MenuItem>();
+        MenuItem? chosen = null;
+        foreach (string step in path)
+        {
+            chosen = items.FirstOrDefault(m => m.Header as string == step);
+            items = chosen?.Items.OfType<MenuItem>() ?? [];
+        }
+        bool ran = false;
+        if (chosen is not null)
+        {
+            chosen.Click += (_, _) => ran = true;
+        }
+        int shown = window.Popups.Shown;
+        Ui.Choose(menu, path);
+        return window.Popup as NamePopup ?? throw new Xunit.Sdk.XunitException(
+            $"{string.Join(" › ", path)} on {row.Name} asked no name: its click {(ran ? "ran" : "never ran")}, the window showed {window.Popups.Shown - shown} popups since "
+            + $"and shows {window.Popup?.GetType().Name ?? "none"}, the keys are with {window.FocusManager?.GetFocusedElement()?.GetType().Name ?? "nothing"}, the status bar "
+            + $"says '{window.Status}', IDE errors [{string.Join("; ", IdeErrors.Errors.Select(e => e.Message))}], the windows it owns "
+            + $"[{string.Join(", ", window.OwnedWindows.Select(w => $"{w.GetType().Name} '{w.Title}'"))}], an agent's flow: beside {AgentAsks.Beside}, inputting {AgentAsks.Inputting}");
     }
 
     /// <summary>A folder nothing can be made in while this is held: read-only for its owner on macOS and Linux, and on
@@ -830,14 +962,14 @@ public sealed class SolutionViewTests : IDisposable
         KeyGesture? shown = MenuItemOf(window, "Build Solution").InputGesture;
         window.ExplorerView.OpenMenu?.Close();
         Assert.True(shown is not null && shown.Key == build.First.Key && shown.KeyModifiers == build.First.Modifiers,
-            $"The solution's Build Solution shows {shown?.ToString() ?? "no keys"}, not Build Solution's {build.Display()} as the main menu does");
+            $"The solution's Build Solution shows {shown?.ToString() ?? "no keys"}, not Build Solution's {build.Display().Shown} as the main menu does");
         Ui.Settle();
 
         Ui.RightClick(Ui.Row(window.ExplorerView, Row(window, NodeKind.Project, "Shop.Tests")));
         Shortcut chord = keymap.ShortcutsFor(AppActions.RunTests)[0];
         string? keys = MenuItemOf(window, "Run Unit Tests").GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Name == "PART_InputGestureText")?.Text;
         window.ExplorerView.OpenMenu?.Close();
-        Assert.True(keys == chord.Display(), $"A project's Run Unit Tests shows '{keys}' for its keys, not {chord.Display()} as the main menu does");
+        Assert.True(keys == chord.Display().Shown, $"A project's Run Unit Tests shows '{keys}' for its keys, not {chord.Display().Shown} as the main menu does");
         Ui.Settle();
 
         Ui.ClickRow(window, Show(window, a));
@@ -906,9 +1038,9 @@ public sealed class SolutionViewTests : IDisposable
         Assert.Equal(["Lines", "Order.cs", "order.cs"], Held(upper));
         Assert.Equal(["Invoice.cs"], Held(lower));
 
-        Assert.Equal("order.cs is already there", Ui.Await(window.RenameAsync(order, "order.cs"), "the rename"));
+        Assert.Equal("order.cs is already there", Ui.Await(window.RenameAsync(order, "order.cs"), "the rename")?.English);
         int type = File.ReadAllText(order).IndexOf("Order", StringComparison.Ordinal);
-        Assert.Equal("order.cs is already there", Ui.Await(window.RenameWithTypeAsync(order, "order.cs", new TypeRename.FileType("Order", order, type), renameType: true), "the rename with its type"));
+        Assert.Equal("order.cs is already there", Ui.Await(window.RenameWithTypeAsync(order, "order.cs", new TypeRename.FileType("Order", order, type), renameType: true), "the rename with its type")?.English);
         Assert.Equal(Order, File.ReadAllText(order));
         Assert.Equal("// Another file than Order.cs here.\n", File.ReadAllText(sibling));
         window.Close();
@@ -969,7 +1101,7 @@ public sealed class SolutionViewTests : IDisposable
             tree.UpdateLayout();
             string heard = ControlAutomationPeer.CreatePeerForElement(tree.ContainerFromItem(row)!).GetName();
             Assert.True(heard.StartsWith($"{name}, {words}, level", StringComparison.Ordinal), $"A screen reader hears {name}'s row as \"{heard}\", not as a {words}");
-            Assert.True(row.Hover?.StartsWith(string.Concat(words[..1].ToUpperInvariant(), words[1..]), StringComparison.Ordinal) == true,
+            Assert.True(row.Hover?.English.StartsWith(string.Concat(words[..1].ToUpperInvariant(), words[1..]), StringComparison.Ordinal) == true,
                 $"Hovering {name}'s row says \"{row.Hover}\", not that it is a {words}");
         }
 
@@ -983,6 +1115,61 @@ public sealed class SolutionViewTests : IDisposable
 
         static string WindowsApp(string uses) =>
             $"<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>WinExe</OutputType>\n    <TargetFramework>{TestProjects.Framework}-windows</TargetFramework>\n    {uses}\n  </PropertyGroup>\n</Project>\n";
+    }
+
+    /// <summary>A project's row and the solution's show their own files' Git colour and letter, as a file's row does, and no
+    /// other file's: an edit inside a project leaves its row as it was, an edit to its project file, a shared project's
+    /// items file or the solution marks theirs, the marks stay through a switch to the Files view and back, and go once
+    /// committed.</summary>
+    private void A_projects_and_the_solutions_rows_show_their_own_files_git_status_and_no_other_files()
+    {
+        const string Listed = "<Solution>\n  <Project Path=\"Shop.App/Shop.App.csproj\" />\n  <Project Path=\"Shop.Core/Shop.Core.csproj\" />\n"
+            + "  <Project Path=\"Shop.Shared/Shop.Shared.shproj\" />\n</Solution>\n";
+        const string Items = "<Project>\n  <ItemGroup>\n    <Compile Include=\"$(MSBuildThisFileDirectory)Money.cs\" />\n  </ItemGroup>\n</Project>\n";
+        Write("Shop.Shared/Shop.Shared.shproj", "<Project>\n  <Import Project=\"Shop.Shared.projitems\" Label=\"Shared\" />\n</Project>\n");
+        Write("Shop.Shared/Shop.Shared.projitems", Items);
+        Write("Shop.Shared/Money.cs", "public record Money(decimal Amount);\n");
+        Write("Shop.slnx", Listed);
+        TestGit.Init(folder);
+        string solution = Path.Combine(folder, "Shop.slnx");
+        string app = Path.Combine(folder, "Shop.App", "Shop.App.csproj");
+        string core = Path.Combine(folder, "Shop.Core", "Shop.Core.csproj");
+        string shared = Path.Combine(folder, "Shop.Shared", "Shop.Shared.shproj");
+        string[] edited = [core, shared, solution];
+        MainWindow window = Ui.OpenFolder(folder, languageServer: false);
+        Ui.Landed(() => window.Vcs.Branch == "main", "Git's reading of the repository");
+        ExplorerNode program = Show(window, Path.Combine(folder, "Shop.App", "Program.cs"));
+        Write("Shop.App/Program.cs", "System.Console.WriteLine(\"Shop\");\n// edited\n");
+        Ui.WaitFor(() => program.Change == Passenger.Vcs.ChangeKind.Modified, "Program.cs coloured as modified");
+        Assert.True(Marked(window, app) is null && Marked(window, solution) is null,
+            $"An edit to Program.cs alone marks Shop.App's row {Told(app)} and the solution's {Told(solution)}, whose own files did not change");
+
+        Write("Shop.Core/Shop.Core.csproj", Library.Replace("</Project>", "  <!-- edited -->\n</Project>", StringComparison.Ordinal));
+        Write("Shop.Shared/Shop.Shared.projitems", Items.Replace("</ItemGroup>", "  <!-- edited -->\n  </ItemGroup>", StringComparison.Ordinal));
+        Write("Shop.slnx", Listed.Replace("</Solution>", "  <!-- edited -->\n</Solution>", StringComparison.Ordinal));
+        Ui.WaitFor(() => edited.All(file => Marked(window, file) == Passenger.Vcs.ChangeKind.Modified),
+            () => $"Shop.Core's row, Shop.Shared's and the solution's to be marked modified with their files, where they are {Told(core)}, {Told(shared)} and {Told(solution)}");
+        Assert.Null(Marked(window, app));
+        Control drawn = Ui.Row(window.ExplorerView, window.ExplorerView.Tree.Rows.First(r => r.Kind == NodeKind.Project && r.Path == core));
+        Assert.True(drawn.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == "M" && t.Classes.Contains(StyleClasses.VcsModified)),
+            "Shop.Core's row shows no M in the modified colour beside its name, so nothing tells its project file changed");
+
+        Ui.Click(window.ExplorerView.ViewSwitchButton);
+        Ui.WaitFor(() => !window.ExplorerView.Tree.IsSolutionView, "the Files view");
+        Ui.Click(window.ExplorerView.ViewSwitchButton);
+        Ui.WaitFor(() => window.ExplorerView.Tree.IsSolutionView, "the Solution view again");
+        Assert.True(Marked(window, core) == Passenger.Vcs.ChangeKind.Modified && Marked(window, solution) == Passenger.Vcs.ChangeKind.Modified,
+            $"Back in the Solution view, Shop.Core's row is {Told(core)} and the solution's {Told(solution)}, their marks lost with the switch");
+
+        TestGit.Run(folder, "commit", "-q", "-am", "Edit the projects and the solution");
+        Ui.WaitFor(() => edited.All(file => Marked(window, file) is null),
+            () => $"Committed, Shop.Core's row is still {Told(core)}, Shop.Shared's {Told(shared)} and the solution's {Told(solution)}");
+        window.Close();
+
+        string Told(string file) => Marked(window, file)?.ToString() ?? "unmarked";
+
+        static Passenger.Vcs.ChangeKind? Marked(MainWindow window, string file) =>
+            window.ExplorerView.Tree.Rows.First(r => r.Kind is NodeKind.Project or NodeKind.Solution && r.Path == file).Change;
     }
 
     /// <summary>A web project's Properties and wwwroot, and a class library's Properties, are the folders the SDK reads: listed
@@ -1032,14 +1219,14 @@ public sealed class SolutionViewTests : IDisposable
         foreach ((string path, string why) in (ReadOnlySpan<(string, string)>)[(webRoot, served), (Path.Combine(web, "Properties"), profiles), (Path.Combine(core, "Properties"), profiles)])
         {
             Ui.RightClick(Ui.Row(window.ExplorerView, Show(window, path)));
-            MenuItem[] edit = [.. MenuItemOf(window, "Edit").Items.OfType<MenuItem>()];
+            MenuItem[] edit = [.. (window.ExplorerView.OpenMenu ?? throw new InvalidOperationException("No menu opened on the row")).Items.OfType<MenuItem>()];
             window.ExplorerView.OpenMenu?.Close();
             Ui.Settle();
             foreach (string item in (string[])["Cut", "Delete…", "Rename…"])
             {
                 MenuItem? shown = edit.FirstOrDefault(i => (string?)i.Header == item);
                 Assert.True(shown is { IsEnabled: false } && Equals(ToolTip.GetTip(shown), why),
-                    $"{path}'s Edit menu shows {item} {(shown is null ? "not at all" : shown.IsEnabled ? "enabled" : $"greyed saying '{ToolTip.GetTip(shown)}'")}, not greyed saying '{why}'");
+                    $"{path}'s menu shows {item} {(shown is null ? "not at all" : shown.IsEnabled ? "enabled" : $"greyed saying '{ToolTip.GetTip(shown)}'")}, not greyed saying '{why}'");
             }
 
             // Copy between the keys refused, which it takes, so each refusal is its own word in the status bar.
@@ -1058,7 +1245,7 @@ public sealed class SolutionViewTests : IDisposable
             Assert.False(Show(window, path).IsCut, $"Cut's keys dimmed {path} as cut");
             foreach (string action in (string[])[AppActions.Rename, EditorActions.Delete, EditorActions.Cut])
             {
-                Assert.Equal(why, window.Actions.Run(action));
+                Assert.Equal(why, window.Actions.Run(action)?.Shown);
             }
             Assert.True(Directory.Exists(path), $"{path} went, deleted by its keys");
         }
@@ -1085,13 +1272,13 @@ public sealed class SolutionViewTests : IDisposable
         Assert.True(File.Exists(Path.Combine(webRoot, "theme.css")) && !File.Exists(Path.Combine(webRoot, "site.css")),
             $"site.css in wwwroot was not renamed theme.css: {window.Status}");
 
-        Ui.Click(window.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) is string tip && tip.StartsWith("Switch between the solution", StringComparison.Ordinal)));
+        Ui.Click(window.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) is string tip && tip.StartsWith("Switch Explorer View", StringComparison.Ordinal)));
         Assert.False(window.ExplorerView.Tree.IsSolutionView, "The view switch left the Solution view shown");
         foreach ((string path, string icon) in drawn)
         {
             Assert.True(ReferenceEquals(Resource(icon), Drawn(window, Show(window, path)).Data), $"The File System view does not draw {path} with {icon}");
         }
-        Assert.Equal(served, Show(window, webRoot).Kept);
+        Assert.Equal(served, Show(window, webRoot).Kept?.English);
         window.Close();
     }
 
@@ -1122,7 +1309,7 @@ public sealed class SolutionViewTests : IDisposable
         Assert.False(Row(window, NodeKind.File, "notes.txt", notes).IsCut, "Cut's keys dimmed the package's notes.txt as cut");
         foreach (string action in (string[])[AppActions.Rename, EditorActions.Delete, EditorActions.Cut])
         {
-            Assert.Equal(why, window.Actions.Run(action));
+            Assert.Equal(why, window.Actions.Run(action)?.Shown);
         }
         Assert.False(window.IsPopupOpen, "Rename on the package's notes.txt asked a new name");
         Assert.Empty(asked);
@@ -1149,7 +1336,7 @@ public sealed class SolutionViewTests : IDisposable
         Assert.Equal(why, window.Status);
         foreach (string action in (string[])[EditorActions.Paste, AppActions.NewFile, AppActions.NewFolder, AppActions.NewType, AppActions.NewItem])
         {
-            Assert.Equal(why, window.Actions.Run(action));
+            Assert.Equal(why, window.Actions.Run(action)?.Shown);
         }
         Assert.False(window.IsPopupOpen, "New on the package's notes.txt asked a name for something made in the package's folder");
         Assert.Empty(asked);
@@ -1181,6 +1368,102 @@ public sealed class SolutionViewTests : IDisposable
         Assert.True(rows.Any(r => r.Kind == NodeKind.File && r.Path == guide), "The Solution view left out guide.md, which Shelf's own project file links in, as a package's file since Shelf names its parent its package folder");
         Assert.False(rows.Any(r => r.Name == "proguard.txt"), "The Solution view lists the package's proguard.txt, which Shelf names only through the package's targets");
         window.Close();
+    }
+
+    /// <summary>A restored package's build props naming files of its folder: the native library it places by a Link and the
+    /// notes by a LinkBase are listed there in the project, the code it places nowhere under its row in Dependencies; each
+    /// read-only, naming the package, refusing Rename, Delete and Cut, and the Link's folder Paste and New, saying whose it
+    /// is, by keys and for an agent. Find in Files and Go to File find the package's code, which opens read-only, and
+    /// nothing is written in the package's folder.</summary>
+    private void A_packages_build_props_files_are_listed_read_only_where_its_link_places_them_or_under_the_package_and_found_by_find_in_files_and_go_to_file()
+    {
+        string package = WriteGaugeMeter();
+        string library = Path.Combine(package, "native", "gauge.dll");
+        string dial = Path.Combine(package, "src", "Dial.cs");
+        string[] held = [.. Directory.GetFiles(package, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
+        MainWindow window = Ui.OpenFolder(folder, languageServer: false);
+        List<string> asked = Answer(window);
+        Ui.WaitFor(() => window.Projects.Any(p => p.IsEvaluated), "MSBuild to evaluate Meter");
+
+        const string Gauge = "Gauge 1.0.0";
+        const string ReadOnly = $"A file of the package {Gauge}, as NuGet restored it for every project, read-only";
+        ExplorerNode linked = Show(window, library);
+        Assert.Equal(("Meter/dll/x64", Gauge, ReadOnly), (Place(window, linked), linked.Detail?.English, linked.Tip?.English));
+        Assert.Equal("Meter/docs", Place(window, Show(window, Path.Combine(package, "docs", "guide.md"))));
+        ExplorerNode code = Show(window, dial);
+        Assert.Equal(("Meter/Dependencies/Gauge/src", null, ReadOnly), (Place(window, code), code.Detail?.English, code.Tip?.English));
+        Assert.False(window.ExplorerView.Tree.Rows.Any(r => r.Name == "Dial.cs" && Place(window, r) == "Meter"), "The Solution view lists the package's Dial.cs at Meter's top, where the package placed it nowhere");
+
+        Ui.ClickRow(window, linked);
+        Ui.Press(window, "BACK_SPACE");
+        Assert.Equal($"gauge.dll is a file of the package {Gauge}, as NuGet restored it for every project", window.Status);
+        ExplorerNode placing = Row(window, NodeKind.Folder, "dll");
+        foreach ((ExplorerNode row, string why) in (ReadOnlySpan<(ExplorerNode, string)>)[(linked, "gauge.dll is a file"), (code, "Dial.cs is a file"), (placing, "dll is a folder")])
+        {
+            Ui.ClickRow(window, row);
+            foreach (string action in (string[])[AppActions.Rename, EditorActions.Delete, EditorActions.Cut])
+            {
+                Assert.Equal($"{why} of the package {Gauge}, as NuGet restored it for every project", window.Actions.Run(action)?.Shown);
+            }
+        }
+        foreach (string action in (string[])[EditorActions.Paste, AppActions.NewFile, AppActions.NewFolder, AppActions.NewItem])
+        {
+            Assert.Equal($"dll is a folder of the package {Gauge}, as NuGet restored it for every project", window.Actions.Run(action)?.Shown);
+        }
+        Assert.False(window.IsPopupOpen, "Rename or New on the package's rows asked a name");
+        Assert.Empty(asked);
+
+        Passenger.App.Navigation.FindInFilesPopup popup = window.ShowFindInFiles(replace: false)!;
+        Ui.Search(popup, "Needle");
+        Assert.True(popup.Matches.Any(m => PathNames.Same(m.Path, dial)), $"Find in Files found Needle in [{string.Join(", ", popup.Matches.Select(m => m.Path).Distinct())}], not in the package's Dial.cs Meter compiles");
+        Ui.Press(window, "ESCAPE");
+        Ui.Press(window, Ui.Shortcut(AppActions.GoToFile));
+        window.KeyTextInput("Dial");
+        Ui.Settle();
+        string[] offered = [.. Assert.IsType<Passenger.App.Navigation.GoToFilePopup>(window.Popup).Rows.Select(hit => hit.FullPath)];
+        Assert.True(offered is [{ } only] && PathNames.Same(only, dial), $"Go to File offers [{string.Join(", ", offered)}] for Dial, not the package's Dial.cs alone");
+        Ui.Press(window, "ENTER");
+        Ui.WaitFor(() => window.EditorArea.Find(dial) is not null, "Go to File to open the package's Dial.cs");
+        Assert.True(window.EditorArea.Find(dial)!.IsReadOnly, "Go to File opened the package's Dial.cs to be written");
+        string[] after = [.. Directory.GetFiles(package, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
+        Assert.True(after.SequenceEqual(held), $"The package's folder was written: it held [{string.Join(", ", held.Select(Path.GetFileName))}], it holds [{string.Join(", ", after.Select(Path.GetFileName))}]");
+        window.Close();
+    }
+
+    /// <summary>Where a row shows: the rows above it from its project's down, by name, '/' between them.</summary>
+    private static string Place(MainWindow window, ExplorerNode row)
+    {
+        List<string> names = [];
+        for (ExplorerNode? above = window.ExplorerView.Tree.Rows.Holder(row); above is not null && above.Kind != NodeKind.Solution; above = window.ExplorerView.Tree.Rows.Holder(above))
+        {
+            names.Insert(0, above.Name);
+        }
+        return string.Join('/', names);
+    }
+
+    /// <summary>A solution of Meter, which references the package Gauge 1.0.0 of a feed beside it, restored into the package
+    /// folder packages beside it: Gauge's build props name its native library with a Link, its notes with a LinkBase and its
+    /// code with neither, as a native library's package and a source package do; the package's folder.</summary>
+    private string WriteGaugeMeter()
+    {
+        Directory.CreateDirectory(Path.Combine(folder, "feed"));
+        File.WriteAllBytes(Path.Combine(folder, "feed", "Gauge.1.0.0.nupkg"), StandInFeed.Package("Gauge", "1.0.0", new Dictionary<string, string>
+        {
+            ["build/Gauge.props"] = "<Project>\n  <ItemGroup>\n"
+                + "    <Content Include=\"$(MSBuildThisFileDirectory)../native/gauge.dll\" Link=\"dll/x64/gauge.dll\" CopyToOutputDirectory=\"PreserveNewest\" />\n"
+                + "    <None Include=\"$(MSBuildThisFileDirectory)../docs/guide.md\" LinkBase=\"docs\" />\n"
+                + "    <Compile Include=\"$(MSBuildThisFileDirectory)../src/Dial.cs\" />\n  </ItemGroup>\n</Project>\n",
+            ["native/gauge.dll"] = "Gauge's native library.\n",
+            ["docs/guide.md"] = "# Gauge\n",
+            ["src/Dial.cs"] = "namespace Gauge;\n\npublic static class Dial\n{\n    public static int Needle() => 42;\n}\n",
+        }));
+        Write("nuget.config", "<configuration>\n  <packageSources>\n    <clear />\n    <add key=\"feed\" value=\"feed\" />\n  </packageSources>\n"
+            + "  <config>\n    <add key=\"globalPackagesFolder\" value=\"packages\" />\n  </config>\n</configuration>\n");
+        Write("Meter/Meter.csproj", Library.With("  <ItemGroup>\n    <PackageReference Include=\"Gauge\" Version=\"1.0.0\" />\n  </ItemGroup>\n"));
+        Write("Meter/Reading.cs", "namespace Meter;\n\npublic static class Reading\n{\n    public static int Now() => Gauge.Dial.Needle();\n}\n");
+        Write("Shop.slnx", "<Solution>\n  <Project Path=\"Meter/Meter.csproj\" />\n</Solution>\n");
+        Restore.Run(Path.Combine(folder, "Meter", "Meter.csproj"));
+        return Path.Combine(folder, "packages", "gauge", "1.0.0");
     }
 
     /// <summary>The package kit 1.0.0 as NuGet lays it out in a package folder (<paramref name="under"/>, from the test's
@@ -1223,13 +1506,27 @@ public sealed class SolutionViewTests : IDisposable
     {
         RowGlyphs glyphs = window.ExplorerView.GetVisualDescendants().OfType<RowGlyphs>().FirstOrDefault(i => ReferenceEquals(i.DataContext, row))
             ?? throw new InvalidOperationException($"The Explorer draws no icon on {row.Name}'s row");
-        return (glyphs.Icon, glyphs.IconTint is { } tint ? (Avalonia.Media.IBrush)Resource(tint) : null);
+        return (glyphs.Icon ?? (glyphs.IconKey is { } key ? Resource(key) as Avalonia.Media.Geometry : null), glyphs.IconBrush ?? (glyphs.IconBrushKey is { } tint ? Resource(tint) as Avalonia.Media.IBrush : null));
     }
 
     private static object Resource(string key)
     {
         Application app = Application.Current!;
         return app.TryFindResource(key, app.ActualThemeVariant, out object? value) && value is not null ? value : throw new InvalidOperationException($"The theme has no {key}");
+    }
+
+    /// <summary>Holds a row's menu to these items at its top, each with its keys, and to no Edit submenu over them.</summary>
+    private static void OnTopWithKeys(MainWindow window, ExplorerNode row, string[] items)
+    {
+        Ui.RightClick(Ui.Row(window.ExplorerView, row));
+        ContextMenu menu = window.ExplorerView.OpenMenu ?? throw new InvalidOperationException($"A right-click on {row.Name} opened no menu");
+        (string? Header, string? Keys, bool Sub)[] top = [.. menu.Items.OfType<MenuItem>().Select(i => (i.Header as string,
+            i.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Name == "PART_InputGestureText")?.Text, i.ItemCount > 0))];
+        menu.Close();
+        Ui.Settle();
+        string listed = string.Join(", ", top.Select(i => $"{i.Header}{(i.Sub ? " ›" : string.IsNullOrEmpty(i.Keys) ? "" : $" {i.Keys}")}"));
+        Assert.True(items.All(item => top.Any(i => i.Header == item && !i.Sub && !string.IsNullOrEmpty(i.Keys))) && !top.Any(i => i.Header == "Edit"),
+            $"{row.Name}'s menu reads [{listed}], where a person finds [{string.Join(", ", items)}] at its top, each with its keys");
     }
 
     /// <summary>An item of the Explorer's open menu, by its title.</summary>
@@ -1506,7 +1803,7 @@ public sealed class SolutionViewTests : IDisposable
             Assert.Equal(("Shop.App", PathNames.Canonical(filter)), (window.Session.Workspace?.Name, window.Session.Workspace?.OpenedAs));
             string Loaded() => string.Join(", ", window.ExplorerView.Tree.Rows.Where(r => r.Kind == NodeKind.Project).Select(r => $"{r.Name} {(r.IsDimmed ? "unloaded" : "loaded")}"));
             Assert.Equal("Shop.App loaded, Shop.Core unloaded", Loaded());
-            Assert.Equal("(unloaded)", Row(window, NodeKind.Project, "Shop.Core").Detail);
+            Assert.Equal("(unloaded)", Row(window, NodeKind.Project, "Shop.Core").Detail?.English);
 
             Ui.WaitFor(() => window.CSharpService?.Session is { IsLoaded: true }, "the language server to load the filter's project", TimeSpan.FromMinutes(2));
             int Found(string name) => Ui.Await(window.CSharpService!.Session!.SymbolsNamedAsync(name, 5), $"the language server's symbols named {name}", TimeSpan.FromMinutes(1)).Symbols.Count;
@@ -1686,7 +1983,7 @@ public sealed class SolutionViewTests : IDisposable
             Assert.True((File.ReadAllText(shared), File.ReadAllText(own)) == (Shared, Own),
                 $"Undo of the rename left the launch profiles naming Shop.Domain:\n{File.ReadAllText(shared)}\n{File.ReadAllText(own)}");
 
-            Button views = window.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) is string tip && tip.StartsWith("Switch between the solution", StringComparison.Ordinal));
+            Button views = window.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) is string tip && tip.StartsWith("Switch Explorer View", StringComparison.Ordinal));
             Ui.Click(views);
             Ui.ClickRow(window, Show(window, Path.Combine(folder, "Shop.App")));
             Ui.Run(window, EditorActions.Cut);
@@ -1787,7 +2084,7 @@ public sealed class SolutionViewTests : IDisposable
         // Cut and pasted in the File System view, where a project's folder is a row of its own.
         void CutAndPaste(string into)
         {
-            Button views = window.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) is string tip && tip.StartsWith("Switch between the solution", StringComparison.Ordinal));
+            Button views = window.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) is string tip && tip.StartsWith("Switch Explorer View", StringComparison.Ordinal));
             Ui.Click(views);
             Ui.ClickRow(window, Show(window, Path.Combine(folder, "Shop.App")));
             Ui.Run(window, EditorActions.Cut);
@@ -1801,7 +2098,7 @@ public sealed class SolutionViewTests : IDisposable
         }
 
         static string Loaded(MainWindow shown) => string.Join(", ", shown.ExplorerView.Tree.Rows.Where(r => r.Kind == NodeKind.Project)
-            .Select(r => $"{r.Name} {(!r.IsDimmed ? "loaded" : r.Detail == "(unloaded)" ? "unloaded" : "missing")}").Order(StringComparer.Ordinal));
+            .Select(r => $"{r.Name} {(!r.IsDimmed ? "loaded" : r.Detail?.English == "(unloaded)" ? "unloaded" : "missing")}").Order(StringComparer.Ordinal));
     }
 
     /// <summary>A file deleted takes its own row out, and Unload Project and Reload Project make the project's row again,
@@ -1969,7 +2266,7 @@ public sealed class SolutionViewTests : IDisposable
         // Cut and pasted in the File System view, where a project's folder is a row of its own.
         void MoveIntoSrc()
         {
-            Button views = window.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) is string tip && tip.StartsWith("Switch between the solution", StringComparison.Ordinal));
+            Button views = window.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) is string tip && tip.StartsWith("Switch Explorer View", StringComparison.Ordinal));
             Ui.Click(views);
             Ui.ClickRow(window, Show(window, Path.Combine(folder, "Shop.App")));
             Ui.Run(window, EditorActions.Cut);
@@ -2096,4 +2393,7 @@ public sealed class SolutionViewTests : IDisposable
     }
 
     private void Write(string relative, string text) => TestFolders.Write(folder, relative, text);
+
+    /// <summary>What a change of references came to, in English.</summary>
+    private static async Task<string?> EnglishOf(Task<Words?> said) => (await said)?.English;
 }

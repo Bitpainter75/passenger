@@ -20,10 +20,25 @@ public partial class MainWindow
     {
         panel.Favorites = branchFavorites;
         panel.NewBranchRequested += (_, branch) => ShowNewBranchFrom(branch);
+        panel.CheckoutRequested += (_, asked) => IdeErrors.Observe(CheckoutAsync(asked.Branch, asked.All));
         panel.RenameRequested += (_, branch) => ShowRenameBranch(branch);
+        panel.PushRequested += (_, branch) => IdeErrors.Observe(ShowPushAsync(branch, elsewhere: false));
         panel.DeleteRequested += (_, branch) => IdeErrors.Observe(DeleteBranchAsync(branch));
         panel.CompareRequested += (_, branch) => CompareWithCurrent(branch);
         panel.WorkingTreeDiffRequested += (_, branch) => ShowWorkingTreeDiff(WorkingTreeComparison.Of(branch));
+        panel.NewTagRequested += (_, branch) => IdeErrors.Observe(ShowNewTagAsync(branch.Ref.GitName ?? branch.Ref.FullName));
+        panel.MoveTagRequested += (_, tag) => IdeErrors.Observe(ShowNewTagAsync("HEAD", tag.Name));
+        panel.PushTagRequested += (_, tag) => IdeErrors.Observe(PushTagAsync(tag));
+        panel.DeleteRemoteTagRequested += (_, tag) => IdeErrors.Observe(DeleteRemoteTagAsync(tag));
+        panel.NewWorktreeRequested += (_, branch) => IdeErrors.Observe(ShowNewWorktreeAsync(branch));
+        panel.OpenWorktreeRequested += (_, asked) => OpenWorktree(asked.Worktree, asked.NewWindow);
+        panel.RemoveWorktreeRequested += (_, worktree) => IdeErrors.Observe(RemoveWorktreeAsync(worktree));
+        panel.WhyNotRemoveWorktree = WhyNotRemoveWorktree;
+        panel.PushToRequested += (_, branch) => IdeErrors.Observe(ShowPushAsync(branch, elsewhere: true));
+        panel.AddRemoteRequested += (_, _) => IdeErrors.Observe(EditRemoteAsync(null));
+        panel.ManageRemotesRequested += (_, _) => ShowRemotes();
+        panel.EditRemoteRequested += (_, name) => IdeErrors.Observe(EditRemoteNamedAsync(name, EditRemoteAsync));
+        panel.RemoveRemoteRequested += (_, name) => IdeErrors.Observe(EditRemoteNamedAsync(name, AskRemoveRemoteAsync));
         panel.FavoritesChanged += (_, favorites) => session.State?.GitBranches.Set(favorites);
     }
 
@@ -49,7 +64,8 @@ public partial class MainWindow
             RefKind.Remote => from.Name[(from.Name.IndexOf('/', StringComparison.Ordinal) + 1)..],
             _ => string.Empty,
         };
-        NamePopup popup = new($"Create Branch from {from.Name}", initial, async name => (await session.Vcs.NewBranchFromAsync(name.Trim(), from)).Problem);
+        NamePopup popup = new(VcsWords.CreateBranchFrom(from.Name), initial,
+            async name => (await SwitchWithChangesAsync(name.Trim(), from.Ref.FullName, () => session.Vcs.NewBranchFromAsync(name.Trim(), from)))?.Problem);
         popups.Show(popup, _ => { });
         return popup;
     }
@@ -57,7 +73,7 @@ public partial class MainWindow
     /// <summary>Rename of a local branch; a log filtered to it follows it to its new name.</summary>
     public NamePopup ShowRenameBranch(BranchInfo branch)
     {
-        NamePopup popup = new($"Rename Branch {branch.Name}", branch.Name, async name =>
+        NamePopup popup = new(VcsWords.RenameBranchNamed(branch.Name), branch.Name, async name =>
         {
             string renamed = name.Trim();
             bool followed = GitLog.BranchFilter == branch.Ref.FullName;
@@ -79,14 +95,13 @@ public partial class MainWindow
         bool force = false;
         if (branch.Kind == RefKind.Local && !await session.Vcs.IsMergedAsync(branch))
         {
-            if (!await Confirm("Branch Was Not Fully Merged",
-                $"The branch {branch.Name} was not fully merged to {session.Vcs.Branch ?? "HEAD"}. Delete it and its unmerged commits?", "Delete"))
+            if (!await ConfirmAsync(VcsWords.NotFullyMergedTitle, VcsWords.NotFullyMergedAsked(branch.Name, session.Vcs.Branch ?? Head), VcsWords.DeleteAnswer, null))
             {
                 return null;
             }
             force = true;
         }
-        else if (branch.Kind == RefKind.Remote && !await Confirm("Delete Remote Branch", $"Delete remote branch {branch.Name}?", "Delete"))
+        else if (branch.Kind == RefKind.Remote && !await ConfirmAsync(VcsWords.DeleteRemoteBranchTitle, VcsWords.DeleteRemoteBranchAsked(branch.Name), VcsWords.DeleteAnswer, null))
         {
             return null;
         }

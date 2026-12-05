@@ -40,7 +40,7 @@ public partial class ExplorerView : UserControl
     /// <summary>How long typing in the filter pauses before the rows follow it.</summary>
     private static readonly TimeSpan FilterPause = TimeSpan.FromMilliseconds(150);
 
-    private readonly TextBox filter = SearchBox.Finding("Filter files");
+    private readonly TextBox filter = SearchBox.Finding(ExplorerWords.FilterFiles);
     private readonly Border filterBar;
     private readonly Debounce filtering;
 
@@ -57,45 +57,29 @@ public partial class ExplorerView : UserControl
     /// anew; null while the filter is empty.</summary>
     private ExplorerFilter.Matches? matched;
 
-    /// <summary>Down or Enter pressed in the filter before its answer landed, which then chooses the first file shown.</summary>
-    private bool chooseFirst;
+    /// <summary>What Down or Enter pressed in the filter before its answer landed does once it has.</summary>
+    private Action? onLanded;
 
     public ExplorerView()
     {
         InitializeComponent();
-        filter.Margin = new Thickness(Gaps.Small, 0, Gaps.Tight, 0);
-        filterBar = ToolWindows.ToolBars.Top(filter);
+        ShownWords.Set(ViewSwitch, ToolTip.TipProperty, ActionTitles.SwitchExplorerView);
+        ShownWords.Set(ViewName, TextBlock.TextProperty, ExplorerWords.SolutionView);
+        ShownWords.Set(OwnTitle, TextBlock.TextProperty, ToolWindowTitles.Explorer);
+        Hint.Say(ExplorerWords.NothingOpen);
+        filterBar = ToolWindows.ToolBars.Filter(filter);
         filterBar.IsVisible = false;
         Body.Children.Add(filterBar);
         more.Margin = new Thickness(Gaps.Group, Gaps.Small);
         Grid.SetRow(more, 2);
         Body.Children.Add(more);
         filtering = new Debounce(FilterPause, MatchAsync);
-        filter.TextChanged += (_, _) =>
-        {
-            if (string.IsNullOrWhiteSpace(filter.Text))
-            {
-                filtering.Stop();
-                IdeErrors.Observe(MatchAsync());
-            }
-            else
-            {
-                filtering.Restart();
-            }
-        };
-        filter.KeyDown += OnFilterKey;
+        TypedText.Hear(filter, Filtered);
         Rows.ItemsSource = Tree.Rows;
+        ToolWindows.ListFilter.Over(filter, Rows, () => Tree.Rows.FirstOrDefault(r => r.IsFile), WhenLanded);
         ReusedRows.Use(Rows, Row);
         // Every key the keymap gives an action (Rename, Delete, the clipboard's) is the window's, run on the chosen row.
-        TreeKeys.Attach<ExplorerNode>(Rows, Tree.Toggle, node =>
-        {
-            if (!node.IsFile || node.Path is not { } path)
-            {
-                return false;
-            }
-            FileOpened?.Invoke(this, path);
-            return true;
-        });
+        TreeKeys.Attach<ExplorerNode>(Rows, Tree.Toggle, Open);
         Surface.Children.Add(drop);
         drag = new DragGesture<IReadOnlyList<ExplorerNode>>(Surface, drop, DropZoneAt, (items, at) =>
         {
@@ -133,8 +117,38 @@ public partial class ExplorerView : UserControl
     /// <summary>The row's right-click menu while it is open.</summary>
     public ContextMenu? OpenMenu { get; private set; }
 
-    /// <summary>A file chosen with a double-click or Enter.</summary>
+    /// <summary>A file chosen with a double-click or Enter, or a project's file where <see cref="OpensProjectFiles"/>.</summary>
     public event EventHandler<string>? FileOpened;
+
+    /// <summary>Whether a double-click or Enter on a project's row opens its project file, its arrow left to expand it;
+    /// otherwise either expands or collapses the row.</summary>
+    public bool OpensProjectFiles { get; set; } = true;
+
+    /// <summary>A source generator's document chosen with a double-click or Enter, or clicked once while <see
+    /// cref="OpensOnClick"/>, by the URI the C# language server names it by.</summary>
+    public event EventHandler<string>? GeneratedOpened;
+
+    /// <summary>Opens a row that opens: a file on disk, a document a source generator makes, or a project's file where
+    /// <see cref="OpensProjectFiles"/>; false for any other.</summary>
+    private bool Open(ExplorerNode node)
+    {
+        if (OpensProjectFiles && node is { Kind: NodeKind.Project, Path: { } project } && File.Exists(project))
+        {
+            FileOpened?.Invoke(this, project);
+            return true;
+        }
+        if (node is { Kind: NodeKind.GeneratedFile, Referenced: { } made })
+        {
+            GeneratedOpened?.Invoke(this, made);
+            return true;
+        }
+        if (!node.IsFile || node.Path is not { } path)
+        {
+            return false;
+        }
+        FileOpened?.Invoke(this, path);
+        return true;
+    }
 
     /// <summary>A file clicked once while <see cref="OpensOnClick"/>: to be shown, the keys left on its row.</summary>
     public event EventHandler<string>? FileClicked;
@@ -166,31 +180,29 @@ public partial class ExplorerView : UserControl
     }
 
     /// <summary>Reads the folder again in the view asked for, keeping the folders that were open open and the chosen row
-    /// chosen, and the filter as it was.</summary>
+    /// chosen, and the filter as it was; a tree under another top than before (a solution come or gone) opens as that top
+    /// was left, else as a first look.</summary>
     public void Refresh()
     {
-        static string Key(ExplorerNode row) => (row.Kind == NodeKind.SolutionFolder ? row.SolutionPath : row.Path) ?? $"{row.Owner}/{row.Depth}/{row.Kind}/{row.Name}";
         // The rows open are those open before the filter, which it opens again over them.
         Tree.Unfilter();
-        HashSet<string> open = new(Tree.Rows.Where(r => r.IsExpanded).Select(Key), StringComparer.Ordinal);
-        string? chosen = Selected is { } selected ? Key(selected) : null;
-        ExplorerNode? again = null;
+        string? top = Tree.Root is { } before ? ExplorerTree.KeyOf(before) : null;
+        List<string> open = Tree.OpenKeys();
+        string? chosen = Selected is { } selected ? ExplorerTree.KeyOf(selected) : null;
         Show(viewAsked == ExplorerViewKind.Solution);
-        // Down the rows as they open: a folder's rows come in after it, so each folder is reached once its holder is open.
-        for (int at = 0; at < Tree.Rows.Count; at++)
+        if (Tree.Root is { } root && ExplorerTree.KeyOf(root) == top)
         {
-            ExplorerNode row = Tree.Rows[at];
-            string key = Key(row);
-            if (row is { HasChildren: true, IsExpanded: false } && open.Remove(key))
-            {
-                Tree.Expand(row);
-            }
-            if (again is null && key == chosen)
-            {
-                again = row;
-            }
+            Tree.OpenAgain(new HashSet<string>(open, StringComparer.Ordinal));
         }
-        if (again is not null)
+        else
+        {
+            if (top is not null)
+            {
+                left[top] = open;
+            }
+            OpenAsLeft();
+        }
+        if (chosen is not null && Tree.Rows.FirstOrDefault(r => ExplorerTree.KeyOf(r) == chosen) is { } again)
         {
             Rows.SelectedItem = again;
         }
@@ -218,6 +230,28 @@ public partial class ExplorerView : UserControl
         Rows.ScrollIntoView(chosen);
     }
 
+    /// <summary>Shows what was just put in the solution, in its solution folder (by its path in the solution) or at the
+    /// solution's top, each opened as a first look at the solution opens it (<see cref="ExplorerTree.OpenAsFirstLook"/>), so a
+    /// project stands as its siblings did at theirs, and the last chosen.</summary>
+    public void RevealAdded(string? into, IReadOnlyList<string> added)
+    {
+        foreach (string path in added)
+        {
+            if (into is null)
+            {
+                Reveal(path);
+            }
+            else
+            {
+                RevealSolutionFolder(into, child: path);
+            }
+            if (Selected is { } chosen && chosen.Path == path)
+            {
+                Tree.OpenAsFirstLook(chosen);
+            }
+        }
+    }
+
     public ExplorerTree Tree { get; } = new();
 
     private string? folder;
@@ -236,14 +270,62 @@ public partial class ExplorerView : UserControl
     /// finds one again.</summary>
     private ExplorerViewKind viewAsked = ExplorerViewKind.Solution;
 
-    /// <summary>Shows a workspace in the view asked for: its folder's files, or the Solution view where it has a solution
-    /// (or was opened as a project), else its files.</summary>
-    public void Load(WorkspaceModel workspace, ExplorerViewKind view)
+    /// <summary>The rows open under each top the Explorer showed in the folder, by its key and theirs
+    /// (<see cref="ExplorerTree.KeyOf"/>): what the folder kept as it opened, and each top as it was last left.</summary>
+    private Dictionary<string, List<string>> left = new(StringComparer.Ordinal);
+
+    /// <summary>The rows open under each top the Explorer showed in the folder (its solution, a project opened alone, its
+    /// files), the one shown now as it stands, which the window keeps with the folder and gives back as it opens it again.</summary>
+    public Dictionary<string, List<string>> OpenRows()
     {
+        Leave();
+        return new(left, StringComparer.Ordinal);
+    }
+
+    /// <summary>Takes the rows open under the top shown as it is left, for that top to open on as it shows again.</summary>
+    private void Leave()
+    {
+        if (Tree.Root is { } root)
+        {
+            left[ExplorerTree.KeyOf(root)] = Tree.OpenKeys();
+        }
+    }
+
+    /// <summary>The tree just shown opened as its top was left, else as a first look at it opens.</summary>
+    private void OpenAsLeft()
+    {
+        if (Tree.Root is not { } root)
+        {
+            return;
+        }
+        if (left.TryGetValue(ExplorerTree.KeyOf(root), out List<string>? open))
+        {
+            Tree.OpenAgain(new HashSet<string>(open, StringComparer.Ordinal));
+        }
+        else
+        {
+            Tree.OpenFirstLook();
+        }
+    }
+
+    /// <summary>Shows a workspace in the view asked for: its folder's files, or the Solution view where it has a solution
+    /// (or was opened as a project), else its files; open as the folder <paramref name="kept"/> its rows (<see
+    /// cref="OpenRows"/>), else as the folder open was left.</summary>
+    public void Load(WorkspaceModel workspace, ExplorerViewKind view, IReadOnlyDictionary<string, List<string>>? kept = null)
+    {
+        if (kept is null)
+        {
+            Leave();
+        }
+        else
+        {
+            left = new(kept, StringComparer.Ordinal);
+        }
         folder = workspace.Folder;
         viewAsked = view;
         Take(workspace);
         Show(solutionView: view == ExplorerViewKind.Solution);
+        OpenAsLeft();
         Rows.IsVisible = true;
         filterBar.IsVisible = true;
         ShowHint();
@@ -258,6 +340,7 @@ public partial class ExplorerView : UserControl
         programs = [];
         projects = [];
         project = null;
+        left = new(StringComparer.Ordinal);
         ViewSwitch.IsVisible = false;
         Tree.Clear();
         Rows.IsVisible = false;
@@ -283,9 +366,11 @@ public partial class ExplorerView : UserControl
         if (!Tree.ShowProjectsAgain([project]))
         {
             Refresh();
+            Refilter();
             return;
         }
         Narrow();
+        Refilter();
         if (chosen && Tree.Rows.FirstOrDefault(r => r.Kind == NodeKind.Project && r.Path == project) is { } again)
         {
             Rows.SelectedItem = again;
@@ -297,10 +382,14 @@ public partial class ExplorerView : UserControl
     {
         Take(workspace);
         Refresh();
+        Refilter();
     }
 
     /// <summary>The folder's Node packages as last read, which their folders' rows name.</summary>
     public void ShowPackages(IReadOnlyList<Passenger.Workspace.NodePackage> packages) => Tree.ShowPackages(packages);
+
+    /// <summary>The Git submodules the folder's repository declares, whose folders' rows say so.</summary>
+    public void ShowSubmodules(IReadOnlyList<string> submodules) => Tree.ShowSubmodules(submodules);
 
     /// <summary>Projects MSBuild evaluated again, or Docker Compose projects whose text was written: their rows show them
     /// anew, every other row as it was (open, chosen, focused), and a file waiting to be chosen is chosen once it shows.</summary>
@@ -311,6 +400,8 @@ public partial class ExplorerView : UserControl
         Take(workspace);
         Tree.UpdateProjects(updated);
         Narrow();
+        // What the projects hold beside the folder's files is matched anew, as they hold it now.
+        Refilter();
         if (revealing is { } waiting)
         {
             Reveal(waiting);
@@ -335,17 +426,17 @@ public partial class ExplorerView : UserControl
         if (solutionView && solution is not null)
         {
             Tree.LoadSolution(solution, programs);
-            ViewName.Text = "Solution";
+            ShownWords.Set(ViewName, TextBlock.TextProperty, ExplorerWords.SolutionView);
         }
         else if (solutionView && project is not null)
         {
             Tree.LoadProject(project);
-            ViewName.Text = "Solution";
+            ShownWords.Set(ViewName, TextBlock.TextProperty, ExplorerWords.SolutionView);
         }
         else if (folder is not null)
         {
             Tree.LoadFileSystem(folder, projects);
-            ViewName.Text = "Files";
+            ShownWords.Set(ViewName, TextBlock.TextProperty, ExplorerWords.FilesView);
         }
     }
 
@@ -378,8 +469,12 @@ public partial class ExplorerView : UserControl
             return;
         }
         bool keys = Rows.IsKeyboardFocusWithin;
+        Leave();
         Show(solutionView: view == ExplorerViewKind.Solution);
+        OpenAsLeft();
         Narrow();
+        // The Solution view's filter takes what the projects hold beside the folder's files, the Files view's not.
+        Refilter();
         if (keys && !Rows.IsKeyboardFocusWithin)
         {
             FocusRows();
@@ -416,7 +511,7 @@ public partial class ExplorerView : UserControl
         {
             return [];
         }
-        return [ToolWindows.ListMenus.Sub("Appearance", ToolWindows.ListMenus.Item("File Nesting…", () => NestingAsked?.Invoke(this, EventArgs.Empty)))];
+        return [ToolWindows.ListMenus.Sub(MenuTitles.Appearance, ToolWindows.ListMenus.Item(ExplorerWords.FileNesting, () => NestingAsked?.Invoke(this, EventArgs.Empty)))];
     }
 
     /// <summary>Gives the tree the keys on its chosen row (the first when none is): the view itself cannot take the
@@ -430,9 +525,10 @@ public partial class ExplorerView : UserControl
         ListKeys.Hold(Rows, chooseFirst: true);
     }
 
-    /// <summary>The folder's indexed files by their paths from its root, as the window's index has them now, which the
-    /// filter reads off the window's thread: the index leaves out build output and what the walks pass over.</summary>
-    public Func<(string Root, IReadOnlyList<string> Files)?>? IndexedFiles { get; set; }
+    /// <summary>The folder's indexed files by their paths from its root, as the window's index has them now, and its projects
+    /// loaded, which the filter reads off the window's thread: the index leaves out build output and what the walks pass
+    /// over, and the Solution view shows beside it what the projects hold there and elsewhere.</summary>
+    public Func<(string Root, IReadOnlyList<string> Files, IReadOnlyList<ProjectModel> Projects)?>? IndexedFiles { get; set; }
 
     /// <summary>The filter's text: the rows narrowed to the files whose names hold it, with their folders.</summary>
     public string FilterText
@@ -473,17 +569,19 @@ public partial class ExplorerView : UserControl
         {
             answered = ask;
             matched = null;
-            chooseFirst = false;
+            onLanded = null;
             Unnarrow();
             return;
         }
         ExplorerFilter.Matches found = new([], 0);
-        if (IndexedFiles?.Invoke() is ({ } root, { } files))
+        if (IndexedFiles?.Invoke() is ({ } root, { } files, { } loaded))
         {
+            IReadOnlyList<ProjectModel> holding = Tree.IsSolutionView ? loaded : [];
             found = await BackgroundWork.Run(() =>
             {
-                ExplorerFilter.Matches named = ExplorerFilter.Of(files, text);
-                return named with { Files = [.. named.Files.Select(f => PathNames.Canonical(Path.Combine(root, f)))] };
+                ExplorerFilter.Matches named = ExplorerFilter.Of(files, text, beside: FolderWalk.HeldBeside(holding, root));
+                // The index's by their paths from the folder, made canonical; the projects' as they hold them, as their rows do.
+                return named with { Files = [.. named.Files.Select(f => Path.IsPathRooted(f) ? f : PathNames.Canonical(Path.Combine(root, f)))] };
             });
         }
         if (ask != asked)
@@ -493,10 +591,10 @@ public partial class ExplorerView : UserControl
         answered = ask;
         matched = found;
         Narrow();
-        if (chooseFirst)
+        if (onLanded is { } then)
         {
-            chooseFirst = false;
-            ChooseFirstFile();
+            onLanded = null;
+            then();
         }
     }
 
@@ -508,7 +606,7 @@ public partial class ExplorerView : UserControl
             return;
         }
         Tree.Filter(found.Files);
-        more.Text = $"{Numbers.Said(found.More)} more {Plural.Noun(found.More, "file")} {Plural.Agreeing(found.More, "matches", "match")}: a longer filter narrows them";
+        more.Say(ExplorerWords.MoreMatch(found.More));
         more.IsVisible = found.More > 0;
         ShowHint();
     }
@@ -534,51 +632,43 @@ public partial class ExplorerView : UserControl
         ShowHint();
     }
 
-    /// <summary>The first file shown chosen, where no row is.</summary>
-    private void ChooseFirstFile()
-    {
-        if (Selected is null && Tree.Rows.FirstOrDefault(r => r.IsFile) is { } first)
-        {
-            Rows.SelectedItem = first;
-        }
-    }
-
     /// <summary>The hint over the rows: nothing open, or a filter that leaves no file.</summary>
     private void ShowHint()
     {
         bool none = Rows.IsVisible && Tree.IsFiltered && !Tree.Rows.Any(r => r.IsFile);
-        Hint.Text = none ? "No file matches" : "Nothing open";
+        Hint.Say(none ? ExplorerWords.NoFileMatches : ExplorerWords.NothingOpen);
         Hint.IsVisible = none || !Rows.IsVisible;
     }
 
-    /// <summary>The filter's keys: Down or Enter takes the rows' keys, on the row chosen or the first file shown; Escape
-    /// empties it and gives the rows their keys back.</summary>
-    private void OnFilterKey(object? sender, KeyEventArgs e)
+    /// <summary>The filter's text changed: emptied, every row again at once; else the files it names once typing pauses.</summary>
+    private void Filtered()
     {
-        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Down or Key.Enter or Key.Escape))
+        if (string.IsNullOrWhiteSpace(filter.Text))
         {
-            return;
-        }
-        if (e.Key == Key.Escape)
-        {
-            filter.Text = string.Empty;
-        }
-        else if (filtering.IsWaiting || answered != asked)
-        {
-            // The answer is yet to land: the first file it shows is chosen once it does.
-            chooseFirst = true;
-            if (filtering.IsWaiting)
-            {
-                filtering.Stop();
-                IdeErrors.Observe(MatchAsync());
-            }
+            filtering.Stop();
+            IdeErrors.Observe(MatchAsync());
         }
         else
         {
-            ChooseFirstFile();
+            filtering.Restart();
         }
-        FocusRows();
-        e.Handled = true;
+    }
+
+    /// <summary>Runs what comes next once the rows follow the filter's text: at once where they do, else once its answer
+    /// lands, asked for now where typing has yet to pause.</summary>
+    private void WhenLanded(Action then)
+    {
+        if (!filtering.IsWaiting && answered == asked)
+        {
+            then();
+            return;
+        }
+        onLanded = then;
+        if (filtering.IsWaiting)
+        {
+            filtering.Stop();
+            IdeErrors.Observe(MatchAsync());
+        }
     }
 
     /// <summary>Opens the folders down to a file and selects its row. A file the Solution view does not show yet (one just
@@ -631,27 +721,32 @@ public partial class ExplorerView : UserControl
         }
     }
 
-    /// <summary>A row for whichever file or folder the list hands its container: its chevron, icon, name and detail.</summary>
+    /// <summary>A row for whichever file or folder the list hands its container: its chevron, icon, name (waved where it
+    /// has errors) and detail.</summary>
     private Control Row()
     {
         RowGlyphs glyphs = new();
         glyphs.ChevronPressed += OnChevronPressed;
-        TextBlock name = new() { VerticalAlignment = VerticalAlignment.Center };
+        ErrorName name = new() { VerticalAlignment = VerticalAlignment.Center };
         // How version control says the file changed, as its name's colour does (ChangedFileRow's letter).
         TextBlock change = new() { Classes = { StyleClasses.Caption, StyleClasses.Strong }, Margin = new Thickness(Gaps.Small, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        TextBlock detail = new() { Classes = { StyleClasses.Muted, StyleClasses.Caption }, Margin = new Thickness(Gaps.Normal, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        StackPanel row = new() { Orientation = Orientation.Horizontal, Height = ListRow.Height, Children = { glyphs, name, change, detail } };
+        TextBlock detail = ListRow.BesideText();
+        ShrinkingRow.SetKeepsWidth(glyphs, true);
+        ShrinkingRow.SetKeepsWidth(change, true);
+        ShrinkingRow row = new() { Height = ListRow.Height, Children = { glyphs, name, change, detail } };
         return row.Showing<ExplorerNode>(node =>
         {
             row.Margin = node.Indent;
             row.Opacity = node.Opacity;
-            ToolTip.SetTip(row, node.Hover);
-            AutomationProperties.SetName(row, node.Said);
+            ShownWords.Set(row, ToolTip.TipProperty, node.Hover);
+            ShownWords.SetName(row, node.Said);
             glyphs.HasChevron = node.HasChildren;
             glyphs.Turned = node.IsExpanded;
-            glyphs.Icon = node.Icon;
-            glyphs.IconTint = node.IconTint;
-            name.Text = node.Name;
+            glyphs.IconKey = node.IconKey;
+            glyphs.IconBrushKey = node.IconBrushKey;
+            ShownWords.Set(name, TextBlock.TextProperty, node.Shown);
+            name.HasErrors = node.HasErrors;
+            ShownWords.Set(name, AutomationProperties.HelpTextProperty, node.HasErrors ? ExplorerWords.HasErrors : null);
             foreach (TextBlock coloured in (TextBlock[])[name, change])
             {
                 coloured.Classes.Set(StyleClasses.VcsModified, node.IsVcsModified);
@@ -661,9 +756,9 @@ public partial class ExplorerView : UserControl
             }
             change.Text = node.Change is { } kind ? Vcs.ChangedFileRow.LetterOf(kind) : null;
             change.IsVisible = node.Change is not null;
-            ToolTip.SetTip(change, node.Change is { } said ? Vcs.ChangedFileRow.WordOf(said) : null);
-            AutomationProperties.SetName(change, node.Change is { } named ? Vcs.ChangedFileRow.WordOf(named) : null);
-            detail.Text = node.Detail;
+            change[ShownWords.TipProperty] = node.Change is { } said ? Vcs.ChangedFileRow.WordOf(said) : null;
+            change[ShownWords.NameProperty] = node.Change is { } named ? Vcs.ChangedFileRow.WordOf(named) : null;
+            ShownWords.Set(detail, TextBlock.TextProperty, node.Detail);
         });
     }
 
@@ -675,7 +770,7 @@ public partial class ExplorerView : UserControl
         ExplorerNode? pressed = (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext as ExplorerNode;
         PointerPoint point = e.GetCurrentPoint(Rows);
         // Shift and Cmd (Ctrl) choose rows, and a second press is a double-click's.
-        clicked = OpensOnClick && pressed is { IsFile: true, Path: not null } && point.Properties.IsLeftButtonPressed
+        clicked = OpensOnClick && pressed is { IsFile: true, Path: not null } or { Kind: NodeKind.GeneratedFile } && point.Properties.IsLeftButtonPressed
             && e.KeyModifiers == KeyModifiers.None && e.ClickCount == 1 ? (pressed, point.Position) : null;
         if (pressed is { IsMovable: true } row)
         {
@@ -694,7 +789,7 @@ public partial class ExplorerView : UserControl
             return;
         }
         copyHeld = CopyHeld(e.KeyModifiers);
-        if (clicked is { } press && ((Vector)(e.GetPosition(Rows) - press.At)).Length >= DragGesture<IReadOnlyList<ExplorerNode>>.Threshold)
+        if (clicked is { } press && DragGesture.Drags(e.GetPosition(Rows) - press.At))
         {
             clicked = null;
         }
@@ -720,9 +815,16 @@ public partial class ExplorerView : UserControl
         if (clicked is { } press)
         {
             clicked = null;
-            if (!dragged && e.InitialPressMouseButton == MouseButton.Left && RowAt(e.GetPosition(Rows)) == press.Row && press.Row.Path is { } path)
+            if (!dragged && e.InitialPressMouseButton == MouseButton.Left && RowAt(e.GetPosition(Rows)) == press.Row)
             {
-                FileClicked?.Invoke(this, path);
+                if (press.Row.Path is { } path)
+                {
+                    FileClicked?.Invoke(this, path);
+                }
+                else if (press.Row.Referenced is { } made)
+                {
+                    GeneratedOpened?.Invoke(this, made);
+                }
             }
         }
     }
@@ -758,7 +860,7 @@ public partial class ExplorerView : UserControl
         {
             target = Tree.Rows.Holder(target);
         }
-        if (target?.Into is not { } into || ExplorerNode.KeptOut(into) is not null)
+        if (target?.Into is not { } into || target.KeptOutOf(into) is not null)
         {
             return null;
         }

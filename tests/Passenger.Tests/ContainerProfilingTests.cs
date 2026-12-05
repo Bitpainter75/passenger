@@ -63,7 +63,7 @@ public sealed class ContainerProfilingTests(ContainerProfilingTests.Spins.Built 
             Assert.True(snapshot.HotSpots.Take(5).Any(h => h.Name.StartsWith("Hot.Spin", StringComparison.Ordinal)),
                 $"The hot method is not among the container program's first hot spots: {string.Join(", ", snapshot.HotSpots.Take(5).Select(h => $"{h.Name} {h.Self}"))}");
             Assert.Contains(window.ProfilerView.Rows, r => r.Node.Name.StartsWith("Hot.Spin", StringComparison.Ordinal));
-            Assert.Equal(FramesView.InContainer(container), window.ProfilerView.FramesPage.Placeholder);
+            Assert.Equal(FramesView.InContainer(container).English, window.ProfilerView.FramesPage.Placeholder);
 
             Ui.WaitFor(() => !Spins.Top(container).Contains(ContainerTools.Executable, StringComparison.Ordinal), "the tools' recording in the container to end with the snapshot");
             int kept = Spins.Kept(container);
@@ -97,7 +97,7 @@ public sealed class ContainerProfilingTests(ContainerProfilingTests.Spins.Built 
                 string stamp = now.AddSeconds(ahead).ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
                 blocking.Add(Directory.CreateDirectory(Path.Combine(window.SnapshotFolder, $"Spins-{stamp}.nettrace")).FullName);
             }
-            string? refused = Ui.Await(window.AttachProfilerAsync(program), "Attach Profiler's answer");
+            string? refused = Ui.Await(window.AttachProfilerAsync(program), "Attach Profiler's answer")?.English;
             Assert.True(refused?.StartsWith("Could not profile Spins: no snapshot can be written in ", StringComparison.Ordinal) == true, $"Attach Profiler answered: {refused}");
             Assert.Null(window.Profiling);
             Assert.DoesNotContain($"{ContainerTools.Executable} trace", Spins.Top(container), StringComparison.Ordinal);
@@ -117,7 +117,7 @@ public sealed class ContainerProfilingTests(ContainerProfilingTests.Spins.Built 
                 Ui.ClickButton(window.ProfilerView, "Get Memory Snapshot");
                 Ui.WaitFor(() => window.Status?.StartsWith("No memory snapshot", StringComparison.Ordinal) == true,
                     () => $"the held program's memory snapshot to fail, where the status bar says \"{window.Status}\"");
-                Assert.True(window.Status!.Contains($" while {SnapshotStages.Following} (", StringComparison.Ordinal) && window.ProfilerView.Memory is null,
+                Assert.True(window.Status!.Contains($" while {SnapshotStages.Words(SnapshotStage.Following).English} (", StringComparison.Ordinal) && window.ProfilerView.Memory is null,
                     $"The held program's memory snapshot did not fail naming the stage it stopped at: {window.Status}");
             }
             finally
@@ -188,7 +188,7 @@ public sealed class ContainerProfilingTests(ContainerProfilingTests.Spins.Built 
             Recording(window, container);
             Ui.Hold(TimeSpan.FromSeconds(2), "the profiler in the container to sample the debugged program");
             SnapshotRead read = Ui.Await(window.SnapshotAsync(), "the snapshot of the debugged program", TimeSpan.FromMinutes(2));
-            Assert.True(read.Snapshot?.HotSpots.Any(h => h.Name.StartsWith("Hot.Spin", StringComparison.Ordinal)) == true, read.Message);
+            Assert.True(read.Snapshot?.HotSpots.Any(h => h.Name.StartsWith("Hot.Spin", StringComparison.Ordinal)) == true, read.Message.English);
 
             Assert.True(window.Perform(AppActions.Detach), "Detach could not run on the program in the container");
             Ui.WaitFor(() => !window.Debugger.IsDebugging, "the debugger to let go of the program in the container");

@@ -57,7 +57,7 @@ public sealed class McpHotReloadTests : McpRig, IClassFixture<RestoredFolders>
             ["exception"] = "System.ArgumentException", ["scenarios"] = new[] { "thrownInUserCode", "thrownInExternalCode" },
         })).EnumerateArray(), b => b.TryGetProperty("exception", out JsonElement type) && type.GetString() == "System.ArgumentException");
         Assert.True(inactive.GetProperty("status").GetString() == "inactive"
-            && inactive.GetProperty("message").GetString() == "Exception breakpoint is currently inactive because all 'Exception handler' options are disabled",
+            && inactive.GetProperty("message").GetString() == "The exception breakpoint is currently inactive because all 'Exception handler' options are disabled",
             $"An exception breakpoint with no handler scenario was answered as one that stops: {inactive}");
         await Call(client, McpTools.BreakpointSet, new() { ["path"] = "Program.cs", ["line"] = 2, ["remove"] = true });
         JsonElement ranTo = await Call(client, McpTools.DebugContinue, new() { ["path"] = "Program.cs", ["line"] = 4 });
@@ -74,7 +74,7 @@ public sealed class McpHotReloadTests : McpRig, IClassFixture<RestoredFolders>
         // The argument exception passes; the stop is the first turn's, at the line that throws the type named.
         JsonElement thrown = await Call(client, McpTools.DebugContinue);
         Assert.Equal("exception", thrown.GetProperty("reason").GetString());
-        Assert.StartsWith("System.InvalidOperationException: operation 1", thrown.GetProperty("exception").GetString(), StringComparison.Ordinal);
+        Assert.StartsWith("InvalidOperationException: operation 1", thrown.GetProperty("exception").GetString(), StringComparison.Ordinal);
         Assert.StartsWith("Program.cs:8:", thrown.GetProperty("location").GetString(), StringComparison.Ordinal);
         // Removed while paused, it lets the second turn's pass: the next stop is the loop's, line 3 done twice.
         await Call(client, McpTools.BreakpointSet, new() { ["exception"] = "System.InvalidOperationException", ["remove"] = true });
@@ -151,7 +151,7 @@ public sealed class McpHotReloadTests : McpRig, IClassFixture<RestoredFolders>
         {
             if (change.Work.Id == AppActions.ApplyHotReloadChanges && !change.Ended)
             {
-                worked.Add(change.Work.Stage);
+                worked.Add(change.Work.Stage.Shown);
             }
         };
         McpClient? client = null;
@@ -168,7 +168,7 @@ public sealed class McpHotReloadTests : McpRig, IClassFixture<RestoredFolders>
 
             client = Await(Waiting.Apart(() => Start(["--mcp-attach", ProcessId])), "the agent attaching");
             Task<JsonElement> applying = Waiting.Apart(() => Call(client, McpTools.HotReload));
-            Press(Question(window, "the question for the agent's hot_reload"), AgentToolDialog.AllowForSession);
+            Press(Question(window, "the question for the agent's hot_reload"), McpWords.AllowForSession.English);
             JsonElement applied = Await(applying, "the agent's hot_reload");
             Assert.True(applied.GetProperty("result").GetString() == "applied" && applied.GetProperty("methods").GetInt32() == 1, $"The agent's edit was not applied: {applied}");
             Assert.True(worked.Contains("Applying Hot Reload changes…"), $"The agent's apply did not show as Apply Hot Reload Changes' work; it showed: {string.Join(" | ", worked)}");

@@ -49,7 +49,7 @@ internal sealed partial class CSharpAssist
 
     /// <summary>What the hover card says of a localized key: each language's value (the neutral file's first), or that it has
     /// none, is not translated yet or wants review; that no file gives the resource where none is found.</summary>
-    private async Task<string?> LocalizationHoverAsync(OpenDocument document, int offset, CancellationToken cancel)
+    private async Task<Words?> LocalizationHoverAsync(OpenDocument document, int offset, CancellationToken cancel)
     {
         if (context.WebOf(document) is not null || context.CSharp?.For(document)?.Lsp is not { } lsp
             || await LocalizedAtAsync(lsp, document, offset, cancel) is not ({ } read, { } resource, var set))
@@ -58,37 +58,32 @@ internal sealed partial class CSharpAssist
         }
         if (set is null)
         {
-            return $"'{read.Key}' ({resource.Type}): no .resx gives {resource.Name}";
+            return LocalizationWords.NoResource(Words.Verbatim(read.Key), Words.Verbatim(resource.Type), Words.Verbatim(resource.Name));
         }
-        return LocalizationCard(read.Key, resource.Type, set);
+        return set.Card(read.Key, resource.Type);
     }
-
-    /// <summary>A localized key's card: the key and its type (with the files' name where it is not the type's: a resource under
-    /// another name, a Designer class's .resx), then each language's value; C#'s and XAML's alike.</summary>
-    internal static string LocalizationCard(string key, string type, ResourceSet set) =>
-        string.Join('\n', [$"'{key}' ({(set.Name == type ? type : $"{type}, {set.Name}")}):", .. set.Languages(key)]);
 
     /// <summary>Where Go to Declaration goes from a localized key: each file's entry of it (a .resx's <c>&lt;data name&gt;</c>,
     /// an XLIFF unit's id), named by its language, in the server's lines, and for a generated class's property whether the
     /// server's own declaration of it goes first; null where the offset is on no key.</summary>
-    private async Task<(IReadOnlyList<(string Path, LspPosition Served, string Label)> Places, bool Generated, string Key, string Type)?> LocalizedDeclarationsAsync(
+    private async Task<(IReadOnlyList<(string Path, LspPosition Served, Words Label)> Places, bool Generated, string Key, string Type)?> LocalizedDeclarationsAsync(
         OpenDocument document, int offset)
     {
         if (context.CSharp?.For(document)?.Lsp is not { } lsp || await LocalizedAtAsync(lsp, document, offset) is not ({ } read, { } resource, var set))
         {
             return null;
         }
-        IReadOnlyList<(string, LspPosition, string)> places = [];
+        IReadOnlyList<(string, LspPosition, Words)> places = [];
         if (set is not null)
         {
             OpenTexts texts = context.Editors.Texts();
-            places = await BackgroundWork.Run(() => (IReadOnlyList<(string, LspPosition, string)>)[.. set.Files.Select(f => (File: f, Entry: f.Entry(read.Key)))
+            places = await BackgroundWork.Run(() => (IReadOnlyList<(string, LspPosition, Words)>)[.. set.Files.Select(f => (File: f, Entry: f.Entry(read.Key)))
                 .Where(f => f.Entry is not null).Select(f =>
                 {
                     TextSnapshot? text = texts.TextOf(f.File.Path);
                     int at = Math.Min(f.Entry!.NameStart, text?.Length ?? 0);
                     return (f.File.Path, text is null ? new LspPosition(0, 0) : ServerLines.Of(text).PositionOf(at),
-                        $"{(f.File.Culture.Length == 0 ? "neutral" : f.File.Culture)}: {f.File.Name}");
+                        f.File.Culture.Length == 0 ? AssistWords.NeutralFile(Words.Verbatim(f.File.Name)) : AssistWords.CultureFile(Words.Verbatim(f.File.Culture), Words.Verbatim(f.File.Name)));
                 })]);
         }
         return (places, resource.Kind == LocalizedKinds.Class, read.Key, resource.Type);
@@ -103,21 +98,21 @@ internal sealed partial class CSharpAssist
             return null;
         }
         List<LspLocation> places = [];
-        List<string?> names = [];
+        List<Words?> names = [];
         if (found.Generated)
         {
             foreach (LspLocation declared in await lsp.DefinitionAsync(offset))
             {
                 places.Add(declared);
-                names.Add($"{found.Type}.{found.Key}");
+                names.Add(Words.Verbatim($"{found.Type}.{found.Key}"));
             }
         }
-        foreach ((string path, LspPosition served, string label) in found.Places)
+        foreach ((string path, LspPosition served, Words label) in found.Places)
         {
             places.Add(new LspLocation(DocumentUris.FromPath(path), new LspRange(served, served)));
             names.Add(label);
         }
-        return new Declared(places, $"No file of {found.Type} gives '{found.Key}'") { Names = names };
+        return new Declared(places, AssistWords.NoFileGivesKey(Words.Verbatim(found.Type), Words.Verbatim(found.Key))) { Names = names };
     }
 
     /// <summary>What completion offers in a localizer's string: every key the resource's files have, its neutral value (else a
@@ -198,11 +193,11 @@ internal sealed partial class CSharpAssist
     private EditorFix TranslationFix(OpenDocument file, TextRange range, string key, string target, string culture, string basePath, bool untranslated)
     {
         string name = Path.GetFileName(target);
-        return new(untranslated ? $"Translate '{key}' in {name}…" : $"Add '{key}' to {name}…", "a key a language lacks", range, string.Empty)
+        return new(untranslated ? AssistWords.TranslateKeyIn(Words.Verbatim(key), Words.Verbatim(name)) : AssistWords.AddKeyToFile(Words.Verbatim(key), Words.Verbatim(name)), AssistWords.KeyLanguageLacks, range, string.Empty)
         {
             Again = _ => LackingKeys(file, null).FirstOrDefault(m => m.Key == key && m.File == target) is { } now
                 ? TranslationFix(file, now.Range, key, target, culture, basePath, now.Untranslated) : null,
-            Asks = new ValueAsked($"'{key}' in {ResourceFiles.LanguageOf(culture)}, kept in {name}", false, (value, _) => TranslateAsync(file, key, target, culture, basePath, value)),
+            Asks = new ValueAsked(AssistWords.KeyInLanguage(Words.Verbatim(key), CultureNames.Words(culture), Words.Verbatim(name)), false, (value, _) => TranslateAsync(file, key, target, culture, basePath, value)),
         };
     }
 
@@ -215,37 +210,37 @@ internal sealed partial class CSharpAssist
         string name = Path.GetFileName(target);
         bool xliff = target.EndsWith(".xlf", StringComparison.OrdinalIgnoreCase);
         OpenTexts texts = context.Editors.Texts();
-        (string? was, string? now, string? problem) = await BackgroundWork.Run(() =>
+        (string? was, string? now, Words? problem) = await BackgroundWork.Run(() =>
         {
             string text = texts.Text(target) ?? string.Empty;
             ResourceFile read = ResourceFiles.Parse(target, culture, xliff ? ResourceFormat.Xliff : ResourceFormat.Resx, text);
             if (read.Entry(key) is { Translated: true })
             {
-                return (text, null, $"{name} gives '{key}' already");
+                return (text, null, AssistWords.GivesKeyAlready(Words.Verbatim(name), Words.Verbatim(key)));
             }
             if (!xliff)
             {
-                return (text, ResourceFiles.WithEntry(text, key, value), $"{name} has no <root> to hold it");
+                return (text, ResourceFiles.WithEntry(text, key, value), AssistWords.NoElementToHold(Words.Verbatim(name), Words.Verbatim("<root>")));
             }
             ResourceEntry? neutral = ResourceFiles.Of(basePath).Neutral?.Entry(key);
-            return (text, ResourceFiles.WithTarget(text, key, value, neutral?.Value ?? key, neutral?.Comment), $"{name} has no <body> to hold it");
+            return (text, ResourceFiles.WithTarget(text, key, value, neutral?.Value ?? key, neutral?.Comment), AssistWords.NoElementToHold(Words.Verbatim(name), Words.Verbatim("<body>")));
         });
         if (now is null)
         {
-            return RefactorOutcome.Refused($"'{key}' was not added: {problem}");
+            return RefactorOutcome.Refused(AssistWords.KeyNotAdded(Words.Verbatim(key), problem ?? Words.Verbatim(string.Empty)));
         }
         IReadOnlyList<TextEdit> Edits(string text)
         {
             string? made = text == was ? now : xliff ? ResourceFiles.WithTarget(text, key, value, key, null) : ResourceFiles.WithEntry(text, key, value);
             return made is null || made == text ? [] : [TextEdit.Between(text, made)];
         }
-        string title = xliff ? $"Translate '{key}'" : $"Add '{key}'";
+        Words title = xliff ? AssistWords.TranslateKey(Words.Verbatim(key)) : AssistWords.AddQuotedKey(Words.Verbatim(key));
         if (await actions.ApplyFileChangesAsync(title, [new XamlFileChange(target, Edits)]) is { } refused)
         {
             return RefactorOutcome.Refused(refused);
         }
         context.CSharp?.For(file)?.RefreshDiagnostics();
         context.XamlOf(file)?.Recheck();
-        return new RefactorOutcome($"Added '{key}' to {name}", null, [new RefactoredFile(target, RefactoredChange.Changed, [])], []);
+        return new RefactorOutcome(AssistWords.AddedKeyToFile(Words.Verbatim(key), Words.Verbatim(name)), null, [new RefactoredFile(target, RefactoredChange.Changed, [])], []);
     }
 }

@@ -54,12 +54,14 @@ public partial class App : Application
         MenuShadow.Install();
         AgentAsks.Install();
         DropDownSearch.Install();
+        DropDown.Install();
+        TrimmedTip.Install();
         // In-window menus write keys as the keymap does (⇧⌘R), not as Fluent writes a KeyGesture (Shift+Cmd+R).
         TemplatedControl.TemplateAppliedEvent.AddClassHandler<MenuItem>((item, e) =>
         {
             if (item.InputGesture is { } keys && e.NameScope.Find<TextBlock>("PART_InputGestureText") is { } shown)
             {
-                shown.Text = KeyWords.Of(keys.Key, keys.KeyModifiers);
+                Passenger.Editor.ShownWords.Set(shown, TextBlock.TextProperty, KeyWords.Of(keys.Key, keys.KeyModifiers));
             }
         });
     }
@@ -80,7 +82,12 @@ public partial class App : Application
             IdeErrors.Write($"VoiceOver reads the editor and the terminal by their caret's line alone: {unread}");
         }
         // The screenshot mode has no lifetime and makes its own window.
-        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime refused && Program.Refused(Program.Options))
+        {
+            // Ended by the main loop, as a refused --run is, before any window: none was made, so none closing ends it.
+            UiThread.Post(() => refused.Shutdown(2));
+        }
+        else if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             // Only the person's window updates Passenger, and only a copy its installer or disk image put in place.
             Updates.Updater? updater = Updates.Updater.OfThisCopy(State.StateStore.DefaultRoot, out string notUpdating);

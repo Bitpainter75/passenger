@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Reflection.Metadata.Ecma335;
 using System.Runtime.InteropServices.Marshalling;
 using Passenger.Debugger.Interop;
@@ -193,7 +194,7 @@ public partial class ManagedDebugger
             // The runtime's reading moves the newest frame's address back by one on x64.
             if (storedIp != ip && storedIp != ip + 1)
             {
-                _logger?.Invoke($"The exception's stored frame {at} is at 0x{storedIp:x}, where the runtime reads 0x{ip:x}");
+                _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The exception's stored frame {at} is at 0x{storedIp:x}, where the runtime reads 0x{ip:x}"));
                 return null;
             }
             // A method of no metadata of its own (a dynamic method, a stub) is written only by the getter.
@@ -207,12 +208,12 @@ public partial class ManagedDebugger
                 live ??= LiveCode(thread);
                 if (CodeAt(storedIp, corModule, token, live) is not { } code)
                 {
-                    _logger?.Invoke($"The code of the exception's stored frame {at} (0x{token:x8} in {module.ModuleName}) is not the program's now");
+                    _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The code of the exception's stored frame {at} (0x{token:x8} in {module.ModuleName}) is not the program's now"));
                     return null;
                 }
                 ulong offset = storedIp - code.Start;
                 bool adjust = (flags & (FrameAddressAdjusted | FrameContinuation)) == 0 && offset > 0;
-                int? version = code.Code.TryGetVersionNumber(out uint number) is Cor.S_OK ? (int)number : null;
+                int? version = code.Code.TryGetVersionNumber(out uint number) is Cor.S_OK ? module.MetadataReader.VersionOf(token, (int)number, () => code.Start) : null;
                 source = CompiledOffsets.ILAt(code.Code, checked((uint)(adjust ? offset - 1 : offset))) is { } il ? PlaceOf(module, token, il, version) : null;
             }
             frames.Add(new TracedFrame(module.MetadataReader.PeMetadataReader, token, source, lastOfEarlier));
@@ -289,7 +290,7 @@ public partial class ManagedDebugger
         {
             foreach (CorDebugExceptionObjectStackFrame frame in frames)
             {
-                if (frame.pModule == 0 || ComInterfaceMarshaller<ICorDebugModule>.ConvertToManaged((void*)frame.pModule) is not { } module)
+                if (frame.pModule == 0 || InterfacePointers<ICorDebugModule>.ConvertToManaged((void*)frame.pModule) is not { } module)
                 {
                     return null;
                 }
@@ -308,7 +309,7 @@ public partial class ManagedDebugger
             {
                 if (frame.pModule != 0)
                 {
-                    ComInterfaceMarshaller<ICorDebugModule>.Free((void*)frame.pModule);
+                    InterfacePointers<ICorDebugModule>.Free((void*)frame.pModule);
                 }
             }
         }

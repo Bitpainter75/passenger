@@ -28,11 +28,11 @@ public partial class MainWindow
     private bool choosingAspireProfile;
     private EventHandler? aspireDisplayChanged;
 
-    private async Task<string?> ProfileAspireAsync(RunConfiguration configuration, string? arguments)
+    private async Task<Words?> ProfileAspireAsync(RunConfiguration configuration, string? arguments)
     {
         if (choosingAspireProfile)
         {
-            return "An Aspire service is already being chosen";
+            return LaunchWords.ChoosingAspireService;
         }
         choosingAspireProfile = true;
         ProjectSession current = session;
@@ -51,15 +51,15 @@ public partial class MainWindow
                 .Where(selection => current.Aspire.FindService(selection)?.ProcessId is > 0).ToArray();
             if (choices.Length == 0)
             {
-                return "No running .NET services are available to profile";
+                return AspireWords.NoServicesToProfile;
             }
             AspireServiceDialog dialog = new(choices);
             AspireSelection? selected = await dialog.ShowDialog<AspireSelection?>(this);
-            return selected is null ? "Profiling was canceled" : await ProfileAspireServiceAsync(current, selected);
+            return selected is null ? AspireWords.ProfilingCanceled : await ProfileAspireServiceAsync(current, selected);
         }
         catch (Exception error) when (AspireFailure(error))
         {
-            return error.Message;
+            return RefusedException.Of(error);
         }
         finally
         {
@@ -90,6 +90,7 @@ public partial class MainWindow
         view.RowChosen += (_, _) => lastServiceWindow = ToolWindowIds.Aspire;
         view.Browse = BrowsePage;
         view.LinkClicked += (_, link) => GoToAspireSource(link);
+        view.FollowLinks(() => session);
         view.AttachedToVisualTree += (_, _) => aspireDisplayChanged?.Invoke(this, EventArgs.Empty);
         view.DetachedFromVisualTree += (_, _) => aspireDisplayChanged?.Invoke(this, EventArgs.Empty);
         return view;
@@ -107,14 +108,11 @@ public partial class MainWindow
     {
         Bottom.ResetAspire(AspireCli());
         // A program the Stats tabs chart is read once the debugger lets it run, and said to be paused while it holds it.
-        next.Debug.StateChanged += (_, _) =>
+        next.Debug.StateChanged += (_, _) => WhileBound(next, () =>
         {
-            if (session == next)
-            {
-                aspireView?.Metrics.DebuggerChanged();
-                containersView?.Metrics.DebuggerChanged();
-            }
-        };
+            aspireView?.Metrics.DebuggerChanged();
+            containersView?.Metrics.DebuggerChanged();
+        });
         AspireModel model = Bottom.Aspire;
         aspireView?.Bind(model);
         ConditionalWeakTable<AspireInteractions, object> boundConnections = new();
@@ -166,6 +164,7 @@ public partial class MainWindow
                 ?? Task.FromResult<IReadOnlyList<AspireResource>>([])
             : null;
         model.ConsoleProvider = (selected, cancel) => next.Aspire.FindApp(selected.AppHostPath)?.Interactions?.WatchConsoleAsync(selected.Resource, cancel);
+        next.Aspire.Cli = AspireCliFrom;
         next.Aspire.ConnectInteractions = async (app, cancel) =>
         {
             if (app.ResourceServiceEndpoint is not { } endpoint)
@@ -176,7 +175,7 @@ public partial class MainWindow
             if (connection.Failure is { } failure)
             {
                 connection.Dispose();
-                throw new IOException(failure);
+                throw new AspireConnectionException(failure);
             }
             return connection;
         };
@@ -192,7 +191,7 @@ public partial class MainWindow
             {
                 if (session == next && !next.IsEnded && next.Aspire.FindApp(app.Configuration.Project) == app)
                 {
-                    app.Console.Append($"Aspire interactions: {message}\n", error: true);
+                    app.Console.Say(AspireWords.InteractionsFailed(message), error: true);
                 }
             };
             // Taken whether or not the window shows, as its run follows the stream: a view built later shows what came.
@@ -295,14 +294,14 @@ public partial class MainWindow
     public Task<IReadOnlyList<AspireResource>> ReadAspireResourcesAsync(string appHost, CancellationToken cancel = default) =>
         session.Aspire.FindApp(appHost) is { IsTest: false } app
             ? app.Interactions?.GetResourcesAsync(cancel)
-                ?? Task.FromException<IReadOnlyList<AspireResource>>(new InvalidOperationException(Refusals.AppHostStarting))
+                ?? Task.FromException<IReadOnlyList<AspireResource>>(new RefusedException(Refusals.AppHostStarting))
             : AspireCli().GetResourcesAsync(appHost, cancel);
 
     private async Task<AspireSelection> ReadAspireSelectionAsync(string appHost, string resource, CancellationToken cancel)
     {
         IReadOnlyList<AspireResource> resources = await ReadAspireResourcesAsync(appHost, cancel);
         AspireResource selected = resources.FirstOrDefault(candidate => candidate.Name == resource)
-            ?? throw new InvalidOperationException("The selected Aspire resource is no longer available");
+            ?? throw new RefusedException(AspireWords.ResourceGone);
         return new(AspireClient.CanonicalAppHost(appHost), selected);
     }
 
@@ -315,7 +314,7 @@ public partial class MainWindow
         AspireSelection selection = await ReadAspireSelectionAsync(appHost, resource, cancel);
         if (session != current || current.IsEnded)
         {
-            throw new InvalidOperationException(Refusals.SolutionClosed);
+            throw new RefusedException(Refusals.SolutionClosed);
         }
         return await ResourceCommandAsync(current, selection, command, () => true, cancel, forAgent: true);
     }
@@ -330,7 +329,7 @@ public partial class MainWindow
         if (command is "restart" or "resource-restart" && current.Aspire.FindService(selection) is IRunService service
             && current.Aspire.FindApp(selection.AppHostPath) is { IsTest: false } app)
         {
-            return await buildRun.RestartServiceAsync(app, service.Name, service) is { } failed ? throw new InvalidOperationException(failed) : $"{app.Name}: restarted {service.Name}";
+            return await buildRun.RestartServiceAsync(app, service.Name, service) is { } failed ? throw new RefusedException(failed) : $"{app.Name}: restarted {service.Name}";
         }
         return await ExecuteAspireCommandAsync(current, selection, command, isCurrent, cancel, forAgent);
     }
@@ -340,20 +339,20 @@ public partial class MainWindow
     {
         if (session != current || current.IsEnded || !isCurrent())
         {
-            throw new InvalidOperationException("The selected resource or workspace changed");
+            throw new RefusedException(AspireWords.SelectionChanged);
         }
         AspireResourceCommand advertised = selection.Resource.Commands.FirstOrDefault(candidate => candidate.Name == command)
-            ?? throw new InvalidOperationException("The resource does not advertise this command");
+            ?? throw new RefusedException(AspireWords.CommandNotAdvertised);
         if (forAgent && advertised.HasArguments)
         {
-            throw new InvalidOperationException($"{advertised.DisplayName} asks for input the person gives: it runs from the Aspire window");
+            throw new RefusedException(AspireWords.CommandAsksInput(advertised.DisplayName));
         }
         AspireAppRun? app = current.Aspire.FindApp(selection.AppHostPath);
         if (app?.Interactions is not { } connection)
         {
             if (advertised.HasArguments)
             {
-                throw new InvalidOperationException("Run this AppHost through Passenger to use native command input dialogs");
+                throw new RefusedException(AspireWords.CommandNeedsOwnRun);
             }
             await AspireCli().ExecuteCommandAsync(selection.AppHostPath, selection.Resource, command, cancel);
             return "Resource command completed";
@@ -384,7 +383,7 @@ public partial class MainWindow
 
     /// <summary>The Aspire window's (and an agent's) Debug or Attach of a resource that runs: that service of the AppHost the
     /// window runs (<see cref="DebugAspireRunningAsync"/>). Null once done, else why not (said too).</summary>
-    private async Task<string?> DebugAspireServiceAsync(ProjectSession current, AspireSelection selection, bool attach, CancellationToken cancel = default)
+    private async Task<Words?> DebugAspireServiceAsync(ProjectSession current, AspireSelection selection, bool attach, CancellationToken cancel = default)
     {
         try
         {
@@ -399,9 +398,9 @@ public partial class MainWindow
         {
             if (session == current)
             {
-                Say(error.Message);
+                Say(RefusedException.Of(error));
             }
-            return error.Message;
+            return RefusedException.Of(error);
         }
     }
 
@@ -409,16 +408,16 @@ public partial class MainWindow
     private static (AspireAppRun App, AspireResourceRun Service) RunningOf(ProjectSession current, AspireSelection selection)
     {
         AspireAppRun app = current.Aspire.FindApp(selection.AppHostPath) is { IsTest: false } owned ? owned
-            : throw new InvalidOperationException(NotRunHere(selection.AppHostPath));
+            : throw new RefusedException(NotRunHere(selection.AppHostPath));
         AspireResourceRun service = current.Aspire.FindService(selection)
-            ?? throw new InvalidOperationException(Refusals.NotRunning(selection.Resource.DisplayName, app.Name));
+            ?? throw new RefusedException(Refusals.NotRunning(selection.Resource.DisplayName, app.Name));
         return (app, service);
     }
 
     /// <summary>Debug or Attach of a start of a service of an AppHost the window runs (a replica of several, by its own), as
     /// it runs now: its live Debug tab chosen when it has one, else the run of services' Debug (restarted held, attached as it
     /// starts) or Attach (as it runs), its tab chosen once attached. Null once done, else why not.</summary>
-    private async Task<string?> DebugAspireRunningAsync(ProjectSession current, AspireAppRun app, AspireResourceRun service, bool attach)
+    private async Task<Words?> DebugAspireRunningAsync(ProjectSession current, AspireAppRun app, AspireResourceRun service, bool attach)
     {
         using IDisposable held = BackgroundWork.Scope();
         if (service.DebugTab is { IsLive: true } existing)
@@ -429,7 +428,7 @@ public partial class MainWindow
             return null;
         }
         string name = ((IRunService)service).Name;
-        string? problem = attach ? await buildRun.AttachServiceAsync(app, name, service) : await buildRun.DebugServiceAsync(app, name, service);
+        Words? problem = attach ? await buildRun.AttachServiceAsync(app, name, service) : await buildRun.DebugServiceAsync(app, name, service);
         if (problem is null && session == current && app.Newest(service) is { } now)
         {
             current.Aspire.SelectService(now);
@@ -440,7 +439,7 @@ public partial class MainWindow
 
     /// <summary>The Aspire window's (and an agent's) Profile of a resource that runs: that service of the AppHost the window
     /// runs, recorded as it runs. Null once it records, else why not (said too).</summary>
-    private async Task<string?> ProfileAspireServiceAsync(ProjectSession current, AspireSelection selection)
+    private async Task<Words?> ProfileAspireServiceAsync(ProjectSession current, AspireSelection selection)
     {
         try
         {
@@ -455,15 +454,15 @@ public partial class MainWindow
         {
             if (session == current)
             {
-                Say(error.Message);
+                Say(RefusedException.Of(error));
             }
-            return error.Message;
+            return RefusedException.Of(error);
         }
     }
 
     /// <summary>Profile of a start of a service of an AppHost the window runs (a replica of several, by its own), as it runs:
     /// the run of services' one recording of a service. Null once it records, else why not.</summary>
-    private async Task<string?> ProfileAspireRunningAsync(ProjectSession current, AspireAppRun app, AspireResourceRun service)
+    private async Task<Words?> ProfileAspireRunningAsync(ProjectSession current, AspireAppRun app, AspireResourceRun service)
     {
         using IDisposable held = BackgroundWork.Scope();
         current.Aspire.SelectService(service);
@@ -472,13 +471,13 @@ public partial class MainWindow
 
     /// <summary>The run of services' one recording of a service, either kind's, held at its start or as it runs: the window's
     /// profiler's. Null once it records, else why not.</summary>
-    private Task<string?> RecordRunServiceAsync(ServiceRun run, IRunService service, ServiceProgram program, bool asItRuns, CancellationToken stop) =>
-        profiler is { } commands ? commands.RecordServiceAsync(run, service, program, asItRuns, stop) : Task.FromResult<string?>("The profiler is not available");
+    private Task<Words?> RecordRunServiceAsync(ServiceRun run, IRunService service, ServiceProgram program, bool asItRuns, CancellationToken stop) =>
+        profiler is { } commands ? commands.RecordServiceAsync(run, service, program, asItRuns, stop) : Task.FromResult<Words?>(LaunchWords.ProfilerUnavailable);
 
     /// <summary>The Aspire window's (and an agent's) Debug or Run without Debugger of a resource that does not run now (one
     /// the window ran before): the choice kept, and its AppHost asked to start it; one that runs goes through the run of
     /// services (Run without Debugger restarting it unheld). Null once asked, else why not (said too).</summary>
-    private async Task<string?> RestartAspireServiceAsync(ProjectSession current, AspireSelection selection, bool debugging, CancellationToken cancel = default)
+    private async Task<Words?> RestartAspireServiceAsync(ProjectSession current, AspireSelection selection, bool debugging, CancellationToken cancel = default)
     {
         using IDisposable held = BackgroundWork.Scope();
         try
@@ -494,14 +493,13 @@ public partial class MainWindow
             }
             string owner = current.Aspire.FindApp(selection.AppHostPath)?.Name ?? Path.GetFileNameWithoutExtension(selection.AppHostPath);
             AspireResourceCommand command = StartOf(selection.Resource)
-                ?? throw new InvalidOperationException($"{selection.Resource.DisplayName} of {owner} advertises no start command");
+                ?? throw new RefusedException(AspireWords.NoStartCommand(selection.Resource.DisplayName, owner));
             current.Aspire.SetDebugMode(selection, debugging);
             await ExecuteAspireCommandAsync(current, selection, command.Name, () => true, cancel);
             if (session == current && !current.IsEnded)
             {
                 Aspire.Refresh();
-                Say(debugging ? $"Debugging {selection.Resource.DisplayName} of {owner} from its start: its AppHost was asked to start it"
-                    : $"Running {selection.Resource.DisplayName} of {owner} without the debugger: its AppHost was asked to start it");
+                Say(debugging ? AspireWords.DebuggingFromStart(selection.Resource.DisplayName, owner) : AspireWords.RunningFromStart(selection.Resource.DisplayName, owner));
             }
             return null;
         }
@@ -509,9 +507,9 @@ public partial class MainWindow
         {
             if (session == current)
             {
-                Say(error.Message);
+                Say(RefusedException.Of(error));
             }
-            return error.Message;
+            return RefusedException.Of(error);
         }
     }
 
@@ -525,17 +523,17 @@ public partial class MainWindow
         IReadOnlyList<AspireResource> resources = await ReadAspireResourcesAsync(app.Configuration.Project, cancel);
         if (session != current || current.IsEnded || app.Stopping)
         {
-            throw new InvalidOperationException("The selected AppHost is no longer running");
+            throw new RefusedException(AspireWords.AppHostGone);
         }
         (AspireResourceRun Start, AspireSelection Selected)[] each = [.. starts.Select(start => (start, new AspireSelection(app.Configuration.Project,
-            start.ResourceIn(resources) ?? throw new InvalidOperationException($"{((IRunService)start).Name} is not one resource of {app.Configuration.Name}"))))];
+            start.ResourceIn(resources) ?? throw new RefusedException(AspireWords.NotOneResource(((IRunService)start).Name, app.Configuration.Name)))))];
         if (!build)
         {
             foreach ((_, AspireSelection selected) in each)
             {
                 AspireResourceCommand again = selected.Resource.Commands.FirstOrDefault(command => command.Name is "restart" or "resource-restart" && command.Enabled)
                     ?? selected.Resource.Commands.FirstOrDefault(command => command.Name is "start" or "resource-start" && command.Enabled)
-                    ?? throw new InvalidOperationException($"{selected.Resource.DisplayName} advertises no enabled restart or start command");
+                    ?? throw new RefusedException(AspireWords.NoRestartCommand(selected.Resource.DisplayName));
                 await ExecuteAspireCommandAsync(current, selected, again.Name, () => !app.Stopping, cancel);
             }
             return;
@@ -543,7 +541,7 @@ public partial class MainWindow
         foreach ((_, AspireSelection selected) in each)
         {
             AspireResourceCommand stop = selected.Resource.Commands.FirstOrDefault(command => command.Name is "stop" or "resource-stop" && command.Enabled)
-                ?? throw new InvalidOperationException($"{selected.Resource.DisplayName} advertises no enabled stop command");
+                ?? throw new RefusedException(AspireWords.NoStopCommand(selected.Resource.DisplayName));
             await ExecuteAspireCommandAsync(current, selected, stop.Name, () => !app.Stopping, cancel);
         }
         // Their programs gone before the build writes over their files, which Windows locks while they run.
@@ -558,13 +556,13 @@ public partial class MainWindow
                 }
                 catch (TimeoutException)
                 {
-                    throw new InvalidOperationException($"{((IRunService)start).Name} did not stop within {Durations.Said(limit)} of its AppHost's stop command");
+                    throw new RefusedException(AspireWords.NotStoppedWithin(((IRunService)start).Name, Durations.Words(limit)));
                 }
             }
         }
         if (session != current || current.IsEnded)
         {
-            throw new InvalidOperationException(Refusals.SolutionClosed);
+            throw new RefusedException(Refusals.SolutionClosed);
         }
         foreach (AspireResourceRun start in starts.DistinctBy(start => (start.Project, start.Plan.Framework)))
         {
@@ -574,7 +572,7 @@ public partial class MainWindow
             if (await buildRun.BuildForAsync(new BuildStep(start.Project, start.Plan.Framework), cancel, () => app.Rebuilding(start.Project, current.Debug.Kept()), app.Workspace)
                 is { Succeeded: false } failed)
             {
-                throw new InvalidOperationException(failed.Message);
+                throw new RefusedException(failed.Message);
             }
         }
         IReadOnlyList<AspireResource> built = await ReadAspireResourcesAsync(app.Configuration.Project, cancel);
@@ -584,10 +582,10 @@ public partial class MainWindow
             AspireResource fresh = One(built, candidate => candidate.Name == resource.Name && candidate.Uid == resource.Uid
                     && AspireJson.String(candidate.Data, "type") == AspireJson.String(resource.Data, "type")
                     && candidate.Source is { } source && PathNames.Same(source, start.Project))
-                ?? throw new InvalidOperationException($"{((IRunService)start).Name} is no longer one resource of {app.Configuration.Name} to start again after its build");
+                ?? throw new RefusedException(AspireWords.GoneAfterBuild(((IRunService)start).Name, app.Configuration.Name));
             AspireResourceCommand again = fresh.Commands.FirstOrDefault(command => command.Name is "start" or "resource-start" && command.Enabled)
                 ?? fresh.Commands.FirstOrDefault(command => command.Name is "restart" or "resource-restart" && command.Enabled)
-                ?? throw new InvalidOperationException($"{resource.DisplayName} advertises no enabled start command");
+                ?? throw new RefusedException(AspireWords.NoEnabledStartCommand(resource.DisplayName));
             await ExecuteAspireCommandAsync(current, new(app.Configuration.Project, fresh), again.Name,
                 () => !app.Stopping && current.Aspire.FindApp(app.Configuration.Project) == app, cancel);
         }
@@ -598,10 +596,10 @@ public partial class MainWindow
         IReadOnlyList<AspireResource> resources = await ReadAspireResourcesAsync(app.Configuration.Project, cancel);
         if (session != current || current.IsEnded || app.Stopping)
         {
-            throw new InvalidOperationException("The selected AppHost is no longer running");
+            throw new RefusedException(AspireWords.AppHostGone);
         }
         return One(resources.Select(resource => new AspireSelection(app.Configuration.Project, resource)), selection => current.Aspire.FindService(selection) == service)
-            ?? throw new InvalidOperationException($"{((IRunService)service).Name} is no longer one resource of {app.Configuration.Name}");
+            ?? throw new RefusedException(AspireWords.NoLongerOneResource(((IRunService)service).Name, app.Configuration.Name));
     }
 
     /// <summary>The one item that matches, or null when none does or several do: what the caller then says, worded.</summary>
@@ -614,7 +612,7 @@ public partial class MainWindow
     /// <summary>What an Aspire start asks before its AppHost starts besides its certificate (which is every run's,
     /// <see cref="BuildRunController"/>'s): the container engine's state, said as a container run's is, and followed while
     /// the folder's AppHosts run. Null unless the folder was closed meanwhile.</summary>
-    private async Task<string?> ShowAspireEngineAsync(RunConfiguration configuration, CancellationToken cancel)
+    private async Task<Words?> ShowAspireEngineAsync(RunConfiguration configuration, CancellationToken cancel)
     {
         ProjectSession current = session;
         Containers.EngineState engine = await Engine.StateAsync(again: true, cancel: cancel);
@@ -645,15 +643,14 @@ public partial class MainWindow
         }
         aspireEngineSaid = engine.Problem;
         ShowEngine(engine);
-        Bottom.Aspire.SetContainerStatus(engine.Problem is { } problem ? $"Container resources cannot run: {problem}"
-            : $"{engine.EngineName} is running; Aspire reports each container's state and health.");
+        Bottom.Aspire.SetContainerStatus(engine.Problem is { } problem ? AspireWords.ContainersCannotRun(problem) : AspireWords.EngineRunning(engine.EngineName));
     }
 
     private IDisposable? aspireEngine;
     private ProjectSession? aspireEngineFor;
 
     /// <summary>The engine's problem an Aspire run said last, null while the engine serves.</summary>
-    private string? aspireEngineSaid;
+    private Words? aspireEngineSaid;
 
     /// <summary>The engine followed while the folder's AppHosts run (its events, ended by the engine's stop and started again
     /// as it comes back), each change of its state said as <see cref="ShowAspireEngine"/> says it; let go once none runs, its

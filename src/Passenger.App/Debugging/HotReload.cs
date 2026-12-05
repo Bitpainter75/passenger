@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Passenger.App.CSharp;
 using Passenger.App.Editors;
 using Passenger.App.Run;
@@ -31,7 +32,7 @@ internal interface IHotReloadTarget
     bool Quiet { get; }
 
     /// <summary>Says a line of what an apply came to, where the program's own output is.</summary>
-    void Say(string line, bool error);
+    void Say(Words line, bool error);
 }
 
 /// <summary>A program's build as Hot Reload checks it against the code the language server reads: the program (as its
@@ -57,7 +58,7 @@ public sealed class HotReload
     private readonly EditorArea editors;
     private readonly Func<WorkspaceModel?> reads;
     private int? id;
-    private Task<string?>? starting;
+    private Task<Words?>? starting;
     private RoslynSession? startedOn;
     private bool ended;
 
@@ -68,7 +69,7 @@ public sealed class HotReload
     private WorkspaceModel? startedReading;
 
     /// <summary>Why Hot Reload stopped for the session: the runtime refused an update part way.</summary>
-    private string? stopped;
+    private Words? stopped;
 
     /// <summary>Each file's text before the session's first edit to it (the build's), and those Roslyn has been given.</summary>
     private readonly Dictionary<string, string> originals = new(StringComparer.Ordinal);
@@ -79,6 +80,9 @@ public sealed class HotReload
     private int edits;
     private int read;
     private int settled;
+
+    /// <summary>Each file's last edit, by the count of edits it made: a file whose last is past those taken in waits.</summary>
+    private readonly Dictionary<string, int> lastEdits = new(StringComparer.Ordinal);
 
     /// <summary>Hot Reload for a session whose built lines are <paramref name="lines"/>, made as its launch begins so an edit
     /// made while the program starts is one it takes; its program given once open (<see cref="Opened"/>). Roslyn's session
@@ -113,9 +117,9 @@ public sealed class HotReload
     /// <summary>Why the code the language server reads now is not the code the program runs (<see cref="Builds"/>), naming
     /// the first project of the program's the two build unlike; null while they build it alike, or with nothing to check.</summary>
     private string? Unlike() =>
-        programBuild is { } built && reads() is { } read && built.Workspace.BuiltUnlike(read, built.Project) is { } unlike
+        (programBuild is { } built && reads() is { } read && built.Workspace.BuiltUnlike(read, built.Project) is { } unlike
             ? Refusals.BuiltUnlike(built.Name, Path.GetFileNameWithoutExtension(unlike.Project), unlike.Here.Key, unlike.There.Key)
-            : null;
+            : null)?.Shown;
 
     /// <summary>Hot Reload for this program restarted on the same build, without the edits it took in, whose built lines are
     /// <paramref name="restarted"/>: the files' texts from before their edits kept, every edit since the build one to apply.</summary>
@@ -126,12 +130,19 @@ public sealed class HotReload
         {
             carried.originals[path] = text;
         }
+        foreach ((string path, int edit) in lastEdits)
+        {
+            carried.lastEdits[path] = edit;
+        }
         carried.edits = edits;
         return carried;
     }
 
     /// <summary>Whether the files have been edited since the launch or since the edits the last update was made of.</summary>
     public bool Changed => edits != settled;
+
+    /// <summary>The files holding the edits <see cref="Changed"/> says of, each once.</summary>
+    public IEnumerable<string> Waiting => lastEdits.Where(file => file.Value > settled).Select(file => file.Key);
 
     /// <summary>Whether the program has taken an update from it, even one it took only in part.</summary>
     public bool Updated { get; private set; }
@@ -149,6 +160,7 @@ public sealed class HotReload
     {
         UiThread.Check();
         edits++;
+        lastEdits[path] = edits;
         if (!originals.ContainsKey(path))
         {
             originals[path] = before.ToString();
@@ -161,7 +173,7 @@ public sealed class HotReload
     }
 
     /// <summary>Why Apply Changes cannot run now, or null when it can.</summary>
-    public string? WhyNot => stopped is not null ? stopped
+    public Words? WhyNot => stopped is not null ? stopped
         : debug?.State is not (DebugState.Running or DebugState.Paused) ? Refusals.ProgramNotRunning
         : Unlike();
 
@@ -173,11 +185,11 @@ public sealed class HotReload
         return ungiven;
     }
 
-    private async Task<string?> StartAsync()
+    private async Task<Words?> StartAsync()
     {
         if (server() is not { } roslyn)
         {
-            return "Hot Reload needs the C# language server, which has not started";
+            return DebuggingWords.HotReloadNeedsServer;
         }
         startedReading = reads();
         try
@@ -185,33 +197,33 @@ public sealed class HotReload
             HotReloadStarted started = await roslyn.ExtensionAsync<HotReloadStarted>(HotReloadHandlers.Start, new HotReloadStart([], Ungiven()));
             if (started.Problem is { } problem)
             {
-                return problem;
+                return Words.Verbatim(problem);
             }
             id = started.Session;
             startedOn = roslyn;
             if (ended)
             {
                 End();
-                return "The debugging session ended";
+                return DebuggingWords.DebuggingSessionEnded;
             }
             return null;
         }
         catch (LanguageServerFailed failed)
         {
-            return $"Hot Reload could not start: {failed.Reason}";
+            return DebuggingWords.HotReloadCouldNotStart(failed.Why);
         }
     }
 
-    /// <summary>Applies the edits made since the launch or the last update: Roslyn emits them against the program's code and
-    /// the debugger applies them; an edit the runtime cannot take, or code that does not compile, stops it, and nothing is
-    /// applied. A running program is held stopped from the reading of its threads' statements to the update's end, so
-    /// Roslyn places every frame in a method the update changes. An edit made once Roslyn is asked waits for the next update,
-    /// the built lines keeping the text Roslyn compiled apart from it until <see cref="Over"/>.</summary>
-    public async Task<HotReloadOutcome> ApplyAsync()
+    /// <summary>Applies the edits made since the launch or the last update (a .NET MAUI app's XAML with them, <paramref name="markup"/>):
+    /// Roslyn emits them against the program's code and the debugger applies them; an edit the runtime cannot take, or code
+    /// that does not compile, stops it, and nothing is applied. A running program is held stopped from the reading of its
+    /// threads' statements to the update's end, so Roslyn places every frame in a method the update changes. An edit made
+    /// once Roslyn is asked waits for the next update, the built lines keeping the text Roslyn compiled until <see cref="Over"/>.</summary>
+    public async Task<HotReloadOutcome> ApplyAsync(IReadOnlyList<HotReloadMarkup>? markup = null)
     {
         UiThread.Check();
         Stopwatch took = Stopwatch.StartNew();
-        string? why = WhyNot;
+        string? why = WhyNot?.Shown;
         if (why is not null || debug is not { } program)
         {
             return new HotReloadOutcome(HotReloadResult.Failed, why ?? Refusals.ProgramNotRunning);
@@ -229,7 +241,7 @@ public sealed class HotReload
         }
         if (id is not int session || startedOn is not { } roslyn || roslyn != server())
         {
-            return new HotReloadOutcome(HotReloadResult.Failed, "The C# language server restarted since the program was launched: restart to apply changes");
+            return new HotReloadOutcome(HotReloadResult.Failed, DebuggingWords.ServerRestartedSinceLaunch);
         }
         if (programBuild is { } built && startedReading is { } then && reads() is { } now && then.BuiltUnlike(now, built.Project) is not null)
         {
@@ -244,7 +256,7 @@ public sealed class HotReload
             }
             if (id is not int again || startedOn is not { } restarted)
             {
-                return new HotReloadOutcome(HotReloadResult.Failed, "The C# language server restarted since the program was launched: restart to apply changes");
+                return new HotReloadOutcome(HotReloadResult.Failed, DebuggingWords.ServerRestartedSinceLaunch);
             }
             session = again;
             roslyn = restarted;
@@ -256,11 +268,11 @@ public sealed class HotReload
         }
         catch (DapException failed)
         {
-            return new HotReloadOutcome(HotReloadResult.Failed, $"The debugger could not say what the program can take: {failed.Reason}");
+            return new HotReloadOutcome(HotReloadResult.Failed, DebuggingWords.DebuggerCouldNotSay(failed.Why));
         }
         try
         {
-            return await ApplyAsync(program, state, session, roslyn, took);
+            return await ApplyAsync(program, state, session, roslyn, took, markup);
         }
         finally
         {
@@ -284,11 +296,12 @@ public sealed class HotReload
         }
     }
 
-    private async Task<HotReloadOutcome> ApplyAsync(DebugSession program, HotReloadStateResponse state, int session, RoslynSession roslyn, Stopwatch took)
+    private async Task<HotReloadOutcome> ApplyAsync(DebugSession program, HotReloadStateResponse state, int session, RoslynSession roslyn, Stopwatch took,
+        IReadOnlyList<HotReloadMarkup>? markup)
     {
         if (state.Capabilities is not { } capabilities)
         {
-            return new HotReloadOutcome(HotReloadResult.Failed, state.CapabilitiesUnknown ?? "The program's runtime did not say which edits it can take");
+            return new HotReloadOutcome(HotReloadResult.Failed, state.CapabilitiesUnknown is { } unknown ? unknown.Said : DebuggingWords.RuntimeDidNotSay);
         }
         bool paused = program.State == DebugState.Paused;
         HotReloadEmitted emitted;
@@ -301,16 +314,16 @@ public sealed class HotReload
                 [.. state.Modules.Where(m => m.Editable).Select(m => m.Mvid)],
                 [.. state.ActiveStatements.Select(s => new HotReloadActiveStatement(s.Module, s.Token, s.Version, s.ILOffset, s.Document,
                     s.StartLine, s.StartColumn, s.EndLine, s.EndColumn, s.Flags))],
-                [.. state.Modules.Where(m => !m.Editable).Select(m => new HotReloadLockedModule(m.Mvid, m.WhyNot ?? $"{m.Name} cannot be edited"))],
-                Ungiven()));
+                [.. state.Modules.Where(m => !m.Editable).Select(m => new HotReloadLockedModule(m.Mvid, m.WhyNot?.Format ?? $"{m.Name} cannot be edited"))],
+                Ungiven(), markup));
         }
         catch (LanguageServerFailed failed)
         {
-            return new HotReloadOutcome(HotReloadResult.Failed, $"Hot Reload failed in the C# language server: {failed.Reason}");
+            return new HotReloadOutcome(HotReloadResult.Failed, DebuggingWords.HotReloadFailedInServer(failed.Why));
         }
         if (emitted.Problem is { } problem)
         {
-            return new HotReloadOutcome(HotReloadResult.Failed, $"Hot Reload failed: {problem}");
+            return new HotReloadOutcome(HotReloadResult.Failed, DebuggingWords.HotReloadFailed(problem));
         }
         Func<string, TextSnapshot?> texts = ServerPlaces.Texts(editors);
         List<Problem> problems = [.. emitted.Problems.Select(p => ToProblem(p, texts))];
@@ -327,8 +340,8 @@ public sealed class HotReload
             case "blocked":
                 bool compiles = !emitted.Problems.Any(p => p.Error && !p.RestartRequired);
                 return new HotReloadOutcome(compiles ? HotReloadResult.RestartNeeded : HotReloadResult.Errors,
-                    compiles ? $"Restart is needed to apply the changes: {Describe(problems.Where(p => p.Severity == ProblemSeverity.Error))}"
-                        : $"Unable to apply changes due to compilation errors: {Describe(problems.Where(p => p.Severity == ProblemSeverity.Error))}")
+                    compiles ? DebuggingWords.RestartNeededToApply(Describe(problems.Where(p => p.Severity == ProblemSeverity.Error)))
+                        : DebuggingWords.CompilationErrors(Describe(problems.Where(p => p.Severity == ProblemSeverity.Error))))
                 {
                     Problems = problems,
                     Took = took.Elapsed,
@@ -346,14 +359,14 @@ public sealed class HotReload
         catch (DapException failed)
         {
             await TellAsync(roslyn, HotReloadHandlers.Discard, session);
-            return new HotReloadOutcome(HotReloadResult.Failed, $"The debugger could not apply the changes: {failed.Reason}") { Problems = problems, Took = took.Elapsed };
+            return new HotReloadOutcome(HotReloadResult.Failed, DebuggingWords.DebuggerCouldNotApply(failed.Why)) { Problems = problems, Took = took.Elapsed };
         }
         // A module the runtime took has changed the program, whatever it made of the rest.
         Updated |= applied.Modules.Any(m => m.Applied);
         if (applied.Modules.FirstOrDefault(m => !m.Applied) is { } refused)
         {
             await TellAsync(roslyn, HotReloadHandlers.Discard, session);
-            stopped = refused.Message ?? $"The runtime refused the update to {refused.Name}: restart to apply changes";
+            stopped = refused.Message is { } message ? message.Said : DebuggingWords.RuntimeRefusedUpdate(refused.Name);
             return new HotReloadOutcome(HotReloadResult.Failed, stopped) { Problems = problems, Took = took.Elapsed };
         }
         await TellAsync(roslyn, HotReloadHandlers.Commit, session);
@@ -361,9 +374,9 @@ public sealed class HotReload
         Updated = true;
         int methods = emitted.Updates.Sum(u => u.UpdatedMethods.Count);
         List<string> files = [.. emitted.ChangedDocuments];
-        string named = files.Count == 0 ? string.Empty : $": {string.Join(", ", files.Select(Path.GetFileName))}";
-        return new HotReloadOutcome(HotReloadResult.Applied,
-            $"C# changes applied in {took.ElapsedMilliseconds} ms{named} ({Core.Plural.Of(methods, "method")} updated)")
+        string ms = took.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture);
+        return new HotReloadOutcome(HotReloadResult.Applied, files.Count == 0 ? DebuggingWords.CSharpApplied(ms, methods)
+            : DebuggingWords.CSharpAppliedTo(ms, string.Join(", ", files.Select(Path.GetFileName)), methods))
         {
             Problems = problems,
             Files = files,
@@ -371,6 +384,8 @@ public sealed class HotReload
             UpdatedTypes = emitted.Updates.ToDictionary(u => u.Module, u => u.UpdatedTypes),
             Methods = methods,
             Took = took.Elapsed,
+            Remade = [.. (emitted.Remade ?? []).Select(PathNames.Canonical)],
+            Generated = [.. (emitted.Generated ?? []).Select(g => (PathNames.Canonical(g.Markup), g.Document, g.Text))],
         };
     }
 
@@ -403,19 +418,19 @@ public sealed class HotReload
 
     /// <summary>An apply that changed nothing, with what Roslyn said of it when it said anything (a file of a stale project,
     /// ENC1008, whose edits wait for a build), in its words: why an edit made did not reach the program.</summary>
-    internal static string NothingApplied(IEnumerable<Problem> problems)
+    internal static Words NothingApplied(IEnumerable<Problem> problems)
     {
-        List<string> said = [.. problems.Select(p => p.Message.TrimEnd('.')).Distinct(StringComparer.Ordinal)];
-        return said.Count == 0 ? "No managed code changes to apply."
-            : $"No managed code changes to apply: {string.Join("; ", said.Take(2))}{(said.Count > 2 ? $"; and {Numbers.Said(said.Count - 2)} more" : string.Empty)}.";
+        List<Words> said = [.. problems.Select(p => (p.Worded ?? Words.Verbatim(p.Message)).TrimmedEnd('.')).DistinctBy(p => p.English, StringComparer.Ordinal)];
+        return said.Count == 0 ? DebuggingWords.NoChangesToApply : DebuggingWords.NoChangesToApplyBecause(said.Take(2).Aggregate(Clauses.Then), Math.Max(0, said.Count - 2));
     }
 
     /// <summary>The first edits named, each with its file and line, as the status bar says them.</summary>
-    private static string Describe(IEnumerable<Problem> problems)
+    private static Words Describe(IEnumerable<Problem> problems)
     {
         List<Problem> named = [.. problems];
-        string first = string.Join("; ", named.Take(2).Select(p => $"{p.Message} ({p.Where})"));
-        return named.Count > 2 ? $"{first}; and {Numbers.Said(named.Count - 2)} more" : first;
+        Words first = named.Count == 0 ? Words.Verbatim(string.Empty)
+            : named.Take(2).Select(p => DebuggingWords.EditAt(p.Worded ?? Words.Verbatim(p.Message), p.Where)).Aggregate(Clauses.Then);
+        return named.Count > 2 ? DebuggingWords.AndMore(first, named.Count - 2) : first;
     }
 
     /// <summary>An edit Roslyn could not take, as Problems lists it: its id (ENC0020) the code, its place from zero as the
@@ -430,6 +445,9 @@ public sealed class HotReload
             problem.Id,
             path,
             path is not null ? ServerPlaces.PositionOf(texts(path), at) : new TextPosition(at.Line, at.Character),
-            problem.Project);
+            problem.Project)
+        {
+            Worded = problem.Worded?.Said,
+        };
     }
 }

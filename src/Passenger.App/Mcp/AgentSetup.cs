@@ -6,11 +6,12 @@ using Passenger.Terminal;
 
 namespace Passenger.App.Mcp;
 
-/// <summary>How an agent is given this copy of Passenger as its MCP server, as Settings' MCP Server page shows it: each
+/// <summary>How an agent is given this copy of Passenger as its MCP server, as Settings' Agents page shows it: each
 /// agent's command or configuration (Claude Code, Codex, Claude Desktop, OpenCode 1 and 2), naming this executable by its
 /// real path (inside the app bundle on macOS) with --mcp-attach, and Claude Desktop's with the folder to work in after
 /// it, since it starts its servers in no folder. The commands run in a terminal are written for the shell they are run
 /// in (<see cref="Shell"/>).</summary>
+[VerbatimWords("command lines and configuration files, as each agent and shell reads them")]
 public sealed record AgentSetup(string Executable, string? Folder, ShellKind Shell)
 {
     /// <summary>What Claude Desktop's configuration names when no folder is open: the person's to fill in.</summary>
@@ -27,15 +28,15 @@ public sealed record AgentSetup(string Executable, string? Folder, ShellKind She
     public static ShellKind ShellOf(string? terminalShell) =>
         ShellKinds.Of(CommandLine.Split(terminalShell) is [{ Length: > 0 } program, ..] ? program : TerminalSession.DefaultShell().App);
 
-    /// <summary>Where Settings' notes say to run the commands: the shell they are written for, by its name, or a terminal
-    /// for sh and the shells that quote as it does.</summary>
-    public string RunIn => Shell switch
+    /// <summary>Where Settings' notes say to run the commands: the shell they are written for, by its name, or null for a
+    /// terminal of sh or a shell that quotes as it does.</summary>
+    public string? RunIn => Shell switch
     {
         ShellKind.PowerShell => "PowerShell",
         ShellKind.Cmd => "cmd",
         ShellKind.Fish => "fish",
         ShellKind.Nushell => "Nushell",
-        _ => "a terminal",
+        _ => null,
     };
 
     /// <summary>Claude Code's command, run in a terminal's <see cref="Shell"/>.</summary>

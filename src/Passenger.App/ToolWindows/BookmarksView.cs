@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -8,19 +9,26 @@ using Passenger.Editor;
 
 namespace Passenger.App.ToolWindows;
 
-/// <summary>The Bookmarks window: every bookmark with its file, line and the line's text, in the order they were
-/// set; a double-click or Enter goes there, Delete takes it away. It shows the open folder's (<see cref="Bind"/>).</summary>
+/// <summary>The Bookmarks window: every bookmark with its file (told apart from another of its name among them), line and
+/// the line's text, in the order they were set; a double-click or Enter goes there, Delete takes it away. It shows the open
+/// folder's (<see cref="Bind"/>).</summary>
 public sealed class BookmarksView : DockPanel
 {
     private BookmarkStore store;
     private readonly Func<string, int, string> lineText;
+    private readonly Func<string, string?> projectOf;
     private readonly ListBox list;
     private readonly EmptyState placeholder;
 
-    public BookmarksView(BookmarkStore bookmarks, Func<string, int, string> lineText)
+    /// <summary>What tells each bookmark's file apart from another of its name among them, by its path.</summary>
+    private IReadOnlyDictionary<string, string> apart = new Dictionary<string, string>();
+
+    /// <param name="projectOf">The name of the project a file is in, by which it is told apart from another of its name.</param>
+    public BookmarksView(BookmarkStore bookmarks, Func<string, int, string> lineText, Func<string, string?> projectOf)
     {
         store = bookmarks;
         this.lineText = lineText;
+        this.projectOf = projectOf;
         list = new ListBox
         {
             Classes = { StyleClasses.Tree },
@@ -38,20 +46,24 @@ public sealed class BookmarksView : DockPanel
                 }
             },
         });
-        placeholder = new EmptyState();
-        placeholder.SayWithKeys(AppActions.ToggleBookmark, keys => $"{ActionTips.Named("Toggle Bookmark", keys)} marks the caret's line");
+        placeholder = new EmptyState(ToolWindowWords.BookmarksShownHere);
+        placeholder.Offer(AppActions.ToggleBookmark, ActionTitles.ToggleBookmark);
+        placeholder.ActionRequested += (_, action) => ActionRequested?.Invoke(this, action);
         Children.Add(new Panel { Children = { list, placeholder } });
         store.Changed += OnChanged;
         ListMenus.Attach(list, () => list.SelectedItem is not Bookmark chosen ? [] :
         [
             ListMenus.Source(Go),
-            ListMenus.Remove("Remove Bookmark", () => store.Remove(chosen)),
+            ListMenus.Remove(ToolWindowWords.RemoveBookmark, () => store.Remove(chosen)),
         ]);
         Refresh();
     }
 
     /// <summary>A bookmark to go to.</summary>
     public event EventHandler<Bookmark>? GoToRequested;
+
+    /// <summary>An action its empty state's link asks the window for.</summary>
+    public event EventHandler<string>? ActionRequested;
 
     /// <summary>Shows another folder's bookmarks from now on, its session's in place of the last's.</summary>
     public void Bind(BookmarkStore next)
@@ -68,6 +80,7 @@ public sealed class BookmarksView : DockPanel
 
     private void Refresh()
     {
+        apart = Workspace.NamesApart.OfEach(store.All.Select(b => b.Path), projectOf);
         list.ItemsSource = store.All.ToList();
         placeholder.IsVisible = store.All.Count == 0;
     }
@@ -80,10 +93,11 @@ public sealed class BookmarksView : DockPanel
         }
     }
 
-    /// <summary>A bookmark's row: its file and line, then the line's code, muted.</summary>
+    /// <summary>A bookmark's row: its file and line ("Program.cs:4", told apart from another of its name as "Program.cs:4
+    /// (Shop.Web)"), then the line's code, muted.</summary>
     private Control Row()
     {
-        TextBlock where = new() { Classes = { StyleClasses.Strong }, Width = 200, VerticalAlignment = VerticalAlignment.Center };
+        TextBlock where = new() { Classes = { StyleClasses.Strong }, Width = 200, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         TextBlock text = new TextBlock { Classes = { StyleClasses.Code }, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         text.Classes.Add(StyleClasses.Muted);
         // The line takes what the row leaves, so a narrow window ends it in an ellipsis rather than cutting it off.
@@ -91,7 +105,9 @@ public sealed class BookmarksView : DockPanel
         DockPanel row = new() { Height = ListRow.Height, Margin = new Thickness(Gaps.Normal, 0), Children = { where, text } };
         return row.Showing<Bookmark>(bookmark =>
         {
-            where.Text = bookmark.Mnemonic is { } digit ? $"{digit}  {bookmark.Name}:{bookmark.Line + 1}" : $"{bookmark.Name}:{bookmark.Line + 1}";
+            Passenger.Core.Words place = Passenger.Core.Words.Verbatim(string.Create(CultureInfo.InvariantCulture, $"{bookmark.Name}:{bookmark.Line + 1}"));
+            Passenger.Core.Words told = apart.TryGetValue(bookmark.Path, out string? apartBy) ? Editors.EditorWords.FileToldApart(place, Passenger.Core.Words.Verbatim(apartBy)) : place;
+            ShownWords.Set(where, TextBlock.TextProperty, bookmark.Mnemonic is { } digit ? Passenger.Core.Words.Joined("  ", Passenger.Core.Words.Verbatim(digit.ToString()), told) : told);
             text.Text = lineText(bookmark.Path, bookmark.Line).Trim();
         });
     }

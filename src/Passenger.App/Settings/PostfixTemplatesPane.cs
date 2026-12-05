@@ -5,10 +5,11 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using Passenger.Editor;
 using Passenger.Languages.CSharp;
+using Passenger.Core;
 
 namespace Passenger.App.Settings;
 
-/// <summary>The Editor | General | Postfix Completion page: Enable postfix completion and Show postfix templates in
+/// <summary>The Editor | Postfix Completion page: Enable postfix completion and Show postfix templates in
 /// completion autopopup over the templates under their language, each with the check box that turns it on or off, and
 /// beside them the chosen one's Description, Before and After. Each change goes back to the settings being edited at
 /// once, the templates turned off kept by name.</summary>
@@ -19,26 +20,24 @@ public sealed class PostfixTemplatesPane : ListPane
     private readonly Action<Func<AppSettings, AppSettings>> change;
     private readonly Dictionary<string, bool> turned;
     private readonly ListBox tree = new() { Classes = { StyleClasses.Tree } };
-    private readonly TextBlock description = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock description = new WrappingWords();
     private readonly TextBox before = Code();
     private readonly TextBox after = Code();
     private readonly Control about;
 
-    public PostfixTemplatesPane(AppSettings current, Action<Func<AppSettings, AppSettings>> change)
+    /// <param name="follow">Greys an editor of the page, saying why, while the setting it follows is off, as Settings greys
+    /// every row another setting voids.</param>
+    public PostfixTemplatesPane(AppSettings current, Action<Func<AppSettings, AppSettings>> change, Action<Words, Control, SettingWhen> follow)
     {
         turned = new(current.PostfixTemplates);
         this.change = change;
-        EnableBox = new CheckBox { Content = "Enable postfix completion", IsChecked = current.PostfixCompletion };
-        AutopopupBox = new CheckBox { Content = "Show postfix templates in completion autopopup", IsChecked = current.PostfixInCompletion, IsEnabled = current.PostfixCompletion };
-        EnableBox.IsCheckedChanged += (_, _) =>
-        {
-            bool on = EnableBox.IsChecked == true;
-            change(s => s with { PostfixCompletion = on });
-            AutopopupBox.IsEnabled = on;
-            tree.IsEnabled = on;
-        };
+        EnableBox = new CheckBox { [ShownWords.ContentProperty] = SettingsWords.EnablePostfix, IsChecked = current.PostfixCompletion };
+        AutopopupBox = new CheckBox { [ShownWords.ContentProperty] = SettingsWords.PostfixInAutopopup, IsChecked = current.PostfixInCompletion };
+        EnableBox.IsCheckedChanged += (_, _) => change(s => s with { PostfixCompletion = EnableBox.IsChecked == true });
         AutopopupBox.IsCheckedChanged += (_, _) => change(s => s with { PostfixInCompletion = AutopopupBox.IsChecked == true });
-        tree.IsEnabled = current.PostfixCompletion;
+        SettingWhen enabled = new(s => s.PostfixCompletion, SettingsWords.PostfixOff);
+        follow(SettingsWords.PostfixInAutopopup, AutopopupBox, enabled);
+        follow(SettingsWords.EnablePostfix, tree, enabled);
         ReusedRows.Use(tree, RowView);
         tree.ItemsSource = (object[])[Language, .. PostfixTemplates.All];
         tree.SelectionChanged += (_, _) => Describe();
@@ -47,7 +46,7 @@ public sealed class PostfixTemplatesPane : ListPane
         about = new StackPanel
         {
             Spacing = FormRows.Between,
-            Children = { FormRows.Of("Description", description, top: true), FormRows.Of("Before", before), FormRows.Of("After", after) },
+            Children = { FormRows.Of(SettingsWords.Description, description, top: true), FormRows.Of(SettingsWords.PostfixBefore, before), FormRows.Of(SettingsWords.PostfixAfter, after) },
         };
         FormRows.Scope(about);
         StackPanel options = new() { Spacing = Gaps.Small, Margin = new Thickness(0, 0, 0, Gaps.Wide), Children = { EnableBox, AutopopupBox } };
@@ -112,8 +111,8 @@ public sealed class PostfixTemplatesPane : ListPane
         about.IsVisible = tree.SelectedItem is PostfixTemplate;
         if (tree.SelectedItem is PostfixTemplate template)
         {
-            description.Text = template.Description + (template.Statement ? ", where the expression is a whole statement." : ".");
-            before.Text = $"expr.{template.Name}";
+            ShownWords.Set(description, TextBlock.TextProperty, SettingsWords.PostfixDescription(template.Description, template.Statement ? "statement" : "other"));
+            before.Text = string.Concat("expr.", template.Name);
             after.Text = template.Example;
         }
     }
@@ -123,15 +122,15 @@ public sealed class PostfixTemplatesPane : ListPane
     private Control RowView()
     {
         CheckBox all = new() { VerticalAlignment = VerticalAlignment.Center };
-        StackPanel language = new()
+        ShrinkingRow language = new()
         {
-            Orientation = Orientation.Horizontal,
             Spacing = Gaps.Small,
-            Children = { all, new TextBlock { Classes = { StyleClasses.PaneTitle }, Text = Language, VerticalAlignment = VerticalAlignment.Center } },
+            Children = { all, new TextBlock { Classes = { StyleClasses.PaneTitle }, [ShownWords.TextProperty] = Words.Verbatim(Language), VerticalAlignment = VerticalAlignment.Center } },
         };
         CheckBox on = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, Gaps.Small, 0) };
         TextBlock name = new TextBlock { Classes = { StyleClasses.Code }, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, Gaps.Small, 0) };
-        TextBlock example = new() { Classes = { StyleClasses.Muted }, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        // What a template writes is code, shown in the code's font as its name is.
+        TextBlock example = new() { Classes = { StyleClasses.Code, StyleClasses.Muted }, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         SetDock(on, Dock.Left);
         SetDock(name, Dock.Left);
         // The example takes what the row leaves, so a long one ends in an ellipsis rather than cut at the frame.

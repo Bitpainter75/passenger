@@ -74,7 +74,7 @@ public class ExceptionTests(ITestOutputHelper testOutputHelper)
         List<DapVariable> expectedVariables =
         [
             new() { Name = "$exception",  EvaluateName = "$exception",  Value = $"System.InvalidOperationException: Test exception{Environment.NewLine}   at DebuggableConsoleApp.Exceptions.Test(ExceptionToThrow exceptionToThrow) in {breakpointedFilePath}:line {Thrown}", Type = "System.InvalidOperationException", VariablesReference = 2 },
-            new() { Name = "exceptionToThrow", EvaluateName = "exceptionToThrow", Value = "Normal",  Type = "DebuggableConsoleApp.ExceptionToThrow", VariablesReference = 3 },
+            new() { Name = "exceptionToThrow", EvaluateName = "exceptionToThrow", Value = "Normal",  Type = "DebuggableConsoleApp.ExceptionToThrow", VariablesReference = 0 },
         ];
         List<DapVariable>? variables = await debugProtocolHost.VariablesAsync(scope.VariablesReference);
 
@@ -109,7 +109,9 @@ public class ExceptionTests(ITestOutputHelper testOutputHelper)
         };
 
         ExceptionInfoResponse exceptionInfoResponse = await debugProtocolHost.RequestAsync<ExceptionInfoResponse>(DapCommands.ExceptionInfo, new ThreadArguments(stoppedEvent2.ThreadId.Value));
-        Assert.Equivalent(expectedExceptionInfoResponse, exceptionInfoResponse, strict: true);
+        Assert.True(exceptionInfoResponse.DescriptionWords?.Key == nameof(DebuggerWords.ExceptionThrownIn),
+            $"The exception's description came as {exceptionInfoResponse.DescriptionWords?.Key ?? "no words"}, not as words the window says in the person's language");
+        Assert.Equivalent(expectedExceptionInfoResponse, exceptionInfoResponse with { DescriptionWords = null }, strict: true);
 
         // The thread cannot go on from another statement while its exception is thrown, said alike whatever runs above its frame.
         GotoTargetsResponse targets = await debugProtocolHost.RequestAsync<GotoTargetsResponse>(DapCommands.GotoTargets,
@@ -156,10 +158,10 @@ public class ExceptionTests(ITestOutputHelper testOutputHelper)
         // Numbered on from the frame the first stop gave.
         List<DapStackFrame> expectedStackFrames =
         [
-            new() { Id = 2, Column = 0, EndColumn =  null, Line =  0, EndLine =  null, Name = "System.Private.CoreLib.dll!System.Number.ThrowFormatException<char>(System.ReadOnlySpan<char> value)", Source = null, PresentationHint = FrameHints.Subtle },
+            new() { Id = 2, Column = 0, EndColumn =  null, Line =  0, EndLine =  null, Name = "System.Private.CoreLib.dll!System.Number.ThrowFormatException<char>(ReadOnlySpan<char> value)", Source = null, PresentationHint = FrameHints.Subtle },
             new() { Id = 3, Column = 0, EndColumn =  null, Line =  0, EndLine =  null, Name = "System.Private.CoreLib.dll!System.Int32.Parse(string s)",                 Source = null, PresentationHint = FrameHints.Subtle },
-            new() { Id = 4, Column = 5, EndColumn = 32,    Line = Parsed, EndLine = Parsed, Name = "DebuggableConsoleApp.dll!DebuggableConsoleApp.Exceptions.Test(DebuggableConsoleApp.ExceptionToThrow exceptionToThrow)", Source = new DapSource { Name = "Exceptions.cs", SourceReference = 0, Path = breakpointedFilePath } },
-            new() { Id = 5, Column = 4, EndColumn = 38,    Line = ExceptionsCalled, EndLine = ExceptionsCalled, Name = "DebuggableConsoleApp.dll!DebuggableConsoleApp.Program.Main(string[] args)",    Source = new DapSource { Name = "Program.cs",    SourceReference = 0, Path = Debuggees.Source("DebuggableConsoleApp", "Program.cs") } },
+            new() { Id = 4, Column = 5, EndColumn = 32,    Line = Parsed, EndLine = Parsed, Name = "DebuggableConsoleApp.dll!DebuggableConsoleApp.Exceptions.Test(ExceptionToThrow exceptionToThrow)", Source = new DapSource { Name = "Exceptions.cs", SourceReference = 0, Path = breakpointedFilePath, Assembly = "DebuggableConsoleApp" } },
+            new() { Id = 5, Column = 4, EndColumn = 38,    Line = ExceptionsCalled, EndLine = ExceptionsCalled, Name = "DebuggableConsoleApp.dll!DebuggableConsoleApp.Program.Main(string[] args)",    Source = new DapSource { Name = "Program.cs",    SourceReference = 0, Path = Debuggees.Source("DebuggableConsoleApp", "Program.cs"), Assembly = "DebuggableConsoleApp" } },
         ];
 
         Assert.Equal(expectedStackFrames, stackTraceResponse2.StackFrames.WithoutResolution());
@@ -200,7 +202,9 @@ public class ExceptionTests(ITestOutputHelper testOutputHelper)
         };
 
         ExceptionInfoResponse exceptionInfoResponse = await debugProtocolHost.RequestAsync<ExceptionInfoResponse>(DapCommands.ExceptionInfo, new ThreadArguments(stoppedEvent2.ThreadId.Value));
-        Assert.Equivalent(expectedExceptionInfoResponse, exceptionInfoResponse, strict: true);
+        Assert.True(exceptionInfoResponse.DescriptionWords?.Key == nameof(DebuggerWords.ExceptionThrownIn),
+            $"The exception's description came as {exceptionInfoResponse.DescriptionWords?.Key ?? "no words"}, not as words the window says in the person's language");
+        Assert.Equivalent(expectedExceptionInfoResponse, exceptionInfoResponse with { DescriptionWords = null }, strict: true);
 
         // Now we should land on the catch block
         StoppedEvent stoppedEvent3 = await debugProtocolHost.StepOverAsync(stoppedEvent2.ThreadId!.Value).WaitForStoppedEvent();

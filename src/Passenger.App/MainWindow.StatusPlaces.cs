@@ -18,12 +18,19 @@ public partial class MainWindow
 
     /// <summary>Says something in the status bar, with where a click on it goes; the same words said again keep the place
     /// they had (a failed build's words, said again as the reason Run or a test run did not start).</summary>
-    private void Say(string said, StatusPlace? more = null) => SayAs(said, more, Urgency.Polite);
+    private void Say(Words said, StatusPlace? more = null) => SayAs(said, more, Urgency.Polite);
 
     /// <summary>Says why something the person asked for was refused, with the way on, heard at once.</summary>
-    private void Refuse(string why, StatusPlace? more = null) => SayAs(why, more, Urgency.Assertive);
+    private void Refuse(Words why, StatusPlace? more = null) => SayAs(why, more, Urgency.Assertive);
 
-    private void SayAs(string said, StatusPlace? more, Urgency urgency)
+    /// <summary>Refuses as <see cref="Refuse"/> does, handing back why, for what answers with it.</summary>
+    private Words Refused(Words why)
+    {
+        Refuse(why);
+        return why;
+    }
+
+    private void SayAs(Words said, StatusPlace? more, Urgency urgency)
     {
         if (more is null || (status.Text == said && status.Place is not null))
         {
@@ -42,14 +49,14 @@ public partial class MainWindow
         p => p.Path == failed.Path && p.Position == failed.Position && p.Message == failed.Message);
 
     /// <summary>IDE Internal Errors, the latest (the one said) chosen, as the status bar's red mark opens them.</summary>
-    private StatusPlace ErrorsPlace => new("see it in IDE Internal Errors", () => ShowErrors());
+    private StatusPlace ErrorsPlace => new(WindowWords.SeeInErrors, () => ShowErrors());
 
     /// <summary>A state file set aside, chosen in the file manager.</summary>
     private StatusPlace SetAsidePlace(string kept) =>
-        new($"show {Path.GetFileName(kept)} in {FileManager.Name}", () => ShowInFileManager(kept));
+        new(WindowWords.ShowInFileManager(Path.GetFileName(kept), FileManager.Name), () => ShowInFileManager(kept));
 
     /// <summary>A solution that does not read, open in the editor where its reader stopped.</summary>
-    private StatusPlace UnreadSolutionPlace(UnreadSolution unread) => new($"open {Path.GetFileName(unread.Path)} where it stops reading", () =>
+    private StatusPlace UnreadSolutionPlace(UnreadSolution unread) => new(WindowWords.OpenWhereItStops(Path.GetFileName(unread.Path)), () =>
     {
         if (OpenFile(unread.Path) is null && UnreadPosition(unread) is { } at)
         {
@@ -58,16 +65,16 @@ public partial class MainWindow
     });
 
     /// <summary>Help, Show Log: the log chosen in the file manager.</summary>
-    private StatusPlace LogPlace => new($"show the log in {FileManager.Name}", ShowLog);
+    private StatusPlace LogPlace => new(WindowWords.ShowLogIn(FileManager.Name), ShowLog);
 
     /// <summary>The download page of the .NET SDK the folder wants (<see cref="MissingSdk.Download"/>), in the browser; for a
     /// Passenger the system translates that loads none of the system's own SDKs, the Passenger built for this computer.</summary>
     private StatusPlace SdkPlace(MissingSdk missing) => missing.ForOtherProcessor || DotnetWant.Lack == DotnetLack.OtherProcessor
         ? SystemsOwnPlace
-        : new($"download the .NET SDK{(missing.Asked is { } asked ? $" {asked}" : string.Empty)}", () => Browse(missing.Download));
+        : new(missing.Asked is { } asked ? WindowWords.DownloadSdkVersion(asked) : WindowWords.DownloadSdk, () => Browse(missing.Download));
 
     /// <summary>The latest release's Passenger for this system's own processor, downloaded in the browser.</summary>
-    private StatusPlace SystemsOwnPlace => new("download the Passenger built for this computer", () => Browse(Updates.Releases.ThisSystemsDownload));
+    private StatusPlace SystemsOwnPlace => new(WindowWords.DownloadThisComputers, () => Browse(Updates.Releases.ThisSystemsDownload));
 
     /// <summary>Restart C# Language Server, run as its menu item runs it.</summary>
     private StatusPlace RestartCSharpPlace => StartAgainPlace(() => Request(AppActions.RestartCSharpServer));
@@ -77,9 +84,9 @@ public partial class MainWindow
     private StatusPlace? RefusalPlace(string action) =>
         action == AppActions.Detach && session.Debug.Session is { } debugged && session.Debug.HotReloadChanged(debugged)
         && buildRun.ServiceDebuggedBy(debugged) is ({ } run, { } service)
-            ? new StatusPlace($"restart {service.Name} without the debugger", () => IdeErrors.Observe(buildRun.RunServiceAsync(run, service.Name, service)))
+            ? new StatusPlace(WindowWords.RestartWithoutDebugger(service.Name), () => IdeErrors.Observe(buildRun.RunServiceAsync(run, service.Name, service)))
             : null;
 
     /// <summary>A language server left stopped, started again as <paramref name="again"/> starts it.</summary>
-    private static StatusPlace StartAgainPlace(Action again) => new("start it again", again);
+    private static StatusPlace StartAgainPlace(Action again) => new(WindowWords.StartItAgain, again);
 }

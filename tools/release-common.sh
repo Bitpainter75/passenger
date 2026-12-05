@@ -1,7 +1,7 @@
 # What the release scripts and the recipes beside them share, sourced by each (package-mac.sh, package-win.sh,
-# package-linux.sh, container-tools.sh, debug-relay.sh, release-notes.sh, app-icon.sh) and by `just publish` after their
-# `set -eu`: a failure said under the script's name, the checkout's root, the version a release is, a project's Release
-# publish, and the check of a portable copy. A function given the checkout's root takes it first.
+# package-linux.sh, container-tools.sh, debug-relay.sh, recorder-rust.sh, release-notes.sh, app-icon.sh) and by
+# `just publish` after their `set -eu`: a failure said under the script's name, the checkout's root, the version a release
+# is, a project's Release publish, and the check of a portable copy. A function given the checkout's root takes it first.
 
 # Says why on stderr, under the name of the script that sourced this ($0 without .sh), and ends it.
 fail() {
@@ -35,6 +35,23 @@ publish_project() {
     shift 4
     AVALONIA_TELEMETRY_OPTOUT=1 dotnet publish "$publish_root/src/$publish_path" -c Release -r "$publish_rid" --self-contained \
         -p:Version="$publish_version" -p:RestoreLockedMode=true -nodeReuse:false "$@"
+}
+
+# DuckDB's engine's file for a system, as its driver's package names it: duckdb_engine=$(duckdb_engine_of RID).
+duckdb_engine_of() {
+    case $1 in
+        win-*) echo duckdb.dll ;;
+        osx-*) echo libduckdb.dylib ;;
+        *) echo libduckdb.so ;;
+    esac
+}
+
+# DuckDB's engine taken out of an app's folder of files (APP), which no release carries, into the folder TO, for a release
+# file of its own that Passenger downloads the first time a DuckDB connection opens: take_duckdb APP ENGINE TO.
+take_duckdb() {
+    [ -f "$1/$2" ] || fail "the app has no $2, DuckDB's engine, in $1"
+    mkdir -p "$3"
+    mv "$1/$2" "$3/$2"
 }
 
 # The App, ReadyToRun: publish_app ROOT RID VERSION [more of dotnet publish's arguments].

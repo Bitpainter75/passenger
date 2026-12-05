@@ -18,7 +18,7 @@ public partial class MainWindow
 {
     /// <summary>The set-up of the last service New Solution or New Project made in this window: null once it is made and
     /// its configuration chosen, else why not, which the status bar says too (New Solution's once its build has ended).</summary>
-    public Task<string?>? ServiceSetUp { get; private set; }
+    public Task<Words?>? ServiceSetUp { get; private set; }
 
     /// <summary>The longest a new project's first read is waited for before its set-up is given up, saying why.</summary>
     private static readonly TimeSpan SetUpRead = TimeSpan.FromMinutes(2);
@@ -28,22 +28,23 @@ public partial class MainWindow
 
     /// <summary>Sets a new project up to run as asked, into <paramref name="made"/>, and chooses the configuration that so
     /// runs it: why not (null once chosen), and what the status bar says of it, a failure marked as one.</summary>
-    private async Task<(string? Problem, string Said)> SetUpAsync(string project, ProjectSetup setup, CommandHistory.Recording made)
+    private async Task<(Words? Problem, Words Said)> SetUpAsync(string project, ProjectSetup setup, CommandHistory.Recording made)
     {
         using IDisposable held = BackgroundWork.Scope();
         string name = Path.GetFileNameWithoutExtension(project);
-        status.Text = $"Setting {name} up to run with {SetupWords(setup)}…";
+        string kind = SetupKind(setup);
+        status.Text = WindowWords.SettingUp(name, kind);
         // What the command wrote so far is taken before it waits for the project's read, through which the person types.
         made.TakeOpen();
         if (await ReadProjectAsync(project) is not { } model)
         {
-            return NotSetUp($"{name} was not set up to run with {SetupWords(setup)}: it was not read within {Durations.Said(Waits.Of(SetUpRead))}");
+            return NotSetUp(WindowWords.NotSetUpUnread(name, kind, Durations.Words(Waits.Of(SetUpRead))));
         }
         if (!model.IsRunnable)
         {
-            return NotSetUp($"{name} was not set up to run with {SetupWords(setup)}: it makes no program to run");
+            return NotSetUp(WindowWords.NotSetUpNoProgram(name, kind));
         }
-        string? problem;
+        Words? problem;
         Func<RunConfiguration, bool> runs;
         switch (setup)
         {
@@ -63,41 +64,42 @@ public partial class MainWindow
                 runs = c => c.Aspire && host is not null && PathNames.Same(c.Project, host);
                 break;
             default:
-                return (null, string.Empty);
+                return (null, Words.Verbatim(string.Empty));
         }
         if (problem is not null)
         {
-            return NotSetUp($"{name} was not set up to run with {SetupWords(setup)}: {problem}");
+            return NotSetUp(WindowWords.NotSetUpBecause(name, kind, problem));
         }
         session.Configurations.Configure(Projects);
         if (Configurations.FirstOrDefault(runs) is not { } chosen || !SelectConfiguration(chosen.Name))
         {
-            return NotSetUp($"{name} was set up to run with {SetupWords(setup)}, but no run configuration runs it so");
+            return NotSetUp(WindowWords.SetUpUnchosen(name, kind));
         }
-        string said = $"{name} runs with {SetupWords(setup)}: Run and Debug launch {chosen.Name}";
+        Words said = WindowWords.SetUpRuns(name, kind, chosen.Name);
         status.Text = said;
         return (null, said);
     }
 
     /// <summary>A set-up that failed, said with the warning mark so it reads as a failure: its words, as why and as said.</summary>
-    private (string? Problem, string Said) NotSetUp(string why)
+    private (Words? Problem, Words Said) NotSetUp(Words why)
     {
         status.Say(why, ProblemSeverity.Warning);
         return (why, why);
     }
 
-    private static string SetupWords(ProjectSetup setup) => setup switch
+    /// <summary>A set-up as its words choose how to say it (<see cref="WindowWords.SetUpCommand"/>).</summary>
+    private static string SetupKind(ProjectSetup setup) => setup switch
     {
-        ProjectSetup.Dockerfile => "a Dockerfile",
-        ProjectSetup.SdkContainer => "the .NET SDK's container",
-        ProjectSetup.Compose => "Docker Compose",
-        _ => "Aspire",
+        ProjectSetup.Dockerfile => "dockerfile",
+        ProjectSetup.SdkContainer => "sdk",
+        ProjectSetup.Compose => "compose",
+        _ => "aspire",
     };
 
     /// <summary>A container launch profile of the project's launchSettings.json, beside the profiles it has: the Docker
     /// command for its Dockerfile, SdkContainer for the SDK's image, every port its image exposes published, a web app's
     /// browser opened at the first. Null once written and landed, else why not.</summary>
-    private async Task<string?> AddContainerProfileAsync(ProjectModel project, ProjectSetup setup, CommandHistory.Recording made)
+    private async Task<Words?> AddContainerProfileAsync(ProjectModel project, ProjectSetup setup, CommandHistory.Recording made)
     {
         string path = LaunchProfile.SettingsPath(project);
         bool web = Containers.ContainerConfigurations.IsWeb(project, Projects);
@@ -109,14 +111,14 @@ public partial class MainWindow
         }
         profile["publishAllPorts"] = true;
         return await ChangeFileAsync([path], () => LaunchSettingsEdits.Add(path, ContainerProfile(setup), profile), made) is { } problem
-            ? $"{Path.GetFileName(path)} could not be changed: {problem}"
+            ? WindowWords.FileNotChanged(Path.GetFileName(path), problem)
             : null;
     }
 
     /// <summary>The project enlisted in the solution's AppHost (one made where it has none) with its ServiceDefaults (one
     /// made where it has none the project can reference), as Add Aspire Orchestration enlists it: why not, or the AppHost
     /// once it is read.</summary>
-    private async Task<(string? Problem, string? Host)> EnlistAsync(ProjectModel project, CommandHistory.Recording made)
+    private async Task<(Words? Problem, string? Host)> EnlistAsync(ProjectModel project, CommandHistory.Recording made)
     {
         if (Solution is not { } solution)
         {
@@ -131,16 +133,16 @@ public partial class MainWindow
                 && p.TargetFrameworks.Any(project.TargetFrameworks.Contains)
                 && (Served(p) || p.Name.EndsWith("ServiceDefaults", StringComparison.OrdinalIgnoreCase) || p.Packages.Any(q => q.Name == "Microsoft.Extensions.ServiceDiscovery")))
             .OrderByDescending(Served).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
-        string said = await AddAspireOrchestrationAsync(new AspireOrchestrationChoice([project], host, defaults), made) ?? string.Empty;
+        Words? said = await AddAspireOrchestrationAsync(new AspireOrchestrationChoice([project], host, defaults), made);
         if (said != AspireAdded)
         {
-            return (said, null);
+            return (said ?? Words.Verbatim(string.Empty), null);
         }
         string root = Path.GetDirectoryName(solution.Path)!;
         string hostPath = host?.Path ?? Path.Combine(root, $"{solution.Name}.AppHost", $"{solution.Name}.AppHost.csproj");
         return await ReadProjectAsync(hostPath) is { IsAspireHost: true } read
             ? (null, read.Path)
-            : ($"its AppHost {Path.GetFileNameWithoutExtension(hostPath)} was not read as one within {Durations.Said(Waits.Of(SetUpRead))}", null);
+            : (WindowWords.AppHostNotRead(Path.GetFileNameWithoutExtension(hostPath), Durations.Words(Waits.Of(SetUpRead))), null);
     }
 
     /// <summary>A project of the workspace once MSBuild has read it (its image, frameworks and kind known), waited for as
@@ -196,13 +198,13 @@ public partial class MainWindow
         });
         string name = Path.GetFileName(folder);
         string aside = MadeFolders.Aside(state, folder);
-        return new CommandHistory.Part($"the folder {name}", redo =>
-            redo ? Directory.Exists(folder) || File.Exists(folder) ? $"{name} is already there" : Directory.Exists(aside) ? null : $"{name} was not kept to be made again"
-            : !Directory.Exists(folder) ? $"{name} is no longer there"
-            : Editors.Documents.FirstOrDefault(d => d.IsModified && PathNames.IsUnder(d.Path, folder)) is { } edited ? $"{edited.Name} has edits not saved"
+        return new CommandHistory.Part(Containers.ContainerWords.TheFolder(name), redo =>
+            redo ? Directory.Exists(folder) || File.Exists(folder) ? EditorWords.AlreadyThere(name) : Directory.Exists(aside) ? null : Containers.ContainerWords.FolderNotKept(name)
+            : !Directory.Exists(folder) ? EditorWords.NoLongerThere(name)
+            : Editors.Documents.FirstOrDefault(d => d.IsModified && PathNames.IsUnder(d.Path, folder)) is { } edited ? EditorWords.EditsNotSaved(edited.Name)
             : null, redo => MoveMadeAsync(folder, aside, redo))
         {
-            Read = redo => redo ? Task.FromResult<string?>(null) : BackgroundWork.Run(() => MadeFolders.Unlike(folder, made)),
+            Read = redo => redo ? Task.FromResult<Words?>(null) : BackgroundWork.Run(() => MadeFolders.Unlike(folder, made)),
             Dropped = () => MadeFolders.Forget(aside),
             First = true,
             Folder = folder,
@@ -212,7 +214,7 @@ public partial class MainWindow
     /// <summary>A folder a command made moved aside (or back, given true) and followed: renamed at once on one volume, else
     /// carried off the window's thread while the window's work says so, its tabs closed first, as nothing can be saved into
     /// it meanwhile. Why the disk refused it, the folder left where it was; null once moved.</summary>
-    private async Task<string?> MoveMadeAsync(string folder, string aside, bool redo)
+    private async Task<Words?> MoveMadeAsync(string folder, string aside, bool redo)
     {
         string name = Path.GetFileName(folder);
         Dictionary<string, bool> stood = Standing([folder]);
@@ -225,7 +227,7 @@ public partial class MainWindow
                     CloseUnder(folder);
                 }
                 return work.Begin(MadeFolders.Carrying,
-                    redo ? $"Putting {name} back: copying it from another disk…" : $"Setting {name} aside: copying it to another disk…", stoppable: false);
+                    redo ? Containers.ContainerWords.PuttingBack(name) : Containers.ContainerWords.SettingAside(name), stoppable: false);
             });
             if (!redo)
             {
@@ -235,7 +237,7 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return $"{name} could not be {(redo ? "put back" : "set aside")}: {error.Message}";
+            return redo ? Containers.ContainerWords.FolderNotPutBack(name, RefusedException.Of(error)) : Containers.ContainerWords.FolderNotSetAside(name, RefusedException.Of(error));
         }
         finally
         {

@@ -37,7 +37,7 @@ public partial class MainWindow
 
     /// <summary>The gate's answer to a write of files Godot's editor holds: null where the person lets it go over them, else
     /// why not, an agent's refused unasked.</summary>
-    private async Task<string?> WritingOverGodotAsync(IReadOnlyList<string> paths)
+    private async Task<Words?> WritingOverGodotAsync(IReadOnlyList<string> paths)
     {
         UiThread.Check();
         string said = string.Join("; ", paths.Select(HeldInGodot).OfType<string>());
@@ -45,10 +45,8 @@ public partial class MainWindow
         {
             return Refusals.HeldInGodot(said);
         }
-        bool one = paths.Count == 1;
-        return await ConfirmAsync("Write Over What Godot Holds?",
-            $"{said}. Passenger writes {(one ? "that file" : "those files")} now; Godot's editor then asks whether to keep its own version or take this one.",
-            "Write Anyway", null) ? null : $"{said}; {(one ? "it was left as it is" : "they were left as they are")}";
+        return await ConfirmAsync(GodotWording.WriteOverAsked, GodotWording.WriteOverQuestion(said, paths.Count), GodotWording.WriteAnyway, null)
+            ? null : GodotWording.WriteOverLeft(said, paths.Count);
     }
 
     /// <summary>A file Passenger wrote, from any thread: a scene Godot's editor has open and saved is read there again.</summary>

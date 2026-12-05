@@ -52,7 +52,7 @@ public sealed class VisualBasicXamlTests : IDisposable
         XamlFile file = new(path, XmlTree.Parse(Window), project);
 
         Assert.Equal("Shop.MainWindow", file.ClassType?.FullName);
-        Assert.DoesNotContain(XamlDiagnostics.Of(file), d => d.Message.Contains("Cannot resolve class", StringComparison.Ordinal));
+        Assert.DoesNotContain(XamlDiagnostics.Of(file), d => d.Message.English.Contains("Cannot resolve class", StringComparison.Ordinal));
         XamlSymbol? symbol = XamlNavigation.At(file, Window.IndexOf("\"MainWindow\"", StringComparison.Ordinal) + 2);
         Assert.True(symbol?.Targets.Single().Place?.Path == Path.Combine(root, "Shop", "MainWindow.xaml.vb"),
             "Go to Declaration on the x:Class does not lead to the Visual Basic code-behind");

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -99,7 +100,7 @@ public sealed class ClaudeCodeWire : AgentWire
             Line(new JsonObject
             {
                 ["type"] = "control_request",
-                ["request_id"] = $"passenger-{++requests}",
+                ["request_id"] = string.Create(CultureInfo.InvariantCulture, $"passenger-{++requests}"),
                 ["request"] = new JsonObject { ["subtype"] = "interrupt" },
             }),
         ];
@@ -151,7 +152,7 @@ public sealed class ClaudeCodeWire : AgentWire
                 blocks.Clear();
                 break;
             case "content_block_start" when JsonMembers.Text(JsonMembers.Object(streamed, "content_block"), "type") == "text":
-                string id = $"text-{++texts}";
+                string id = string.Create(CultureInfo.InvariantCulture, $"text-{++texts}");
                 blocks[index] = id;
                 this.streamed.Enqueue(id);
                 break;
@@ -168,7 +169,7 @@ public sealed class ClaudeCodeWire : AgentWire
         switch (JsonMembers.Text(block, "type"))
         {
             case "text" when JsonMembers.Text(block, "text") is { } text:
-                events.Add(new AgentMessage(streamed.TryDequeue(out string? begun) ? begun : $"text-{++texts}", text));
+                events.Add(new AgentMessage(streamed.TryDequeue(out string? begun) ? begun : string.Create(CultureInfo.InvariantCulture, $"text-{++texts}"), text));
                 break;
             case "tool_use" when JsonMembers.Text(block, "id") is { } id && JsonMembers.Text(block, "name") is { } name:
                 JsonElement? input = JsonMembers.Object(block, "input");
@@ -209,8 +210,8 @@ public sealed class ClaudeCodeWire : AgentWire
         StringBuilder diff = new();
         foreach (JsonElement hunk in JsonMembers.Items(result, "structuredPatch"))
         {
-            diff.Append("@@ -").Append(JsonMembers.Number(hunk, "oldStart") ?? 0).Append(',').Append(JsonMembers.Number(hunk, "oldLines") ?? 0)
-                .Append(" +").Append(JsonMembers.Number(hunk, "newStart") ?? 0).Append(',').Append(JsonMembers.Number(hunk, "newLines") ?? 0).Append(" @@\n");
+            diff.Append(string.Create(CultureInfo.InvariantCulture,
+                $"@@ -{JsonMembers.Number(hunk, "oldStart") ?? 0},{JsonMembers.Number(hunk, "oldLines") ?? 0} +{JsonMembers.Number(hunk, "newStart") ?? 0},{JsonMembers.Number(hunk, "newLines") ?? 0} @@\n"));
             foreach (string line in JsonMembers.Texts(hunk, "lines"))
             {
                 diff.Append(line).Append('\n');

@@ -16,15 +16,21 @@ public sealed class DotnetProcessTests
     /// <summary>Passenger looks each second for the .NET processes its lineage started apart: once every process is past its
     /// first few looks, a look asks none of them anything and makes nothing among 2,000 processes as among 10, where it
     /// asked each its start and made two paths to ask the disk of; a process come since, or making its files late in its
-    /// first looks, is still found, and one gone forgotten.</summary>
+    /// first looks, is still found, and one gone forgotten. Each is asked once for a temporary folder of its own, where one
+    /// keeping its files there alone is found (#2111).</summary>
     private void Processes_are_asked_for_their_runtimes_files_only_while_new_so_a_look_costs_as_much_among_many_as_among_few()
     {
         HashSet<int> holding = [7, 1007];
         int asked = 0;
-        RuntimeFileLooks looks = new(id => id * 10L, (id, started) =>
+        int folders = 0;
+        RuntimeFileLooks looks = new(id => id * 10L, (id, started, temporary, own) =>
         {
             asked++;
-            return started == id * 10L && holding.Contains(id);
+            return started == id * 10L && temporary == "/tmp/" && (holding.Contains(id) || own == "/own" && id == 9);
+        }, id =>
+        {
+            folders++;
+            return id == 9 ? "/own" : null;
         });
         int[] few = [.. Enumerable.Range(1, 10)];
         int[] many = [.. Enumerable.Range(1, 2_000)];
@@ -32,23 +38,26 @@ public sealed class DotnetProcessTests
         for (int i = 0; i < RuntimeFileLooks.Asked; i++)
         {
             found.Clear();
-            looks.Look(many, found);
+            looks.Look(many, "/tmp/", found);
         }
-        Assert.Equal([(7, 70L), (1007, 10_070L)], found);
+        Assert.Equal([(7, 70L), (9, 90L), (1007, 10_070L)], found);
+        Assert.True(folders == 2_000, $"The 2,000 processes were asked {folders} times for a temporary folder of their own, not once each at their first look");
         asked = 0;
+        folders = 0;
         found.Clear();
         long before = GC.GetAllocatedBytesForCurrentThread();
-        looks.Look(many, found);
+        looks.Look(many, "/tmp/", found);
         long all = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.True(asked == 0 && all == 0, $"A look among 2,000 processes past their first looks asked {asked} of them for their files and allocated {all:N0} bytes");
+        Assert.True(asked == 0 && folders == 0 && all == 0,
+            $"A look among 2,000 processes past their first looks asked {asked} of them for their files, {folders} for their folders, and allocated {all:N0} bytes");
 
         // Those not listed are forgotten: listed again (a process new under its id), each is asked afresh.
         found.Clear();
-        looks.Look(few, found);
-        Assert.Equal([(7, 70L)], found);
+        looks.Look(few, "/tmp/", found);
+        Assert.Equal([(7, 70L), (9, 90L)], found);
         holding.Add(2_001);
         found.Clear();
-        looks.Look([.. many, 2_001], found);
+        looks.Look([.. many, 2_001], "/tmp/", found);
         Assert.Contains((2_001, 20_010L), found);
         Assert.True(asked == 1_991, $"Listed again after a look that left them out, {asked} processes were asked for their files, not the 1,990 forgotten and the one new");
     }
@@ -66,6 +75,13 @@ public sealed class DotnetProcessTests
         Assert.Equal(["Shop"], cut);
         Assert.Empty(none);
         Assert.Empty(DotnetProcesses.Started([1, 0]).Arguments);
+        Assert.Equal("/Users/a", DotnetProcesses.ValueIn(DotnetProcesses.EnvironmentIn(record), "HOME"));
+        Assert.Null(DotnetProcesses.ValueIn(DotnetProcesses.EnvironmentIn(record), "HOM"));
+        Assert.Null(DotnetProcesses.ValueIn(DotnetProcesses.EnvironmentIn(record), "executable_path"));
+        Assert.Null(DotnetProcesses.LineageFolderIn(DotnetProcesses.EnvironmentIn(record)));
+        byte[] apart = [.. BitConverter.GetBytes(1), .. Text("/bin/dash"), .. Text("dash"), .. Text("TMPDIR=/tmp/own"), .. Text($"{Lifeline.LineageVariable}=7-70"), 0, .. Text("TMPDIR=/after")];
+        Assert.Equal("/tmp/own", DotnetProcesses.LineageFolderIn(DotnetProcesses.EnvironmentIn(apart)));
+        Assert.Null(DotnetProcesses.LineageFolderIn(DotnetProcesses.EnvironmentIn([.. BitConverter.GetBytes(0), .. Text("/bin/dash"), .. Text($"{Lifeline.LineageVariable}=7-70")])));
 
         static byte[] Text(string text) => [.. System.Text.Encoding.UTF8.GetBytes(text), 0];
     }

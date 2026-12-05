@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using Microsoft.CodeAnalysis.CSharp;
 using Passenger.Core;
@@ -14,10 +15,33 @@ using ZLinq;
 namespace Passenger.Debugger;
 
 /// <summary>A line breakpoint as asked for; <paramref name="RunTo"/> holds it for Run to Cursor, its next hit stopping whatever
-/// its condition, hit count and <paramref name="Suspend"/> say.</summary>
+/// its condition, hit count and <paramref name="Suspend"/> say; <paramref name="Key"/>, <paramref name="WaitFor"/>,
+/// <paramref name="Temporary"/>, <paramref name="Snapshot"/>, <paramref name="Captures"/> and <paramref name="CaptureLimit"/>
+/// as <see cref="IHitBreakpoint"/> has them.</summary>
 public record BreakpointRequest(int Line, string? Condition = null, string? HitCondition = null, int? Column = null, string? LogMessage = null, bool? Suspend = null,
-    bool RunTo = false) : IAskedBreakpoint;
-public record FunctionBreakpointRequest(string Name, string? Condition = null, string? HitCondition = null, string? LogMessage = null, bool? Suspend = null) : IAskedBreakpoint;
+    bool RunTo = false, int? Key = null, int? WaitFor = null, bool Temporary = false, bool Snapshot = false, string? Captures = null, int? CaptureLimit = null) : IAskedHits;
+
+/// <summary>A function breakpoint as asked for: a method by its name (<see cref="FunctionBreakpointPattern"/>), and what a line
+/// breakpoint asks of its hits.</summary>
+public record FunctionBreakpointRequest(string Name, string? Condition = null, string? HitCondition = null, string? LogMessage = null, bool? Suspend = null,
+    int? Key = null, int? WaitFor = null, bool Temporary = false, bool Snapshot = false, string? Captures = null, int? CaptureLimit = null) : IAskedHits;
+
+/// <summary>What a line or function breakpoint asks of its hits beside its condition, as <see cref="IHitBreakpoint"/> has it.</summary>
+public interface IAskedHits : IAskedBreakpoint
+{
+    int? Key { get; }
+
+    int? WaitFor { get; }
+
+    bool Temporary { get; }
+
+    bool Snapshot { get; }
+
+    string? Captures { get; }
+
+    int? CaptureLimit { get; }
+}
+
 public record ExceptionBreakpointRequest(ExceptionBreakpointFilter Filter, string? Condition = null);
 public enum ExceptionBreakpointFilter { All, UserUnhandled }
 
@@ -42,10 +66,10 @@ public sealed class ExceptionRule(int id, ExceptionRuleRequest request) : IHitBr
     public int HitCount { get; set; }
 
     /// <summary>Why the debugger will not take it as it is (a hit count or condition it cannot read); it never stops.</summary>
-    public string? Refused { get; init; }
+    public Words? Refused { get; init; }
 
     /// <summary>The debugger's word on it since it was set: a condition a hit could not tell.</summary>
-    public string? Message { get; set; }
+    public Words? Message { get; set; }
 
     public string? Condition => Request.Condition;
     public string? HitCondition => Request.HitCondition;
@@ -114,14 +138,16 @@ public partial class ManagedDebugger
         SuspendedLaunch launch;
         try
         {
+            RecordFromStart(launchInfo.Env);
             launch = SuspendedLaunch.Start(Resolve(launchInfo.Program), launchInfo.Arguments, launchInfo.Cwd ?? Environment.CurrentDirectory, launchInfo.Env, launchInfo.Unseen);
         }
         catch (Exception error)
         {
             _logger?.Invoke($"Starting {launchInfo.Program} failed: {error}");
-            throw new InvalidOperationException($"Could not start {launchInfo.Program}: {error.Message}", error);
+            throw new DebuggerException(DebuggerWords.CouldNotStartProgram(launchInfo.Program, DebuggerException.Of(error)), error);
         }
         _launch = launch;
+        RecorderStarted(launch.ProcessId);
         _initialThreadId = launch.InitialThreadId;
         _launchOutput = Task.WhenAll(Forward(launch.Output, isError: false), Forward(launch.Error, isError: true));
         // On a thread of its own: it waits for the program to end.
@@ -132,7 +158,7 @@ public partial class ManagedDebugger
         Core.UnawaitedWork.Observe(EndedLaunchAsync(launchExit, _launchFiles));
         int processId = launch.ProcessId;
 
-        _logger?.Invoke($"Process created suspended with PID: {processId}");
+        _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Process created suspended with PID: {processId}"));
 
         _exited.Reset();
         try
@@ -150,18 +176,19 @@ public partial class ManagedDebugger
         }
         catch (Exception error)
         {
-            _logger?.Invoke($"Taking hold of process {processId} failed: {error}");
+            _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Taking hold of process {processId} failed: {error}"));
             // A program that ended meanwhile is why, whatever the debugger was refused on the way.
             await Task.WhenAny(launchExit, Task.Delay(TimeSpan.FromMilliseconds(500)));
-            string ended = launchExit.IsCompletedSuccessfully && launchExit.Result is int code ? $" (the program had ended, with {ExitCodes.Said(code)})" : "";
+            Core.Words? ended = launchExit.IsCompletedSuccessfully && launchExit.Result is int code ? ExitCodes.Words(code) : null;
             // A program the debugger could not take hold of (not .NET, or failed first) is not left behind, held.
             launch.Kill();
-            throw new InvalidOperationException($"Could not take hold of process {processId} as it started: {error.Message}{ended}", error);
+            throw new DebuggerException(ended is { } gone ? DebuggerWords.NotHeldAsStartedEnded(processId.ToString(System.Globalization.CultureInfo.InvariantCulture), DebuggerException.Of(error), gone) : DebuggerWords.NotHeldAsStarted(processId.ToString(System.Globalization.CultureInfo.InvariantCulture), DebuggerException.Of(error)), error);
         }
         _isAttached = true;
         ConfigureExceptionCallbacks();
 
-        _logger?.Invoke($"Successfully attached to process: {processId}");
+        _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Successfully attached to process: {processId}"));
+        SetGoing();
         OnProcessStarted?.Invoke(processId, launchInfo.Program);
         SendAllBreakpointEvents();
         return;
@@ -201,7 +228,7 @@ public partial class ManagedDebugger
 
     public bool RemoveBreakpoint(int id)
     {
-        _logger?.Invoke($"RemoveBreakpoint: {id}");
+        _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"RemoveBreakpoint: {id}"));
         BreakpointManager.BreakpointInfo? bp = _breakpointManager.GetBreakpoint(id);
         if (bp is null)
         {
@@ -219,7 +246,7 @@ public partial class ManagedDebugger
         {
             if (binding.CorBreakpoint.TryActivate(false) is int deactivated and < 0)
             {
-                _logger?.Invoke($"Error deactivating breakpoint {bp.Id}: 0x{deactivated:X8}");
+                _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Error deactivating breakpoint {bp.Id}: 0x{deactivated:X8}"));
             }
         }
     }
@@ -235,13 +262,39 @@ public partial class ManagedDebugger
     }
 
     /// <summary>What a breakpoint asked for before the program is there says: it binds once the program loads its code.</summary>
-    private const string NotProcessed = "Breakpoint has not been processed by the debugger.";
+    private static Words NotProcessed => DebuggerWords.NotProcessed;
+
+    /// <summary>A new breakpoint given what its request asks of its hits and the hits it had, refused where its condition,
+    /// hit count or log message does not read (<see cref="RefusedUnread"/>).</summary>
+    private static bool Asked(BreakpointManager.BreakpointInfo bp, IAskedHits request, int hits)
+    {
+        (bp.Key, bp.WaitFor, bp.Temporary) = (request.Key, request.WaitFor, request.Temporary);
+        (bp.Snapshot, bp.Captures, bp.CaptureLimit) = (request.Snapshot, request.Captures, request.CaptureLimit);
+        bp.HitCount = hits;
+        return RefusedUnread(bp);
+    }
+
+    /// <summary>The thread a step is asked of, refused where it is gone or the program runs.</summary>
+    private ThreadInfo SteppingThread(int threadId)
+    {
+        ArgumentNullException.ThrowIfNull(_process);
+        if (!_threads.TryGetValue(threadId, out ThreadInfo? threadInfo))
+        {
+            throw new DebuggerException(DebuggerWords.NoThreadToStep(threadId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        // Held while the IDE shows a stop, even after an evaluation that could not be stopped (RunEvalAsync takes it back).
+        if (_process.TryIsRunning(out bool running) is Cor.S_OK && running)
+        {
+            throw new DebuggerException(DebuggerWords.RunningNoStep);
+        }
+        return threadInfo;
+    }
 
     /// <summary>Whether a new breakpoint is refused for a condition, hit count or log message that does not read, its message
     /// saying why.</summary>
     private static bool RefusedUnread(BreakpointManager.BreakpointInfo bp)
     {
-        if (Unreadable(bp.Condition, bp.HitCondition, bp.LogMessage) is not { } unreadable)
+        if ((Unreadable(bp.Condition, bp.HitCondition, bp.LogMessage) ?? (bp.Snapshot ? UnreadableCapture(bp.Captures, bp.CaptureLimit) : null)) is not { } unreadable)
         {
             return false;
         }
@@ -252,11 +305,16 @@ public partial class ManagedDebugger
 
     /// <summary>The process to attach to, taken hold of by configurationDone once the client's breakpoints are set;
     /// with <paramref name="hotReload"/> (a program started held, DOTNET_MODIFIABLE_ASSEMBLIES=debug set) the user's
-    /// modules that load after the attach get Edit and Continue.</summary>
-    public void Attach(int processId, bool justMyCode, bool hotReload = false)
+    /// modules that load after the attach get Edit and Continue; with <paramref name="recorder"/>, the region its recorder
+    /// was started with, which its runtime loaded held at its start.</summary>
+    public void Attach(int processId, bool justMyCode, bool hotReload = false, string? recorder = null)
     {
         EnsureNoProcessBeingDebugged();
-        _logger?.Invoke($"Storing attach target: {processId}");
+        _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Storing attach target: {processId}"));
+        if (recorder is not null)
+        {
+            OpenRecorder(recorder, processId);
+        }
         _justMyCode = justMyCode;
         _stopAtEntry = false;
         _hotReload = hotReload;
@@ -293,10 +351,10 @@ public partial class ManagedDebugger
             return;
         }
         string? why = await DiagnosticClientHelper.ResumeAsync(target, within).ConfigureAwait(false);
-        _logger?.Invoke(why is null ? $"Let process {target} go: the debugger did not take hold of it" : $"Process {target}, not taken hold of, was not let go: {why}");
+        _logger?.Invoke(why is null ? string.Create(CultureInfo.InvariantCulture, $"Let process {target} go: the debugger did not take hold of it") : string.Create(CultureInfo.InvariantCulture, $"Process {target}, not taken hold of, was not let go: {why}"));
         if (why is not null && Core.DotnetProcesses.Runs(target))
         {
-            OnConsole?.Invoke($"Process {target} was not let go ({why}): a .NET program held at its start waits there until a debugger attaches to it or it is stopped.\n");
+            OnConsole?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Process {target} was not let go ({why}): a .NET program held at its start waits there until a debugger attaches to it or it is stopped.\n"));
         }
     }
 
@@ -347,14 +405,16 @@ public partial class ManagedDebugger
         }
         catch (Exception gone) when (gone is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            _logger?.Invoke($"Process {processId}, not taken hold of, could not be ended: {gone.Message}");
+            _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Process {processId}, not taken hold of, could not be ended: {gone.Message}"));
         }
     }
 
-    /// <summary>The client's continue: the program runs on from the stop shown, all its threads.</summary>
-    public void Continue()
+    /// <summary>The client's continue: the program runs on from the stop shown, all its threads; forced (Force Run to Cursor)
+    /// past every breakpoint but Run to Cursor's.</summary>
+    public void Continue(bool force = false)
     {
-        _logger?.Invoke("Continue");
+        _logger?.Invoke(force ? "Continue, forced" : "Continue");
+        _forcing = force;
         ForgetReturnedValues();
         Continue(clearVariables: true, allowSuperfluous: true);
     }
@@ -376,7 +436,7 @@ public partial class ManagedDebugger
             return;
         }
 
-        _process.Stop(0);
+        StopProgram(_process);
         EndStepForStop();
         // ICorDebug's Stop is synchronous and raises no callback of its own, so the stop is reported here.
         if (PausedThread() is { } thread)
@@ -386,7 +446,7 @@ public partial class ManagedDebugger
         }
         // No thread runs managed code yet (the runtime is still starting): the pause is taken at its next event.
         _pauseRequested = true;
-        _process.Continue(false);
+        ContinueProgram(_process);
     }
 
     /// <summary>A pause asked for while the process was held for the runtime's own event, taken instead of letting it go
@@ -429,21 +489,21 @@ public partial class ManagedDebugger
     private bool StepOutToManagedCode(ICorDebugThread thread)
     {
         ICorDebugFrame? top = TopFrame(thread);
-        if (!_justMyCode && _stoppedByEvent != thread.Id && LibraryInNativeCall(thread) is { } caller)
+        if (!JustMyCodeNow && _stoppedByEvent != thread.Id && LibraryInNativeCall(thread) is { } caller)
         {
             _logger?.Invoke($"Paused in native code {FrameTold(caller)} called: the step runs out of it");
             BeginStep(caller.CreateStepper(), thread, caller, justMyCode: false, stepper => stepper.StepOut());
             Continue(clearVariables: true);
             return true;
         }
-        if (top is ICorDebugILFrame && (!_justMyCode || _stoppedByEvent == thread.Id || IsUserCodeFrame(top)))
+        if (top is ICorDebugILFrame && (!JustMyCodeNow || _stoppedByEvent == thread.Id || IsUserCodeFrame(top)))
         {
             return false;
         }
         _logger?.Invoke(top is ICorDebugILFrame
             ? $"Paused in {FrameTold(top)}, outside the user's code: the step runs out to the user's code"
             : $"Paused in {(top is null ? "native code" : FrameTold(top))}: the step runs out to managed code");
-        BeginStep(thread.CreateStepper(), thread, null, _justMyCode, stepper => stepper.StepOut());
+        BeginStep(thread.CreateStepper(), thread, null, JustMyCodeNow, stepper => stepper.StepOut());
         Continue(clearVariables: true);
         return true;
     }
@@ -476,33 +536,25 @@ public partial class ManagedDebugger
                 return null;
             }
             bool unsafePoint = thread.TryGetUserState(out CorDebugUserState state) is Cor.S_OK && (state & CorDebugUserState.USER_UNSAFE_POINT) != 0;
-            _logger?.Invoke($"Paused on thread {thread.Id} in {FrameTold(caller)}{(transition ? ", below a transition into native code" : string.Empty)}, {state}");
+            _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Paused on thread {thread.Id} in {FrameTold(caller)}{(transition ? ", below a transition into native code" : string.Empty)}, {state}"));
             return transition || unsafePoint ? caller : null;
         }
         return null;
     }
 
     /// <summary>Steps a thread on, or refuses saying why: a step answered as taken that never set the program going would
-    /// leave the IDE waiting for a stop that never comes. An async method's step over an await is the async stepper's.</summary>
-    public async Task Step(int threadId, StepType type)
+    /// leave the IDE waiting for a stop that never comes. An async method's step over an await is the async stepper's. A
+    /// forced one (Force Step Into and Over) steps without Just My Code and passes every breakpoint by.</summary>
+    public async Task Step(int threadId, StepType type, bool force = false)
     {
-        _logger?.Invoke($"{type} on thread {threadId}");
+        _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"{type} on thread {threadId}{(force ? ", forced" : string.Empty)}"));
         _lastStep = type;
-        ArgumentNullException.ThrowIfNull(_process);
-        if (!_threads.TryGetValue(threadId, out ThreadInfo? threadInfo))
-        {
-            throw new InvalidOperationException($"The program has no thread {threadId} to step: it has ended");
-        }
-        // Held while the IDE shows a stop, even after an evaluation that could not be stopped (RunEvalAsync takes it back).
-        if (_process.TryIsRunning(out bool running) is Cor.S_OK && running)
-        {
-            throw new InvalidOperationException("The program is running, so it cannot step");
-        }
-        ICorDebugThread thread = threadInfo.Thread;
+        ICorDebugThread thread = SteppingThread(threadId).Thread;
         if (_stepper is not null || _stepAfterEvaluation is not null)
         {
-            throw new InvalidOperationException("A step operation is already in progress");
+            throw new DebuggerException(DebuggerWords.StepUnderWay);
         }
+        _forcing = force;
         ForgetReturnedValues();
         _stepBegan = null;
         if (StepsAfterEvaluation(threadId, type))
@@ -548,7 +600,7 @@ public partial class ManagedDebugger
     /// (<see cref="BreakpointHits.Reconcile"/>). Those no longer asked for are let go, and the new ones bound.</summary>
     public List<BreakpointManager.BreakpointInfo> SetBreakpoints(string filePath, BreakpointRequest[] breakpoints)
     {
-        _logger?.Invoke($"SetBreakpoints: {filePath}, breakpoints: {string.Join(",", breakpoints.Select(b => $"L{b.Line} {(b.Column is not null ? $"C{b.Column}" : null)} {(b.Condition is not null ? $"[{b.Condition}]" : null)}{(b.HitCondition is not null ? $" hits {b.HitCondition}" : null)}"))}");
+        _logger?.Invoke($"SetBreakpoints: {filePath}, breakpoints: {string.Join(",", breakpoints.Select(b => string.Create(CultureInfo.InvariantCulture, $"L{b.Line} {(b.Column is not null ? string.Create(CultureInfo.InvariantCulture, $"C{b.Column}") : null)} {(b.Condition is not null ? $"[{b.Condition}]" : null)}{(b.HitCondition is not null ? $" hits {b.HitCondition}" : null)}")))}");
 
         (BreakpointManager.BreakpointInfo? Kept, int Hits)[] matched = BreakpointHits.Reconcile(breakpoints, _breakpointManager.GetBreakpointsForFile(filePath), b => b.Request,
             static (was, now) => was.Line == now.Line && was.Column == now.Column, out List<BreakpointManager.BreakpointInfo> gone);
@@ -559,15 +611,14 @@ public partial class ManagedDebugger
         {
             if (matched[i].Kept is { } same)
             {
-                _logger?.Invoke($"Breakpoint {same.Id} at {filePath}:{breakpoints[i].Line} kept as it was, {Numbers.Said(same.HitCount)} hits in");
+                _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Breakpoint {same.Id} at {filePath}:{breakpoints[i].Line} kept as it was, {Numbers.Said(same.HitCount)} hits in"));
                 result.Add(same);
                 continue;
             }
             BreakpointRequest request = breakpoints[i];
             BreakpointManager.BreakpointInfo bp = _breakpointManager.CreateBreakpoint(filePath, request.Line, request.Column, request.Condition, request.HitCondition, request.LogMessage, request.Suspend);
             bp.Request = request;
-            bp.HitCount = matched[i].Hits;
-            if (RefusedUnread(bp))
+            if (Asked(bp, request, matched[i].Hits))
             {
                 result.Add(bp);
                 continue;
@@ -602,15 +653,14 @@ public partial class ManagedDebugger
         {
             if (matched[i].Kept is { } same)
             {
-                _logger?.Invoke($"Function breakpoint {same.Id} on {same.FunctionName} kept as it was, {Numbers.Said(same.HitCount)} hits in");
+                _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Function breakpoint {same.Id} on {same.FunctionName} kept as it was, {Numbers.Said(same.HitCount)} hits in"));
                 result.Add(same);
                 continue;
             }
             FunctionBreakpointRequest request = breakpoints[i];
             BreakpointManager.BreakpointInfo bp = _breakpointManager.CreateFunctionBreakpoint(request.Name, request.Condition, request.HitCondition, request.LogMessage, request.Suspend);
             bp.FunctionRequest = request;
-            bp.HitCount = matched[i].Hits;
-            if (RefusedUnread(bp))
+            if (Asked(bp, request, matched[i].Hits))
             {
                 result.Add(bp);
                 continue;
@@ -624,14 +674,12 @@ public partial class ManagedDebugger
                 }
                 if (!bp.Verified)
                 {
-                    bp.Message = _process is null
-                    ? NotProcessed
-                    : $"No functions matching '{request.Name}' were found.";
+                    bp.Message = _process is null ? NotProcessed : DebuggerWords.NoFunctionMatches(request.Name);
                 }
             }
-            catch (ArgumentException ex)
+            catch (FunctionPatternException unread)
             {
-                bp.Message = ex.Message;
+                bp.Message = unread.Why;
             }
             result.Add(bp);
         }
@@ -640,9 +688,9 @@ public partial class ManagedDebugger
 
     /// <summary>The threads running managed code, each with its name (the program's, else the engine's) and whether it is the
     /// thread that runs Main (<see cref="NoteMainThread"/>), whatever the program named it.</summary>
-    public List<(int id, string name, bool main)> GetThreads()
+    public List<(int id, Words? name, bool main)> GetThreads()
     {
-        List<(int, string, bool)> result = new List<(int, string, bool)>();
+        List<(int, Words?, bool)> result = new List<(int, Words?, bool)>();
         if (_process is null)
         {
             return result;
@@ -657,8 +705,7 @@ public partial class ManagedDebugger
                 {
                     continue;
                 }
-                threadInfo.Name ??= threadInfo.Thread.GetThreadNameOrNull();
-                result.Add((id, threadInfo.Name ?? (id == _mainThreadId ? "Main Thread" : "<No Name>"), id == _mainThreadId));
+                result.Add((id, ThreadNameOf(threadInfo.Thread), id == _mainThreadId));
             }
         }
         catch (Exception ex) when (Failures.OfRuntime(ex))
@@ -782,7 +829,7 @@ public partial class ManagedDebugger
     }
 
     /// <summary>What a frame's module needs decompiled before <see cref="ResolveStackFrame"/> can give it source, or null when
-    /// nothing: read under the engine's lock, for <see cref="DecompileAsync"/> to make off it.</summary>
+    /// nothing: read under the engine's lock, for <see cref="MakeSymbolsAsync"/> to make off it.</summary>
     public SymbolsWanted? SymbolsWantedAt(int frameId)
     {
         if (_frameReferenceManager.GetSyntheticAsyncFrameById(frameId) is { } synthetic)
@@ -797,11 +844,11 @@ public partial class ManagedDebugger
     {
         if (_frameReferenceManager.GetAwaitingFrameById(frameId) is var (awaitedOn, at))
         {
-            return AwaitingFrame(awaitedOn, at) ?? throw new InvalidOperationException($"Stack frame '{frameId}' awaits a run the program has gone on from");
+            return AwaitingFrame(awaitedOn, at) ?? throw new DebuggerException(DebuggerWords.FrameAwaitsGone(frameId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
-        (ThreadId threadId, FrameStackDepth frameStackDepth) frameInfo = _frameReferenceManager.GetFrameInfoById(frameId) ?? throw new ArgumentException(_frameReferenceManager.Unknown(frameId));
+        (ThreadId threadId, FrameStackDepth frameStackDepth) frameInfo = _frameReferenceManager.GetFrameInfoById(frameId) ?? throw new DebuggerException(_frameReferenceManager.Unknown(frameId));
         return GetFrameForThreadIdAndStackDepth(frameInfo.threadId, frameInfo.frameStackDepth) as ICorDebugILFrame
-            ?? throw new InvalidOperationException($"Stack frame '{frameId}' cannot be resolved because it is not an IL frame.");
+            ?? throw new DebuggerException(DebuggerWords.FrameNotIlId(frameId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
     }
 
     /// <summary>The method awaiting a thread's resumed run at a place in its chain, read again from the chain as it stands.</summary>
@@ -823,7 +870,7 @@ public partial class ManagedDebugger
         }
         catch (Exception error) when (Failures.OfRuntime(error))
         {
-            _logger?.Invoke($"Frame {frameId} could not be read: {error.Message}");
+            _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Frame {frameId} could not be read: {error.Message}"));
             return new StackFrameInfo
             {
                 Id = frameId,
@@ -866,10 +913,10 @@ public partial class ManagedDebugger
                 return stackFrameInfo;
             }
             int? kickoffMethodToken = module.MetadataReader.GetStateMachineKickoffMethodToken(function.Token);
-            stackFrameInfo.Name = GetMethodFormattedName(module, kickoffMethodToken ?? function.Token, ilFrame.TypeParameters);
+            (stackFrameInfo.Name, stackFrameInfo.NameWords) = GetMethodNamed(module, kickoffMethodToken ?? function.Token, ilFrame.TypeParameters);
             SourceInfo? sourceInfo = GetSourceInfoAtFrame(ilFrame, decompiled);
             // A method its own code says is not the user's ([DebuggerNonUserCode] and kin) is shown as external code.
-            stackFrameInfo.IsUserCode = module.IsUserCode && !(_justMyCode && module.MetadataReader.IsNonUserCode(function.Token));
+            stackFrameInfo.IsUserCode = module.IsUserCode && !(JustMyCodeNow && module.MetadataReader.IsNonUserCode(function.Token));
             stackFrameInfo.IsResolved = module.MetadataReader.HasSymbols;
             if (sourceInfo is not null)
             {
@@ -879,11 +926,12 @@ public partial class ManagedDebugger
                 stackFrameInfo.EndColumn = sourceInfo.Value.EndColumn;
                 stackFrameInfo.Source = sourceInfo.Value.FilePath;
                 stackFrameInfo.DecompiledSourceInfo = sourceInfo.Value.DecompiledSourceInfo;
+                stackFrameInfo.Library = LibrarySourceOf(module, sourceInfo.Value.FilePath);
             }
         }
         else if (frame is ICorDebugInternalFrame internalFrame)
         {
-            stackFrameInfo.Name = internalFrame.FrameType.ToDisplayName();
+            stackFrameInfo.Name = internalFrame.FrameType.ToDisplayName().English;
         }
         else if (frame is ICorDebugNativeFrame)
         {
@@ -904,6 +952,7 @@ public partial class ManagedDebugger
         {
             Id = frameId,
             Name = frame.Name,
+            NameWords = frame.NameWords,
             Line = source?.StartLine ?? 0,
             EndLine = source?.EndLine,
             Column = source?.StartColumn ?? 0,
@@ -911,7 +960,8 @@ public partial class ManagedDebugger
             Source = source?.FilePath,
             IsUserCode = frame.Module.IsUserCode,
             IsResolved = frame.Module.MetadataReader.HasSymbols,
-            DecompiledSourceInfo = source?.DecompiledSourceInfo
+            DecompiledSourceInfo = source?.DecompiledSourceInfo,
+            Library = source is { } found ? LibrarySourceOf(frame.Module, found.FilePath) : null,
         };
     }
 
@@ -937,7 +987,7 @@ public partial class ManagedDebugger
         (ThreadId threadId, FrameStackDepth frameStackDepth)? frameInfo = _frameReferenceManager.GetFrameInfoById(frameId);
         if (frameInfo is not var (threadId, frameStackDepth))
         {
-            throw new ArgumentException(_frameReferenceManager.Unknown(frameId));
+            throw new DebuggerException(_frameReferenceManager.Unknown(frameId));
         }
         RequireStop();
 
@@ -947,12 +997,12 @@ public partial class ManagedDebugger
             return result;
         }
 
-        ICorDebugValue[] localVariables = ilFrame.LocalVariables;
+        int localVariables = LocalCountOf(ilFrame);
         ICorDebugValue[] arguments = ilFrame.Arguments;
         ICorDebugThread? thread = _threads.GetValueOrDefault(threadId.Value)?.Thread;
         ArgumentNullException.ThrowIfNull(thread);
         bool hasCurrentException = thread.TryGetCurrentException(out _) is Cor.S_OK;
-        if (localVariables.Length is 0 && arguments.Length is 0 && !hasCurrentException && !HasReturnedValues(threadId, frameStackDepth))
+        if (localVariables is 0 && arguments.Length is 0 && !hasCurrentException && !HasReturnedValues(threadId, frameStackDepth))
         {
             return result;
         }
@@ -969,7 +1019,11 @@ public partial class ManagedDebugger
 
     /// <summary>What a reference names: a frame's locals, an object's members, an array's elements, a collection's
     /// results. One from an earlier stop is refused, the program having run on since.</summary>
-    public async Task<List<VariableInfo>> GetVariables(int variablesReferenceInt)
+    public Task<List<VariableInfo>> GetVariables(int variablesReferenceInt) => GetVariables(variablesReferenceInt, int.MaxValue);
+
+    /// <summary>What a reference names, an array's ranges and elements made only to <paramref name="most"/> rows, as a capture
+    /// reads within what it has left.</summary>
+    public async Task<List<VariableInfo>> GetVariables(int variablesReferenceInt, int most)
     {
         List<VariableInfo> result = new List<VariableInfo>();
 
@@ -991,8 +1045,7 @@ public partial class ManagedDebugger
                 ModuleInfo module = GetModuleInfoForModule(corDebugFunction.Module);
                 await AddReturnedValues(result, variablesReference.ThreadId, variablesReference.FrameStackDepth);
                 await AddCurrentException(result, variablesReference.ThreadId, variablesReference.FrameStackDepth);
-                ICorDebugValue? classContainingHoistedLocalsValue = await AddArguments(module, corDebugFunction, result, variablesReference.ThreadId, variablesReference.FrameStackDepth);
-                await AddLocalVariables(module, corDebugFunction, result, variablesReference.ThreadId, variablesReference.FrameStackDepth, classContainingHoistedLocalsValue);
+                await AddFrameVariables(module, corDebugFunction, result, variablesReference.ThreadId, variablesReference.FrameStackDepth);
             }
             else if (variablesReference.ReferenceKind is StoredReferenceKind.SyntheticAsyncScope)
             {
@@ -1017,7 +1070,7 @@ public partial class ManagedDebugger
                         // What the view holds it made itself, but for a list's elements, each the list's own.
                         Copies(result);
                     }
-                    result.Add(GroupRow(DapRows.RawView, new VariablesReference(StoredReferenceKind.RawView, variablesReference.ObjectValue, variablesReference.ThreadId, variablesReference.FrameStackDepth, null,
+                    result.Add(GroupRow(DebuggerWords.RawViewRow, new VariablesReference(StoredReferenceKind.RawView, variablesReference.ObjectValue, variablesReference.ThreadId, variablesReference.FrameStackDepth, null,
                         Declared: variablesReference.Declared, Expression: expression, Copied: variablesReference.Copied)));
                     return result;
                 }
@@ -1026,11 +1079,18 @@ public partial class ManagedDebugger
                 if (unwrappedDebugValue is ICorDebugArrayValue arrayValue)
                 {
                     await AddArrayElements(arrayValue, variablesReference.ThreadId, variablesReference.FrameStackDepth, result, referenceValue: variablesReference.ObjectValue, declared: variablesReference.Declared,
-                        expression: AsOwnType(variablesReference.Expression, variablesReference.Declared, arrayValue.ExactType));
+                        expression: AsOwnType(variablesReference.Expression, variablesReference.Declared, arrayValue.ExactType), most: most);
                 }
                 else if (unwrappedDebugValue is ICorDebugObjectValue objectValue)
                 {
-                    if (OpenedBy(objectValue.ExactType) is ({ } presentation, int own))
+                    if (CodeMayNotRun && StoredOf(objectValue) is { } stored)
+                    {
+                        // Its items as its debugger view gives them, read from what it stores, its fields under them.
+                        await AddStoredItems(stored, variablesReference.ThreadId, variablesReference.FrameStackDepth, variablesReference.Expression, result);
+                        result.Add(GroupRow(DebuggerWords.RawViewRow, new VariablesReference(StoredReferenceKind.RawView, variablesReference.ObjectValue, variablesReference.ThreadId,
+                            variablesReference.FrameStackDepth, null, Declared: variablesReference.Declared, Expression: variablesReference.Expression)));
+                    }
+                    else if (OpenedBy(objectValue.ExactType) is ({ } presentation, int own))
                     {
                         await AddPresentedRows(variablesReference, objectValue, presentation, own, result);
                     }
@@ -1080,7 +1140,7 @@ public partial class ManagedDebugger
             {
                 ICorDebugArrayValue arrayValue = (ICorDebugArrayValue)variablesReference.ObjectValue!.UnwrapDebugValue();
                 await AddArrayElements(arrayValue, variablesReference.ThreadId, variablesReference.FrameStackDepth, result, variablesReference.ArrayIndices, variablesReference.ArrayStartOffset, variablesReference.ArrayCount, variablesReference.ObjectValue,
-                    variablesReference.Declared, variablesReference.Expression);
+                    variablesReference.Declared, variablesReference.Expression, most);
             }
             if (variablesReference.Copied)
             {
@@ -1110,12 +1170,12 @@ public partial class ManagedDebugger
             if (letThreadsRun && frameId is int id && _frameReferenceManager.GetFrameInfoById(id) is var (threadId, _) && EvalStatus.Abandoned.ContainsKey(threadId.Value)
                 && _threads.GetValueOrDefault(threadId.Value)?.Thread is { } thread && !await LetAbandonedReturnAsync(thread))
             {
-                return FailedRow(expression.Trim(), $"The evaluation held unfinished on this thread has not returned {Durations.Said(Extensions.EvaluationTimeout)} after every thread was let go, so no other can run on it until it does");
+                return FailedRow(expression.Trim(), DebuggerWords.HeldUnfinishedNotReturned(Durations.Words(Extensions.EvaluationTimeout)));
             }
             VariableInfo value = await Evaluate(expression, frameId, expression.Trim(), implicitly);
             if (EvalStatus.PassedOver.Count > 0)
             {
-                value.PassedOver = $"While it ran with every thread let go, other threads passed over {string.Join(", ", EvalStatus.PassedOver.Distinct())}, which did not stop";
+                value.PassedOver = DebuggerWords.PassedOverWhileRunning(Plural.Listed([.. EvalStatus.PassedOver.Distinct()]));
             }
             if (letThreadsRun)
             {
@@ -1190,6 +1250,10 @@ public partial class ManagedDebugger
     private async Task<VariableInfo> EvaluateInFrame(string expression, int? frameId, string named)
     {
         _logger?.Invoke($"Evaluate: {expression}");
+        if (CollectedMark(expression.Trim()) is { } collected)
+        {
+            return FailedRow(named, collected);
+        }
         CompiledExpressionEvaluationContext evalContext = ContextOf(frameId);
         (ThreadId threadId, FrameStackDepth frameStackDepth) = (evalContext.ThreadId, evalContext.StackDepth);
         ArgumentNullException.ThrowIfNull(_expressionEvaluator);
@@ -1197,7 +1261,7 @@ public partial class ManagedDebugger
 
         if (result.Error is not null)
         {
-            _logger?.Invoke($"Evaluation error: {result.Error}");
+            _logger?.Invoke($"Evaluation error: {result.Error.English}");
             return FailedRow(named, result.Error);
         }
         if (result.Text is { } text)
@@ -1206,7 +1270,7 @@ public partial class ManagedDebugger
         }
         if (result.Void)
         {
-            return new VariableInfo { Name = named, Value = DapRows.RanWithNoValue, Type = "void", VariablesReference = 0 };
+            return new VariableInfo { Name = named, Value = DebuggerWords.RanWithNoValue.English, Failure = DebuggerWords.RanWithNoValue, Type = "void", VariablesReference = 0 };
         }
         VariableInfo row = await ValueRow(named, named, result.Value!, threadId, frameStackDepth, result.Declared);
         if (row.VariablesReference != 0)
@@ -1221,18 +1285,18 @@ public partial class ManagedDebugger
     {
         if (frameId is null or 0)
         {
-            throw new InvalidOperationException("Frame ID is required for evaluation");
+            throw new UnreachableException("Frame ID is required for evaluation");
         }
 
         if (_frameReferenceManager.GetSyntheticAsyncFrameById(frameId.Value) is not null || _frameReferenceManager.GetAwaitingFrameById(frameId.Value) is not null)
         {
-            throw new InvalidOperationException("Expression evaluation is not supported for synthetic async caller frames");
+            throw new DebuggerException(DebuggerWords.NoEvaluationInAsyncCaller);
         }
 
         (ThreadId threadId, FrameStackDepth frameStackDepth)? frameInfo = _frameReferenceManager.GetFrameInfoById(frameId.Value);
         if (frameInfo is not var (threadId, frameStackDepth))
         {
-            throw new InvalidOperationException(_frameReferenceManager.Unknown(frameId.Value));
+            throw new DebuggerException(_frameReferenceManager.Unknown(frameId.Value));
         }
         RequireStop();
 
@@ -1262,7 +1326,7 @@ public partial class ManagedDebugger
                 int stopResult = _process.TryStop(0);
                 if (stopResult is not (Cor.S_OK or Cor.CORDBG_E_PROCESS_TERMINATED))
                 {
-                    _logger?.Invoke($"Error stopping process before terminating it: {stopResult}");
+                    _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Error stopping process before terminating it: {stopResult}"));
                 }
             }
             // Taken while it runs: one attached to leaves them as one launched does, ended as it is.
@@ -1314,7 +1378,7 @@ public partial class ManagedDebugger
             int hResult = _process.TryStop(0);
             if (hResult is not (Cor.S_OK or Cor.CORDBG_E_PROCESS_TERMINATED))
             {
-                _logger?.Invoke($"Error stopping process during disconnect: {hResult}");
+                _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Error stopping process during disconnect: {hResult}"));
             }
         }
         await EndAsync(letGo: true, within).ConfigureAwait(false);
@@ -1339,19 +1403,24 @@ public partial class ManagedDebugger
     /// time. Once one cannot be run, or implicit evaluation is off, none after it is, and the description says why.</summary>
     public async Task<ExceptionInfo> ExceptionInfo(ThreadId threadId)
     {
-        _logger?.Invoke($"ExceptionInfo for thread {threadId.Value}");
+        _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"ExceptionInfo for thread {threadId.Value}"));
         RequireStop();
         ICorDebugThread thread = _process!.GetThread(threadId.Value);
         if (thread.TryGetCurrentException(out ICorDebugValue? currentException) is not Cor.S_OK)
         {
             _logger?.Invoke("No current exception");
-            throw new InvalidOperationException("No current exception on thread");
+            throw new DebuggerException(DebuggerWords.NoExceptionOnThread);
+        }
+        if (HeldByNoObject(currentException, threadId) && _exceptionBreakModes.GetValueOrDefault(threadId) is { Type: { } type } stop)
+        {
+            // Still its type and catch, as its event gave them, and why nothing more is said.
+            return new ExceptionInfo { ExceptionId = $"CLR/{type}", Description = DebuggerWords.ExceptionUnreadable, BreakMode = stop.Mode, CaughtIn = stop.Caught };
         }
         List<ThrownException> chain = StoredChain(currentException, thread);
         try
         {
             // No code runs to read it once an evaluation past its time was stopped or is held unfinished, until the program runs on.
-            string? why = EvalStatus.ImplicitOff;
+            Core.Words? why = EvalStatus.ImplicitOff;
             // Every Message first, as what the person reads; the stack trace, the costliest to make, last.
             foreach (ThrownException each in chain)
             {
@@ -1366,14 +1435,17 @@ public partial class ManagedDebugger
                 why ??= await Add(each, "StackTrace", said => each.StackTrace = said);
             }
             ThrownException top = chain[0];
+            (ExceptionBreakMode mode, ExceptionCatch? caught, _) = _exceptionBreakModes.GetValueOrDefault(threadId, (ExceptionBreakMode.Unknown, null, null));
+            // The program's type, assembly and message as written; with an inner exception, a line naming the innermost.
+            Core.Words thrown = top.Source is { Length: > 0 } source
+                ? DebuggerWords.ExceptionThrownIn(top.TypeName, source, top.Message) : DebuggerWords.ExceptionThrown(top.TypeName, top.Message);
+            Core.Words described = chain.Count > 1 ? DebuggerWords.ExceptionWithInner(thrown, DapRows.Exception, chain[^1].TypeName) : thrown;
             return new ExceptionInfo
             {
                 ExceptionId = $"CLR/{top.TypeName}",
-                // With an inner exception, a line naming the innermost.
-                Description = $"Exception thrown: '{top.TypeName}'{(top.Source is { Length: > 0 } source ? $" in {source}.dll" : "")}: '{top.Message}'"
-                    + (chain.Count > 1 ? $"\n Inner exceptions found, see {DapRows.Exception} in variables window for more details.\n Innermost exception: {chain[^1].TypeName}" : "")
-                    + (why is null ? "" : $"\n {why}"),
-                BreakMode = _exceptionBreakModes.GetValueOrDefault(threadId, ExceptionBreakMode.Unknown),
+                Description = why is null ? described : DebuggerWords.ExceptionWithWhy(described, why),
+                BreakMode = mode,
+                CaughtIn = caught,
                 Code = 0,
                 Details = Details(0, DapRows.Exception),
             };
@@ -1387,7 +1459,7 @@ public partial class ManagedDebugger
         }
 
         // A getter's words in place of what the fields gave, or why it could not be run.
-        async Task<string?> Add(ThrownException exception, string property, Action<string> said)
+        async Task<Core.Words?> Add(ThrownException exception, string property, Action<string> said)
         {
             ICorDebugValue? value;
             try
@@ -1397,11 +1469,11 @@ public partial class ManagedDebugger
             catch (EvalRefusedException refused) when (refused.HResult is Cor.CORDBG_E_ILLEGAL_AT_GC_UNSAFE_POINT or Cor.CORDBG_E_FUNC_EVAL_BAD_START_POINT)
             {
                 // A thread whose exception came while another thread's evaluation ran is held where no code can run on it.
-                return "It was thrown while the debugger ran code on another thread, so its thread is held where no code can run, and its properties cannot be read.";
+                return DebuggerWords.ThrownDuringEvaluation;
             }
             catch (Exception error) when (error is EvalException || Failures.OfRuntime(error))
             {
-                return $"Its {property} was not evaluated, nor what comes after it: {error.Message}";
+                return DebuggerWords.PropertyNotEvaluated(property, DebuggerException.Of(error));
             }
             try
             {
@@ -1444,7 +1516,7 @@ public partial class ManagedDebugger
     /// could not be stopped, still running on the thread, has its frames above it.</summary>
     private ICorDebugILFrame StopFrame(ICorDebugThread thread) =>
         TopFrame(thread) as ICorDebugILFrame
-            ?? throw new InvalidOperationException("The thread is stopped outside managed code, so its exception cannot be read");
+            ?? throw new DebuggerException(DebuggerWords.ExceptionOutsideManaged);
 
     /// <summary>One exception of a stop, from what its fields hold to what its getters add, held by a strong handle, which
     /// outlives the evaluations that run before it is read again.</summary>
@@ -1518,7 +1590,7 @@ public partial class ManagedDebugger
                 }
             }
         }
-        return read ? chain : throw new InvalidOperationException("The thread's exception is not an object the debugger can read");
+        return read ? chain : throw new DebuggerException(DebuggerWords.ExceptionUnreadable);
 
         static string? Text(ICorDebugObjectValue exception, string field) => ExceptionField(exception, field)?.UnwrapDebugValue() is ICorDebugStringValue text ? text.String : null;
     }
@@ -1532,8 +1604,7 @@ public partial class ManagedDebugger
             if (GetCorDebugTypeFriendlyName(type) == "System.Exception")
             {
                 ICorDebugClass declaring = type.Class;
-                mdFieldDef field = declaring.Module.GetMetaDataInterface<IMetaDataImport>().EnumFieldsWithName(declaring.Token, name).FirstOrDefault();
-                return field.IsNil ? null : exception.GetFieldValue(declaring, field);
+                return declaring.FieldNamed(name) is { IsNil: false } field ? exception.GetFieldValue(declaring, field) : null;
             }
         }
         return null;

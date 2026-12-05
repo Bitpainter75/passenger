@@ -49,20 +49,20 @@ public sealed class MauiRunTargetTests
             ProjectModel app = window.Session.Projects.Single();
 
             // With nothing chosen, Windows runs its own head here; elsewhere a target must be chosen.
-            (LaunchPlan? unchosen, string? refused) = Ui.Await(window.Builds.ResolvePlanAsync(window.Session.Configurations.Chosen!, null), "the app's plan", Slow);
+            (LaunchPlan? unchosen, Words? refused) = Ui.Await(window.Builds.ResolvePlanAsync(window.Session.Configurations.Chosen!, null), "the app's plan", Slow);
             if (OperatingSystem.IsWindows())
             {
                 Assert.True(unchosen is not null, $"MauiApp1 with no target chosen was refused on Windows: {refused}");
                 Assert.Null(unchosen.Device);
                 Assert.Equal("net11.0-windows10.0.19041.0", unchosen.Framework);
                 Assert.Equal("Windows Machine", unchosen.Environment.GetValueOrDefault(LaunchProfile.NameVariable));
-                Assert.Equal(DeviceTargets.Here(TargetPlatform.Windows).Shown, window.FindControl<TextBlock>("RunTargetName")!.Text);
+                Assert.Equal(DeviceTargets.Here(TargetPlatform.Windows).Said.Shown, window.FindControl<TextBlock>("RunTargetName")!.Text);
             }
             else if (OperatingSystem.IsMacOS())
             {
                 if (unchosen is null)
                 {
-                    SkipWithoutWorkloads(window, refused);
+                    SkipWithoutWorkloads(window, refused?.English);
                 }
                 LaunchPlan mac = unchosen ?? throw new Xunit.Sdk.XunitException($"MauiApp1 with no target chosen was refused on a Mac: {refused}");
                 Assert.Null(mac.Device);
@@ -70,20 +70,20 @@ public sealed class MauiRunTargetTests
                 Assert.Equal("net11.0-maccatalyst", mac.MacCatalyst?.Framework);
                 Assert.False(mac.Environment.ContainsKey(LaunchProfile.NameVariable),
                     $"The Mac Catalyst head's run took the launch profile {mac.Environment.GetValueOrDefault(LaunchProfile.NameVariable)}, the template's Windows one");
-                Assert.Equal(DeviceTargets.Here(TargetPlatform.MacCatalyst).Shown, window.FindControl<TextBlock>("RunTargetName")!.Text);
+                Assert.Equal(DeviceTargets.Here(TargetPlatform.MacCatalyst).Said.Shown, window.FindControl<TextBlock>("RunTargetName")!.Text);
             }
             else
             {
                 Assert.Null(unchosen);
-                Assert.Equal(Refusals.NoRunTarget("MauiApp1"), refused);
+                Assert.Equal(Refusals.NoRunTarget("MauiApp1").Shown, refused?.Shown);
             }
 
             window.ChooseRunTarget(app, new DeviceTarget(TargetPlatform.Android, "emulator-5554", "Pixel 9", TargetKind.Emulator, true) { Avd = "Pixel_9" });
             Ui.Settle();
-            (LaunchPlan? planned, string? unplanned) = Ui.Await(window.Builds.ResolvePlanAsync(window.Session.Configurations.Chosen!, null), "the app's plan", Slow);
+            (LaunchPlan? planned, Words? unplanned) = Ui.Await(window.Builds.ResolvePlanAsync(window.Session.Configurations.Chosen!, null), "the app's plan", Slow);
             if (planned is null)
             {
-                SkipWithoutWorkloads(window, unplanned);
+                SkipWithoutWorkloads(window, unplanned?.English);
             }
             LaunchPlan android = planned ?? throw new Xunit.Sdk.XunitException($"MauiApp1 has no plan for the Android emulator: {unplanned}");
             Assert.Equal("MauiApp1", android.Name);
@@ -98,7 +98,7 @@ public sealed class MauiRunTargetTests
             }
             Ui.Click(window.FindControl<Button>("RunTargetButton")!);
             Ui.WaitFor(() => window.OpenContextMenu is not null, "the menu of where the app runs", Slow);
-            Ui.Choose(window.OpenContextMenu, DeviceTargets.Here(TargetPlatform.Windows).Shown);
+            Ui.Choose(window.OpenContextMenu, DeviceTargets.Here(TargetPlatform.Windows).Said.Shown);
             LaunchPlan windows = Plan(window);
             Assert.Equal("MauiApp1", windows.Name);
             Assert.Null(windows.Device);
@@ -128,17 +128,17 @@ public sealed class MauiRunTargetTests
             ProjectModel app = window.Session.Projects.Single();
             DeviceTarget desktop = DeviceTargets.Here(TargetPlatform.Desktop);
 
-            (LaunchPlan? unchosen, string? refused) = Ui.Await(window.Builds.ResolvePlanAsync(window.Session.Configurations.Chosen!, null), "the app's plan", Slow);
+            (LaunchPlan? unchosen, Words? refused) = Ui.Await(window.Builds.ResolvePlanAsync(window.Session.Configurations.Chosen!, null), "the app's plan", Slow);
             if (unchosen is null)
             {
-                SkipWithoutWorkloads(window, refused);
+                SkipWithoutWorkloads(window, refused?.English);
             }
             LaunchPlan here = unchosen ?? throw new Xunit.Sdk.XunitException($"MauiApp1 with no target chosen was refused, though its desktop head runs here: {refused}");
             Assert.Null(here.Device);
             Assert.Null(here.MacCatalyst);
             Assert.Equal("net11.0", here.Framework);
             Assert.Equal(DesktopPrograms.Avalonia, here.DesktopProject);
-            Assert.Equal(desktop.Shown, window.FindControl<TextBlock>("RunTargetName")!.Text);
+            Assert.Equal(desktop.Said.Shown, window.FindControl<TextBlock>("RunTargetName")!.Text);
 
             window.ChooseRunTarget(app, new DeviceTarget(TargetPlatform.Android, "emulator-5554", "Pixel 9", TargetKind.Emulator, true) { Avd = "Pixel_9" });
             Ui.Settle();
@@ -149,7 +149,7 @@ public sealed class MauiRunTargetTests
             LaunchPlan again = Plan(window);
             Assert.Null(again.Device);
             Assert.Equal("net11.0", again.Framework);
-            Assert.Equal(desktop.Shown, window.FindControl<TextBlock>("RunTargetName")!.Text);
+            Assert.Equal(desktop.Said.Shown, window.FindControl<TextBlock>("RunTargetName")!.Text);
         }
         finally
         {
@@ -172,7 +172,7 @@ public sealed class MauiRunTargetTests
     /// <summary>The chosen configuration's plan, as Run and Debug work it out before their build.</summary>
     private static LaunchPlan Plan(MainWindow window)
     {
-        (LaunchPlan? plan, string? problem) = Ui.Await(window.Builds.ResolvePlanAsync(window.Session.Configurations.Chosen!, null), "the app's plan", Slow);
+        (LaunchPlan? plan, Words? problem) = Ui.Await(window.Builds.ResolvePlanAsync(window.Session.Configurations.Chosen!, null), "the app's plan", Slow);
         return plan ?? throw new Xunit.Sdk.XunitException($"MauiApp1 has no plan: {problem}");
     }
 

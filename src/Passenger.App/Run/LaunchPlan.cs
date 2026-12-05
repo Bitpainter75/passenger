@@ -25,8 +25,12 @@ public sealed record WebBuild(string Sdk, string Intermediate, IReadOnlyDictiona
     public IReadOnlyList<(string Project, string? Framework)> Referenced { get; init; } = [];
 }
 
-/// <summary>Why a configuration cannot be launched, in words for the person.</summary>
-public class LaunchException(string message) : Exception(message);
+/// <summary>Why a configuration cannot be launched: in the person's language where the window says it (<see cref="Why"/>),
+/// its message in English, as an agent's answer and a log say it.</summary>
+public class LaunchException(Words why) : Exception(why.English)
+{
+    public Words Why { get; } = why;
+}
 
 /// <summary>What a run configuration launches, worked out once: the program (the project's apphost, its built assembly under
 /// the <c>dotnet</c> that builds it, or another program), its arguments, working folder and environment, and the build that
@@ -52,14 +56,15 @@ public sealed partial record LaunchPlan
     /// null for any other.</summary>
     public string? X86Dotnet { get; init; }
 
-    /// <summary>Why Passenger's debugger cannot debug its program: one known to run on Windows as a 32-bit x86 process, by
-    /// its build (<see cref="X86Dotnet"/>) or by its own native header (a test host's apphost a runner names), never a .NET
-    /// assembly's, whose machine is not its processor; null where it can, or where that is not known.</summary>
-    public string? WhyNotDebugged => OperatingSystem.IsWindows() && (X86Dotnet is not null
-        || (System.IO.Path.IsPathRooted(Program) && ProgramProcessors.Of(Program) is [System.Runtime.InteropServices.Architecture.X86]))
-        ? Refusals.X86Undebugged(ProgramName) : null;
+    /// <summary>Whether its program is known to run on Windows as a 32-bit x86 process, by its build
+    /// (<see cref="X86Dotnet"/>) or by its own native header (a test host's apphost a runner names), never a .NET
+    /// assembly's, whose machine is not its processor: the debugger follows it from its 32-bit host
+    /// (<see cref="Debugging.X86DebuggerSource"/>).</summary>
+    public bool RunsAsX86 => OperatingSystem.IsWindows() && (X86Dotnet is not null
+        || (System.IO.Path.IsPathRooted(Program) && ProgramProcessors.Of(Program) is [System.Runtime.InteropServices.Architecture.X86]));
 
     /// <summary>The program's arguments, the assembly first when it runs under <c>dotnet</c>.</summary>
+    [VerbatimWords("a command line, as the program takes it")]
     public IReadOnlyList<string> Arguments { get; init; } = [];
 
     /// <summary>How many of <see cref="Arguments"/> come first to start the program, rather than being its own: the
@@ -97,6 +102,11 @@ public sealed partial record LaunchPlan
     /// device are given (<see cref="ProjectSession.WorkspaceOfAsync"/>); null for none.</summary>
     public WorkspaceModel? Workspace { get; init; }
 
+    /// <summary>Whether its project builds a .NET MAUI app (UseMaui), whatever platform its head runs on: its XAML is code its
+    /// build wrote, whether or not an inspector went in.</summary>
+    public bool BuildsMaui => Project is { } built && Workspace?.Projects.FirstOrDefault(p => PathNames.Same(p.Path, built))?.Property(MSBuildNames.UseMaui) is { } maui
+        && maui.Equals("true", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The file the build makes and the launch needs (the project's assembly), checked once the build is done.</summary>
     public string? Built { get; init; }
 
@@ -105,7 +115,7 @@ public sealed partial record LaunchPlan
 
     /// <summary>What desktop app its project says it is (<see cref="DesktopPrograms.OfProject"/>), for a program no build has
     /// made yet; null for any other project. A project named in its place says for it.</summary>
-    public string? DesktopProject { get; init; }
+    public Words? DesktopProject { get; init; }
 
     /// <summary>The project a named <c>dotnet run</c> runs in place of the plan's (<see cref="DesktopPrograms.NamedProject"/>); null for none.</summary>
     public string? NamedProject { get; init; }
@@ -129,7 +139,7 @@ public sealed partial record LaunchPlan
 
     /// <summary>What its start says of itself in the program's console as it begins: where its logs and traces go, a variable
     /// of its own kept, why none are collected.</summary>
-    public IReadOnlyList<string> Notes { get; init; } = [];
+    public IReadOnlyList<Words> Notes { get; init; } = [];
 
     /// <summary>The dashboard its program's logs and traces go to (its configuration's Collect logs and traces), which its
     /// start ends with the program; null where none was brought up.</summary>
@@ -148,26 +158,22 @@ public sealed partial record LaunchPlan
     public Debugging.BrowserDebugging? Browser { get; init; }
 
     /// <summary>Why no browser debugs its code there, where Debug looked and found none (no Chromium, no proxy restored).</summary>
-    public string? BrowserWhyNot { get; init; }
+    public Words? BrowserWhyNot { get; init; }
 
     /// <summary>What a debugger of this plan cannot debug, in words for the person: code that runs in the browser where no
     /// browser debugs it, which no breakpoint stops, and why; null when it debugs all of it.</summary>
-    public string? NotDebugged => InBrowser.Count == 0 || Project is null || Browser is not null ? null
-        : $"{Plural.Listed([.. InBrowser.Select(NameOf)])}'s components run in the browser on .NET's WebAssembly runtime, and their breakpoints are not hit: "
-            + (PathNames.Same(InBrowser[0], Project) ? "only the development server that serves them runs under the debugger" : $"{NameOf(Project)}'s are")
-            + $". {BrowserWhyNot ?? "Passenger debugs them in a Chromium browser when Debug starts the app itself"}";
+    public Words? NotDebugged => InBrowser.Count == 0 || Project is null || Browser is not null ? null
+        : PathNames.Same(InBrowser[0], Project)
+            ? LaunchWords.NotDebuggedServed(Plural.Listed(Words.Names(InBrowser.Select(NameOf))), BrowserWhyNot ?? LaunchWords.DebuggedWhenStarted)
+            : LaunchWords.NotDebuggedBesideServer(Plural.Listed(Words.Names(InBrowser.Select(NameOf))), NameOf(Project), BrowserWhyNot ?? LaunchWords.DebuggedWhenStarted);
 
     /// <summary>Why a breakpoint in a WebAssembly app's own code never stops it where no browser debugs it, its development
     /// server being what runs under the debugger.</summary>
-    public static string NeverHitInBrowser(string project) =>
-        $"{NameOf(project)}'s components run in the browser on .NET's WebAssembly runtime, and no browser debugs them this time: only the development server "
-        + "that serves them runs under the debugger, so this breakpoint is never hit";
+    public static Words NeverHitInBrowser(string project) => Dap.DebuggerWords.NeverHitInBrowser(NameOf(project));
 
     /// <summary>When a breakpoint in a Blazor Web App's client stops where no browser debugs it: only where its server runs
     /// the client's components itself.</summary>
-    public static string HitOnlyOnServer(string client, string server) =>
-        $"{NameOf(client)}'s components run in the browser on .NET's WebAssembly runtime, and no browser debugs them this time: this breakpoint stops only "
-        + $"where {NameOf(server)} runs them itself, prerendering them or rendering them on the server";
+    public static Words HitOnlyOnServer(string client, string server) => Dap.DebuggerWords.HitOnlyOnServer(NameOf(client), NameOf(server));
 
     private static string NameOf(string project) => System.IO.Path.GetFileNameWithoutExtension(project);
 
@@ -179,9 +185,24 @@ public sealed partial record LaunchPlan
     /// where it is (<see cref="Devices.MacCatalystApps"/>); null for any other plan.</summary>
     public Devices.MacCatalystLaunch? MacCatalyst { get; init; }
 
+    /// <summary>The packaged Windows app it runs, which its start registers from the build's layout and Windows starts
+    /// (<see cref="WindowsPackages"/>); null for any other plan.</summary>
+    public WindowsPackageLaunch? Package { get; init; }
+
     /// <summary>The folder of the Godot project whose game or editor the plan runs on Godot (<see cref="GodotLaunch"/>);
     /// null for any other plan.</summary>
     public string? Godot { get; init; }
+
+    /// <summary>The folder of the Unity project whose player the plan runs (<see cref="UnityLaunch"/>), which the project's
+    /// editor builds before each start; null for any other plan.</summary>
+    public string? Unity { get; init; }
+
+    /// <summary>The Unity player the plan's start built, once built: its program, and the backend it runs on.</summary>
+    public UnityPlayerBuilt? UnityBuilt { get; init; }
+
+    /// <summary>The user's code in the program where the folder's own is not it (a Unity player's: its project's scripts
+    /// alone), or null.</summary>
+    public Debugging.OwnCode? Own { get; init; }
 
     /// <summary>The version of the Godot a Godot game's plan runs on, where known.</summary>
     public string? GodotVersion { get; init; }
@@ -248,18 +269,18 @@ public sealed partial record LaunchPlan
     /// that the working folder is gone ("Could not run Hello: its working folder ... does not exist"), unless what starts it
     /// builds it there (<see cref="WorksWhereBuilt"/>), or that its windows would reach the person's screen from a Passenger
     /// nobody sees (<see cref="UnseenApps.WhyNot"/>).</summary>
-    public string? WhyNot(string verb, bool built = true)
+    public Words? WhyNot(string verb, bool built = true)
     {
         if (built && (Built is { } file && !File.Exists(file) ? file : ByAppHost && !File.Exists(Program) ? Program : null) is { } missing)
         {
-            return $"Could not {verb} {ProgramName}: {System.IO.Path.GetFileName(missing)} has not been built";
+            return LaunchWords.NotBuilt(verb, ProgramName, System.IO.Path.GetFileName(missing));
         }
         if (X86Dotnet is { } x86 && Built is { } assembly && X86Programs.Lacking(x86, assembly, Environment) is { Count: > 0 } lacking)
         {
-            return $"Could not {verb} {ProgramName}: {Refusals.X86RuntimeMissing(x86, lacking)}";
+            return LaunchWords.CouldNot(verb, ProgramName, Refusals.X86RuntimeMissing(x86, lacking));
         }
         return !Directory.Exists(WorkingDirectory) && (built || !WorksWhereBuilt)
-            ? $"Could not {verb} {ProgramName}: its working folder {WorkingDirectory} does not exist"
+            ? LaunchWords.NoWorkingFolder(verb, ProgramName, WorkingDirectory)
             : UnseenApps.WhyNot(this, verb, watched: !built);
     }
 
@@ -293,7 +314,7 @@ public sealed partial record LaunchPlan
         bool headless = unseen ?? PassengerApp.ShowsNoWindow;
         if (configuration.Unsupported is { } why)
         {
-            throw new LaunchException($"{configuration.Name} cannot run here: {why}");
+            throw new LaunchException(LaunchWords.CannotRunHere(configuration.Name, why));
         }
         if (configuration.IsContainer)
         {
@@ -309,6 +330,12 @@ public sealed partial record LaunchPlan
         {
             // Run starts it with its package manager (BuildRunController.Scripts.cs): no .NET program to plan.
             throw new LaunchException(Refusals.ScriptOnlyRuns(configuration.Name));
+        }
+        if (configuration.UnityPlayer)
+        {
+            // Unity's editor builds the player before each start (BuildRunController.UnityPlayerAsync): no MSBuild to ask.
+            return UnityLaunch.Plan(configuration, Unnamed(configuration.Environment.ToDictionary(v => v.Key, v => System.Environment.ExpandEnvironmentVariables(v.Value)), headless),
+                headless);
         }
         if (configuration.RunsScriptGame)
         {
@@ -335,7 +362,7 @@ public sealed partial record LaunchPlan
             };
         }
         ProjectModel project = projects.FirstOrDefault(p => PathNames.Same(p.Path, configuration.Project))
-            ?? throw new LaunchException($"{configuration.Name} cannot run: its project {System.IO.Path.GetFileName(configuration.Project)} is not loaded in the open folder");
+            ?? throw new LaunchException(LaunchWords.ProjectNotLoaded(configuration.Name, System.IO.Path.GetFileName(configuration.Project)));
         // The target chosen to run on decides the framework built: its platform's, unless the configuration names one of it.
         Devices.KeptTarget? device = Devices.DeviceTargets.PlatformsOf(project.TargetFrameworks).Count > 0 ? targets?.Invoke(project) : null;
         if (device is not null && Devices.DeviceTargets.FrameworkFor(project, device.Platform) is null)
@@ -352,7 +379,7 @@ public sealed partial record LaunchPlan
         }
         if (configuration.Program.Length == 0 && platform == Devices.TargetPlatform.MacCatalyst && !OperatingSystem.IsMacOS())
         {
-            throw new LaunchException($"{configuration.Name} cannot run here: {Refusals.MacCatalystOnMacAlone}");
+            throw new LaunchException(LaunchWords.CannotRunHere(configuration.Name, Refusals.MacCatalystOnMacAlone));
         }
         // The project's own configuration, named for no platform, runs its platform's profile where the target is of that platform.
         if (platform is { } on && configuration is { LaunchProfile.Length: 0, Program.Length: 0 } && Devices.DeviceTargets.ProfileFor(LaunchProfile.Read(project), on) is { } tied)
@@ -362,7 +389,7 @@ public sealed partial record LaunchPlan
         // Before its build: the program would build here (EnableWindowsTargeting) and then fail to start for want of WindowsDesktop.
         if (configuration.Program.Length == 0 && project.RunsOnlyOnWindows(framework) is { } windows)
         {
-            throw new LaunchException($"{configuration.Name} cannot run here: {windows}");
+            throw new LaunchException(LaunchWords.CannotRunHere(configuration.Name, windows));
         }
         HashSet<string> names = new([CarriedProperties.TargetPath, MSBuildNames.ProjectDir, MSBuildNames.RunWorkingDirectory, MSBuildNames.RunArguments, .. AppHosts.Properties],
             StringComparer.OrdinalIgnoreCase);
@@ -403,13 +430,12 @@ public sealed partial record LaunchPlan
 
         string target = PathNames.Canonical(properties.GetValueOrDefault(CarriedProperties.TargetPath) is { Length: > 0 } path
             ? path
-            : throw new LaunchException($"MSBuild could not say what {project.Name} builds"));
+            : throw new LaunchException(LaunchWords.BuildsUnknown(project.Name)));
         if ((configuration.Program.Length == 0 || configuration.NamesGodot) && project.GodotFolder is { } game)
         {
             if (properties.GetValueOrDefault(MSBuildNames.Configuration) is { Length: > 0 } builtAs && !builtAs.Equals(GodotLaunch.RunsConfiguration, StringComparison.OrdinalIgnoreCase))
             {
-                throw new LaunchException($"{configuration.Name} cannot run: Godot loads a game's {GodotLaunch.RunsConfiguration} build alone, where the build configuration "
-                    + $"chosen builds {project.Name} as {builtAs} (as an export does): choose {GodotLaunch.RunsConfiguration} to run it");
+                throw new LaunchException(LaunchWords.GodotRunsOnly(configuration.Name, GodotLaunch.RunsConfiguration, project.Name, builtAs));
             }
             return await GodotLaunch.PlanAsync(configuration, project, game, target, framework, Expand, Passenger.App.Godot.GodotUserFolders.Into(Variables(), godotFolders), godot,
                 properties.GetValueOrDefault(MSBuildNames.GodotSdkVersion), headless, cancel, atHand,
@@ -443,7 +469,7 @@ public sealed partial record LaunchPlan
             if (assembly && (host is { X86: true } || X86Programs.Builds(properties)))
             {
                 // A 64-bit .NET loads no x86 assembly: Windows runs it on its x86 .NET, as its apphost or the x86 dotnet finds it.
-                x86 = OperatingSystem.IsWindows() ? X86Programs.Root(Variables()) : throw new LaunchException($"{configuration.Name} cannot run here: {Refusals.X86OnWindowsAlone}");
+                x86 = OperatingSystem.IsWindows() ? X86Programs.Root(Variables()) : throw new LaunchException(LaunchWords.CannotRunHere(configuration.Name, Refusals.X86OnWindowsAlone));
             }
             if (host is not null)
             {
@@ -503,10 +529,12 @@ public sealed partial record LaunchPlan
             Page = configuration.BrowserUrl.Length > 0 ? BrowserLaunch.Address(Expand(configuration.BrowserUrl)) : null,
             Web = WebOf(project, framework, properties, workspace, projects),
             Unseen = headless,
-            Notes = underDotnet is null ? [] : [$"{configuration.Name} runs as dotnet {System.IO.Path.GetFileName(target)}, not by its apphost: {underDotnet}"],
+            Notes = underDotnet is null ? [] : [LaunchWords.RunsUnderDotnet(configuration.Name, System.IO.Path.GetFileName(target), underDotnet)],
             Device = device is { Kind: not Devices.TargetKind.ThisMachine } && configuration.Program.Length == 0 ? new Devices.DeviceLaunch(device, framework ?? project.TargetFrameworks[0]) : null,
             MacCatalyst = platform == Devices.TargetPlatform.MacCatalyst && configuration.Program.Length == 0
                 ? new Devices.MacCatalystLaunch(framework ?? project.TargetFrameworks[0]) : null,
+            Package = configuration.RunsPackage(projects)
+                ? new WindowsPackageLaunch(WindowsPackageLayouts.RecipeOf(System.IO.Path.GetDirectoryName(target)!, System.IO.Path.GetFileNameWithoutExtension(target))) : null,
         };
         if (configuration.Program.Length > 0 || !project.IsFunctionsApp)
         {
@@ -550,13 +578,11 @@ public sealed partial record LaunchPlan
     }
 
     /// <summary>Why a container configuration has no plan of this machine's: Run, Debug and Profile bring its containers up.</summary>
-    public static string InContainers(string name) =>
-        $"{name} runs in containers, which Run, Debug and Profile bring up: it starts no program on this computer";
+    public static Words InContainers(string name) => LaunchWords.InContainers(name);
 
     /// <summary>Why a multi-project configuration has no one plan: Run and Debug start each of its projects, and Profile records
     /// one program, which a project's own configuration starts.</summary>
-    public static string SeveralProjects(string name) =>
-        $"{name} starts several projects, each as its own configuration starts it: Run and Debug start them together, and Profile records one program, which one of their configurations starts";
+    public static Words SeveralProjects(string name) => LaunchWords.SeveralProjects(name);
 
     /// <summary>The state folder a Passenger launched from this one is given: sandbox/ in this one's, so the two never share
     /// settings, recent solutions, a folder's editors and breakpoints, the log or agents' sockets, and the one debugged
@@ -644,10 +670,10 @@ public sealed partial record LaunchPlan
         }
         catch (ProjectHostFailed failed)
         {
-            throw new LaunchException($"MSBuild could not say what {project.Name} builds: {failed.Reason}");
+            throw new LaunchException(LaunchWords.BuildsUnknownBecause(project.Name, failed.Why));
         }
         return answer.Problem is { } problem
-            ? throw new LaunchException($"MSBuild could not say what {project.Name} builds: {problem}")
+            ? throw new LaunchException(LaunchWords.BuildsUnknownBecause(project.Name, problem))
             : new Dictionary<string, string>(answer.Values, StringComparer.OrdinalIgnoreCase);
     }
 

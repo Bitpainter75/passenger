@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -67,7 +68,7 @@ public sealed partial class PassengerTools
         "Changes settings as the Settings dialog's OK does: changes maps each name settings lists to a JSON value of its kind " +
         "({\"editorFontSize\": 15, \"theme\": \"Dark\"}): a number brought into its range, text (null for none), a choice by " +
         "name, an object's members to change. Anything Settings lacks or refuses is refused, changing nothing. On a person's window the " +
-        "change is theirs, kept; Enable MCP Server, agentFolders and each setting naming a program Passenger runs are theirs alone. Returns each as it was and is now.")]
+        "change is theirs, kept; Enable MCP server, agentFolders and each setting naming a program Passenger runs or a server it asks are theirs alone. Returns each as it was and is now.")]
     public Task<IReadOnlyList<SettingChange>> SetSettings(
         Dictionary<string, JsonElement> changes,
         CancellationToken cancel = default) => OnUi(cancel, async () =>
@@ -83,7 +84,7 @@ public sealed partial class PassengerTools
         {
             if (theme is not null && theme != worn && await ThemeListing.TakeAsync(theme, code) is { } unlisted)
             {
-                throw new ArgumentException($"{unlisted}; nothing changed");
+                throw new ArgumentException($"{unlisted.English}; nothing changed");
             }
         }
         AppSettings before = window.Settings;
@@ -108,7 +109,7 @@ public sealed partial class PassengerTools
     });
 
     /// <summary>The settings an agent's changes make of <paramref name="before"/>, each setting changed added to
-    /// <paramref name="named"/>; one Settings lacks, or the person's alone, refused.</summary>
+    /// <paramref name="named"/>; one Settings lacks, or the person's alone (<see cref="AppSettings.PersonsAlone"/>), refused.</summary>
     private static AppSettings Asked(AppSettings before, Dictionary<string, JsonElement> changes, List<string> named)
     {
         JsonObject next = SettingsNode(before);
@@ -117,17 +118,9 @@ public sealed partial class PassengerTools
             string name = SettingProperties.Keys.FirstOrDefault(k => k == given) ?? SettingProperties.Keys.FirstOrDefault(k => k.Equals(given, StringComparison.OrdinalIgnoreCase))
                 ?? throw new ArgumentException($"Settings has no setting {given}; the settings tool lists those it has");
             PropertyInfo property = SettingProperties[name];
-            if (property.Name == nameof(AppSettings.McpServer))
+            if (AppSettings.PersonsAlone(property.Name, name) is { } persons)
             {
-                throw new InvalidOperationException("Enable MCP Server is the person's to change in Settings, never an agent's");
-            }
-            if (property.Name == nameof(AppSettings.AgentFolders))
-            {
-                throw new InvalidOperationException("The folders agents join unasked are the person's to change, by the window's question and in Settings, never an agent's");
-            }
-            if (AppSettings.NamingPrograms.Contains(property.Name))
-            {
-                throw new InvalidOperationException($"{name} names a program Passenger runs, or code it loads: the person sets it in Settings, never an agent; nothing changed");
+                throw new InvalidOperationException($"{persons.English}; nothing changed");
             }
             next[name] = SettingValue(name, property, next[name], value);
             named.Add(name);
@@ -238,7 +231,7 @@ public sealed partial class PassengerTools
     [McpServerTool(Name = McpTools.FindInFiles, Title = "Find in Files", ReadOnly = true), Description(
         "Every match of text in the folder's files, as Find in Files finds them: an open file as the editor has it, every " +
         "other text file on disk (binary and very large files left out, and build output, dependencies and version control " +
-        "unless the directory scope is inside one), each with its line's text, at most limit (1000; capped says so); stopped names the files a regex ran too long in. scope: solution (the default; project or directory given alone takes its own), project (project's name, .csproj or .shproj), " +
+        "unless the directory scope is inside one), each with its line's text, at most limit (1000; capped says so); stopped names the files a regex ran too long in. scope: solution (the default; project or directory given alone takes its own), project (project, a .shproj too), " +
         "directory (directory, its subdirectories unless recursive is false), openFiles, currentFile or recentlyViewed. mask: " +
         "names by * and ?, comma-separated, ! leaving one out (\"*.cs, !*.g.cs\").")]
     public Task<FindInFilesResult> FindInFiles(string text, bool matchCase = false, bool wholeWords = false, bool regex = false,
@@ -282,22 +275,22 @@ public sealed partial class PassengerTools
         (SearchQuery query, SearchScope chosen) = Search(text, matchCase, wholeWords, regex, scope, project, directory, recursive, mask);
         // Looked at every 50 ms: an index cleared as its folder closes, or another folder's, says nothing to this wait.
         await Until(() => !Session.Index.IsWalking, IndexLimit, cancel);
-        (FilesFound? every, string? why) = await window.FindEveryMatchAsync(query, chosen, cancel);
-        (FilesFound searched, IReadOnlyList<string> unreached) = Reached(every ?? throw new InvalidOperationException(why), changes: true);
+        (FilesFound? every, Words? why) = await window.FindEveryMatchAsync(query, chosen, cancel);
+        (FilesFound searched, IReadOnlyList<string> unreached) = Reached(every ?? throw new RefusedException(why!), changes: true);
         IReadOnlyList<SearchMatch> found = searched.Matches;
-        string? outside = unreached.Count == 0 ? null : $"not replaced: {string.Join("; ", unreached.Select(p => Refusals.OutOfReach(p, Session.Folder, changes: true)))}";
+        string? outside = unreached.Count == 0 ? null : $"not replaced: {string.Join("; ", unreached.Select(p => Refusals.OutOfReach(p, Session.Folder, changes: true).English))}";
         if (found.Count == 0)
         {
-            return searched.StoppedIn(Relative) is { } stopped ? $"Nothing was replaced: {stopped}"
+            return searched.StoppedIn(Relative) is { } stopped ? $"Nothing was replaced: {stopped.English}"
                 : outside is not null ? $"Nothing was replaced: {outside}" : "Nothing matches, so nothing was replaced";
         }
         List<string> files = [.. searched.Replaceable.Select(m => m.Path).Distinct()];
         if (await Editors.ClearAsync(files) is { } held)
         {
-            throw new InvalidOperationException(held);
+            throw new InvalidOperationException(held.English);
         }
         FilesReplaced done = await window.ReplaceInFilesAsync(query, replacement, searched);
-        List<string> said = [.. done.Converted, .. outside is null ? [] : new[] { outside }];
+        List<string> said = [.. done.Converted.Select(c => c.English), .. outside is null ? [] : new[] { outside }];
         // The open files' saves are the replace's, in its change set; what the person saves meanwhile stays theirs.
         using (done.Named?.Own())
         {
@@ -311,18 +304,18 @@ public sealed partial class PassengerTools
         }
         if (await Passenger.App.Editors.EditorArea.LandedAsync(null, cancel) is { } unlanded)
         {
-            said.Add(unlanded);
+            said.Add(unlanded.English);
         }
         if (done.NotReplaced(Relative) is { } refused)
         {
-            said.Add(refused);
+            said.Add(refused.English);
         }
         IReadOnlyList<SearchMatch> changed = done.Replaced(found);
         if (changed.Count == 0)
         {
             throw new InvalidOperationException($"Nothing was replaced; {string.Join("; ", said)}");
         }
-        string replaced = $"Replaced {FilesReplaced.Said(changed)}: {AgentAnswers.Named([.. changed.Select(m => m.Path).Distinct().Select(Relative)], "file", FilesOfTheChange)}";
+        string replaced = $"Replaced {FilesReplaced.Said(changed).English}: {AgentAnswers.Named([.. changed.Select(m => m.Path).Distinct().Select(Relative)], "file", FilesOfTheChange)}";
         return said.Count == 0 ? replaced : $"{replaced}; {string.Join("; ", said)}";
     });
 
@@ -356,7 +349,7 @@ public sealed partial class PassengerTools
         }
         if (await Editors.ClearAsync([document.Path]) is { } held)
         {
-            throw new InvalidOperationException(held);
+            throw new InvalidOperationException(held.English);
         }
         if (found.Count == 0)
         {
@@ -374,12 +367,12 @@ public sealed partial class PassengerTools
         document.Text.BreakUndoGroup();
         // A save its encoding could not hold is written as UTF-8, which the agent is told as the status bar tells the person.
         string? converted = null;
-        void Converted(object? sender, string said) => converted = said;
+        void Converted(object? sender, Words said) => converted = said.English;
         document.Converted += Converted;
         string saved;
         try
         {
-            saved = Editors.SaveSaying(document) is { } refused ? $"not saved: {refused}" : "saved";
+            saved = Editors.SaveSaying(document) is { } refused ? $"not saved: {refused.English}" : "saved";
         }
         finally
         {
@@ -387,7 +380,7 @@ public sealed partial class PassengerTools
         }
         if (saved == "saved" && await Passenger.App.Editors.EditorArea.LandedAsync(null, cancel) is { } unlanded)
         {
-            saved = $"not saved: {unlanded}";
+            saved = $"not saved: {unlanded.English}";
         }
         else if (converted is not null)
         {
@@ -405,14 +398,14 @@ public sealed partial class PassengerTools
             int last = after.GetLineFromOffset(Math.Min(after.Length, start + written.Length));
             spans.Add((first, last));
         }
-        System.Text.StringBuilder said = new($"Changed {name} {(edits.Count == 1 ? $"at line {spans[0].First + 1}" : $"in {Numbers.Said(edits.Count)} places")}, {saved}:");
+        System.Text.StringBuilder said = new($"Changed {name} {(edits.Count == 1 ? string.Create(CultureInfo.InvariantCulture, $"at line {spans[0].First + 1}") : $"in {Numbers.Said(edits.Count)} places")}, {saved}:");
         int shown = 0;
         int lastShown = -1;
         foreach ((int first, int last) in spans)
         {
             for (int line = Math.Max(first, lastShown + 1); line <= last && shown < MostEditLines; line++, shown++)
             {
-                said.Append('\n').Append($"{line + 1,6}\t{after.GetLineText(line)}");
+                said.Append('\n').Append(string.Create(CultureInfo.InvariantCulture, $"{line + 1,6}\t{after.GetLineText(line)}"));
                 lastShown = line;
             }
         }
@@ -426,7 +419,7 @@ public sealed partial class PassengerTools
     /// <summary>How many changed lines edit shows back.</summary>
     private const int MostEditLines = 40;
 
-    private static string Shorter(string text) => text.Length > 120 ? text[..120] + "…" : text;
+    private static string Shorter(string text) => TextCuts.To(text, 121);
 
     /// <summary>A search's matches in the files the agent may read, or with <paramref name="changes"/> change (<see
     /// cref="AgentReach"/>), and the files left out: one the person has open outside the folder, or one a link
@@ -441,6 +434,7 @@ public sealed partial class PassengerTools
             Matches = [.. searched.Matches.Where(m => !left.Contains(m.Path))],
             Stopped = [.. searched.Stopped.Where(p => !left.Contains(p))],
             Outside = [.. searched.Outside.Where(p => !left.Contains(p))],
+            Generated = [.. searched.Generated.Where(p => !left.Contains(p))],
         }, left);
     }
 
@@ -450,7 +444,7 @@ public sealed partial class PassengerTools
     {
         if (Session.Folder is null)
         {
-            throw new InvalidOperationException(Refusals.NoFolder);
+            throw new RefusedException(Refusals.NoFolder);
         }
         SearchQuery query = new(text ?? string.Empty, matchCase, wholeWords, regex);
         if (query.IsEmpty)
@@ -471,7 +465,7 @@ public sealed partial class PassengerTools
         SearchScope chosen = scope switch
         {
             "solution" => new SearchScope(SearchScopeKind.Solution, null, null, recursive, null, mask),
-            "project" => new SearchScope(SearchScopeKind.Project, SearchedProject(project ?? throw new ArgumentException("The project scope names its project")), null, recursive, null, mask),
+            "project" => new SearchScope(SearchScopeKind.Project, NamedProject(project ?? throw new ArgumentException("The project scope names its project"), shared: true), null, recursive, null, mask),
             "directory" => new SearchScope(SearchScopeKind.Directory, null, Resolve(directory ?? throw new ArgumentException("The directory scope names its directory")), recursive, null, mask),
             "openFiles" => new SearchScope(SearchScopeKind.Scope, null, null, recursive, MainWindow.OpenFilesScope, mask),
             "currentFile" => new SearchScope(SearchScopeKind.Scope, null, null, recursive, MainWindow.CurrentFileScope, mask),
@@ -483,7 +477,7 @@ public sealed partial class PassengerTools
             string named = project is not null && scope != "project" ? "project" : "directory";
             throw new ArgumentException($"{named} names what the {named} scope searches, not the {scope} scope: give scope {named}, or leave {named} out");
         }
-        return chosen.Problem() is { } problem ? throw new ArgumentException(problem) : (query, chosen);
+        return chosen.Problem() is { } problem ? throw new ArgumentException(problem.English) : (query, chosen);
     }
 
     // Local History
@@ -522,12 +516,12 @@ public sealed partial class PassengerTools
             };
         }
         HistoryRow row = rows.FirstOrDefault(r => r.Set == chosen)
-            ?? throw new ArgumentException($"No change set {chosen} is in the history of {Relative(full)}; local_history lists those there are");
+            ?? throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"No change set {chosen} is in the history of {Relative(full)}; local_history lists those there are"));
         if (isFolder)
         {
             IReadOnlyList<HistoryDifference> since = await BackgroundWork.Run(() => HistoryRows.Since(events, known, chosen, full), cancel);
             (IReadOnlyList<HistoryDifference> differing, string? more) = AgentAnswers.Listed(since, AgentAnswers.MostFiles, "file",
-                $"local_history of a folder within, with set {chosen}, lists its own");
+                string.Create(CultureInfo.InvariantCulture, $"local_history of a folder within, with set {chosen}, lists its own"));
             return new LocalHistoryInfo(Relative(full), [Row(row)])
             {
                 Files = [.. differing.Select(f => new VcsChange(Relative(f.Path), f.Kind.ToString().ToLowerInvariant(), null))],
@@ -539,27 +533,27 @@ public sealed partial class PassengerTools
             return new LocalHistoryInfo(Relative(full), [Row(row)]) { Exists = false };
         }
         byte[] bytes = await BackgroundWork.Run(() => history.Content(version), cancel)
-            ?? throw new InvalidOperationException($"What {Relative(full)} held before change set {chosen} is no longer kept");
+            ?? throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"What {Relative(full)} held before change set {chosen} is no longer kept"));
         LocalHistoryInfo before = new(Relative(full), [Row(row)]) { Exists = true };
         string[] lines = (FileText.FromBytes(bytes)?.Text ?? string.Empty).Split('\n');
         int first = (from ?? 1) - 1;
         if (first < 0 || first >= lines.Length)
         {
-            throw new ArgumentException($"from {from} is not a line of the text {Relative(full)} held before change set {chosen}, which has {Plural.Of(lines.Length, "line")}", nameof(from));
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"from {from} is not a line of the text {Relative(full)} held before change set {chosen}, which has {Plural.Of(lines.Length, "line")}"), nameof(from));
         }
         // A line takes its JSON's characters, its quotes standing for the escaped line break after it.
         int shown = Math.Max(1, AgentAnswers.Fitting(lines[first..], Size, Room(before)));
         return before with
         {
             Text = JsonWithin(string.Join('\n', lines[first..(first + shown)]), Room(before)),
-            More = first + shown == lines.Length ? null : AgentAnswers.More(lines.Length - first - shown, "line", $"from {first + shown + 1} reads on"),
+            More = first + shown == lines.Length ? null : AgentAnswers.More(lines.Length - first - shown, "line", string.Create(CultureInfo.InvariantCulture, $"from {first + shown + 1} reads on")),
         };
 
         HistoryRowInfo Row(HistoryRow r)
         {
             (IReadOnlyList<string> files, string? more) = AgentAnswers.Listed(r.Files, MostRowFiles, "file", "local_history of a folder within names its own");
-            return new(r.Set, r.Time.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
-                r.Title, r.IsLabel, [.. files.Select(Relative)]) { More = more };
+            return new(r.Set, Moments.Said(r.Time, MomentParts.DayAndClockSeconds),
+                r.Title.English, r.IsLabel, [.. files.Select(Relative)]) { More = more };
         }
     });
 
@@ -581,9 +575,9 @@ public sealed partial class PassengerTools
         await Until(() => !history.IsRecording, HistoryLimit, cancel);
         if (await window.RevertLocalHistoryAsync(full, set) is { } problem)
         {
-            throw new InvalidOperationException(problem);
+            throw new RefusedException(problem);
         }
-        return $"{Relative(full)} is as it was before change set {set}";
+        return string.Create(CultureInfo.InvariantCulture, $"{Relative(full)} is as it was before change set {set}");
     });
 
     [McpServerTool(Name = McpTools.LocalHistoryLabel, Title = "Put a Local History label", Destructive = false), Description(
@@ -610,7 +604,7 @@ public sealed partial class PassengerTools
     {
         if (Session.LocalHistory is not { } history || Session.Folder is not { } folder)
         {
-            throw new InvalidOperationException(Refusals.NoFolder);
+            throw new RefusedException(Refusals.NoFolder);
         }
         string full = path is null ? folder : Resolve(path);
         return PathNames.Within(full, folder) ? (history, full) : throw new ArgumentException($"{full} is not in the open folder, whose Local History this is");
@@ -630,7 +624,7 @@ public sealed partial class PassengerTools
         {
             // Toolset is what the server said of each project's load, solution what it found: of the projects loaded as they stand.
             await SettledServer(cancel);
-            without = WentWithout(await UntakenAsync(cancel) ?? []);
+            without = WentWithout(await UntakenAsync(cancel) ?? [])?.English;
         }
         if (Session.CSharp is { SolutionWide: true })
         {
@@ -652,9 +646,11 @@ public sealed partial class PassengerTools
             $"{LeftOut(left)}; diagnostics with severity, project or a folder's path lists fewer at once, with a file's path that file's own");
         return new ProblemsInfo(kept[0], kept[1], solution is null ? null : kept[2]) { More = more is null ? without : without is null ? more : $"{more}. {without}" };
 
+        // A problem of no file names its project as the Solution view shows it, or as a build does, by its file's name.
         bool Within(string? path, string? owner) =>
             (within is null || (path is not null && PathNames.Within(path, within)))
-            && (named is null || (path is not null ? PathNames.Same(path, named.Path) || (Session.ProjectOf(path) is { } owning && PathNames.Same(owning.Path, named.Path)) : owner == named.Name));
+            && (named is null || (path is not null ? PathNames.Same(path, named.Path) || (Session.ProjectOf(path) is { } owning && PathNames.Same(owning.Path, named.Path))
+                : owner == named.Name || owner == Path.GetFileNameWithoutExtension(named.Path)));
 
         // Of the severity asked, the severest first, then by file and place.
         List<Finding> Asked(IEnumerable<Finding> found) => [.. found.Where(f => severity is null || f.Severity == severity)

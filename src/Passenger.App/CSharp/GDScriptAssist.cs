@@ -121,8 +121,8 @@ internal sealed partial class GDScriptAssist(AssistContext context, CodeCompleti
     /// <summary>A C# member's card: its declaration as C# writes it, and the script that declares it.</summary>
     internal static void Describe(IHoverCard card, GodotCSharpMember member)
     {
-        card.AddCode(member.Shown);
-        card.AddText($"A member of {Path.GetFileName(member.Path)}, the C# script the scene runs on the node");
+        card.AddCode(Words.Verbatim(member.Shown));
+        card.AddText(AssistWords.CSharpScriptMember(Words.Verbatim(Path.GetFileName(member.Path))));
     }
 
     /// <summary>Where a C# member's name is written, for Go to Declaration.</summary>
@@ -178,7 +178,7 @@ internal sealed partial class GDScriptAssist(AssistContext context, CodeCompleti
         GlobalsNamed.TryGetValue(item, out Named? named) && named is OfEngine { Kind: "func" } function && listedFrom is { } typed
             ? new Offered(named, function.Name + "()", SignatureOf(typed, named) is { Parameters.Count: 0, Varargs: false } ? 0 : 1) : null;
 
-    public override string? Describe(CompletionItem item) =>
+    public override Words? Describe(CompletionItem item) =>
         (offered.GetValueOrDefault(item)?.What ?? (GlobalsNamed.TryGetValue(item, out Named? global) ? global : null)) is { } named && listedFrom is { } typed
             ? SaidOf(typed, named) : null;
 
@@ -213,19 +213,23 @@ internal sealed partial class GDScriptAssist(AssistContext context, CodeCompleti
 
     /// <summary>How a card's first line writes what a name names: a function's or signal's signature, a variable's or
     /// constant's type, a class by what it is.</summary>
-    private static string SaidOf(GodotScriptTypes.Typed typed, Named named) => named switch
+    private static Words SaidOf(GodotScriptTypes.Typed typed, Named named) => named switch
     {
-        OfScript or OfEngine when SignatureOf(typed, named) is { } signature => signature.ToString(),
-        OfScript { Member: var member } => $"{member.Kind} {member.Name}{(member.Type.IsVariant ? string.Empty : $": {member.Type}")}",
-        OfEngine engine => $"{engine.Kind} {(engine.Owner == GlobalScope ? string.Empty : engine.Owner + ".")}{engine.Name}{(engine.Type.IsVariant ? string.Empty : $": {engine.Type}")}",
-        OfClass { Kind: "autoload" } autoload => $"{autoload.Name}, an autoload",
-        OfClass { Kind: "class_name" } scripted => $"class {scripted.Name}",
-        OfClass { Kind: "type" } builtin => $"{builtin.Name}, a built-in type",
-        OfClass engineClass => typed.Analyzer.Engine?.Classes.GetValueOrDefault(engineClass.Name)?.Inherits is { } inherits ? $"class {engineClass.Name} extends {inherits}" : $"class {engineClass.Name}",
-        OfCSharp csharp => csharp.Member.Shown,
+        OfScript or OfEngine when SignatureOf(typed, named) is { } signature => Code(signature.ToString()),
+        OfScript { Member: var member } => Code($"{member.Kind} {member.Name}{(member.Type.IsVariant ? string.Empty : $": {member.Type}")}"),
+        OfEngine engine => Code($"{engine.Kind} {(engine.Owner == GlobalScope ? string.Empty : engine.Owner + ".")}{engine.Name}{(engine.Type.IsVariant ? string.Empty : $": {engine.Type}")}"),
+        OfClass { Kind: "autoload" } autoload => AssistWords.GDScriptAutoload(Words.Verbatim(autoload.Name)),
+        OfClass { Kind: "class_name" } scripted => Code($"class {scripted.Name}"),
+        OfClass { Kind: "type" } builtin => AssistWords.GDScriptBuiltInType(Words.Verbatim(builtin.Name)),
+        OfClass engineClass => Code(typed.Analyzer.Engine?.Classes.GetValueOrDefault(engineClass.Name)?.Inherits is { } inherits
+            ? $"class {engineClass.Name} extends {inherits}" : $"class {engineClass.Name}"),
+        OfCSharp csharp => Words.Verbatim(csharp.Member.Shown),
         OfWords words => words.Said,
-        _ => string.Empty,
+        _ => Words.Verbatim(string.Empty),
     };
+
+    /// <summary>GDScript as a card's first line writes it (a declaration), said as written.</summary>
+    private static Words Code([VerbatimWords("GDScript code, written as GDScript reads it in every language")] string code) => Words.Verbatim(code);
 
     /// <summary>The GDScript code style as Settings leaves it, which a file's .editorconfig overrides.</summary>
     public GDScriptFormatSettings Format { get; set; } = new();
@@ -238,7 +242,7 @@ internal sealed partial class GDScriptAssist(AssistContext context, CodeCompleti
     /// file's line endings and indentation: its .editorconfig's (or the person's choice), else Godot's tabs, a selection
     /// the file's own. Refused, said, where laying it out would change what it says or it does not parse.</summary>
     public override Task<CodeActions.Reformatted?> FormatAsync(OpenDocument document, TextRange? within) =>
-        GodotScriptTypes.IsScript(document.Path) ? ReformatAsync(document, within, "Reformat Code") : Task.FromResult<CodeActions.Reformatted?>(null);
+        GodotScriptTypes.IsScript(document.Path) ? ReformatAsync(document, within, ActionTitles.Reformat) : Task.FromResult<CodeActions.Reformatted?>(null);
 
     /// <summary>What a save does first to a changed script, as Settings ask: Reformat Code's layout, one undoable edit,
     /// saying only why it was not applied. Whether the file was a script this took.</summary>
@@ -248,7 +252,7 @@ internal sealed partial class GDScriptAssist(AssistContext context, CodeCompleti
         {
             return false;
         }
-        if (await ReformatAsync(document, null, "Reformat on save") is { Applied: false } refused)
+        if (await ReformatAsync(document, null, Settings.SettingsWords.ReformatOnSaveLabel) is { Applied: false } refused)
         {
             context.Say(refused.Said);
         }
@@ -256,24 +260,24 @@ internal sealed partial class GDScriptAssist(AssistContext context, CodeCompleti
     }
 
     /// <summary>A script laid out by Godot's style guide as one undoable edit, by <see cref="Format"/> with the file's
-    /// .editorconfig over it, only the lines of <paramref name="within"/> when given; what came of it, said as
-    /// <paramref name="what"/>.</summary>
-    private async Task<CodeActions.Reformatted?> ReformatAsync(OpenDocument document, TextRange? within, string what)
+    /// .editorconfig over it as it stands (<see cref="OpenDocument.ReadConventions"/>), only the lines of
+    /// <paramref name="within"/> when given; what came of it, said as <paramref name="what"/>.</summary>
+    private async Task<CodeActions.Reformatted?> ReformatAsync(OpenDocument document, TextRange? within, Words what)
     {
         if (CodeActions.Reformatted.ReadOnly(document, what) is { } refused)
         {
             return refused;
         }
+        document.ReadConventions();
         using ChangeTracker asked = new(document.Text);
         TextSnapshot snapshot = asked.Snapshot;
         // A selection keeps the file's own indentation, which Godot reads as one throughout the file.
         IndentOptions indent = within is not null || document.Indentation.Source is IndentSource.EditorConfig or IndentSource.Chosen
             ? document.Indentation.Options : new IndentOptions(document.Indentation.Options.TabWidth, UseTabs: true, document.Indentation.Options.TabWidth);
-        string path = document.Path;
+        EditorConfig config = document.Conventions;
         GDScriptFormatSettings settings = Format;
         GDScriptFormatted formatted = await BackgroundWork.Run(() =>
         {
-            EditorConfig config = EditorConfig.For(path);
             GDScriptFormatOptions options = settings.Over(key => config[key]).Options(indent.UseTabs, indent.Size, indent.TabWidth);
             return GDScriptFormatter.Format(snapshot.ToString(), options);
         });
@@ -293,19 +297,19 @@ internal sealed partial class GDScriptAssist(AssistContext context, CodeCompleti
         if (within is not null && fitted.Count > 0
             && await BackgroundWork.Run(() => GDScriptFormatter.Differs(snapshot.ToString(), snapshot.Apply(fitted).ToString())) is { } partly)
         {
-            return CodeActions.Reformatted.Refused(what, $"laying out only the selection would change what the script says ({partly}); reformat the whole file");
+            return CodeActions.Reformatted.Refused(what, AssistWords.SelectionWouldChange(partly));
         }
         return CodeActions.Reformatted.Apply(context.Editors, document, asked, fitted, what);
     }
 
     /// <summary>A script's top-level parts put in the style guide's Code order (<see cref="GDScriptFormatter.OrderParts"/>) off
     /// the window's thread, as one undoable edit in the file's line endings; what came of it, or why not.</summary>
-    public async Task<string> OrderPartsAsync(OpenDocument document)
+    public async Task<Words> OrderPartsAsync(OpenDocument document)
     {
-        const string what = "Order Script's Parts";
+        Words what = ActionTitles.OrderScriptParts;
         if (document.ReadOnlyWhy is { } readOnly)
         {
-            return $"{what} was not applied: {readOnly}";
+            return Refusals.NotApplied(what, readOnly);
         }
         using ChangeTracker asked = new(document.Text);
         TextSnapshot snapshot = asked.Snapshot;
@@ -314,19 +318,19 @@ internal sealed partial class GDScriptAssist(AssistContext context, CodeCompleti
         GDScriptFormatted ordered = await BackgroundWork.Run(() => GDScriptFormatter.OrderParts(text.ReplaceLineEndings("\n"), engine));
         if (ordered.Refused is { } why)
         {
-            return $"{what} was not applied: {why}";
+            return Refusals.NotApplied(what, why);
         }
         if (ordered.Edits.Count == 0)
         {
-            return "The script's parts are already in order";
+            return AssistWords.PartsInOrderAlready;
         }
         IReadOnlyList<TextEdit> edits = LineEndings.Fit(snapshot, [new TextEdit(0, snapshot.Length, ordered.Text)], document.LineEnding);
         if (!context.Editors.Documents.Contains(document) || asked.Map(edits) is not { } mapped)
         {
-            return $"{what} was not applied: the script was edited meanwhile";
+            return Refusals.NotApplied(what, AssistWords.ScriptEditedMeanwhile);
         }
         WorkspaceEdits.ApplyTo(context.Editors, document, mapped);
-        return "The script's parts are in order";
+        return AssistWords.PartsInOrder;
     }
 
     /// <summary>A script's reading made for its text as it stands, which its fixes stand on.</summary>
@@ -354,7 +358,7 @@ internal sealed partial class GDScriptAssist(AssistContext context, CodeCompleti
             foreach (GDScriptFix fix in GDScriptFixes.Of(typed.Analysis, finding))
             {
                 TextEdit first = fix.Edits[0];
-                EditorFix made = new(fix.Title, finding.Code is { } code ? $"Godot's {code}" : "Godot's error", new TextRange(first.Start, first.Length), first.Text)
+                EditorFix made = new(fix.Title, finding.Code is { } code ? AssistWords.GodotsCode(Words.Verbatim(code)) : AssistWords.GodotsError, new TextRange(first.Start, first.Length), first.Text)
                 {
                     Edits = fix.Edits,
                 };
@@ -406,16 +410,15 @@ internal sealed partial class GDScriptAssist(AssistContext context, CodeCompleti
                 return false;
             }
             AskGodot(shown);
-            context.Say("Find Usages finds nothing here: Passenger reads no member or local of a script at the caret, and Godot's server is not serving the script yet");
+            context.Say(AssistWords.GDScriptUsagesNothing);
             return true;
         }
         TextSnapshot text = shown.Text.Snapshot;
         int at = Math.Min(asked.MapOffset(offset), text.Length);
         int start = NameStart(text, at);
         string name = text.GetText(start, NameEnd(text, at) - start);
-        string? note = unsure.Count == 0 ? null
-            : $"{Plural.Of(unsure.Count, "place")} may use it where Passenger can't see whose member is read: {GDScriptRefactorings.Places(unsure)}";
-        context.ShowUsages($"Usages of {(name.Length > 0 ? name : "symbol")}", places, inPopup ? asked.MapOffset(offset) : null, note);
+        Words? note = unsure.Count == 0 ? null : AssistWords.MayUseUnseen(unsure.Count, GDScriptRefactorings.Places(unsure));
+        context.ShowUsages(name.Length > 0 ? AssistWords.UsagesOf(Words.Verbatim(name)) : AssistWords.UsagesOfSymbol, places, inPopup ? asked.MapOffset(offset) : null, note);
         return true;
     }
 

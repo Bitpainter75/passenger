@@ -91,7 +91,7 @@ internal sealed partial class GDScriptAssist
     private sealed record OfCSharp(GodotCSharpMember Member) : Named;
 
     /// <summary>A keyword, annotation, node or string the words say.</summary>
-    private sealed record OfWords(string Said) : Named;
+    private sealed record OfWords(Words Said) : Named;
 
     /// <summary>What committing an item puts in (its name where null), how far back from the end the caret goes (inside a
     /// call's parentheses), and what of the text after the caret it replaces.</summary>
@@ -157,7 +157,7 @@ internal sealed partial class GDScriptAssist
         {
             GDScriptAskedKind.Name => InScopeListed(typed, at, caret),
             GDScriptAskedKind.Member => await MembersListedAsync(shown, typed, at),
-            GDScriptAskedKind.Annotation => new Listed(at.Start, [.. GDScriptAsked.Annotations(at.ClassLevel).Select(a => Item(a, CompletionItemKind.Keyword, "annotation", "0", new OfWords($"{a}, an annotation")))], "@"),
+            GDScriptAskedKind.Annotation => new Listed(at.Start, [.. GDScriptAsked.Annotations(at.ClassLevel).Select(a => Item(a, CompletionItemKind.Keyword, "annotation", "0", new OfWords(AssistWords.GDScriptAnnotation(Words.Verbatim(a)))))], "@"),
             GDScriptAskedKind.NodePath => await NodePathsListedAsync(shown, typed, at),
             GDScriptAskedKind.Type => TypesListed(typed, at),
             GDScriptAskedKind.Override => OverridesListed(typed, at),
@@ -217,7 +217,7 @@ internal sealed partial class GDScriptAssist
         HashSet<string> seen = new(StringComparer.Ordinal);
         if (at.ClassLevel && at.StatementStart)
         {
-            items.AddRange(ClassKeywords.Select(k => Item(k, CompletionItemKind.Keyword, "keyword", "2", new OfWords($"{k}, a GDScript keyword"))));
+            items.AddRange(ClassKeywords.Select(k => Item(k, CompletionItemKind.Keyword, "keyword", "2", new OfWords(AssistWords.GDScriptKeyword(Words.Verbatim(k))))));
             return new Listed(at.Start, items);
         }
         GDScriptConstantPlace constant = typed.Analysis.ConstantAt(caret);
@@ -240,17 +240,11 @@ internal sealed partial class GDScriptAssist
         {
             if (seen.Add(keyword) && !(isStatic && keyword == "self") && constant.TakesKeyword(keyword))
             {
-                items.Add(Item(keyword, CompletionItemKind.Keyword, "keyword", "2", new OfWords($"{keyword}, a GDScript keyword")));
+                items.Add(Item(keyword, CompletionItemKind.Keyword, "keyword", "2", new OfWords(AssistWords.GDScriptKeyword(Words.Verbatim(keyword)))));
             }
         }
         GDScriptProject project = typed.Analyzer.Project;
-        foreach (string named in project.ClassNames)
-        {
-            if (seen.Add(named))
-            {
-                items.Add(Item(named, CompletionItemKind.Class, project.ClassPath(named), "3", new OfClass(named, "class_name")));
-            }
-        }
+        AddClassNames(project, items, seen, "3");
         foreach (string autoload in project.Autoloads)
         {
             if (seen.Add(autoload))
@@ -402,7 +396,7 @@ internal sealed partial class GDScriptAssist
             string bare = unique ? path[1..] : path;
             string label = (unique ? "%" : "$") + bare;
             string insert = OfNames(bare, slashes: true) ? label : $"{label[0]}\"{bare}\"";
-            items.Add(Item(label, CompletionItemKind.Field, detail, " ", new OfWords($"{label}: {detail}"), insert, 0, Replacing.Path));
+            items.Add(Item(label, CompletionItemKind.Field, detail, " ", new OfWords(Words.Verbatim($"{label}: {detail}")), insert, 0, Replacing.Path));
         }
         return new Listed(at.Start, items, PathCharacters);
     }
@@ -415,7 +409,7 @@ internal sealed partial class GDScriptAssist
         {
             foreach ((string path, GodotTreeNode target) in GodotScenes.PathsFrom(node))
             {
-                found.TryAdd(path, $"{GodotChecks.Shown(target)} · {Path.GetFileName(scene)}");
+                found.TryAdd(path, $"{GodotChecks.Shown(target).English} · {Path.GetFileName(scene)}");
             }
         }
         return [.. found.Select(f => (f.Key, f.Value))];
@@ -429,7 +423,7 @@ internal sealed partial class GDScriptAssist
         HashSet<string> seen = new(StringComparer.Ordinal);
         if (at.Returns)
         {
-            items.Add(Item("void", CompletionItemKind.Keyword, "keyword", "0", new OfWords("void: the function returns nothing")));
+            items.Add(Item("void", CompletionItemKind.Keyword, "keyword", "0", new OfWords(AssistWords.GDScriptVoid)));
         }
         items.Add(Item("Variant", CompletionItemKind.Struct, "any value", "1", new OfClass("Variant", "type")));
         foreach (GDScriptMemberInfo own in typed.Analyzer.Members(GDScriptAnalyzer.ScriptClass(typed.Tree, typed.Analysis.Path)).Where(m => m.Kind is "class" or "enum"))
@@ -439,19 +433,25 @@ internal sealed partial class GDScriptAssist
                 items.Add(MemberItem(typed, own, null, "0"));
             }
         }
-        GDScriptProject project = typed.Analyzer.Project;
-        foreach (string named in project.ClassNames)
-        {
-            if (seen.Add(named))
-            {
-                items.Add(Item(named, CompletionItemKind.Class, project.ClassPath(named), "0", new OfClass(named, "class_name")));
-            }
-        }
+        AddClassNames(typed.Analyzer.Project, items, seen, "0");
         if (typed.Analyzer.Engine is { } api)
         {
             items.AddRange(GlobalsOf(api).Types.Where(i => !seen.Contains(i.Label)));
         }
         return new Listed(at.Start, items);
+    }
+
+    /// <summary>The project's named classes (<c>class_name</c>) as items, each ranked <paramref name="rank"/>, but those listed
+    /// by name already.</summary>
+    private void AddClassNames(GDScriptProject project, List<CompletionItem> items, HashSet<string> seen, string rank)
+    {
+        foreach (string named in project.ClassNames)
+        {
+            if (seen.Add(named))
+            {
+                items.Add(Item(named, CompletionItemKind.Class, project.ClassPath(named), rank, new OfClass(named, "class_name")));
+            }
+        }
     }
 
     /// <summary>The engine's virtual functions the script's class may override and has not, each put in whole: its name, its
@@ -511,7 +511,7 @@ internal sealed partial class GDScriptAssist
             {
                 if (GodotResPaths.Of(folder, file) is { } path)
                 {
-                    items.Add(Item(path, CompletionItemKind.File, Path.GetExtension(path), " ", new OfWords(path), null, 0, Replacing.String));
+                    items.Add(Item(path, CompletionItemKind.File, Path.GetExtension(path), " ", new OfWords(Words.Verbatim(path)), null, 0, Replacing.String));
                 }
             }
             return new Listed(at.Start, items, PathCharacters);
@@ -525,12 +525,12 @@ internal sealed partial class GDScriptAssist
             if (typedSoFar.StartsWith('/'))
             {
                 items.AddRange(scenes.Defined.Autoloads.Select(a => Item(GodotDefinitions.RootPath + a.Name, CompletionItemKind.Module, "autoload", " ",
-                    new OfWords($"{a.Name}, an autoload"), null, 0, Replacing.String)));
+                    new OfWords(AssistWords.GDScriptAutoload(Words.Verbatim(a.Name))), null, 0, Replacing.String)));
             }
             else
             {
                 List<(string Path, string Detail)> paths = await BackgroundWork.Run(() => NodePaths(scenes, res));
-                items.AddRange(paths.Select(p => Item(p.Path, CompletionItemKind.Field, p.Detail, " ", new OfWords($"{p.Path}: {p.Detail}"), null, 0, Replacing.String)));
+                items.AddRange(paths.Select(p => Item(p.Path, CompletionItemKind.Field, p.Detail, " ", new OfWords(Words.Verbatim($"{p.Path}: {p.Detail}")), null, 0, Replacing.String)));
             }
             return new Listed(at.Start, items, PathCharacters);
         }
@@ -552,8 +552,8 @@ internal sealed partial class GDScriptAssist
         (string? node, string? export, string? held) = Told(typed, call);
         string? themeType = GodotChecks.IsTheme(kind) ? NativeOf(typed, ReceiverType(typed, call) ?? GDScriptAnalyzer.ScriptClass(typed.Tree, res)) : null;
         GodotChecks.Candidates candidates = await BackgroundWork.Run(() => GodotChecks.Named(scenes, kind, [res], node, export, themeType ?? held));
-        items.AddRange(candidates.Names.Select(n => Item(n.Name, CompletionItemKind.Value, n.Places.FirstOrDefault() is { } place ? $"{n.Detail} · {place.Shown}" : n.Detail, " ",
-            new OfWords($"{n.Name}: {n.Detail}"), null, 0, Replacing.String)));
+        items.AddRange(candidates.Names.Select(n => Item(n.Name, CompletionItemKind.Value, n.Places.FirstOrDefault() is { } place ? $"{n.Detail.Shown} · {place.Shown}" : n.Detail.Shown, " ",
+            new OfWords(AssistWords.NameIs(Words.Verbatim(n.Name), n.Detail)), null, 0, Replacing.String)));
         return new Listed(at.Start, items, PathCharacters);
     }
 

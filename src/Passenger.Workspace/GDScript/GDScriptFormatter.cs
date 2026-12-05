@@ -1,4 +1,5 @@
 using System.Text;
+using Passenger.Core;
 using Passenger.Text;
 using K = Passenger.Workspace.GDScript.GDScriptTokenKind;
 
@@ -19,14 +20,14 @@ public readonly record struct GDScriptFormatOptions(bool UseTabs = true, int Ind
 
 /// <summary>A GDScript's layout as Godot's GDScript style guide asks for it: the edits that make it so, or why it was left
 /// as it is.</summary>
-public sealed record GDScriptFormatted(IReadOnlyList<TextEdit> Edits, string Text, string? Refused)
+public sealed record GDScriptFormatted(IReadOnlyList<TextEdit> Edits, string Text, Words? Refused)
 {
     /// <summary>The layout refused because it said something else, for finding why.</summary>
     public string? Attempted { get; init; }
 }
 
-/// <summary>Lays a GDScript out as Godot's GDScript style guide does (docs.godotengine.org, Getting started › Scripting ›
-/// GDScript › GDScript style guide), changing only the whitespace between its tokens and adding the trailing comma of a
+/// <summary>Lays a GDScript out as Godot's GDScript style guide does (docs.godotengine.org, Getting started | Scripting |
+/// GDScript | GDScript style guide), changing only the whitespace between its tokens and adding the trailing comma of a
 /// multi-line array, dictionary or enum: indentation (Indentation), blank lines (Blank lines), spaces around operators and
 /// after commas, none inside brackets or before a call's (Whitespace), trailing commas (Trailing comma), and a line past
 /// the length asked wrapped inside its brackets (Line length). Comments and every token are kept as written; the result
@@ -38,22 +39,26 @@ public static partial class GDScriptFormatter
     private readonly record struct Laid(GDScriptToken Token, int Level, int Depth, bool First);
 
     /// <summary>Why a script nested past what Passenger reads is left as it is: its result could not be read back against it.</summary>
-    private const string ReadInPart = "the script is nested too deeply for Passenger to read whole";
+    private static Words ReadInPart => GDScriptWords.FormatReadInPart;
+
+    /// <summary>A script left as it is, and why, where it does not parse or is read only in part; null where its tree is whole.</summary>
+    private static GDScriptFormatted? Unread(string text, out GDScriptTree tree)
+    {
+        tree = GDScriptTree.Parse(text);
+        return tree.Errors.Count > 0 ? new GDScriptFormatted([], text, GDScriptWords.FormatUnparsed(tree.Errors[0].Message))
+            : tree.Stopped is not null ? new GDScriptFormatted([], text, ReadInPart)
+            : null;
+    }
 
     public static GDScriptFormatted Format(string text, GDScriptFormatOptions options)
     {
-        GDScriptTree tree = GDScriptTree.Parse(text);
-        if (tree.Errors.Count > 0)
+        if (Unread(text, out GDScriptTree tree) is { } unread)
         {
-            return new GDScriptFormatted([], text, $"the script does not parse: {tree.Errors[0].Message}");
-        }
-        if (tree.Stopped is not null)
-        {
-            return new GDScriptFormatted([], text, ReadInPart);
+            return unread;
         }
         if (Scanned(text) is not { } tokens)
         {
-            return new GDScriptFormatted([], text, "the script's tokens do not read");
+            return new GDScriptFormatted([], text, GDScriptWords.FormatTokensUnread);
         }
         List<TextEdit> edits = Layout(text, tokens, Blocks(tree, options.BlankLines), options);
         string formatted = Applied(text, edits);
@@ -63,7 +68,7 @@ public static partial class GDScriptFormatter
             laidTokens = Scanned(wrapped);
             if (laidTokens is null || Aligned(text, tokens, wrapped, laidTokens) is not { } aligned)
             {
-                return new GDScriptFormatted([], text, "laying it out would change what it says (its tokens)") { Attempted = wrapped };
+                return new GDScriptFormatted([], text, GDScriptWords.FormatWouldChange(GDScriptWords.ItsTokens)) { Attempted = wrapped };
             }
             // Its edits make the wrapped text wherever the tokens they keep read the same, which is checked next.
             edits = aligned;
@@ -71,7 +76,7 @@ public static partial class GDScriptFormatter
         }
         if (Differs(text, tokens, tree, formatted, laidTokens) is { } why)
         {
-            return new GDScriptFormatted([], text, $"laying it out would change what it says ({why})") { Attempted = formatted };
+            return new GDScriptFormatted([], text, GDScriptWords.FormatWouldChange(why)) { Attempted = formatted };
         }
         return new GDScriptFormatted(edits, formatted, null);
     }
@@ -95,18 +100,20 @@ public static partial class GDScriptFormatter
             {
                 return tokens;
             }
-            depth += token.Kind switch
-            {
-                K.ParenthesisOpen or K.BracketOpen or K.BraceOpen => 1,
-                K.ParenthesisClose or K.BracketClose or K.BraceClose => -1,
-                _ => 0,
-            };
-            depth = Math.Max(0, depth);
+            depth = Within(depth, token.Kind);
             tokens.Add(token);
         }
     }
 
     private static bool IsVirtual(K kind) => kind is K.Newline or K.Indent or K.Dedent;
+
+    /// <summary>How deep in brackets the tokens after one stand, never less than none.</summary>
+    private static int Within(int depth, K kind) => Math.Max(0, depth + kind switch
+    {
+        K.ParenthesisOpen or K.BracketOpen or K.BraceOpen => 1,
+        K.ParenthesisClose or K.BracketClose or K.BraceClose => -1,
+        _ => 0,
+    });
 
     /// <summary>The edits laying a script out; <paramref name="blocks"/> null keeps its blank lines as they are.</summary>
     private static List<TextEdit> Layout(string text, List<GDScriptToken> scanned, Dictionary<int, int>? blocks, GDScriptFormatOptions options)
@@ -132,13 +139,7 @@ public static partial class GDScriptFormatter
             int line = lines.LineOf(token.Start);
             laid.Add(new Laid(token, level, depth, line != lastLine));
             lastLine = lines.LineOf(Math.Max(token.Start, token.End - 1));
-            depth += token.Kind switch
-            {
-                K.ParenthesisOpen or K.BracketOpen or K.BraceOpen => 1,
-                K.ParenthesisClose or K.BracketClose or K.BraceClose => -1,
-                _ => 0,
-            };
-            depth = Math.Max(0, depth);
+            depth = Within(depth, token.Kind);
         }
         string unit = options.UseTabs ? "\t" : new string(' ', options.IndentSize);
         Units units = new(unit);
@@ -600,14 +601,14 @@ public static partial class GDScriptFormatter
     /// <summary>Why a laid out script would say something else than it did: its tokens (the indents and line breaks Godot
     /// reads among them, a trailing comma before a closing bracket aside), its comments in order, or the tree Godot's parser
     /// reads; null where it says the same.</summary>
-    public static string? Differs(string was, string now) =>
-        Scanned(was) is { } before ? Differs(was, before, GDScriptTree.Parse(was), now, null) : "a token no longer reads";
+    public static Words? Differs(string was, string now) =>
+        Scanned(was) is { } before ? Differs(was, before, GDScriptTree.Parse(was), now, null) : GDScriptWords.TokenNoLongerReads;
 
-    private static string? Differs(string was, List<GDScriptToken> before, GDScriptTree treeBefore, string now, List<GDScriptToken>? scanned)
+    private static Words? Differs(string was, List<GDScriptToken> before, GDScriptTree treeBefore, string now, List<GDScriptToken>? scanned)
     {
         if ((scanned ?? Scanned(now)) is not { } after)
         {
-            return "a token no longer reads";
+            return GDScriptWords.TokenNoLongerReads;
         }
         int a = 0;
         int b = 0;
@@ -619,7 +620,7 @@ public static partial class GDScriptFormatter
             {
                 if (a < before.Count || b < after.Count)
                 {
-                    return "its tokens";
+                    return GDScriptWords.ItsTokens;
                 }
                 break;
             }
@@ -627,19 +628,19 @@ public static partial class GDScriptFormatter
             GDScriptToken y = after[b];
             if (x.Kind != y.Kind || !IsVirtual(x.Kind) && !was.AsSpan(x.Start, x.End - x.Start).SequenceEqual(now.AsSpan(y.Start, y.End - y.Start)))
             {
-                return "its tokens";
+                return GDScriptWords.ItsTokens;
             }
             a++;
             b++;
         }
         if (!Comments(was, before).SequenceEqual(Comments(now, after)))
         {
-            return "its comments";
+            return GDScriptWords.ItsComments;
         }
         GDScriptTree treeAfter = GDScriptTree.Parse(now);
         if (treeAfter.Errors.Count != treeBefore.Errors.Count || !Same(treeBefore, treeAfter))
         {
-            return "its tree";
+            return GDScriptWords.ItsTree;
         }
         return null;
     }

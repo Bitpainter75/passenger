@@ -3,6 +3,7 @@ using Passenger.App.Workspace;
 using Passenger.Core;
 using Passenger.Languages.CSharp;
 using Passenger.Lsp;
+using Passenger.Text;
 
 namespace Passenger.App.CSharp;
 
@@ -62,7 +63,7 @@ internal sealed partial class CSharpAssist(AssistContext context, PopupPlacement
     /// declares (a GDScript member, a node, a res:// path's file), that in place of the server's description of a string.</summary>
     public override async Task<bool> HoverAsync(IHoverCard card, OpenDocument document, int offset, CancellationToken cancel)
     {
-        (string? godot, FilePreview? preview, bool ofString) = await GodotHoverAsync(document, offset, cancel);
+        (Words? godot, FilePreview? preview, bool ofString) = await GodotHoverAsync(document, offset, cancel);
         // What a string names is what it says; the server would describe System.String.
         if (preview is null && !(ofString && godot is not null) && context.ServerOf(document)?.Lsp is { } lsp)
         {
@@ -90,16 +91,39 @@ internal sealed partial class CSharpAssist(AssistContext context, PopupPlacement
         return true;
     }
 
+    /// <summary>Go to Declaration for the part of a hover signature the person clicked.</summary>
+    public Task OpenHoverDeclarationAsync(OpenDocument document, TextSnapshot snapshot, int offset, string name, string symbolKey) =>
+        FollowDeclarationAsync(document, offset, async () =>
+        {
+            if (context.ServerOf(document)?.Lsp is not { } lsp)
+            {
+                return null;
+            }
+            IReadOnlyList<LspLocation> places = await lsp.HoverDeclarationAsync(symbolKey);
+            if (context.CSharp is { } csharp)
+            {
+                (places, _) = await UnloadedSources.OfAsync(places, csharp.UnloadedNow?.Invoke() ?? []);
+                places = await csharp.Generated.CopiedAsync(places);
+            }
+            return new Declared(places, Refusals.NoDeclaration) { Title = AssistWords.DeclarationsOf(Words.Verbatim(name)) };
+        }, snapshot);
+
     /// <summary>Go to Declaration from the file shown, where <see cref="DeclaredAsync"/> leads.</summary>
     public override async Task<bool> DefinitionAsync(int offset)
     {
-        if (context.Ask("Go to Declaration") is null || context.Editors.Active is not { } shown)
+        if (context.Ask(ActionTitles.GoToDeclaration) is not null && context.Editors.Active is { } shown)
         {
-            return true;
+            await FollowDeclarationAsync(shown, offset, () => DeclaredAsync(shown, offset));
         }
+        return true;
+    }
+
+    private async Task FollowDeclarationAsync(OpenDocument shown, int offset, Func<Task<Declared?>> find, TextSnapshot? snapshot = null)
+    {
+        using IDisposable held = BackgroundWork.Scope();
         try
         {
-            if (await DeclaredAsync(shown, offset) is { } declared && context.Editors.Active == shown)
+            if (await find() is { } declared && context.Editors.Active == shown && (snapshot is null || shown.Text.Snapshot == snapshot))
             {
                 navigation.Go(declared, offset);
                 if (declared.Note is { } note)
@@ -110,9 +134,8 @@ internal sealed partial class CSharpAssist(AssistContext context, PopupPlacement
         }
         catch (LanguageServerFailed failed)
         {
-            context.Failed("Go to Declaration", failed);
+            context.Failed(ActionTitles.GoToDeclaration, failed);
         }
-        return true;
     }
 
     /// <summary>Aspire's, a configuration read's, a localized key's, a JS interop call's and a Godot path's places first; then the server's, a Godot
@@ -137,7 +160,7 @@ internal sealed partial class CSharpAssist(AssistContext context, PopupPlacement
         }
         if (found.Count == 0 && context.WebOf(document) is { Kind: WebServerKind.Dockerfile } && WebAssist.FromImageAt(document.Text.Snapshot, offset) is ({ } image, { } page))
         {
-            return new Declared([], $"The image {image}") { Page = page };
+            return new Declared([], AssistWords.TheImage(Words.Verbatim(image))) { Page = page };
         }
         if (await xaml.NamedElementOfAsync(document, found, offset) is { } element && await xaml.XamlPlaceAsync(element, null) is ({ } place, _))
         {
@@ -169,7 +192,7 @@ internal sealed partial class CSharpAssist(AssistContext context, PopupPlacement
         if (context.Editors.Active is { } shown && InGodotFile() && (InGodotPath(caret) || InString(shown.Text.Snapshot, caret)))
         {
             bool path = InGodotPath(caret);
-            IdeErrors.Observe(popups.Carried("Rename", async () =>
+            IdeErrors.Observe(popups.Carried(ActionTitles.Rename.TrimmedEnd('…'), async () =>
             {
                 if (!await ShowKindRename(shown, caret) && !(path && await ShowNodeRename(shown, caret)) && context.Editors.Active == shown)
                 {
@@ -180,7 +203,7 @@ internal sealed partial class CSharpAssist(AssistContext context, PopupPlacement
         }
         if (AspireRoleOfShown != Aspire.AspireRole.None && context.Editors.Active is { } aspire && MayNameResource(caret))
         {
-            IdeErrors.Observe(popups.Carried("Rename", async () =>
+            IdeErrors.Observe(popups.Carried(ActionTitles.Rename.TrimmedEnd('…'), async () =>
             {
                 if (!await ShowAspireRename(aspire, caret) && context.Editors.Active == aspire)
                 {

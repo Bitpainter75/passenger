@@ -10,8 +10,9 @@ namespace Passenger.Languages.TextMate;
 /// TypeScript, shell, Dockerfile, Python), off the UI thread. Each line keeps the state the grammar ended it in, so a key reads its
 /// line again and goes on only while a line ends in another state than before (a comment opened, a fence closed); until a
 /// pass lands, its colours are carried through the edits since. A long pass shows what it has read as it goes, and a
-/// newer key ends it a little way on, the next pass going on from there.</summary>
-public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, IDisposable
+/// newer key ends it a little way on, the next pass going on from there. A pass that reads the text whole finds its runs
+/// of line comments (<see cref="Folds"/>), where the language has a line comment.</summary>
+public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, IFoldFinder, IDisposable
 {
     /// <summary>A line longer than this (minified, generated) is left plain, read only for the state it ends in, once a pass
     /// within <see cref="LongLineTime"/>, and once more where that runs out.</summary>
@@ -37,6 +38,9 @@ public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, I
     private readonly TextDocument document;
     private readonly Grammar grammar;
 
+    /// <summary>What begins the language's line comment, whose runs fold; null for a language with none.</summary>
+    private readonly string? lineComment;
+
     /// <summary>The edits made since <see cref="tableText"/>, with the lines each changed.</summary>
     private readonly List<Batch> since = [];
     private LineTable? table;
@@ -54,18 +58,26 @@ public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, I
     private int passes;
     private long workTicks;
 
-    private TextMateHighlighter(TextDocument document, Grammar grammar)
+    private TextMateHighlighter(TextDocument document, Grammar grammar, string? lineComment)
     {
         this.document = document;
         this.grammar = grammar;
+        this.lineComment = lineComment;
         document.Changed += OnChanged;
         Tokenize();
     }
 
     public event EventHandler? Changed;
 
-    /// <summary>A highlighter of a file by a grammar carried here.</summary>
-    internal static TextMateHighlighter For(GrammarFile grammar, TextDocument document) => new(document, Grammar.For(grammar));
+    /// <summary>A highlighter of a file by a grammar carried here, in a language whose line comment begins with
+    /// <paramref name="lineComment"/> (none for null).</summary>
+    internal static TextMateHighlighter For(GrammarFile grammar, TextDocument document, string? lineComment) => new(document, Grammar.For(grammar), lineComment);
+
+    /// <summary>The runs of line comments (<see cref="CommentRun"/>) of the newest text a pass read whole, each a line whose
+    /// first token is a comment beginning with the line comment, the line before ending in no block comment or string.</summary>
+    public IReadOnlyList<FoldRegion> Folds { get; private set; } = [];
+
+    public event EventHandler? FoldsChanged;
 
     /// <summary>What colouring this file has cost off the UI thread: the lines the grammar read, the passes, and the time
     /// they took.</summary>
@@ -100,13 +112,7 @@ public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, I
         {
             return [];
         }
-        int from = start;
-        int to = start + length;
-        for (int i = since.Count - 1; i >= 0; i--)
-        {
-            from = CarriedSpans.Back(since[i].Edits, from, toEnd: false);
-            to = CarriedSpans.Back(since[i].Edits, to, toEnd: true);
-        }
+        (int from, int to) = CarriedSpans.Back(since, static b => b.Edits, start, start + length);
         // One character to the left, so a word being typed at its end is found and its colour carried over the new letters.
         from = Math.Clamp(since.Count > 0 ? from - 1 : from, 0, text.Length);
         to = Math.Clamp(to, from, text.Length);
@@ -236,6 +242,11 @@ public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, I
                     return;
                 }
                 Show(done.Result.Lines, text, passVersion, done.Result.Read);
+                if (done.Result.Comments is { } comments && !disposed && since.Count == 0 && ReferenceEquals(text, document.Snapshot))
+                {
+                    Folds = comments;
+                    FoldsChanged?.Invoke(this, EventArgs.Empty);
+                }
                 Tokenize();
             }
             finally
@@ -248,7 +259,7 @@ public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, I
     /// <summary>Reads the lines of <paramref name="text"/> from <paramref name="first"/> on, with the state the line above
     /// ended in, until a line ends in the state its old line did with only unchanged lines after it (the last
     /// <paramref name="tail"/> lines are those of <paramref name="old"/>'s text), and takes the rest from the old table.</summary>
-    private (LineTable Lines, (int From, int To)? Read) Pass(LineTable? old, TextSnapshot text, int first, int tail, int passVersion, SynchronizationContext? landing)
+    private (LineTable Lines, (int From, int To)? Read, FoldList? Comments) Pass(LineTable? old, TextSnapshot text, int first, int tail, int passVersion, SynchronizationContext? landing)
     {
         long began = Stopwatch.GetTimestamp();
         Tokenizer rules = grammar.Rules;
@@ -276,7 +287,12 @@ public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, I
             bool converged = false;
             if (text.GetLine(line) is { Length: > LongestLine } longLine)
             {
-                state = EndOfLong(text, longLine, state, limit, longLimit, ref buffer);
+                Interlocked.Increment(ref longLinesRead);
+                (state, bool stopped) = ReadLong(grammar, text, longLine, state, limit, longLimit, ref buffer);
+                if (stopped)
+                {
+                    Interlocked.Increment(ref longLinesOutOfTime);
+                }
                 built.Add(new TokenLine([], state));
                 converged = Converged(++line);
             }
@@ -287,9 +303,12 @@ public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, I
                 {
                     while (!converged && line < until && text.GetLine(line) is { Length: <= LongestLine } span)
                     {
-                        TokenLine read = Read(rules, limit, text, span, state, scratch, ref buffer);
-                        built.Add(read);
-                        state = read.End;
+                        (state, bool stopped) = Read(grammar, rules, limit, text, span, state, scratch, ref buffer, includeText: false);
+                        if (stopped)
+                        {
+                            Interlocked.Increment(ref linesOutOfTime);
+                        }
+                        built.Add(new TokenLine(scratch.Count == 0 ? [] : [.. scratch], state));
                         converged = Converged(++line);
                     }
                 }
@@ -317,10 +336,12 @@ public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, I
                 shown = Stopwatch.GetTimestamp();
             }
         }
+        LineTable table = built.Build(staleFrom);
+        FoldList? comments = lineComment is { } prefix && table.Complete ? CommentRuns(table, text, prefix) : null;
         Interlocked.Increment(ref passes);
         Interlocked.Add(ref workTicks, Stopwatch.GetTimestamp() - began);
         // The lines read, which alone may have taken other colours, unless the pass stopped short of where they converge.
-        return (built.Build(staleFrom), staleFrom == count && old is not null ? (first, line) : null);
+        return (table, staleFrom == count && old is not null ? (first, line) : null, comments);
 
         // Whether the line before next, past those that changed, ends as its old line did: the rest then the old table's.
         bool Converged(int next)
@@ -345,6 +366,30 @@ public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, I
                 into.AddRange(old!, blankTo - delta, count - blankTo);
             }
         }
+    }
+
+    /// <summary>The runs of line comments of a text whose every line <paramref name="lines"/> holds as the grammar read it.</summary>
+    private static FoldList CommentRuns(LineTable lines, TextSnapshot text, string prefix)
+    {
+        List<FoldRegion> found = [];
+        CommentRun run = default;
+        StateStack? before = null;
+        int line = 0;
+        foreach (ArraySegment<TokenLine> stretch in lines.Slice(0, lines.Count))
+        {
+            foreach (TokenLine tokens in stretch)
+            {
+                if (tokens.Spans is [{ Kind: TokenKind.Comment } first, ..] && CommentRun.AloneAt(text, line, first.Start, prefix)
+                    && !InScope(before, static scope => scope.StartsWith("comment.block", StringComparison.Ordinal) || IsRunningString(scope)))
+                {
+                    run.Add(text, found, line);
+                }
+                before = tokens.End;
+                line++;
+            }
+        }
+        run.End(text, found);
+        return FoldList.Of(found);
     }
 
     /// <summary>Takes a pass's colours, of <paramref name="text"/>, as the newest, and asks for the lines to be drawn again:
@@ -372,7 +417,8 @@ public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, I
     /// <paramref name="limit"/> is read once more, its grammar's patterns now parsed; past it again, it keeps the colours
     /// found and ends in the state it began in (<see cref="Began"/>), so a rule it was stopped inside never reaches the
     /// lines after it.</summary>
-    private TokenLine Read(Tokenizer rules, TimeSpan limit, TextSnapshot text, LineSpan span, StateStack? state, List<SyntaxSpan> scratch, ref char[] buffer)
+    private static (StateStack End, bool Stopped) Read(Grammar grammar, Tokenizer rules, TimeSpan limit, TextSnapshot text,
+        LineSpan span, StateStack? state, List<SyntaxSpan> scratch, ref char[] buffer, bool includeText, int origin = 0)
     {
         if (buffer.Length < span.Length)
         {
@@ -380,25 +426,15 @@ public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, I
         }
         // Tint accepts the line without its break and appends it in a reusable buffer.
         text.CopyTo(span.Start, buffer.AsSpan(0, span.Length));
-        rules.TimeBudget = limit;
-        StateStack before = state ?? StateStack.Initial;
-        ReadOnlySpan<EncodedToken> tokens = rules.TokenizeLineEncoded(buffer.AsSpan(0, span.Length), before, out StateStack next);
-        if (rules.StoppedEarly)
-        {
-            tokens = rules.TokenizeLineEncoded(buffer.AsSpan(0, span.Length), before, out next);
-            if (rules.StoppedEarly)
-            {
-                Interlocked.Increment(ref linesOutOfTime);
-                next = Began(state);
-            }
-        }
+        ReadOnlySpan<EncodedToken> tokens = ReadTokens(rules, buffer.AsSpan(0, span.Length), state ?? StateStack.Initial, limit, out StateStack next);
+        bool stopped = rules.StoppedEarly;
         scratch.Clear();
         for (int i = 0; i < tokens.Length; i++)
         {
-            int start = tokens[i].Start;
-            int end = Math.Min(i + 1 < tokens.Length ? tokens[i + 1].Start : span.Length, span.Length);
+            int start = origin + tokens[i].Start;
+            int end = origin + Math.Min(i + 1 < tokens.Length ? tokens[i + 1].Start : span.Length, span.Length);
             TokenKind kind = grammar.KindOf(EncodedTokenAttributes.GetForeground(tokens[i].Metadata));
-            if (end <= start || kind == TokenKind.Text)
+            if (end <= start || (!includeText && kind == TokenKind.Text))
             {
                 continue;
             }
@@ -411,14 +447,15 @@ public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, I
                 scratch.Add(new SyntaxSpan(start, end - start, kind));
             }
         }
-        return new TokenLine(scratch.Count == 0 ? [] : [.. scratch], next);
+        return (stopped ? Began(grammar, state) : next, stopped);
     }
 
     /// <summary>The state a line longer than <see cref="LongestLine"/> ends in, read by the grammar's long rules within
     /// <paramref name="longLimit"/>, and once more past it, no hold of the grammar's own rules kept meanwhile; past that
     /// time twice, the state it began in (<see cref="Began"/>), so a rule it was stopped inside never reaches the lines
     /// after it.</summary>
-    private StateStack EndOfLong(TextSnapshot text, LineSpan span, StateStack? state, TimeSpan limit, TimeSpan longLimit, ref char[] buffer)
+    private static (StateStack End, bool Stopped) ReadLong(Grammar grammar, TextSnapshot text, LineSpan span,
+        StateStack? state, TimeSpan limit, TimeSpan longLimit, ref char[] buffer)
     {
         if (buffer.Length < span.Length)
         {
@@ -426,7 +463,6 @@ public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, I
         }
         text.CopyTo(span.Start, buffer.AsSpan(0, span.Length));
         StateStack before = state ?? StateStack.Initial;
-        Interlocked.Increment(ref longLinesRead);
         lock (grammar.LongGate)
         {
             Tokenizer rules = grammar.LongRules;
@@ -436,27 +472,57 @@ public sealed partial class TextMateHighlighter : IHighlighter, IBraceMatcher, I
                 _ = rules.TokenizeLineEncoded(buffer.AsSpan(0, WarmingLength), before, out _);
                 grammar.LongRulesWarm = true;
             }
-            rules.TimeBudget = longLimit;
-            _ = rules.TokenizeLineEncoded(buffer.AsSpan(0, span.Length), before, out StateStack next);
+            _ = ReadTokens(rules, buffer.AsSpan(0, span.Length), before, longLimit, out StateStack next);
             if (!rules.StoppedEarly)
             {
-                return next;
-            }
-            // Once more: a first read pays for the scanners of the rules it reaches, and the machine's pauses come and go.
-            _ = rules.TokenizeLineEncoded(buffer.AsSpan(0, span.Length), before, out next);
-            if (!rules.StoppedEarly)
-            {
-                return next;
+                return (next, false);
             }
         }
-        Interlocked.Increment(ref longLinesOutOfTime);
-        return Began(state);
+        return (Began(grammar, state), true);
+    }
+
+    /// <summary>The first read may pay for parsing the scanners it reaches, so it gets one retry.</summary>
+    private static ReadOnlySpan<EncodedToken> ReadTokens(Tokenizer rules, ReadOnlySpan<char> line, StateStack before, TimeSpan limit, out StateStack next)
+    {
+        rules.TimeBudget = limit;
+        ReadOnlySpan<EncodedToken> tokens = rules.TokenizeLineEncoded(line, before, out next);
+        return rules.StoppedEarly ? rules.TokenizeLineEncoded(line, before, out next) : tokens;
     }
 
     /// <summary>The state a line run out of its time ends in, the one it began in: for a first line, the state an empty
     /// first line ends in, which a first line read within its time ends in when it leaves nothing open, so the next pass
     /// that reads it so goes no further.</summary>
-    private StateStack Began(StateStack? state) => state ?? grammar.FirstLineEnd;
+    private static StateStack Began(Grammar grammar, StateStack? state) => state ?? grammar.FirstLineEnd;
+
+    /// <summary>Colours a fragment off the UI thread. Plain runs are kept so a host string's colour can be replaced.</summary>
+    internal static List<SyntaxSpan> Fragment(GrammarFile file, string source, CancellationToken cancel)
+    {
+        Grammar grammar = Grammar.For(file);
+        TextSnapshot text = TextSnapshot.From(source);
+        TimeSpan limit = LineTime;
+        TimeSpan longLimit = LongLineTime;
+        List<SyntaxSpan> spans = [];
+        List<SyntaxSpan> scratch = [];
+        char[] buffer = [];
+        StateStack? state = null;
+        for (int i = 0; i < text.LineCount; i++)
+        {
+            cancel.ThrowIfCancellationRequested();
+            LineSpan line = text.GetLine(i);
+            if (line.Length > LongestLine)
+            {
+                state = ReadLong(grammar, text, line, state, limit, longLimit, ref buffer).End;
+                spans.Add(new SyntaxSpan(line.Start, line.Length, TokenKind.Text));
+                continue;
+            }
+            lock (grammar.Gate)
+            {
+                state = Read(grammar, grammar.Rules, limit, text, line, state, scratch, ref buffer, includeText: true, origin: line.Start).End;
+            }
+            spans.AddRange(scratch);
+        }
+        return spans;
+    }
 
     /// <summary>Runs work where a pass was asked for: on the UI thread that asked, else at once.</summary>
     private static void OnUi(SynchronizationContext? landing, Action action)

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.App.Editors;
 using Passenger.App.Godot;
 using Passenger.App.Workspace;
@@ -173,10 +174,10 @@ internal sealed partial class CSharpAssist
         {
             return [];
         }
-        static Passenger.Workspace.GDScript.GDScriptPlace Placed(LspLocation at, string what) =>
-            new($"{Path.GetFileName(DocumentUris.ToPath(at.Uri))}:{at.Range.Start.Line + 1}", 0, 0, what);
-        return [.. named.Scenes.Where(_ => withScenes).Select(s => Placed(s, "a scene's connection names it")),
-            .. named.Code.Where((_, i) => !followingCalls || named.Calls[i].Rest is null).Select(c => Placed(c, "C# names it in a string"))];
+        static Passenger.Workspace.GDScript.GDScriptPlace Placed(LspLocation at, Words what) =>
+            new(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(DocumentUris.ToPath(at.Uri))}:{at.Range.Start.Line + 1}"), 0, 0, what);
+        return [.. named.Scenes.Where(_ => withScenes).Select(s => Placed(s, GodotWording.SceneConnectionNamesIt)),
+            .. named.Code.Where((_, i) => !followingCalls || named.Calls[i].Rest is null).Select(c => Placed(c, GodotWording.CSharpStringNamesIt))];
     }
 
     /// <summary>The edits a GDScript member's C# calls by its name take as its signature changes: each call's arguments after
@@ -214,13 +215,13 @@ internal sealed partial class CSharpAssist
                     }
                     foreach ((string written, Passenger.Workspace.GodotNode at) in node.Written.Where(w => w.Node.Section.Properties.Any(p => p.Key == property)))
                     {
-                        sets.Add(new($"{Path.GetFileName(scenes.FileOf(written) ?? written)}:{at.Section.Line + 1}", 0, 0, $"a scene sets it on {node.Name}"));
+                        sets.Add(new(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(scenes.FileOf(written) ?? written)}:{at.Section.Line + 1}"), 0, 0, GodotWording.SceneSetsItOn(Words.Verbatim(node.Name))));
                     }
                 }
             }
             foreach ((string res, GodotEntry key) in scenes.ResourceKeys(s => TakesIn(scenes, s, script), property))
             {
-                sets.Add(new($"{Path.GetFileName(scenes.FileOf(res) ?? res)}:{scenes.Files[res].LineOf(key.KeyStart) + 1}", 0, 0, "a resource sets it"));
+                sets.Add(new(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(scenes.FileOf(res) ?? res)}:{scenes.Files[res].LineOf(key.KeyStart) + 1}"), 0, 0, GodotWording.ResourceSetsIt));
             }
             return (IReadOnlyList<Passenger.Workspace.GDScript.GDScriptPlace>)[.. sets.Distinct()];
         });
@@ -383,7 +384,7 @@ internal sealed partial class CSharpAssist
     /// <summary>The edits the scenes take as a C# symbol they name is renamed to <paramref name="name"/>: a connection's method
     /// or signal, an exported member's key where it is set; or why the rename cannot follow them (a <c>[Signal]</c> delegate's
     /// name that would not end with EventHandler, which Godot's source generator needs). None for a script's class, whose
-    /// scenes follow its file instead (<see cref="GodotFollowAsync"/>).</summary>
+    /// scenes follow its file instead (<see cref="MovesFollowAsync"/>).</summary>
     internal async Task<(IReadOnlyList<PlacedEdits> Files, string? Problem)> GodotRenameAsync(NamedSymbol? symbol, string name)
     {
         if (await GodotNamedAsync(symbol) is not { Kind: not GodotKind.Script } named)
@@ -503,51 +504,45 @@ internal sealed partial class CSharpAssist
     /// whose text is another now (<see cref="WorkspaceEdits.OutOfDateAsync"/>), saved before the folder's watcher told of it.
     /// The index reads it again at once, so that a command's next attempt (<paramref name="patience"/>) finds its places in
     /// it as it is. Null when each is as read.</summary>
-    internal async Task<string?> GodotOutOfDateAsync(IReadOnlyList<PlacedEdits> files, Asked? asked, Patience? patience)
+    internal async Task<Words?> GodotOutOfDateAsync(IReadOnlyList<PlacedEdits> files, Asked? asked, Patience? patience)
     {
         if (await WorkspaceEdits.OutOfDateAsync(context.Editors, files, asked) is not { } path)
         {
             return null;
         }
         context.GodotScenes?.Invoke()?.FilesChanged([path]);
-        string said = Refusals.ChangedSinceRead(Path.GetFileName(path));
+        Words said = Refusals.ChangedSinceRead(Words.Verbatim(Path.GetFileName(path)));
         return patience?.Behind([path], null, said, said) ?? said;
     }
 
     /// <summary>Why a rename of a Godot name must not change files as it read them (<paramref name="read"/>, each file's text
     /// by its path), the index told at once (<see cref="GodotOutOfDateAsync"/>); null when each is as read.</summary>
-    private async Task<string?> GodotBehindAsync(IReadOnlyDictionary<string, string> read, string old, Patience? patience) =>
-        await GodotOutOfDateAsync([.. read.Select(r => new PlacedEdits(r.Key, [], r.Value))], null, patience) is { } unread ? Refusals.NotRenamed(old, unread) : null;
+    private async Task<Words?> GodotBehindAsync(IReadOnlyDictionary<string, string> read, string old, Patience? patience) =>
+        await GodotOutOfDateAsync([.. read.Select(r => new PlacedEdits(r.Key, [], r.Value))], null, patience) is { } unread ? Refusals.NotRenamed(Words.Verbatim(old), unread) : null;
 
     /// <summary>Why a rename stopped at a file whose text is not what it was told of, a language server's places in it or the
     /// index's: the file waited for by <paramref name="patience"/> before the next attempt.</summary>
-    private static string Overtaken(string file, string old, Patience? patience)
+    private static Words Overtaken(string file, string old, Patience? patience)
     {
-        string said = Refusals.ChangedAsRead(old, Path.GetFileName(file));
+        Words said = Refusals.ChangedAsRead(old, Path.GetFileName(file));
         return patience?.Behind([file], null, said, said) ?? said;
     }
 
-    /// <summary>The Godot projects' files following files and folders of theirs moved, by the Explorer, a rename or a code
-    /// action, within its command (<paramref name="recording"/>), the moves made: the .uid and .import beside a moved file go
-    /// with it, each res:// path naming one is written anew in the texts and C# strings (<see cref="GodotFollowedAsync"/>),
-    /// and the binary scenes and resources and the uid caches follow (<see cref="GodotRewriteAsync"/>). Null once they
-    /// follow, else why one could not; what Passenger cannot rewrite said into <paramref name="left"/>.</summary>
-    internal async Task<string?> GodotFollowAsync(IReadOnlyList<(string From, string To)> moved, CommandHistory.Recording recording, List<string> left)
+    /// <summary>The Godot projects' files following files and folders of theirs moved within a command, the moves made, their
+    /// .uid and .import with them (<paramref name="companions"/>, <see cref="MovesFollowAsync"/>): each res:// path naming one
+    /// written anew in the texts and C# strings (<see cref="GodotFollowedAsync"/>), the binary scenes and resources and the uid
+    /// caches following (<see cref="GodotRewriteAsync"/>). Null once they follow, else why one could not; what Passenger
+    /// cannot rewrite said into <paramref name="left"/>.</summary>
+    private async Task<Words?> GodotFollowAsync(IReadOnlyList<(string From, string To)> moved, IReadOnlyList<(string From, string To)> companions,
+        CommandHistory.Recording recording, List<string> left)
     {
         if (moved.Count == 0 || context.GodotScenes?.Invoke() is not { } index || !moved.Any(m => index.GameOf(m.To) is not null))
         {
             return null;
         }
         using Asked asked = WorkspaceEdits.Track(context.Editors);
-        GodotFollowed followed = await GodotFollowedAsync(index, moved);
+        GodotFollowed followed = await GodotFollowedAsync(index, moved, companions);
         left.AddRange(followed.Left);
-        foreach ((string from, string to) in followed.Beside)
-        {
-            if (recording.Move(from, to) is { } refused)
-            {
-                return $"{Path.GetFileName(from)} could not go with {Path.GetFileNameWithoutExtension(to)}: {refused}";
-            }
-        }
         if (followed.Files.Count > 0)
         {
             System.Text.Json.JsonElement edit = TypeRename.With(System.Text.Json.JsonSerializer.SerializeToElement(new { changes = new Dictionary<string, object>() }), followed.Files);
@@ -558,38 +553,37 @@ internal sealed partial class CSharpAssist
             }
             catch (WorkspaceEditFailed failed)
             {
-                return failed.Message;
+                return failed.Why;
             }
             if (dropped.Count > 0)
             {
-                return $"{Plural.Listed(dropped)} could not follow the files moved: {Refusals.EditedMeanwhile(dropped.Count)}";
+                return AssistWords.CouldNotFollow(Plural.Listed(Words.Names(dropped)), Refusals.EditedMeanwhile(dropped.Count));
             }
         }
         return await GodotRewriteAsync(followed.Binary, followed.Projects, recording);
     }
 
     /// <summary>What the Godot projects' files take once files and folders of theirs moved (<see cref="GodotFollowedAsync"/>):
-    /// the texts' edits by file, the files beside a moved one going with it, the binary files rewritten, each project's
-    /// moves by res:// path, and why a binary file was left as it was.</summary>
-    private sealed record GodotFollowed(IReadOnlyList<(string Path, IReadOnlyList<LspTextEdit> Edits)> Files, IReadOnlyList<(string From, string To)> Beside,
+    /// the texts' edits by file, the binary files rewritten, each project's moves by res:// path, and why a binary file was
+    /// left as it was.</summary>
+    private sealed record GodotFollowed(IReadOnlyList<(string Path, IReadOnlyList<LspTextEdit> Edits)> Files,
         IReadOnlyList<GodotRewritten> Binary, IReadOnlyList<(string Folder, IReadOnlyList<(string From, string To)> Paths)> Projects, IReadOnlyList<string> Left);
 
-    /// <summary>The edits the Godot projects' files take once files and folders of theirs have moved (already made): every
-    /// res:// path naming a moved file, or a file inside a moved folder, written anew in each scene, resource, GDScript,
-    /// shader's <c>#include</c> and project.godot and in each C# string, by file at its path now, in the server's places,
-    /// each read as it stands; the .uid and .import beside each moved file, which go with it; and the binary scenes and
-    /// resources rewritten (<see cref="GodotBinaryMoved"/>), and why any was left as it was.</summary>
-    private async Task<GodotFollowed> GodotFollowedAsync(GodotSceneIndex index, IReadOnlyList<(string From, string To)> moved)
+    /// <summary>The edits the Godot projects' files take once files and folders of theirs have moved (already made, the .uid
+    /// and .import beside each moved file with them, <paramref name="companions"/>): every res:// path naming a moved file,
+    /// or a file inside a moved folder, written anew in each scene, resource, GDScript, shader's <c>#include</c>, .import
+    /// moved and project.godot and in each C# string, by file at its path now, in the server's places, each read as it
+    /// stands; and the binary scenes and resources rewritten (<see cref="GodotBinaryMoved"/>), and why any was left as it was.</summary>
+    private async Task<GodotFollowed> GodotFollowedAsync(GodotSceneIndex index, IReadOnlyList<(string From, string To)> moved, IReadOnlyList<(string From, string To)> companions)
     {
         List<(string, IReadOnlyList<LspTextEdit>)> files = [];
-        List<(string, string)> beside = [];
         List<GodotRewritten> binary = [];
         List<(string, IReadOnlyList<(string, string)>)> projects = [];
         List<string> left = [];
         Func<string, string?> godotOf = index.GameOf;
         OpenTexts open = context.Editors.Texts();
         // The index takes the moves in first, so the scenes are read where they are now.
-        index.CameOrWent([.. moved.SelectMany(m => new[] { m.From, m.To })]);
+        index.CameOrWent([.. moved.Concat(companions).SelectMany(m => new[] { m.From, m.To })]);
         foreach (IGrouping<string, (string From, string To)> project in moved.Where(m => godotOf(m.To) is { } folder && PathNames.Same(godotOf(m.From) ?? string.Empty, folder))
             .GroupBy(m => godotOf(m.To)!, PathNames.Comparer))
         {
@@ -602,13 +596,6 @@ internal sealed partial class CSharpAssist
                 {
                     paths.Add(isFolder ? (was + "/", now + "/") : (was, now));
                 }
-                foreach (string kept in isFolder ? [] : new[] { ".uid", ".import" })
-                {
-                    if (File.Exists(from + kept) && !File.Exists(to + kept))
-                    {
-                        beside.Add((from + kept, to + kept));
-                    }
-                }
             }
             if (paths.Count == 0)
             {
@@ -616,9 +603,9 @@ internal sealed partial class CSharpAssist
             }
             projects.Add((folder, paths));
             GodotScenes scenes = await index.ScenesAsync(folder);
-            // Each text the moves reach, where it is read from and its path once every move is made: the scenes, project.godot, the .import files moving.
+            // Each text the moves reach, where it is read from and its path once every move is made: the scenes, project.godot, the .import files moved.
             List<(string Path, string From)> texts = [.. scenes.Files.Keys.Select(scenes.FileOf).OfType<string>().Select(f => (f, f)), (Path.Combine(folder, "project.godot"), Path.Combine(folder, "project.godot")),
-                .. beside.Where(b => b.Item1.EndsWith(".import", StringComparison.OrdinalIgnoreCase)).Select(b => (b.Item2, b.Item1))];
+                .. companions.Where(c => c.To.EndsWith(".import", StringComparison.OrdinalIgnoreCase) && PathNames.IsUnder(c.To, folder)).Select(c => (c.To, c.To))];
             // A script's or shader's text is read at its path now, its paths written from the folder it was in.
             List<(string Path, string Res)> scripts = [.. scenes.Texts.Keys.Where(res => GodotFileKinds.IsScript(res) || GodotFileKinds.IsShader(res))
                 .Select(res => (Path: scenes.FileOf(res), res)).Where(s => s.Path is not null).Select(s => (s.Path!, s.res))];
@@ -651,13 +638,13 @@ internal sealed partial class CSharpAssist
                     continue;
                 }
                 // A C# file moved itself is written where it went, which the server may not know yet.
-                string Now(string file) => moved.FirstOrDefault(m => PathNames.Within(file, m.From)) is { From: not null } move ? PathNames.Moved(file, move.From, move.To) : file;
+                string Now(string file) => PathNames.AfterMoves(file, moved);
                 files.AddRange(found.Uses.Where(u => GodotScenes.Moved(paths, u.Path) is not null).GroupBy(u => Now(u.File), PathNames.Comparer).Select(file => (file.Key,
                     (IReadOnlyList<LspTextEdit>)[.. file.Select(u => new LspTextEdit(new LspRange(new LspPosition(u.At.Line, u.At.Character), new LspPosition(u.End.Line, u.End.Character)),
                         GodotScenes.Moved(paths, u.Path)!))])));
             }
         }
-        return new GodotFollowed(files, beside, binary, projects, left);
+        return new GodotFollowed(files, binary, projects, left);
     }
 
     /// <summary>The scenes and resources in Godot's binary format of a project's files (<paramref name="listed"/>, by the index,
@@ -669,7 +656,7 @@ internal sealed partial class CSharpAssist
     {
         List<GodotRewritten> rewritten = [];
         List<string> left = [];
-        IEnumerable<string> now = listed.Select(f => File.Exists(f) ? f : moved.FirstOrDefault(m => PathNames.Within(f, m.From)) is { From: not null } move ? PathNames.Moved(f, move.From, move.To) : f);
+        IEnumerable<string> now = listed.Select(f => File.Exists(f) ? f : PathNames.AfterMoves(f, moved));
         foreach (string path in now.Concat(moved.Select(m => m.To)).Where(f => !GodotFileKinds.IsText(f) && !GodotUids.IsBeside(f)).Distinct(PathNames.Comparer))
         {
             try
@@ -681,7 +668,7 @@ internal sealed partial class CSharpAssist
                 byte[]? after = GodotScenes.MovedBinary(bytes, paths, was(res), out string? unread);
                 if (after is not null && after != bytes)
                 {
-                    string before = moved.FirstOrDefault(m => PathNames.Within(path, m.To)) is { To: not null } move ? PathNames.Moved(path, move.To, move.From) : path;
+                    string before = PathNames.BeforeMoves(path, moved);
                     rewritten.Add(new GodotRewritten(before, path, bytes, after));
                 }
                 else if (unread is not null)
@@ -719,7 +706,7 @@ internal sealed partial class CSharpAssist
     /// naming its moved files where they went (<see cref="GodotCacheMoved"/>), Undo and Redo naming them where each leaves
     /// them; and each binary scene or resource rewritten, which Undo puts back as it was and Redo writes again, unless it has
     /// changed since. Null once written, else why one could not be, those before it kept in the command.</summary>
-    private async Task<string?> GodotRewriteAsync(IReadOnlyList<GodotRewritten> binary, IReadOnlyList<(string Folder, IReadOnlyList<(string From, string To)> Paths)> projects,
+    private async Task<Words?> GodotRewriteAsync(IReadOnlyList<GodotRewritten> binary, IReadOnlyList<(string Folder, IReadOnlyList<(string From, string To)> Paths)> projects,
         CommandHistory.Recording recording)
     {
         // First, as the moves stand whatever becomes of the rest.
@@ -729,7 +716,7 @@ internal sealed partial class CSharpAssist
             IReadOnlyList<(string From, string To)> back = [.. paths.Select(p => (p.To, p.From))];
             if (await BackgroundWork.Run(() => GodotCacheMoved(cache, paths, null)) is { } ids)
             {
-                recording.Also(new CommandHistory.Part(Path.GetFileName(cache), _ => null, async redo =>
+                recording.Also(new CommandHistory.Part(Words.Verbatim(Path.GetFileName(cache)), _ => null, async redo =>
                 {
                     await BackgroundWork.Run(() => GodotCacheMoved(cache, redo ? paths : back, ids));
                     return null;
@@ -749,13 +736,13 @@ internal sealed partial class CSharpAssist
             string name = Path.GetFileName(rewritten.Path);
             if (await BackgroundWork.Run(() => Put(rewritten.Path, rewritten.After)) is { } unwritten)
             {
-                return $"{name} could not follow the files moved: {unwritten}";
+                return AssistWords.CouldNotFollow(Words.Verbatim(name), Words.Verbatim(unwritten));
             }
             recording.Also(new CommandHistory.Part(name, _ => null, async redo => await context.Editors.ClearAsync([redo ? rewritten.Path : rewritten.Was]) is { } unclear ? unclear
-                : await BackgroundWork.Run(() => redo ? Put(rewritten.Path, rewritten.After) : Put(rewritten.Was, rewritten.Before)))
+                : await BackgroundWork.Run(() => redo ? Put(rewritten.Path, rewritten.After) : Put(rewritten.Was, rewritten.Before)) is { } unput ? Words.Verbatim(unput) : null)
             {
                 // Before the moves go back, or are made again: where it stands then.
-                Read = redo => BackgroundWork.Run(() => Holds(redo ? rewritten.Was : rewritten.Path, redo ? rewritten.Before : rewritten.After) ? null : $"{name} has been changed since"),
+                Read = redo => BackgroundWork.Run(() => Holds(redo ? rewritten.Was : rewritten.Path, redo ? rewritten.Before : rewritten.After) ? null : EditorWords.ChangedSince(name)),
             });
         }
         return null;

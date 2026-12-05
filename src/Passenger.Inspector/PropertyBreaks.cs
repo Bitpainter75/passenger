@@ -22,11 +22,7 @@ internal sealed class PropertyBreaks
     public void Watch(int breakpoint, AvaloniaObject element, string name, string? hitCondition)
     {
         AvaloniaProperty property = Find(element, name) ?? throw new Refusal($"{Words.TypeName(element.GetType())} has no property {name}");
-        HitCondition? hits = null;
-        if (hitCondition is { Length: > 0 })
-        {
-            hits = HitCondition.TryParse(hitCondition, out HitCondition read, out string? problem) ? read : throw new Refusal(problem);
-        }
+        HitCondition? hits = HitCondition.Of(hitCondition, problem => new Refusal(problem));
         Unwatch(breakpoint);
         Watched watch = new(breakpoint, element, property, hits);
         watches[breakpoint] = watch;
@@ -74,36 +70,38 @@ internal sealed class PropertyBreaks
             {
                 return;
             }
-            (string by, SourcePlace? at) = By(e);
-            string change = $"Previous Value: {Shown.Format(Element, property.Name, e.OldValue)}, New Value: {Shown.Format(Element, property.Name, e.NewValue)}{by}";
-            Breaks.Changed(breakpoint, Element, property, e.OldValue, e.NewValue, change, at is null ? null : JsonSerializer.Serialize(at, WireJson.Default.SourcePlace));
+            InspectorSaid change = InspectorSays.ValueChanged(Shown.Format(Element, property.Name, e.OldValue), Shown.Format(Element, property.Name, e.NewValue));
+            (InspectorSaid said, SourcePlace? at) = By(e, change);
+            Breaks.Changed(breakpoint, Element, property, e.OldValue, e.NewValue, said.English, JsonSerializer.Serialize(said, WireJson.Default.InspectorSaid),
+                at is null ? null : JsonSerializer.Serialize(at, WireJson.Default.SourcePlace));
         }
 
-        /// <summary>What set the value: the control itself (SetCurrentValue, kept until anything else sets it), else from
-        /// the priority Avalonia set it at, a binding (as its XAML writes it), a style (its selector, and apart where it is
-        /// written), an animation, the template, inheritance, or the element's local value.</summary>
-        private (string By, SourcePlace? At) By(AvaloniaPropertyChangedEventArgs e)
+        /// <summary>The change with what set the value: the control itself (SetCurrentValue, kept until anything else sets
+        /// it), else from the priority Avalonia set it at, a binding (as its XAML writes it), a style (its selector, and apart
+        /// where it is written), an animation, the template, inheritance, or the element's local value.</summary>
+        private (InspectorSaid Said, SourcePlace? At) By(AvaloniaPropertyChangedEventArgs e, InspectorSaid change)
         {
             try
             {
                 if (!property.IsDirect && Element.GetDiagnostic(property).IsOverriddenCurrentValue)
                 {
-                    return (Words.ChangedBy(ValueSources.Current), null);
+                    return (Words.ChangedBy(change, ValueSources.Current), null);
                 }
                 switch (e.Priority)
                 {
                     case BindingPriority.Style or BindingPriority.StyleTrigger when Element is Visual visual && new Styling(visual).Winner(property) is { } won:
-                        return ($", by {(won.Source == ValueSources.Theme ? "theme" : "style")} {won.Detail}", won.Place);
+                        return (InspectorSays.ChangedBy(change, won.Source == ValueSources.Theme ? InspectorSays.ThemeStyleCalled(won.Detail) : InspectorSays.StyleCalled(won.Detail)),
+                            won.Place);
                     case BindingPriority.LocalValue when BindingExpressions.Of(Element, property) is { Priority: BindingPriority.LocalValue } bound:
-                        return (Words.ChangedByBinding(bound.Description), null);
+                        return (Words.ChangedByBinding(change, bound.Description), null);
                     default:
-                        return (Words.ChangedBy(Details.SourceOf(e.Priority)), null);
+                        return (Words.ChangedBy(change, Details.SourceOf(e.Priority)), null);
                 }
             }
             catch (Exception error) when (error is InvalidOperationException or NotSupportedException or ArgumentException)
             {
                 // Read in the middle of Avalonia's own change: what set it goes unsaid rather than stopping the app.
-                return (string.Empty, null);
+                return (change, null);
             }
         }
     }

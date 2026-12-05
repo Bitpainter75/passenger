@@ -3,23 +3,24 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Workspace;
 
 namespace Passenger.App.Run;
 
 /// <summary>The Godot found as an export takes it, read off the window's thread: its templates' version ("4.7.2.stable.mono")
 /// and their folder, or why no export can run (no Godot, one that cannot run the project).</summary>
-public sealed record GodotExportGodot(string? Version, string? Templates, string? Problem)
+public sealed record GodotExportGodot(string? Version, string? Templates, Words? Problem)
 {
-    /// <summary>Why its editor would build no C# of the project, which the export publishes through; null where it would, or
-    /// the project is GDScript alone (<see cref="GodotExportPlan.BuildsOf"/>).</summary>
-    public string? Unbuilt { get; init; }
+    /// <summary>Why its export would build and carry no C# of the project; null where it would, or the project is GDScript
+    /// alone (<see cref="GodotExportPlan.UnbuiltOf"/>).</summary>
+    public Words? Unbuilt { get; init; }
 }
 
 /// <summary>Publish of a Godot project: its export_presets.cfg's presets, the one chosen exported as a release or a debug
 /// build to its path (the preset's own, or another typed), with the command line Godot runs; whether the Godot found has the
 /// templates the export takes, with Install Templates… from a .tpz the person picks and the link to Godot's download of
-/// them. Export closes with the export to run, greyed with why while the templates are missing or Godot's editor would build
+/// them. Export closes with the export to run, greyed with why while the templates are missing or Godot's export would build
 /// no C# of the game.</summary>
 public sealed class GodotExportDialog : IdeWindow
 {
@@ -42,12 +43,12 @@ public sealed class GodotExportDialog : IdeWindow
     private readonly TextBox pathBox = new();
     private readonly TextBlock destination = FormRows.Note(path: true);
     private readonly TextBlock platform = new() { VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock templates = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock templates = new WrappingWords { VerticalAlignment = VerticalAlignment.Center };
     private readonly Button installButton = new() { Content = InstallWords };
-    private readonly Button download = new() { Classes = { StyleClasses.Link }, Content = "Godot's download of them", Margin = new Thickness(Gaps.Wide, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button download = new() { Classes = { StyleClasses.Link }, [ShownWords.ContentProperty] = LaunchWords.GodotTemplatesDownload, Margin = new Thickness(Gaps.Wide, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock command = FormRows.Note();
-    private readonly TextBlock problem = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button export = DialogFooter.Default("Export");
+    private readonly TextBlock problem = new WrappingWords { VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button export = DialogFooter.Default(LaunchWords.ExportButton);
     private GodotExportGodot? godot;
     private bool installing;
 
@@ -62,11 +63,8 @@ public sealed class GodotExportDialog : IdeWindow
         this.read = read;
         this.install = install;
         this.browse = browse;
-        Title = $"Export {name}";
-        Width = DialogWidths.Form;
-        SizeToContent = SizeToContent.Height;
-        CanResize = false;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        ShownWords.Set(this, TitleProperty, LaunchWords.ExportTitle(name));
+        DialogWidths.Fix(this, DialogWidths.Form);
         problem.Classes.Add(StyleClasses.Error);
         presetBox.ItemsSource = presets.Select(p => p.Name).ToArray();
         presetBox.SelectedIndex = Math.Max(0, presets.ToList().FindIndex(p => p.Name == chosen));
@@ -75,26 +73,26 @@ public sealed class GodotExportDialog : IdeWindow
         download.Click += (_, _) => browse(DownloadPage);
         presetBox.SelectionChanged += (_, _) =>
         {
-            pathBox.Text = Preset?.ExportPath ?? string.Empty;
+            TypedText.Set(pathBox, Preset?.ExportPath ?? string.Empty);
             Paint();
         };
         kindBox.SelectionChanged += (_, _) => Paint();
-        pathBox.TextChanged += (_, _) => Paint();
         pathBox.Text = Preset?.ExportPath ?? string.Empty;
+        TypedText.Hear(pathBox, Paint);
         StackPanel fields = new()
         {
             Spacing = FormRows.Between,
             Children =
             {
-                FormRows.Of("Preset", presetBox),
-                FormRows.Of("Platform", platform),
-                FormRows.Of("Export", kindBox),
-                FormRows.Of("Path", pathBox, [destination]),
-                FormRows.Of("Templates", templates),
+                FormRows.Of(LaunchWords.PresetLabel, presetBox),
+                FormRows.Of(LaunchWords.PlatformLabel, platform),
+                FormRows.Of(LaunchWords.ExportKindLabel, kindBox),
+                FormRows.Of(LaunchWords.PathLabel, pathBox, [destination]),
+                FormRows.Of(LaunchWords.TemplatesLabel, templates),
                 FormRows.Of(null, new StackPanel { Orientation = Orientation.Horizontal, Children = { installButton, download } }),
             },
         };
-        Content = DialogFooter.Headed($"Export {name} with Godot", command, fields, DialogFooter.OkCancel(export, () => Close(null), problem));
+        Content = DialogFooter.Headed(LaunchWords.ExportWithGodot(name), command, fields, DialogFooter.OkCancel(export, () => Close(null), problem));
         Opened += (_, _) => IdeErrors.Observe(ReadAsync());
         Paint();
     }
@@ -164,24 +162,26 @@ public sealed class GodotExportDialog : IdeWindow
         platform.Text = preset?.Platform ?? string.Empty;
         string path = pathBox.Text?.Trim() ?? string.Empty;
         string? output = path.Length == 0 ? null : GodotResPaths.Globalized(folder, path);
-        destination.Text = output is null ? string.Empty : $"Exports to {PathNames.Shown(output, null)}";
-        command.Text = preset is null ? string.Empty
-            : $"godot {GodotExecutables.Headless} --path {Word(folder)} {(IsDebug ? "--export-debug" : "--export-release")} {Word(preset.Name)} {Word(output ?? path)}";
+        ShownWords.Set(destination, TextBlock.TextProperty, output is null ? null : LaunchWords.ExportsTo(PathNames.Shown(output, null)));
+        ShownWords.Set(command, TextBlock.TextProperty, preset is null ? null
+            : Words.Verbatim($"godot {GodotExecutables.Headless} --path {Word(folder)} {(IsDebug ? "--export-debug" : "--export-release")} {Word(preset.Name)} {Word(output ?? path)}"));
         IReadOnlyList<string> missing = preset is not null && godot is { Problem: null } found ? GodotExports.Missing(preset, IsDebug, found.Templates, File.Exists, folder) : [];
-        templates.Text = installing ? "Installing…"
-            : godot is null ? "Looking for the Godot found's templates…"
+        ShownWords.Set(templates, TextBlock.TextProperty, installing ? LaunchWords.Installing
+            : godot is null ? LaunchWords.LookingForTemplates
             : godot.Problem is { } none ? none
-            : missing.Count == 0 ? $"Installed for Godot {godot.Version}{(godot.Templates is { } at ? $" in {PathNames.Shown(at, null)}" : string.Empty)}"
-            : $"Godot {godot.Version} has no {Plural.Listed(missing)}{(godot.Templates is { } where ? $" in {PathNames.Shown(where, null)}" : string.Empty)}";
-        installButton.IsEnabled = !installing && godot is { Problem: null, Templates: not null };
+            : missing.Count == 0 ? godot.Templates is { } at ? LaunchWords.TemplatesInstalledIn(godot.Version ?? string.Empty, PathNames.Shown(at, null)) : LaunchWords.TemplatesInstalled(godot.Version ?? string.Empty)
+            : godot.Templates is { } where ? LaunchWords.TemplatesMissingIn(godot.Version ?? string.Empty, Plural.Listed(Words.Names(missing)), PathNames.Shown(where, null))
+            : LaunchWords.TemplatesMissing(godot.Version ?? string.Empty, Plural.Listed(Words.Names(missing))));
+        ToolButtons.Grey(installButton, installing ? Refusals.UnderWay : godot is null ? LaunchWords.LookingForTemplates : godot.Problem);
         download.IsVisible = godot is { Problem: null } && missing.Count > 0;
-        problem.Text = presets.Count == 0 ? $"The project has no {GodotExports.FileName}: make an export preset in Godot's editor (Project, Export)"
-            : path.Length == 0 ? "Give the file to export to"
+        Words? unexported = presets.Count == 0 ? LaunchWords.NoExportPresets(GodotExports.FileName, Godot.GodotEditorPlaces.Export)
+            : path.Length == 0 ? LaunchWords.GiveExportFile
             : godot is { Problem: { } cannot } ? cannot
-            : godot is { Unbuilt: { } unbuilt } && preset is not null ? $"{preset.Name} cannot be exported: {unbuilt}"
-            : missing.Count > 0 ? $"Install the templates {preset!.Name} takes first"
+            : godot is { Unbuilt: { } unbuilt } && preset is not null ? BuildWords.CannotExport(preset.Name, unbuilt)
+            : missing.Count > 0 ? LaunchWords.InstallTemplatesFirst(preset!.Name)
             : null;
-        export.IsEnabled = Problem is null && godot is not null && !installing;
+        ShownWords.Set(problem, TextBlock.TextProperty, unexported);
+        ToolButtons.Grey(export, unexported ?? (installing ? Refusals.UnderWay : godot is null ? LaunchWords.LookingForTemplates : null));
 
         // A word as a command line shows it, in quotes where it holds a space.
         static string Word(string word) => word.Contains(' ', StringComparison.Ordinal) ? $"\"{word}\"" : word;

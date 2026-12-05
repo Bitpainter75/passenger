@@ -17,23 +17,23 @@ public partial class MainWindow
     private WelcomeView? welcome;
 
     /// <summary>What the Welcome screen says (a recent one gone, a file that would not open), kept while it is not made.</summary>
-    private string? welcomeSays;
+    private Words? welcomeSays;
 
     /// <summary>Why the Welcome screen's New Solution greys, as the action does; null where it runs. Kept while it is not made.</summary>
     private string? newSolutionWhyNot;
 
     /// <summary>What Open Solution's panel offers, and all it offers: the files that open as the workspace.</summary>
-    private static readonly FilePickerFileType SolutionsAndProjects = new("Solutions and Projects") { Patterns = [.. WorkspaceModel.OpenedExtensions.Select(e => "*" + e)] };
+    private static FilePickerFileType SolutionsAndProjects => Pickers.Type(WindowWords.SolutionsAndProjects, WorkspaceModel.OpenedExtensions.Select(e => "*" + e));
 
     /// <summary>Asks the person for a folder, by a title, in the system's own panel, starting in the folder given, else beside
     /// the folder opened last.</summary>
-    public Func<string, string?, Task<string?>> PickFolder
+    public Func<Words, string?, Task<string?>> PickFolder
     {
         get => pickFolder ?? PickFolderAsync;
         set => pickFolder = value;
     }
 
-    private Func<string, string?, Task<string?>>? pickFolder;
+    private Func<Words, string?, Task<string?>>? pickFolder;
 
     /// <summary>The Welcome screen, which the editor area shows until a folder opens: made as it is first asked for, with the
     /// recent ones, what it says and New Solution's state.</summary>
@@ -44,27 +44,27 @@ public partial class MainWindow
         Editors.ShowWelcome(Welcome);
         AddNewProjectActions();
         // The system's panels ask the person, never an agent.
-        Func<ActionContext, string?> persons = c => c.ByAgent ? Refusals.AsksThePerson : null;
-        actions!.Add(new IdeAction(AppActions.OpenSolution, "Open Solution…", "IDE", _ => IdeErrors.Observe(PickSolutionAsync()))
+        Func<ActionContext, Words?> persons = c => c.ByAgent ? Refusals.AsksThePerson : null;
+        actions!.Add(new IdeAction(AppActions.OpenSolution, ActionTitles.OpenSolution, ActionGroups.Ide, _ => IdeErrors.Observe(PickSolutionAsync()))
         {
             WhyNot = persons,
             Menus = [new MenuPlace("File", 0, -1)],
             KeepsMenuOrder = true,
             Words = ["Open Project"],
         });
-        actions.Add(new IdeAction(AppActions.OpenFolder, "Open Folder…", "IDE", _ => IdeErrors.Observe(OpenPickedFolderAsync()))
+        actions.Add(new IdeAction(AppActions.OpenFolder, ActionTitles.OpenFolder, ActionGroups.Ide, _ => IdeErrors.Observe(OpenPickedFolderAsync()))
         {
             WhyNot = persons,
             Menus = [new MenuPlace("File", 0, 0)],
             KeepsMenuOrder = true,
         });
-        actions.Add(new IdeAction(AppActions.OpenFile, "Open File…", "IDE", _ => IdeErrors.Observe(PickFileAsync()))
+        actions.Add(new IdeAction(AppActions.OpenFile, ActionTitles.OpenFile, ActionGroups.Ide, _ => IdeErrors.Observe(PickFileAsync()))
         {
             WhyNot = persons,
             Menus = [new MenuPlace("File", 0, 1)],
             KeepsMenuOrder = true,
         });
-        actions.Add(new IdeAction(AppActions.CloneRepository, "Clone Repository…", "Git", _ => ShowCloneRepository())
+        actions.Add(new IdeAction(AppActions.CloneRepository, ActionTitles.CloneRepository, ActionGroups.Git, _ => ShowCloneRepository())
         {
             Menus = [new MenuPlace("File", 0, 2), new MenuPlace("Git", 4, 0)],
         });
@@ -88,7 +88,7 @@ public partial class MainWindow
     }
 
     /// <summary>What the Welcome screen says, now where it is made and as it is made next.</summary>
-    private void SayOnWelcome(string? text)
+    private void SayOnWelcome(Words? text)
     {
         welcomeSays = text;
         welcome?.Say(text);
@@ -121,16 +121,16 @@ public partial class MainWindow
         }
         if (File.Exists(full) && !WorkspaceModel.Opens(full))
         {
-            string? problem = OpenFile(full);
+            Words? problem = OpenFile(full);
             SayOnWelcome(problem);
-            return problem;
+            return problem?.English;
         }
-        string? why = Directory.Exists(full) || File.Exists(full) ? null : $"{RecentRow.Home(full)} was not opened: it does not exist";
+        Words? why = Directory.Exists(full) || File.Exists(full) ? null : WindowWords.NotOpenedMissing(RecentRow.Home(full));
         SayOnWelcome(why);
         if (why is not null)
         {
             status.Text = why;
-            return why;
+            return why.English;
         }
         OpenChosen(full, then);
         return null;
@@ -140,7 +140,7 @@ public partial class MainWindow
     /// (<see cref="SolutionsAndProjects"/>), the one chosen opened as it.</summary>
     private async Task PickSolutionAsync()
     {
-        if ((await PickFiles("Open Solution", [SolutionsAndProjects], false)) is [{ } path])
+        if ((await PickFiles(ActionTitles.OpenSolution.TrimmedEnd('…'), [SolutionsAndProjects], false)) is [{ } path])
         {
             Open(path);
         }
@@ -148,27 +148,19 @@ public partial class MainWindow
 
     private async Task OpenPickedFolderAsync()
     {
-        if (await PickFolder("Open Folder", null) is { } path)
+        if (await PickFolder(ActionTitles.OpenFolder.TrimmedEnd('…'), null) is { } path)
         {
             Open(path);
         }
     }
 
-    private async Task<string?> PickFolderAsync(string title, string? start)
-    {
-        IReadOnlyList<IStorageFolder> picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-        {
-            Title = title,
-            SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(start ?? BesideLast()),
-        });
-        return picked.Count == 1 ? picked[0].TryGetLocalPath() : null;
-    }
+    private Task<string?> PickFolderAsync(Words title, string? start) => Pickers.FolderAsync(this, title, start ?? BesideLast());
 
     /// <summary>File, Open File: any file in the system's panel, with no filter, opened in the editor
     /// (<see cref="OpenInEditor"/>).</summary>
     private async Task PickFileAsync()
     {
-        if ((await PickFiles("Open File", null, false)) is [{ } path])
+        if ((await PickFiles(ActionTitles.OpenFile.TrimmedEnd('…'), null, false)) is [{ } path])
         {
             OpenInEditor(path);
         }
@@ -182,7 +174,7 @@ public partial class MainWindow
         string full = PathNames.Canonical(path);
         if (!File.Exists(full))
         {
-            string gone = $"{RecentRow.Home(full)} was not opened: it does not exist";
+            Words gone = WindowWords.NotOpenedMissing(RecentRow.Home(full));
             status.Text = gone;
             SayOnWelcome(gone);
             return;
@@ -201,7 +193,7 @@ public partial class MainWindow
         if (windows.Count > 1)
         {
             items.Add(new Separator());
-            items.Add(ToolWindows.ListMenus.Heading("Open Solutions"));
+            items.Add(ToolWindows.ListMenus.Heading(WindowWords.OpenSolutions));
             items.AddRange(windows.Select(FlyoutListed));
         }
         IReadOnlyList<(string Title, Action Open)> recent = RecentMenu();
@@ -230,11 +222,11 @@ public partial class MainWindow
     {
         if (!Directory.Exists(path) && !File.Exists(path))
         {
-            string gone = $"{RecentRow.Home(path)} no longer exists: it was moved or deleted, or its drive is not connected";
+            Words gone = WindowWords.RecentGone(RecentRow.Home(path));
             status.Text = gone;
             SayOnWelcome(gone);
             ShowRecent();
-            return gone;
+            return gone.English;
         }
         return Open(path);
     }
@@ -320,7 +312,7 @@ public partial class MainWindow
             RecentRow row = RecentRow.Of(path, entry);
             if (row.Missing)
             {
-                string gone = $"{row.Name} was not reopened: {row.Shown} no longer exists";
+                Words gone = WindowWords.NotReopened(row.Name, row.Shown);
                 status.Text = gone;
                 SayOnWelcome(gone);
                 continue;

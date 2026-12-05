@@ -13,9 +13,10 @@ namespace Passenger.App.Testing;
 
 /// <summary>Tests found and run through Microsoft.Testing.Platform's own protocol, for a test project that is a Testing
 /// Platform application (xUnit v3, MSTest's and NUnit's runners, TUnit): the built program started with <c>--server</c>
-/// and the port it connects back to, then asked over JSON-RPC to find or to run tests, one request a process. Its test
-/// nodes stay in here, each told as the IDE's own test and its results as outcomes. What a test host warns of or fails with
-/// is in the logs folder's vstest.log, and with Trace protocol messages on every message it sends.</summary>
+/// and the port it connects back to, then asked over JSON-RPC to find or to run tests, one request a process (one over
+/// Coverlet's copy of its folder asked what it finds there first, <see cref="CopiedAsync"/>). Its test nodes stay in here,
+/// each told as the IDE's own test and its results as outcomes. What a test host warns of or fails with is in the logs
+/// folder's vstest.log, and with Trace protocol messages on every message it sends.</summary>
 public sealed class TestingPlatformRunner : ITestRunner
 {
     /// <summary>The assembly attribute the platform's build gives a Testing Platform application (IsTestingPlatformApplication).</summary>
@@ -29,6 +30,10 @@ public sealed class TestingPlatformRunner : ITestRunner
 
     /// <summary>How long a test host done with its request has to tell its last results and exit before it is ended.</summary>
     private static readonly TimeSpan ExitLimit = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long Coverlet's console has, once its test host is done, to write its report and put the assemblies it
+    /// measured back as built, before it is ended.</summary>
+    private static readonly TimeSpan ReportLimit = TimeSpan.FromMinutes(2);
 
     /// <summary>The test nodes discovered, by the id of the test each was told as.</summary>
     private readonly TestCatalog<Found> found = new();
@@ -64,21 +69,24 @@ public sealed class TestingPlatformRunner : ITestRunner
 
     /// <summary>The tests in built Testing Platform applications, each asked in its own process, all at once. One whose
     /// program fails to start or answer is said in the log and told unfound; canceled, every one is ended.</summary>
-    public async Task<FoundTests> DiscoverAsync(IReadOnlyList<TestAssembly> assemblies, Action<string>? log = null, CancellationToken cancel = default)
+    public async Task<FoundTests> DiscoverAsync(IReadOnlyList<TestAssembly> assemblies, Action<Words>? log = null, CancellationToken cancel = default)
     {
-        (TestAssembly Assembly, IReadOnlyList<PlatformNode> Nodes, string? Failed)[] asked =
+        (TestAssembly Assembly, IReadOnlyList<PlatformNode> Nodes, TestHostFailed? Failed)[] asked =
             await Task.WhenAll(assemblies.Select(a => DiscoverIn(a, log, HoldsConnectionsUntilEnded, Devices, cancel)));
         cancel.ThrowIfCancellationRequested();
         IReadOnlyList<TestItem> tests = await BackgroundWork.Run(() => Tell([.. asked.Select(a => (a.Assembly, a.Nodes))]));
-        return new FoundTests(tests, [.. asked.Where(a => a.Failed is not null).Select(a => UnfoundTests.Of(a.Assembly, a.Failed!))]);
+        return new FoundTests(tests, [.. asked.Where(a => a.Failed is not null).Select(a => UnfoundTests.Of(a.Assembly, a.Failed!.Alone, a.Failed.Said))]);
     }
 
     /// <summary>What a test host of an assembly starts with (<see cref="PlatformRunSettings.Given"/>), its project's run settings
-    /// read from their file, one that cannot be read said and left out. A worker's: it reads the file.</summary>
-    private static IReadOnlyDictionary<string, string>? HostEnvironment(TestAssembly assembly, bool looking, IReadOnlyDictionary<string, string>? environment, Action<string>? log) =>
-        PlatformRunSettings.Given(assembly.RunSettings is { } file ? TestAssemblies.ReadRunSettings(file, log) : null, looking, environment, Environment.GetEnvironmentVariable);
+    /// read from their file, one that cannot be read said and left out; a file of the person's a variable names is read as
+    /// the host would, from its folder, where its path may be asked of the disk (<see cref="FoundPaths"/>). A worker's: it
+    /// reads the files.</summary>
+    private static IReadOnlyDictionary<string, string>? HostEnvironment(TestAssembly assembly, bool looking, IReadOnlyDictionary<string, string>? environment, Action<Words>? log) =>
+        PlatformRunSettings.Given(assembly.RunSettings is { } file ? TestAssemblies.ReadRunSettings(file, log) : null, looking, environment, Environment.GetEnvironmentVariable,
+            named => Path.Combine(Path.GetDirectoryName(assembly.Path)!, named) is var theirs && FoundPaths.Askable(theirs) ? TestAssemblies.ReadRunSettings(theirs, null) : null);
 
-    private static async Task<(TestAssembly, IReadOnlyList<PlatformNode>, string?)> DiscoverIn(TestAssembly assembly, Action<string>? log, bool held, DeviceTestHosts? devices,
+    private static async Task<(TestAssembly, IReadOnlyList<PlatformNode>, TestHostFailed?)> DiscoverIn(TestAssembly assembly, Action<Words>? log, bool held, DeviceTestHosts? devices,
         CancellationToken cancel)
     {
         List<PlatformNode> nodes = [];
@@ -101,8 +109,8 @@ public sealed class TestingPlatformRunner : ITestRunner
         catch (TestHostFailed failed) when (!cancel.IsCancellationRequested)
         {
             IdeLog.Write(IdeLog.Tests, $"Discovery failed: {failed.Message}");
-            log?.Invoke(failed.Message);
-            return (assembly, [], failed.Message);
+            log?.Invoke(RefusedException.Of(failed));
+            return (assembly, [], failed);
         }
         lock (nodes)
         {
@@ -115,8 +123,8 @@ public sealed class TestingPlatformRunner : ITestRunner
     /// <summary>Runs tests it discovered, an assembly at a time, each in a test host of its own (under the debugger when a
     /// launcher is given) with the environment given; their outcomes told a notification at a time as they come. Canceled,
     /// the test host is asked to stop and given a moment, then ended, keeping the outcomes of what had run.</summary>
-    public async Task<RunSummary> RunAsync(IReadOnlyList<TestItem> tests, Action<IReadOnlyList<TestOutcome>> outcomes, Action<string>? log = null,
-        ITestDebugLauncher? debugger = null, IReadOnlyDictionary<string, string>? environment = null, GodotStart? godot = null, CancellationToken cancel = default)
+    public async Task<RunSummary> RunAsync(IReadOnlyList<TestItem> tests, Action<IReadOnlyList<TestOutcome>> outcomes, Action<Words>? log = null,
+        ITestDebugLauncher? debugger = null, IReadOnlyDictionary<string, string>? environment = null, GodotStart? godot = null, CoverageRun? coverage = null, CancellationToken cancel = default)
     {
         RunSummary summary = new(TimeSpan.Zero, false, false, null);
         foreach (TestAssembly assembly in AssembliesOf(tests))
@@ -127,7 +135,7 @@ public sealed class TestingPlatformRunner : ITestRunner
                 break;
             }
             (Dictionary<string, TestItem> byUid, List<Found> chosen) = Asked(tests, assembly.Path);
-            RunSummary part = await RunIn(assembly, byUid, chosen, outcomes, log, debugger, environment, HoldsConnectionsUntilEnded, Devices, cancel);
+            RunSummary part = await RunIn(assembly, byUid, chosen, outcomes, log, debugger, environment, HoldsConnectionsUntilEnded, Devices, coverage, cancel);
             summary = summary.And(part);
             if (part.Canceled)
             {
@@ -135,8 +143,88 @@ public sealed class TestingPlatformRunner : ITestRunner
             }
         }
         IdeLog.Write(IdeLog.Tests, $"Run {(summary.Canceled ? "stopped" : summary.Aborted ? "aborted" : "complete")}: {Plural.Of(summary.Outcomes.Count, "result")} in {Durations.Said(summary.Elapsed)}"
-            + (summary.Error is { } failed ? $": {failed}" : string.Empty));
+            + (summary.Error is { } failed ? $": {failed.English}" : string.Empty));
         return summary;
+    }
+
+    /// <summary>Runs tests it discovered one at a time, each alone in a request of its own to one test host per assembly
+    /// started with the environment given, <paramref name="started"/> awaited once each host answers and before its first
+    /// test, and <paramref name="ran"/> told each test once its request has ended (its outcomes told before) and awaited
+    /// before the next is asked: what a hook in the host counted between two is the one test's. Canceled, the test under way
+    /// is asked to stop and the host ended, keeping the outcomes of what had run.</summary>
+    public async Task<RunSummary> RunEachAsync(IReadOnlyList<TestItem> tests, Action<IReadOnlyList<TestOutcome>> outcomes, Func<Task> started, Func<TestItem, Task> ran,
+        IReadOnlyDictionary<string, string>? environment, Action<Words>? log, CancellationToken cancel)
+    {
+        RunSummary summary = new(TimeSpan.Zero, false, false, null);
+        foreach (TestAssembly assembly in AssembliesOf(tests))
+        {
+            (Dictionary<string, TestItem> byUid, List<Found> chosen) = Asked(tests, assembly.Path);
+            List<TestOutcome> all = new(chosen.Count);
+            long began = Stopwatch.GetTimestamp();
+            RunSummary part;
+            try
+            {
+                IReadOnlyDictionary<string, string>? given = await BackgroundWork.Run(() => HostEnvironment(assembly, looking: false, environment, log), cancel);
+                await using Host host = await Host.StartAsync(assembly, given, null, byUid, log, HoldsConnectionsUntilEnded, Devices, cancel);
+                await started();
+                bool stopped = false;
+                foreach (Found test in chosen)
+                {
+                    if (!await host.RequestAsync("testing/runTests", [test], changed => Told(changed, byUid, all, outcomes), cancel))
+                    {
+                        stopped = true;
+                        break;
+                    }
+                    await ran(byUid[test.Uid]);
+                }
+                part = Ended(stopped, null);
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            {
+                part = Ended(true, null);
+            }
+            catch (TestHostFailed failed)
+            {
+                log?.Invoke(RefusedException.Of(failed));
+                part = Ended(cancel.IsCancellationRequested, failed.Why);
+            }
+            summary = summary.And(part);
+            if (part.Canceled || part.Aborted)
+            {
+                break;
+            }
+
+            RunSummary Ended(bool canceled, Words? error)
+            {
+                lock (all)
+                {
+                    return new RunSummary(Stopwatch.GetElapsedTime(began), canceled, error is not null, error) { Outcomes = [.. all] };
+                }
+            }
+        }
+        return summary;
+    }
+
+    /// <summary>A host's update of the tests asked for told as their outcomes, those of no test asked passed over.</summary>
+    private static void Told(IReadOnlyList<PlatformNode> changed, Dictionary<string, TestItem> byUid, List<TestOutcome> all, Action<IReadOnlyList<TestOutcome>> outcomes)
+    {
+        List<TestOutcome> batch = new(changed.Count);
+        foreach (PlatformNode node in changed)
+        {
+            if (byUid.TryGetValue(node.Uid, out TestItem? test) && Outcome(test, node) is { } outcome)
+            {
+                batch.Add(outcome);
+            }
+        }
+        if (batch.Count == 0)
+        {
+            return;
+        }
+        lock (all)
+        {
+            all.AddRange(batch);
+        }
+        outcomes(batch);
     }
 
     /// <summary>The assemblies the tests were found in, each once, in the order their tests come.</summary>
@@ -178,36 +266,25 @@ public sealed class TestingPlatformRunner : ITestRunner
         return (byUid, chosen);
     }
 
-    /// <summary>Runs an assembly's tests, the host's updates read by the tests asked for (<see cref="TestUpdate.ReaderOf"/>).</summary>
+    /// <summary>Runs an assembly's tests, the host's updates read by the tests asked for (<see cref="TestUpdate.ReaderOf"/>); a
+    /// host over Coverlet's copy of their folder asks them by the copy's own ids (<see cref="CopiedAsync"/>).</summary>
     private static async Task<RunSummary> RunIn(TestAssembly assembly, Dictionary<string, TestItem> byUid, List<Found> chosen, Action<IReadOnlyList<TestOutcome>> outcomes,
-        Action<string>? log, ITestDebugLauncher? debugger, IReadOnlyDictionary<string, string>? environment, bool held, DeviceTestHosts? devices, CancellationToken cancel)
+        Action<Words>? log, ITestDebugLauncher? debugger, IReadOnlyDictionary<string, string>? environment, bool held, DeviceTestHosts? devices, CoverageRun? coverage,
+        CancellationToken cancel)
     {
         List<TestOutcome> all = new(chosen.Count);
         long began = Stopwatch.GetTimestamp();
         try
         {
             IReadOnlyDictionary<string, string>? given = await BackgroundWork.Run(() => HostEnvironment(assembly, looking: false, environment, log), cancel);
-            await using Host host = await Host.StartAsync(assembly, given, debugger, byUid, log, held, devices, cancel);
-            bool ran = await host.RequestAsync("testing/runTests", chosen, changed =>
+            await using Host host = await Host.StartAsync(assembly, given, debugger, byUid, log, held, devices, cancel, coverage);
+            List<Found>? asked = host.MeasuresCopy ? await CopiedAsync(host, assembly, byUid, chosen, cancel) : chosen;
+            if (asked is null)
             {
-                List<TestOutcome> batch = new(changed.Count);
-                foreach (PlatformNode node in changed)
-                {
-                    if (byUid.TryGetValue(node.Uid, out TestItem? test) && Outcome(test, node) is { } outcome)
-                    {
-                        batch.Add(outcome);
-                    }
-                }
-                if (batch.Count == 0)
-                {
-                    return;
-                }
-                lock (all)
-                {
-                    all.AddRange(batch);
-                }
-                outcomes(batch);
-            }, cancel);
+                return Summary(true, null);
+            }
+            // Asked for no test, a host may run every one.
+            bool ran = asked.Count == 0 || await host.RequestAsync("testing/runTests", asked, changed => Told(changed, byUid, all, outcomes), cancel);
             return Summary(!ran, null);
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
@@ -216,11 +293,11 @@ public sealed class TestingPlatformRunner : ITestRunner
         }
         catch (TestHostFailed failed)
         {
-            log?.Invoke(failed.Message);
-            return Summary(cancel.IsCancellationRequested, failed.Message);
+            log?.Invoke(RefusedException.Of(failed));
+            return Summary(cancel.IsCancellationRequested, failed.Why);
         }
 
-        RunSummary Summary(bool canceled, string? error)
+        RunSummary Summary(bool canceled, Words? error)
         {
             lock (all)
             {
@@ -229,29 +306,73 @@ public sealed class TestingPlatformRunner : ITestRunner
         }
     }
 
+    /// <summary>The tests asked for as a host over Coverlet's copy of their folder finds them, <paramref name="byUid"/> keyed
+    /// anew by the ids it gives them there: a framework may id a test by where its assembly lies (xUnit v3 does), so each test
+    /// the copy finds is told as the IDE's (<see cref="Tell"/>) and asked for in place of the test of that id. Null where the
+    /// look was stopped.</summary>
+    private static async Task<List<Found>?> CopiedAsync(Host host, TestAssembly assembly, Dictionary<string, TestItem> byUid, List<Found> chosen, CancellationToken cancel)
+    {
+        List<PlatformNode> nodes = [];
+        if (!await host.RequestAsync("testing/discoverTests", null, changed =>
+        {
+            lock (nodes)
+            {
+                nodes.AddRange(changed);
+            }
+        }, cancel))
+        {
+            return null;
+        }
+        TestCatalog<Found> copy = new();
+        lock (nodes)
+        {
+            Tell(copy, [(assembly, nodes)]);
+        }
+        List<TestItem> asked = [.. chosen.Select(f => byUid[f.Uid])];
+        byUid.Clear();
+        List<Found> copied = new(asked.Count);
+        foreach (TestItem test in asked)
+        {
+            if (copy.Of(test) is { } node && byUid.TryAdd(node.Uid, test))
+            {
+                copied.Add(node);
+            }
+        }
+        return copied;
+    }
+
     public void Dispose()
     {
     }
 
-    /// <summary>The test nodes found told as the IDE's tests, each with the project and framework of its assembly, and kept
-    /// to be run by the id of the test told. The platform names a source file as the compiler was given it: the tree's are
-    /// canonical.</summary>
-    private IReadOnlyList<TestItem> Tell((TestAssembly Assembly, IReadOnlyList<PlatformNode> Nodes)[] asked) =>
-        found.Tell(asked.Select(a => a.Assembly), asked.SelectMany(a => a.Nodes.Where(n => n.IsTest).Select(n => (a.Assembly, n))), node => node.Uid,
-            Told, (assembly, node) => new Found(assembly, node.Uid, node.DisplayName));
+    /// <summary>The test nodes found told as the IDE's tests in the runner's own catalog.</summary>
+    private IReadOnlyList<TestItem> Tell((TestAssembly Assembly, IReadOnlyList<PlatformNode> Nodes)[] asked) => Tell(found, asked);
 
-    /// <summary>A test node as the IDE's test, by the method its location says, a case NUnit's runner names otherwise (its uid
-    /// being its full name) a row of that method, however it is named.</summary>
-    private TestItem Told(TestAssembly assembly, PlatformNode node)
+    /// <summary>The test nodes found told as the IDE's tests in a catalog, each with the project and framework of its assembly
+    /// and the fixtures its assembly's tests say (<see cref="TestItem.Fixtures"/>), and kept to be run by the id of the test
+    /// told. The platform names a source file as the compiler was given it: the tree's are canonical.</summary>
+    private static IReadOnlyList<TestItem> Tell(TestCatalog<Found> catalog, (TestAssembly Assembly, IReadOnlyList<PlatformNode> Nodes)[] asked)
     {
-        string method = TestItem.MethodOf(node.FullyQualifiedName);
-        (string Name, string Row)? named = TestItem.NamedCase(node.Uid, node.DisplayName, method[(method.LastIndexOf('.') + 1)..]);
-        string name = named?.Name ?? node.FullyQualifiedName;
-        return new TestItem(assembly.Project.Path, name, node.DisplayName)
+        IReadOnlySet<string>[] fixtures = [.. asked.Select(a => TestItem.Fixtures(a.Nodes.Where(n => n.IsTest).Select(n => (n.Uid, n.FullyQualifiedName, n.DisplayName))))];
+        return catalog.Tell(asked.Select(a => a.Assembly), asked.SelectMany((a, at) => a.Nodes.Where(n => n.IsTest).Select(n => (a.Assembly, (Node: n, In: fixtures[at])))),
+            test => test.Node.Uid, (assembly, test) => Told(catalog, assembly, test.Node, test.In),
+            (assembly, test) => new Found(assembly, test.Node.Uid, test.Node.DisplayName));
+    }
+
+    /// <summary>A test node as the IDE's test, by the method its location says (in the fixture running it, an instance or a
+    /// class inheriting it, that fixture's, <see cref="TestItem.Instanced"/>), a case NUnit's runner names otherwise (its uid
+    /// being its full name) a row of that method, however it is named.</summary>
+    private static TestItem Told(TestCatalog<Found> catalog, TestAssembly assembly, PlatformNode node, IReadOnlySet<string> fixtures)
+    {
+        (string full, string shown) = TestItem.Instanced(node.Uid, node.FullyQualifiedName, node.DisplayName, fixtures);
+        string method = TestItem.MethodOf(full);
+        (string Name, string Row)? named = TestItem.NamedCase(node.Uid, shown, method[(method.LastIndexOf('.') + 1)..]);
+        string name = named?.Name ?? full;
+        return new TestItem(assembly.Project.Path, name, shown)
         {
             Framework = assembly.Framework,
-            Row = named?.Row ?? TestItem.RowOf(name, node.DisplayName),
-            Path = node.File is { Length: > 0 } file ? found.Canonical(file) : null,
+            Row = named?.Row ?? TestItem.RowOf(name, shown),
+            Path = node.File is { Length: > 0 } file ? catalog.Canonical(file) : null,
             Line = node.Line,
             Traits = node.Traits,
         };
@@ -271,7 +392,7 @@ public sealed class TestingPlatformRunner : ITestRunner
         return state is { } outcome && node.IsTest && !node.Superseded
             ? new TestOutcome(test, outcome, node.Duration)
             {
-                DisplayName = node.DisplayName,
+                DisplayName = TestItem.Instanced(node.Uid, node.FullyQualifiedName, node.DisplayName).DisplayName,
                 Message = node.Message,
                 StackTrace = FailureStacks.Once(node.StackTrace, node.Message),
                 Output = node.Output,
@@ -281,7 +402,7 @@ public sealed class TestingPlatformRunner : ITestRunner
     }
 
     /// <summary>What the platform said of a test host: a warning, an error or worse is notable.</summary>
-    private static void Said(string level, string message, Action<string>? log) =>
+    private static void Said(string level, string message, Action<Words>? log) =>
         TestRunners.Said(level is "Warning" or "Error" or "Critical", level, message, log);
 
     /// <summary>A test the platform discovered: the node it is run by, in the assembly it is in.</summary>
@@ -290,6 +411,7 @@ public sealed class TestingPlatformRunner : ITestRunner
     /// <summary>A discovery's or a run's parameters: the tests a run runs, by the nodes they were found as, then the
     /// request's id; written straight from the tests found.</summary>
     [JsonConverter(typeof(Writer))]
+    [VerbatimWords("a converter's direction the test platform's conversation never takes, which only a bug reaches")]
     private sealed record TestRequest(IReadOnlyList<Found>? Tests, Guid Run)
     {
         private sealed class Writer : JsonConverter<TestRequest>
@@ -318,8 +440,20 @@ public sealed class TestingPlatformRunner : ITestRunner
         }
     }
 
-    /// <summary>A test host that could not be started or asked, in words for the person.</summary>
-    private sealed class TestHostFailed(string message) : Exception(message);
+    /// <summary>A test host that could not be started or asked: why, in each reader's language, and what its program wrote
+    /// (nothing where it wrote nothing).</summary>
+    private sealed class TestHostFailed(Words why, string said = "") : Exception(Written(why, said).English), IWordedFailure
+    {
+        public Words Why { get; } = Written(why, said);
+
+        /// <summary>Why it failed, before what its program wrote.</summary>
+        public Words Alone { get; } = why;
+
+        public string Said { get; } = said;
+
+        /// <summary>Why a host failed with what its program wrote after it, where it wrote anything.</summary>
+        private static Words Written(Words why, string said) => said.Length == 0 ? why : TestingWords.HostFailedSaying(why, said);
+    }
 
     /// <summary>One test host: its program started by the runner (or by the debugger), connected back, initialized, asked
     /// one thing, then told to exit; ended if it does not. What it writes is kept, the last of it, to say why it failed.</summary>
@@ -341,6 +475,12 @@ public sealed class TestingPlatformRunner : ITestRunner
         private readonly Task? apart;
         private bool stopped;
 
+        /// <summary>The run whose coverage the host's program is measured for, and the report it writes, where it is.</summary>
+        private (CoverageRun Run, string Report)? measured;
+
+        /// <summary>Whether its program runs over Coverlet's copy of the assembly's folder, where its coverage is measured.</summary>
+        public bool MeasuresCopy => measured is not null;
+
         private Host(string name, Process? process, int processId, Task? apart, TcpClient client, JsonRpcPeer peer, Notifications target, StringBuilder said, Task heard)
         {
             this.name = name;
@@ -354,23 +494,23 @@ public sealed class TestingPlatformRunner : ITestRunner
             this.heard = heard;
         }
 
-        /// <summary>Starts an assembly's program as a server that connects to a port of the IDE's own, and initializes it; its
-        /// updates read by the tests a run asks for, by uid, if any; its connection held until it ends where
-        /// <paramref name="held"/> (<see cref="HoldsConnectionsUntilEnded"/>). A device test project's app is started where
-        /// its project runs (<paramref name="devices"/>), and ended there as its start ends, killed or not; debugged, the
-        /// debugger starts it there as Debug starts an app, through Passenger's relay in it.</summary>
+        /// <summary>Starts an assembly's program as a server that connects to a port of the IDE's own, and initializes it, its
+        /// updates read by the tests asked for, its connection held until it ends where <paramref name="held"/>: a device test
+        /// project's app where its project runs (<paramref name="devices"/>), ended there as its start ends, debugged through
+        /// Passenger's relay in it as Debug starts an app; any other under Coverlet's console where a run's coverage is
+        /// measured, which a debugged host's never is.</summary>
         public static async Task<Host> StartAsync(TestAssembly assembly, IReadOnlyDictionary<string, string>? environment, ITestDebugLauncher? debugger,
-            Dictionary<string, TestItem>? asked, Action<string>? log, bool held, DeviceTestHosts? devices, CancellationToken cancel)
+            Dictionary<string, TestItem>? asked, Action<Words>? log, bool held, DeviceTestHosts? devices, CancellationToken cancel, CoverageRun? coverage = null)
         {
             string name = $"{Path.GetFileNameWithoutExtension(assembly.Path)} ({assembly.Framework})";
             DeviceTestApp? onDevice = null;
             if (devices is not null && Run.Devices.DeviceTargets.RunsElsewhere(assembly.Framework))
             {
-                (onDevice, string? unready) = await devices.ReadyAsync(assembly, cancel);
+                (onDevice, Words? unready) = await devices.ReadyAsync(assembly, cancel);
                 cancel.ThrowIfCancellationRequested();
                 if (onDevice is null)
                 {
-                    throw new TestHostFailed($"{name} could not start: {unready}");
+                    throw new TestHostFailed(TestingWords.HostCouldNotStart(name, unready ?? Words.Verbatim(string.Empty)));
                 }
             }
             using TcpListener listener = new(IPAddress.Loopback, 0);
@@ -386,13 +526,27 @@ public sealed class TestingPlatformRunner : ITestRunner
             Task heard = Task.CompletedTask;
             Task? apart = null;
             int id = 0;
+            (CoverageRun, string)? measured = null;
+            if (coverage is not null && debugger is not null)
+            {
+                coverage.Missed("A debugged run's coverage is not measured");
+            }
+            else if (coverage is not null && onDevice is not null)
+            {
+                coverage.Missed(Refusals.CoverageOnDevice.Shown);
+            }
             if (debugger is null)
             {
                 Func<Task, Task>? follow = null;
                 ProcessStartInfo start;
                 try
                 {
-                    if (onDevice is null)
+                    if (onDevice is null && coverage is not null)
+                    {
+                        start = coverage.Wrapped(assembly.Path, assembly.Framework ?? "default", Dotnet.Host(folder), arguments, folder, environment, out string report);
+                        measured = (coverage, report);
+                    }
+                    else if (onDevice is null)
                     {
                         start = ChildProcesses.Command(Dotnet.Host(folder), arguments, folder, environment);
                     }
@@ -406,7 +560,7 @@ public sealed class TestingPlatformRunner : ITestRunner
                 }
                 catch (Exception failed) when (failed is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
                 {
-                    throw new TestHostFailed($"{name} could not start: {failed.Message}");
+                    throw new TestHostFailed(TestingWords.HostCouldNotStart(name, RefusedException.Of(failed)));
                 }
                 heard = ChildProcesses.Hear(process, line => Keep(said, line), line => Keep(said, line));
                 IdeErrors.Observe(heard);
@@ -425,7 +579,7 @@ public sealed class TestingPlatformRunner : ITestRunner
                 }
                 catch (InvalidOperationException undebugged)
                 {
-                    throw new TestHostFailed($"{name} could not be debugged: {undebugged.Message}");
+                    throw new TestHostFailed(TestingWords.HostNotDebugged(name, RefusedException.Of(undebugged)));
                 }
             }
             else
@@ -452,7 +606,7 @@ public sealed class TestingPlatformRunner : ITestRunner
             peer.On<TracedJson>("telemetry/update", update => Trace("<--", "telemetry/update", update?.Json));
             peer.On<TracedJson>("testing/testUpdates/attachments", update => Trace("<--", "testing/testUpdates/attachments", update?.Json));
             peer.Start();
-            Host host = new(name, process, id, apart, client, peer, target, said, heard);
+            Host host = new(name, process, id, apart, client, peer, target, said, heard) { measured = measured };
             try
             {
                 JsonObject initialize = new()
@@ -514,11 +668,15 @@ public sealed class TestingPlatformRunner : ITestRunner
             {
                 // Gone already.
             }
-            TimeSpan limit = stopped ? StopLimit : ExitLimit;
+            TimeSpan limit = stopped ? StopLimit : measured is null ? ExitLimit : ReportLimit;
             if (!await Exited(limit) && (process is not null || stopped))
             {
-                IdeLog.Write(IdeLog.Tests, $"{name} (process {processId}) had not exited {Durations.Said(limit)} after it was told to, and is ended");
+                IdeLog.Write(IdeLog.Tests, string.Create(CultureInfo.InvariantCulture, $"{name} (process {processId}) had not exited {Durations.Said(limit)} after it was told to, and is ended"));
                 End(process, processId, apart);
+            }
+            else if (measured is ({ } run, { } report))
+            {
+                run.Wrote(report);
             }
             peer.Dispose();
             client.Dispose();
@@ -535,7 +693,7 @@ public sealed class TestingPlatformRunner : ITestRunner
             }
             catch (JsonRpcFailed failed)
             {
-                throw await FailedAsync(failed.Refused ? $"{name} refused {method}: {failed.Message}" : $"{name} ended before it answered {method}");
+                throw await FailedAsync(failed.Refused ? TestingWords.HostRefused(name, method, RefusedException.Of(failed)) : TestingWords.HostEndedUnanswered(name, method));
             }
         }
 
@@ -555,14 +713,14 @@ public sealed class TestingPlatformRunner : ITestRunner
 
         /// <summary>Why the host failed, with what its program wrote last, once it has had a moment to end and what it wrote
         /// has been read to its end.</summary>
-        private async Task<TestHostFailed> FailedAsync(string why)
+        private async Task<TestHostFailed> FailedAsync(Words why)
         {
             if (process is not null && await Exited(TimeSpan.FromSeconds(1)))
             {
                 await heard.WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
-                why += $" ({ExitCodes.Said(process.ExitCode)})";
+                why = TestingWords.HostFailedWithCode(why, ExitCodes.Words(process.ExitCode));
             }
-            return new TestHostFailed(Written(why, said));
+            return new TestHostFailed(why, Written(said));
         }
 
         /// <summary>The test host's connection, once its program makes it; failed if the program ends without having made it
@@ -593,18 +751,18 @@ public sealed class TestingPlatformRunner : ITestRunner
                         {
                             return made;
                         }
-                        string exit = string.Empty;
+                        Words gone = TestingWords.HostEndedUnconnected(name);
                         if (process is not null)
                         {
                             // What it wrote last is read to its end before it is quoted.
                             await Task.WhenAll(process.WaitForExitAsync(CancellationToken.None), heard).WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
-                            exit = $" with {ExitCodes.Said(process.ExitCode)}";
+                            gone = TestingWords.HostEndedWithCodeUnconnected(name, ExitCodes.Words(process.ExitCode));
                         }
-                        throw new TestHostFailed(Written($"{name} ended{exit} before it connected", said));
+                        throw new TestHostFailed(gone, Written(said));
                     }
                     if (!accepting.IsCompleted && process is not null && Stopwatch.GetElapsedTime(began) > ConnectLimit)
                     {
-                        throw new TestHostFailed(Written($"{name} had not connected after {Durations.Said(ConnectLimit)}", said));
+                        throw new TestHostFailed(TestingWords.HostUnconnected(name, Durations.Words(ConnectLimit)), Written(said));
                     }
                 }
                 return await accepting;
@@ -679,12 +837,12 @@ public sealed class TestingPlatformRunner : ITestRunner
             }
         }
 
-        private static string Written(string why, StringBuilder said)
+        /// <summary>What the host's program wrote, as far as it was read.</summary>
+        private static string Written(StringBuilder said)
         {
             lock (said)
             {
-                string output = said.ToString().Trim();
-                return output.Length == 0 ? why : $"{why}:\n{output}";
+                return said.ToString().Trim();
             }
         }
     }
@@ -708,7 +866,7 @@ public sealed class TestingPlatformRunner : ITestRunner
 
     /// <summary>What a test host sends: the test nodes a request changes, which the request under way takes, until the
     /// platform's update with no changes ends them; what its output device says.</summary>
-    private sealed class Notifications(string name, Action<string>? log)
+    private sealed class Notifications(string name, Action<Words>? log)
     {
         private readonly Lock gate = new();
         private (Guid Run, Action<IReadOnlyList<PlatformNode>> Changed, TaskCompletionSource Ended)? expected;

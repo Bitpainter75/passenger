@@ -3,6 +3,7 @@ using Passenger.App.MSBuild;
 using Passenger.App.Web;
 using Passenger.App.Workspace;
 using Passenger.App.Xaml;
+using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Languages.CSharp;
 using Passenger.Lsp;
@@ -41,6 +42,9 @@ internal sealed class AssistContext(EditorArea editors, Func<CSharpService?> ser
     /// <summary>The open GDScripts' own trees and types.</summary>
     public Func<Godot.GodotScriptTypes?>? GodotScriptTypes { get; set; }
 
+    /// <summary>The project of a game engine keeping companions beside its files that a path is of; null for none.</summary>
+    public Func<string, Passenger.Workspace.CompanionProject?> CompanionsOf { get; set; } = _ => null;
+
     /// <summary>The scenes of the Godot project a file is of and that project's folder; null for a file of none.</summary>
     public (Godot.GodotSceneIndex Index, string Folder)? GodotOf(string path) =>
         GodotScenes?.Invoke() is { } index && index.GameOf(path) is { } folder ? (index, folder) : null;
@@ -52,14 +56,14 @@ internal sealed class AssistContext(EditorArea editors, Func<CSharpService?> ser
 
     public event EventHandler<UsagesFound>? UsagesFound;
 
-    public event EventHandler<string>? Message;
+    public event EventHandler<Words>? Message;
 
     public event EventHandler<Uri>? Browsed;
 
     public event EventHandler<object>? Followed;
 
     /// <summary>The keys that follow a link, as a tip shows them; null with none.</summary>
-    public Func<string?> FollowKeys { get; set; } = () => null;
+    public Func<Words?> FollowKeys { get; set; } = () => null;
 
     public event EventHandler<string>? Played;
 
@@ -95,7 +99,7 @@ internal sealed class AssistContext(EditorArea editors, Func<CSharpService?> ser
 
     /// <summary>The server's document for the file shown: null for a file no server reads, and, said in the status bar for
     /// a command (<paramref name="what"/>), while the server cannot take it.</summary>
-    public LspDocument? Ask(string? what = null)
+    public LspDocument? Ask(Words? what = null)
     {
         if (what is not null && Unready(what) is { } unready)
         {
@@ -106,7 +110,7 @@ internal sealed class AssistContext(EditorArea editors, Func<CSharpService?> ser
 
     /// <summary>Why a command (<paramref name="what"/>) gets no server's document for the file shown, a server's file it
     /// cannot take yet, in the status bar's words; null where it has one, or no server reads the file.</summary>
-    public string? Unready(string what) => Current is not { Lsp: null } current ? null
+    public Words? Unready(Words what) => Current is not { Lsp: null } current ? null
         : current is WebDocument && Web?.Invoke() is { } web && editors.Active is { } shown ? web.Unready(what, shown)
         : service() is { } csharp ? csharp.Unready(what, editors.Active)
         : null;
@@ -114,14 +118,14 @@ internal sealed class AssistContext(EditorArea editors, Func<CSharpService?> ser
     /// <summary>An open file's server document as it is now, for what the person chose from an answer (a fix, a new
     /// name): the server that answered may have been started again while they chose.</summary>
     public LspDocument Now(OpenDocument document) => service()?.For(document)?.Lsp ?? WebOf(document)?.Lsp ?? throw new LanguageServerFailed(
-        WebOf(document) is not null ? "its language server is not running"
-        : service() is { } csharp ? $"the C# language server is not ready: {csharp.State}" : Refusals.NoCSharp);
+        WebOf(document) is not null ? AssistWords.ItsServerNotRunning
+        : service() is { } csharp ? AssistWords.CSharpNotReady(csharp.State) : Refusals.NoCSharp);
 
     /// <summary>Waits, for a change at an offset of a C# file, until the server holds in their projects the C# files come
     /// under the projects it reaches (<see cref="CSharpService.ReachedAsync"/>), for up to <see cref="Patience.Limit"/>, the
     /// status bar saying which meanwhile. Why not when the time is up, else null; null at once, the caller's offsets still
     /// standing, for a file of another server's or with none come.</summary>
-    public async Task<string?> TakenInAsync(OpenDocument document, Func<int> offset) =>
+    public async Task<Words?> TakenInAsync(OpenDocument document, Func<int> offset) =>
         CSharp is { IsReady: true, Arriving: true } csharp && csharp.For(document) is not null
             ? NotTakenIn(await csharp.ReachedAsync(document, offset, Patience.Limit, SayWaiting, CancellationToken.None))
             : null;
@@ -130,7 +134,7 @@ internal sealed class AssistContext(EditorArea editors, Func<CSharpService?> ser
     /// projects of the files the edit reaches (<see cref="CSharpService.ReachedAsync(System.Text.Json.JsonElement, TimeSpan,
     /// Action{string?}?, CancellationToken)"/>), for up to <see cref="Patience.Limit"/>, the status bar saying which
     /// meanwhile: why not when the time is up, else null; and whether any was waited for, which the edit went without.</summary>
-    public async Task<(string? Unloaded, bool Waited)> TakenInAsync(System.Text.Json.JsonElement edit)
+    public async Task<(Words? Unloaded, bool Waited)> TakenInAsync(System.Text.Json.JsonElement edit)
     {
         if (CSharp is not { IsReady: true } csharp)
         {
@@ -144,7 +148,7 @@ internal sealed class AssistContext(EditorArea editors, Func<CSharpService?> ser
     /// until the server holds in their projects the C# files come under the projects the file sees (<see
     /// cref="CSharpService.SeenFrom"/>), for up to <see cref="Patience.Limit"/>, the status bar saying which meanwhile. Why
     /// not when the time is up, else null.</summary>
-    public async Task<string?> TakenInAsync(string path) =>
+    public async Task<Words?> TakenInAsync(string path) =>
         CSharp is { IsReady: true, Arriving: true } csharp
             ? NotTakenIn(await csharp.UnplacedAsync(Patience.Limit, looking: false, csharp.SeenFrom(path), SayWaiting, CancellationToken.None))
             : null;
@@ -162,9 +166,41 @@ internal sealed class AssistContext(EditorArea editors, Func<CSharpService?> ser
         return itself.Count > 0 ? itself : await csharp.UntakenAsync(document, offset(), CancellationToken.None);
     }
 
+    /// <summary>How many times in a row <see cref="AnsweredAsync"/> asks again a server that could not answer.</summary>
+    private const int AskedAgain = 5;
+
+    /// <summary>The C# server's answer of an open file for a box, card or list a person waits on, given to <paramref name="answered"/>:
+    /// a question it could not answer (cancelled for a change it took in, refused, or gone with the server) asked again once a
+    /// server answers for the file, at once where the one asked still does, else once another has taken the file in, up to
+    /// <see cref="AskedAgain"/> times in a row while <paramref name="open"/> lets it, then its failure thrown; a file no C#
+    /// server reads asked once. Each question is held as background work with its answer.</summary>
+    public async Task AnsweredAsync<T>(OpenDocument document, LspDocument served, Func<LspDocument, CancellationToken, Task<T>> ask, Action<T> answered,
+        CancellationToken open)
+    {
+        for (int failed = 0; ; failed++)
+        {
+            CSharpService waiting;
+            LspDocument? gone;
+            using (BackgroundWork.Scope())
+            {
+                try
+                {
+                    answered(await ask(served, open));
+                    return;
+                }
+                catch (LanguageServerFailed refused) when (failed < AskedAgain && CSharp is { } csharp && csharp.For(document) is not null)
+                {
+                    (waiting, gone) = (csharp, refused.Ended ? served : null);
+                }
+            }
+            // Not held: a server's start or a project's load may take long, or not end while what waits is open.
+            served = await waiting.TakenInAsync(document, gone, open);
+        }
+    }
+
     private void SayWaiting(string? waiting) => Say(waiting is null ? string.Empty
-        : global::Passenger.Workspace.WorkspaceModel.IsProjectFile(waiting) ? $"Waiting for the C# language server to load {Path.GetFileName(waiting)} again…"
-        : $"Waiting for the C# language server to load {Path.GetFileName(waiting)} into its project…");
+        : global::Passenger.Workspace.WorkspaceModel.IsProjectFile(waiting) ? AssistWords.WaitingToLoadAgain(Words.Verbatim(Path.GetFileName(waiting)))
+        : AssistWords.WaitingToLoadIntoProject(Words.Verbatim(Path.GetFileName(waiting))));
 
     /// <summary>The window's actions' work, which a change says its waits through.</summary>
     public ActionWork? Work { get; set; }
@@ -185,7 +221,7 @@ internal sealed class AssistContext(EditorArea editors, Func<CSharpService?> ser
 
     /// <summary>dotnet format over C# files (canonical paths), whitespace alone or everything it fixes, as the window runs it
     /// for the open folder: null once it ran, else why not.</summary>
-    public Func<IReadOnlyList<string>, bool, CancellationToken, Task<string?>>? DotnetFormat { get; set; }
+    public Func<IReadOnlyList<string>, bool, CancellationToken, Task<Words?>>? DotnetFormat { get; set; }
 
     /// <summary>A change the window makes of a server's edit, run in a <see cref="Patience"/>: made again once the server has
     /// read the files not open written a moment before it was asked (by Undo, another change, another program), what it
@@ -197,17 +233,17 @@ internal sealed class AssistContext(EditorArea editors, Func<CSharpService?> ser
     /// <paramref name="refused"/> tells a refusal of.</summary>
     public Task<T> PatientlyAsync<T>(string action, Func<Patience, Task<T>> attempt, Func<T, bool> refused)
     {
-        Action<string?> waits = Work?.Waits(action, Say) ?? (stage =>
+        Action<Words?> waits = Work?.Waits(action, Say) ?? (stage =>
         {
             if (stage is not null)
             {
                 Say(stage);
             }
         });
-        return Patience.RunAsync(Editors.Commands, () => CSharp?.Session, attempt, refused, stage => waits(stage is null ? null : $"{stage}…"), CancellationToken.None);
+        return Patience.RunAsync(Editors.Commands, () => CSharp?.Session, attempt, refused, stage => waits(stage is null ? null : AssistWords.Waiting(stage)), CancellationToken.None);
     }
 
-    private static string? NotTakenIn(IReadOnlyList<(string Path, string Project)> left) =>
+    private static Words? NotTakenIn(IReadOnlyList<(string Path, string Project)> left) =>
         left.Count == 0 ? null
         : CSharpService.IsReload(left[0]) ? Refusals.NotLoadedAgain(Path.GetFileNameWithoutExtension(left[0].Project))
         : Refusals.NotTakenIn(Path.GetFileName(left[0].Path), Path.GetFileNameWithoutExtension(left[0].Project));
@@ -215,11 +251,11 @@ internal sealed class AssistContext(EditorArea editors, Func<CSharpService?> ser
     /// <summary>The folder the open file's places are named from: the C# server's, else the web servers'.</summary>
     public string? Root => service()?.Session?.Folder ?? Web?.Invoke()?.Folder;
 
-    /// <summary>Something to say in the status bar ("No usages found").</summary>
-    public void Say(string message) => Message?.Invoke(this, message);
+    /// <summary>Something to say in the status bar ("No usages found"), in the person's language.</summary>
+    public void Say(Words message) => Message?.Invoke(this, message);
 
     /// <summary>Says in the status bar why a command got nothing from the server.</summary>
-    public void Failed(string what, LanguageServerFailed failed) => Say($"{what} failed: {failed.Reason}");
+    public void Failed(Words what, LanguageServerFailed failed) => Say(SharedWords.Failed(what, failed.Why));
 
     /// <summary>A place to go: a file and a line and column (from zero).</summary>
     public void Navigate((string Path, TextPosition Position) place) => Navigated?.Invoke(this, place);
@@ -230,7 +266,7 @@ internal sealed class AssistContext(EditorArea editors, Func<CSharpService?> ser
 
     /// <summary>Find Usages' answer, for the Find window, or Show Usages' for its popup at an offset: what was searched for,
     /// where it is used, and what the answer went without, when it did.</summary>
-    public void ShowUsages(string title, IReadOnlyList<LspLocation> usages, int? popupAt, string? note = null) =>
+    public void ShowUsages(Words title, IReadOnlyList<LspLocation> usages, int? popupAt, Words? note = null) =>
         UsagesFound?.Invoke(this, new UsagesFound(title, usages, note, popupAt));
 
     /// <summary>How the window runs a change of files beyond the open ones (<see cref="ChangeFilesAsync"/>).</summary>

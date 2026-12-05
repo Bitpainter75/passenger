@@ -96,6 +96,66 @@ internal static class Serving
         InspectorTrace.Step($"{request.Method} {request.Id}: {reply.Error ?? (reply.Windows is { } windows ? $"{windows.Count} window(s)" : reply.Tree is { } tree ? $"{tree.Roots.Count} root(s)" : "answered")}");
         connection.Send(reply);
     }
+
+    /// <summary>A request's answer where answering it on the app's UI thread threw: a refusal's words, else what the app
+    /// threw, traced.</summary>
+    public static Reply Failed(Request request, Exception error)
+    {
+        if (error is Refusal)
+        {
+            return new Reply { Id = request.Id, Error = error.Message };
+        }
+        InspectorTrace.Step($"{request.Method} {request.Id} failed in the app: {error}");
+        return new Reply { Id = request.Id, Error = $"{error.GetType().Name}: {error.Message}" };
+    }
+
+    /// <summary>Where two boxes overlap; null when they share no area.</summary>
+    public static Box? Overlap(Box a, Box b)
+    {
+        double left = Math.Max(a.X, b.X);
+        double top = Math.Max(a.Y, b.Y);
+        double right = Math.Min(a.X + a.Width, b.X + b.Width);
+        double bottom = Math.Min(a.Y + a.Height, b.Y + b.Height);
+        return right > left && bottom > top ? new Box(left, top, right - left, bottom - top) : null;
+    }
+
+    /// <summary>The framework as the window names it, with its version as its assembly gives it ("MAUI 11.0.0").</summary>
+    public static string Framework(string name, Assembly assembly)
+    {
+        string? version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        int plus = version?.IndexOf('+', StringComparison.Ordinal) ?? -1;
+        return $"{name} {(plus > 0 ? version![..plus] : version ?? assembly.GetName().Version?.ToString(3))}";
+    }
+
+    /// <summary>The refusal of a picture of what lies outside its window, the element's own or the part asked for.</summary>
+    public static Refusal OutsideWindow(string? element, double width, double height) => new(element is not null
+        ? string.Create(CultureInfo.InvariantCulture, $"{element} is outside its window, which is {width:0} by {height:0}")
+        : string.Create(CultureInfo.InvariantCulture, $"That part is outside the window, which is {width:0} by {height:0}"));
+
+    /// <summary>The modifiers held, Primary as the system's command key (<see cref="HeldModifiers.Held"/>), in a framework's
+    /// own flags for Control, Shift, Alt and Meta.</summary>
+    public static TFlags Held<TFlags>(IReadOnlyList<Modifier>? modifiers, TFlags control, TFlags shift, TFlags alt, TFlags meta) where TFlags : struct, Enum
+    {
+        ulong held = 0;
+        foreach (Modifier modifier in modifiers ?? [])
+        {
+            held |= Convert.ToUInt64(modifier.Held() switch
+            {
+                Modifier.Control => control,
+                Modifier.Shift => shift,
+                Modifier.Alt => alt,
+                Modifier.Meta => meta,
+                _ => throw new Refusal($"No modifier {modifier}"),
+            }, CultureInfo.InvariantCulture);
+        }
+        return (TFlags)Enum.ToObject(typeof(TFlags), held);
+    }
+
+    /// <summary>A chord's key in a framework's own keys, by its name.</summary>
+    public static TKey Key<TKey>(Chord chord, TKey none) where TKey : struct, Enum =>
+        Enum.TryParse(chord.Key, ignoreCase: true, out TKey key) && !int.TryParse(chord.Key, out _) && !EqualityComparer<TKey>.Default.Equals(key, none)
+            ? key
+            : throw new Refusal($"No key '{chord.Key}'");
 }
 
 /// <summary>The inspector's work on the app's UI thread that is the same in either framework: each request's answer, by
@@ -135,17 +195,13 @@ internal abstract class Inspecting<T>(Connection connection) where T : class
                 Wire.Placed => new Reply { Id = request.Id, Placed = PlacedIn(request.Xaml?.File ?? throw new Refusal("No XAML file was named")) },
                 Wire.Overlays => new Reply { Id = request.Id, Windows = SetOverlays(request) },
                 Wire.Reload => new Reply { Id = request.Id, Reloaded = Reload(request.Change ?? throw new Refusal("No XAML file was given")) },
+                Wire.Designed => new Reply { Id = request.Id, Reloaded = Designed(request.Designed ?? throw new Refusal("No designer code was given")) },
                 _ => new Reply { Id = request.Id, Error = $"The inspector does not know '{request.Method}'" },
             };
         }
-        catch (Refusal refused)
-        {
-            return new Reply { Id = request.Id, Error = refused.Message };
-        }
         catch (Exception error)
         {
-            InspectorTrace.Step($"{request.Method} {request.Id} failed in the app: {error}");
-            return new Reply { Id = request.Id, Error = $"{error.GetType().Name}: {error.Message}" };
+            return Serving.Failed(request, error);
         }
     }
 
@@ -200,6 +256,9 @@ internal abstract class Inspecting<T>(Connection connection) where T : class
 
     /// <summary>A XAML file's text applied to what the app made from it, or why it could not be.</summary>
     protected abstract XamlReloaded Reload(XamlChange change);
+
+    /// <summary>A Windows Forms form's designer code run in its open forms; refused by a framework of no such code.</summary>
+    protected virtual XamlReloaded Designed(DesignedChange change) => throw new Refusal("This app's inspector runs no Windows Forms designer code");
 
     /// <summary>Whether an element is one the tree leaves out (the inspector's own), whose coming is no change in the app.</summary>
     protected abstract bool LeftOut(T element);
@@ -372,13 +431,13 @@ internal abstract class Driving<T, TTop> where T : class where TTop : class, T
             throw new Refusal($"{name} is disabled: a {doing} would not reach it");
         }
         Box box = BoxIn(element, top) ?? throw NoWindow(element);
-        Box? seen = Overlap(box, window);
+        Box? seen = Serving.Overlap(box, window);
         T? clipper = null;
         for (T? at = Parent(element); at is not null && at != top; at = Parent(at))
         {
             if (Clips(at) && BoxIn(at, top) is { } clip)
             {
-                seen = seen is null ? null : Overlap(seen, clip);
+                seen = seen is null ? null : Serving.Overlap(seen, clip);
                 if (seen is null)
                 {
                     clipper ??= at;
@@ -410,15 +469,6 @@ internal abstract class Driving<T, TTop> where T : class where TTop : class, T
     /// <summary>Whether a box holds a point, its edges included.</summary>
     private static bool Contains(Box box, double x, double y) => x >= box.X && x <= box.X + box.Width && y >= box.Y && y <= box.Y + box.Height;
 
-    /// <summary>Where two boxes overlap; null when they share no area.</summary>
-    private static Box? Overlap(Box a, Box b)
-    {
-        double left = Math.Max(a.X, b.X);
-        double top = Math.Max(a.Y, b.Y);
-        double right = Math.Min(a.X + a.Width, b.X + b.Width);
-        double bottom = Math.Min(a.Y + a.Height, b.Y + b.Height);
-        return right > left && bottom > top ? new Box(left, top, right - left, bottom - top) : null;
-    }
 }
 
 /// <summary>Select Element's end, the same in either framework: a click chooses the element under it (the app never sees
@@ -645,38 +695,18 @@ internal static class Words
         }
     }
 
-    /// <summary>What gave a property its value (one of <see cref="ValueSources"/>) where the details name it apart from its
-    /// row: what an inherited value's ancestor had, what overrides a setter.</summary>
-    public static string Giver(string source) => source switch
+    /// <summary>What a property breakpoint says of a change and what set its value: "…, by an animation", "…, its local
+    /// value"; the change alone where its source says nothing of what set it.</summary>
+    public static InspectorSaid ChangedBy(InspectorSaid change, string source) => source switch
     {
-        ValueSources.Current => "the control itself (SetCurrentValue)",
-        ValueSources.Local => "its local value",
-        ValueSources.Animation => "an animation",
-        ValueSources.Style => "a style",
-        ValueSources.Theme => "its default style",
-        ValueSources.Template => "its template",
-        ValueSources.Inherited => "a value it inherits",
-        _ => "a value",
-    };
-
-    /// <summary>The detail of a row whose value the control set itself.</summary>
-    public static string SetItself => $"Set by {Giver(ValueSources.Current)}";
-
-    /// <summary>An inherited value's detail: the ancestor it comes from and what gave it its value there.</summary>
-    public static string InheritedFrom(string ancestor, string source) => $"From {ancestor} ({Giver(source)})";
-
-    /// <summary>What a property breakpoint says set a value, after its change: ", by an animation", ", its local value";
-    /// nothing where its source says nothing of what set it.</summary>
-    public static string ChangedBy(string source) => source switch
-    {
-        ValueSources.Local => $", {Giver(source)}",
-        ValueSources.Inherited => ", inherited",
-        ValueSources.Current or ValueSources.Animation or ValueSources.Style or ValueSources.Theme or ValueSources.Template => $", by {Giver(source)}",
-        _ => string.Empty,
+        ValueSources.Local => InspectorSays.ChangedAs(change, InspectorSays.Giver(source)),
+        ValueSources.Inherited => InspectorSays.ChangedAs(change, InspectorSays.ByInheritance),
+        ValueSources.Current or ValueSources.Animation or ValueSources.Style or ValueSources.Theme or ValueSources.Template => InspectorSays.ChangedBy(change, InspectorSays.Giver(source)),
+        _ => change,
     };
 
     /// <summary>What a property breakpoint says of a change a binding made, the binding as its XAML writes it.</summary>
-    public static string ChangedByBinding(string? binding) => $", by its binding {binding}";
+    public static InspectorSaid ChangedByBinding(InspectorSaid change, string? binding) => InspectorSays.ChangedBy(change, InspectorSays.ItsBinding(binding ?? string.Empty));
 
     /// <summary>What a scroll viewer shows: its offset in its extent, and its viewport.</summary>
     public static string Scrolled(string viewer, double x, double y, double width, double height, double viewportWidth, double viewportHeight) =>
@@ -695,7 +725,7 @@ internal static class Words
     public static string Spot(double x, double y) => string.Create(CultureInfo.InvariantCulture, $"{x:0.##},{y:0.##}");
 
     /// <summary>Text no longer than <paramref name="longest"/>, its end cut to "...".</summary>
-    private static string Cut(string text, int longest) => text.Length > longest ? text[..(longest - 3)] + "..." : text;
+    private static string Cut(string text, int longest) => TextCuts.To(text, longest, "...");
 
     /// <summary>What an object says it is, or its type when it says nothing more (an object's ToString is its type's name).</summary>
     private static string Described(object value)

@@ -1,6 +1,8 @@
 using System.Reflection.Metadata;
 using Passenger.Core;
 using Passenger.Debugger.Interop;
+using System.Diagnostics;
+using Passenger.Dap;
 
 namespace Passenger.Debugger.ExpressionEvaluator.Cil;
 
@@ -79,7 +81,7 @@ internal sealed class CilValue
     public CilValue Dereference() => Location?.Read()
         ?? (CorValue is ICorDebugReferenceValue { Type: CorElementType.PTR, IsNull: false } pointer ? FromCorValue(pointer.Dereference()) : null)
         ?? (Struct is not null ? this : null)
-        ?? throw new InvalidOperationException("CIL value is not a managed location");
+        ?? throw new UnreachableException("CIL value is not a managed location");
 
     public int AsInt32() => Value switch
     {
@@ -92,7 +94,7 @@ internal sealed class CilValue
         int value => value,
         uint value => unchecked((int)value),
         _ when TryReadValueTypeInteger(out long integer) => unchecked((int)integer),
-        _ => throw new InvalidOperationException($"Value '{Value?.GetType().Name ?? "null"}' is not an int32 stack value")
+        _ => throw new DebuggerException(DebuggerWords.NotAnInt32(Words.Verbatim(Value?.GetType().Name ?? "null")))
     };
 
     public long AsInt64() => Value switch
@@ -129,7 +131,7 @@ internal sealed class CilValue
     {
         float value => value,
         double value => value,
-        _ => throw new InvalidOperationException($"Value '{Value?.GetType().Name ?? "null"}' is not a floating-point stack value")
+        _ => throw new DebuggerException(DebuggerWords.NotAFloat(Words.Verbatim(Value?.GetType().Name ?? "null")))
     };
 
     public bool IsTrue() => CorValue is ICorDebugReferenceValue reference
@@ -270,7 +272,7 @@ internal interface IDebuggeeLocation : ICilLocation
 /// snapshot, so a struct written through one copy would read back as it was ("sum = 10m" showing the old sum). A by-ref
 /// slot (a ref, out or in parameter, a ref local, a struct method's this) reads as the managed location it holds, which the
 /// code loading it goes through.</summary>
-internal sealed class FrameSlotLocation(ICorDebugILFrame frame, int index, bool argument, Func<ICorDebugILFrame> refind) : IDebuggeeLocation
+internal sealed class FrameSlotLocation(ICorDebugILFrame frame, int index, Func<ICorDebugILFrame, int, ICorDebugValue> slot, Func<ICorDebugILFrame> refind) : IDebuggeeLocation
 {
     public ICorDebugValue Value
     {
@@ -278,13 +280,13 @@ internal sealed class FrameSlotLocation(ICorDebugILFrame frame, int index, bool 
         {
             try
             {
-                return Slot(frame);
+                return slot(frame, index);
             }
             catch (System.Runtime.InteropServices.COMException error) when (error.HResult == Cor.CORDBG_E_OBJECT_NEUTERED)
             {
                 // A function evaluation ran the program and neutered the frame: the same frame, found again.
                 frame = refind();
-                return Slot(frame);
+                return slot(frame, index);
             }
         }
     }
@@ -293,8 +295,6 @@ internal sealed class FrameSlotLocation(ICorDebugILFrame frame, int index, bool 
         ? CilValue.FromLocation(new FrameSlotTarget(this))
         : new CorDebugLocation(Value).Read();
     public void Write(CilValue value) => new CorDebugLocation(Value).Write(value);
-
-    private ICorDebugValue Slot(ICorDebugILFrame at) => argument ? at.GetArgument(index) : at.GetLocalVariable(index);
 }
 
 /// <summary>Where a by-ref slot of the frame refers to, reached through the slot afresh each time: a function evaluation
@@ -337,7 +337,7 @@ internal sealed class CorDebugLocation(ICorDebugValue value) : IDebuggeeLocation
             {
                 if (destinationGeneric.Size != sourceGeneric.Size)
                 {
-                    throw new InvalidOperationException("CIL value sizes do not match");
+                    throw new UnreachableException("CIL value sizes do not match");
                 }
 
                 destinationGeneric.SetValue(sourceGeneric.GetValueAsBytes());
@@ -355,7 +355,7 @@ internal sealed class CorDebugLocation(ICorDebugValue value) : IDebuggeeLocation
                 destinationGeneric.SetValue(new byte[destinationGeneric.Size]);
                 return;
             }
-            throw new NotSupportedException("The CIL value cannot be stored in this debuggee location");
+            throw new UnsupportedException(DebuggerWords.NotStorable);
         }
 
         if (storage is ICorDebugReferenceValue destinationReference)
@@ -364,7 +364,7 @@ internal sealed class CorDebugLocation(ICorDebugValue value) : IDebuggeeLocation
             return;
         }
 
-        throw new NotSupportedException("The CIL value cannot be stored in this debuggee location");
+        throw new UnsupportedException(DebuggerWords.NotStorable);
     }
 
     /// <summary>A reference-typed slot written itself, never its target (a string's data, an object's box); null zeroes it.</summary>
@@ -393,7 +393,7 @@ internal sealed class CorDebugLocation(ICorDebugValue value) : IDebuggeeLocation
             }
             return;
         }
-        throw new NotSupportedException("Cannot store a non-reference CIL value in a reference debuggee location");
+        throw new UnsupportedException(DebuggerWords.NonReferenceNotStorable);
     }
 
     /// <summary>A pointer slot given the address another pointer holds, or an integer's (null's 0).</summary>
@@ -413,7 +413,7 @@ internal sealed class CorDebugLocation(ICorDebugValue value) : IDebuggeeLocation
         }
         else
         {
-            throw new NotSupportedException("Only an address can be stored in a pointer");
+            throw new UnsupportedException(DebuggerWords.OnlyAddressInPointer);
         }
     }
 
@@ -483,7 +483,7 @@ internal static class CilValueEncoding
             2 => BitConverter.GetBytes(unchecked((short)bits)),
             4 => BitConverter.GetBytes(unchecked((int)bits)),
             8 => BitConverter.GetBytes(bits),
-            _ => throw new NotSupportedException($"Cannot encode a primitive CIL value into a {size}-byte value type")
+            _ => throw new UnsupportedException(DebuggerWords.NotEncodableIn(size))
         };
     }
 
@@ -497,7 +497,7 @@ internal static class CilValueEncoding
         CorElementType.I or CorElementType.U => GetBytesForSize(value, CilValue.PointerSize),
         CorElementType.R4 => BitConverter.GetBytes(Convert.ToSingle(value)),
         CorElementType.R8 => BitConverter.GetBytes(Convert.ToDouble(value)),
-        _ => throw new NotSupportedException($"Cannot encode a primitive CIL value as '{targetType}'")
+        _ => throw new UnsupportedException(DebuggerWords.NotEncodableAs(Words.Named(targetType)))
     };
 
     private static long Bits(object value) => value switch

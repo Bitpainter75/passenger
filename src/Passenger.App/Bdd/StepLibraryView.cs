@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
-using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Passenger.App.ToolWindows;
@@ -19,35 +18,26 @@ namespace Passenger.App.Bdd;
 public sealed class StepLibraryView : DockPanel
 {
     /// <summary>A kind's heading over its rows, with how many are listed under it.</summary>
-    public sealed record Heading(string Title, int Count);
+    public sealed record Heading(Words Title, int Count);
 
     private readonly ListBox list;
     private readonly EmptyState empty;
-    private readonly TextBox filter = SearchBox.Finding("Filter steps");
+    private readonly TextBox filter = SearchBox.Finding(BddWords.FilterSteps);
     private readonly FilterMenu filters;
     private IReadOnlyList<LibraryStep> steps = [];
     private IReadOnlyList<StepHook> hooks = [];
-    private string? nothing;
+    private Words? nothing;
     private bool unusedOnly;
 
     /// <param name="item">A menu item of one of the window's actions, greyed with why where it can't run.</param>
     public StepLibraryView(Func<string, MenuItem> item)
     {
         list = new ListBox { Classes = { StyleClasses.Tree } };
-        filter.Margin = new Thickness(Gaps.Small, 0, Gaps.Tight, 0);
-        filter.TextChanged += (_, _) => List();
-        filter.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Down && list.ItemCount > 0)
-            {
-                list.SelectedIndex = Math.Max(0, list.SelectedIndex);
-                ListKeys.Hold(list, chooseFirst: true);
-                e.Handled = true;
-            }
-        };
-        filters = new FilterMenu("Filter Step Definitions", FilterItems);
+        TypedText.Hear(filter, List);
+        ListFilter.Over(filter, list);
+        filters = new FilterMenu(BddWords.FilterDefinitions, FilterItems);
         filters.Inside(filter);
-        Children.Add(ToolBars.Top(filter));
+        Children.Add(ToolBars.Filter(filter));
 
         ReusedRows.Use(list, Row);
         // Enter writes the chosen phrase into the feature, which a stray double click never does: that goes to its method.
@@ -69,9 +59,9 @@ public sealed class StepLibraryView : DockPanel
             [
                 item(AppActions.InsertStep),
                 ListMenus.Source(GoToChosen, chosen.Binding.MethodPlace is null ? Refusals.MethodUnplaced : null),
-                ListMenus.Item("Find Usages", () => UsagesRequested?.Invoke(this, chosen), chosen.Uses is > 0 ? null : Refusals.StepUses(chosen.Uses)),
+                ListMenus.Item(ActionTitles.FindUsages, () => UsagesRequested?.Invoke(this, chosen), chosen.Uses is > 0 ? null : Refusals.StepUses(chosen.Uses)),
                 new Separator(),
-                ListMenus.Item("Copy Phrase", () => IdeErrors.Observe(ListMenus.CopyAsync(this, chosen.Sample.Text))),
+                ListMenus.Item(BddWords.CopyPhrase, () => IdeErrors.Observe(ClipboardText.CopyAsync(this, chosen.Sample.Text))),
             ],
             StepHook hook => [ListMenus.Source(GoToChosen, hook.MethodPlace is null ? Refusals.MethodUnplaced : null)],
             _ => [],
@@ -137,7 +127,7 @@ public sealed class StepLibraryView : DockPanel
 
     /// <summary>Lists the definitions and hooks, or says <paramref name="none"/> in their place while there are none to list
     /// (the bindings not read yet, or no project binding any).</summary>
-    public void Show(IReadOnlyList<LibraryStep> definitions, IReadOnlyList<StepHook> found, string? none)
+    public void Show(IReadOnlyList<LibraryStep> definitions, IReadOnlyList<StepHook> found, Words? none)
     {
         UiThread.Check();
         steps = definitions;
@@ -162,7 +152,7 @@ public sealed class StepLibraryView : DockPanel
         StepHook[] running = unusedOnly ? [] : [.. hooks.Where(fits.Fits)];
         if (running.Length > 0)
         {
-            rows.Add(new Heading("Hooks", running.Length));
+            rows.Add(new Heading(BddWords.Hooks, running.Length));
             rows.AddRange(running);
         }
         list.ItemsSource = rows;
@@ -171,17 +161,16 @@ public sealed class StepLibraryView : DockPanel
             list.SelectedItem = rows.FirstOrDefault(r => r is LibraryStep step && StepLibrary.KeyOf(step.Binding) == chosen);
         }
         empty.IsVisible = rows.Count == 0;
-        empty.Text = nothing ?? (steps.Count == 0 && hooks.Count == 0
-            ? "No step definitions yet: a [Given], [When] or [Then] method of a [Binding] class is listed here"
-            : unusedOnly && fits.IsEmpty ? "Every step definition is used by a feature step"
-            : "No step definition fits the filter");
+        empty.Say(nothing ?? (steps.Count == 0 && hooks.Count == 0 ? BddWords.NoDefinitions
+            : unusedOnly && fits.IsEmpty ? BddWords.EveryUsed
+            : BddWords.NoneFits));
     }
 
     /// <summary>The filter menu: the unused alone, and each tag a definition's or hook's scope names, which puts it in the
     /// filter or takes it out.</summary>
     private IReadOnlyList<Control> FilterItems()
     {
-        List<Control> items = [ListMenus.Toggle("Unused Only", unusedOnly, on => UnusedOnly = on)];
+        List<Control> items = [ListMenus.Toggle(BddWords.UnusedOnly, unusedOnly, on => UnusedOnly = on)];
         string[] tags = [.. steps.SelectMany(s => s.Tags).Concat(hooks.SelectMany(h => StepLibrary.TagsOf(h.Scopes))).Distinct(StringComparer.Ordinal).Order(StringComparer.OrdinalIgnoreCase)];
         if (tags.Length > 0)
         {
@@ -190,18 +179,19 @@ public sealed class StepLibraryView : DockPanel
             foreach (string tag in tags)
             {
                 bool on = terms.Contains(tag, StringComparer.OrdinalIgnoreCase);
-                items.Add(ListMenus.Toggle(tag, on, turn => Filter = string.Join(' ', turn ? [.. terms, tag] : terms.Where(t => !string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)))));
+                items.Add(ListMenus.Toggle(Words.Verbatim(tag), on, turn => Filter = string.Join(' ', turn ? [.. terms, tag] : terms.Where(t => !string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)))));
             }
         }
         return items;
     }
 
-    private static string KindTitle(BindingKind kind) => kind switch
+    /// <summary>A keyword's heading: the attribute's own name, as a binding is written in every language.</summary>
+    private static Words KindTitle(BindingKind kind) => kind switch
     {
-        BindingKind.Given => "Given",
-        BindingKind.When => "When",
-        BindingKind.Then => "Then",
-        _ => "Any step",
+        BindingKind.Given => Words.Verbatim("Given"),
+        BindingKind.When => Words.Verbatim("When"),
+        BindingKind.Then => Words.Verbatim("Then"),
+        _ => BddWords.AnyStep,
     };
 
     private void GoToChosen()
@@ -212,13 +202,14 @@ public sealed class StepLibraryView : DockPanel
         }
     }
 
-    /// <summary>A row for whichever heading, definition or hook the list hands its container.</summary>
+    /// <summary>A row for whichever heading, definition or hook the list hands its container, a heading's title ending in an
+    /// ellipsis where the list is too narrow for it, its count kept whole.</summary>
     private Control Row()
     {
         TextBlock title = new() { Classes = { StyleClasses.Strong }, VerticalAlignment = VerticalAlignment.Center };
-        TextBlock count = MutedText.Of(string.Empty);
-        count.Margin = new Thickness(Gaps.Small, 0, 0, 0);
-        StackPanel heading = new() { Orientation = Orientation.Horizontal, Height = ListRow.Height, Margin = new Thickness(Gaps.Normal, 0), Children = { title, count } };
+        TextBlock count = ListRow.BesideText();
+        ShrinkingRow.SetKeepsWidth(count, true);
+        ShrinkingRow heading = new() { Height = ListRow.Height, Margin = new Thickness(Gaps.Normal, 0), Children = { title, count } };
         Panel row = new();
         (DockPanel step, Action<LibraryStep> showStep) = StepRow(row);
         (DockPanel hook, Action<StepHook> showHook) = HookRow();
@@ -233,8 +224,8 @@ public sealed class StepLibraryView : DockPanel
             switch (item)
             {
                 case Heading shown:
-                    title.Text = shown.Title;
-                    count.Text = Numbers.Said(shown.Count);
+                    ShownWords.Set(title, TextBlock.TextProperty, shown.Title);
+                    ShownWords.Set(count, TextBlock.TextProperty, Numbers.Words(shown.Count));
                     break;
                 case LibraryStep shown:
                     showStep(shown);
@@ -250,7 +241,7 @@ public sealed class StepLibraryView : DockPanel
     /// tags, how many steps use it (a link to them) or that none does, and Insert, which writes the row's phrase.</summary>
     private (DockPanel Line, Action<LibraryStep> Show) StepRow(Control row)
     {
-        Button insert = ToolButtons.Of(IconKeys.Add, "Insert into Feature", () =>
+        Button insert = ToolButtons.Of(IconKeys.Add, BddWords.InsertIntoFeature, () =>
         {
             if (row.DataContext is LibraryStep step)
             {
@@ -268,7 +259,7 @@ public sealed class StepLibraryView : DockPanel
                 UsagesRequested?.Invoke(this, step);
             }
         };
-        TextBlock unused = new() { Classes = { StyleClasses.Caption }, Text = "Unused", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(Gaps.Small, 0, Gaps.Tight, 0) };
+        TextBlock unused = new() { Classes = { StyleClasses.Caption }, [ShownWords.TextProperty] = BddWords.Unused, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(Gaps.Small, 0, Gaps.Tight, 0) };
         unused.Bind(TextBlock.ForegroundProperty, unused.GetResourceObservable(TokenKeys.Warning));
         Panel use = new() { [DockPanel.DockProperty] = Dock.Right, Children = { uses, unused } };
         Border tags = StepTags(out TextBlock tagWords);
@@ -281,12 +272,12 @@ public sealed class StepLibraryView : DockPanel
             bool idle = step.Uses == 0;
             phrase.Classes.Set(StyleClasses.Muted, idle);
             uses.IsVisible = step.Uses is > 0;
-            uses.Content = step.Uses is { } counted ? Plural.Of(counted, "use") : null;
-            ToolButtons.Tip(uses, step.Uses is { } many ? $"Find Usages: the {Plural.Of(many, "feature step")} it binds" : "Find Usages");
+            ShownWords.Set(uses, ContentControl.ContentProperty, step.Uses is { } counted ? BddWords.Uses(counted) : null);
+            ToolButtons.Tip(uses, step.Uses is { } many ? BddWords.FindUsagesOf(many) : ActionTitles.FindUsages);
             unused.IsVisible = idle;
             tags.IsVisible = step.Tags.Count > 0;
             tagWords.Text = string.Join(' ', step.Tags);
-            ToolTip.SetTip(line, Described(step));
+            ShownWords.Set(line, ToolTip.TipProperty, Described(step));
         });
     }
 
@@ -305,19 +296,19 @@ public sealed class StepLibraryView : DockPanel
     private static (DockPanel Line, Action<StepHook> Show) HookRow()
     {
         TextBlock when = new() { VerticalAlignment = VerticalAlignment.Center, [DockPanel.DockProperty] = Dock.Left };
-        TextBlock method = MutedText.Caption(string.Empty);
-        method.Margin = new Thickness(Gaps.Normal, 0, 0, 0);
+        TextBlock method = ListRow.BesideText();
         Border tags = StepTags(out TextBlock tagWords);
         DockPanel line = new() { Height = ListRow.Height, Margin = new Thickness(Gaps.Page, 0, Gaps.Normal, 0), Children = { tags, when, method } };
         return (line, hook =>
         {
             IReadOnlyList<string> tagged = StepLibrary.TagsOf(hook.Scopes);
-            when.Text = StepLibrary.HookWords(hook.Kind);
-            method.Text = $"{TypeNames.Short(hook.Type)}.{hook.Method}";
+            ShownWords.Set(when, TextBlock.TextProperty, StepLibrary.HookWords(hook.Kind));
+            ShownWords.Set(method, TextBlock.TextProperty, Words.Verbatim($"{TypeNames.Short(hook.Type)}.{hook.Method}"));
             tags.IsVisible = tagged.Count > 0;
             tagWords.Text = string.Join(' ', tagged);
-            ToolTip.SetTip(line, $"[{hook.Kind}{(tagged.Count > 0 ? $"(\"{string.Join("\", \"", tagged)}\")" : string.Empty)}] {TypeNames.Short(hook.Type)}.{hook.Method}, order {hook.Order}"
-                + (tagged.Count > 0 ? $"\nRuns only where a scenario is tagged {Plural.Either(tagged)}" : string.Empty));
+            string scoped = string.Concat(tagged.Select(t => $"\"{t}\", "));
+            Words declared = Words.Code($"[{hook.Kind}({scoped}Order = {hook.Order.ToString(System.Globalization.CultureInfo.InvariantCulture)})] {TypeNames.Short(hook.Type)}.{hook.Method}");
+            ShownWords.Set(line, ToolTip.TipProperty, tagged.Count > 0 ? BddWords.Lines(declared, BddWords.TaggedOnly(Plural.Either(Words.Names(tagged)))) : declared);
         });
     }
 
@@ -345,19 +336,20 @@ public sealed class StepLibraryView : DockPanel
     }
 
     /// <summary>A definition's tip: its method, its expression as written, its scopes and its documentation's summary.</summary>
-    private static string Described(LibraryStep step)
+    private static Words Described(LibraryStep step)
     {
         StepBinding binding = step.Binding;
-        List<string> lines = [$"[{binding.Kind}{(binding.Expression is { } expression ? $"(\"{expression}\")" : string.Empty)}] {binding.Shown}"];
+        List<Words> lines = [Words.Code($"[{binding.Kind}{(binding.Expression is { } expression ? $"(\"{expression}\")" : string.Empty)}] {binding.Shown}")];
         foreach (StepScope scope in binding.Scopes)
         {
-            lines.Add("Only where " + string.Join(", ", ((string?[])[scope.Tag is { } tag ? $"a scenario is tagged @{tag.TrimStart('@')}" : null,
-                scope.Feature is { } feature ? $"the feature is \"{feature}\"" : null, scope.Scenario is { } scenario ? $"the scenario is \"{scenario}\"" : null]).OfType<string>()));
+            Words[] conditions = [.. ((Words?[])[scope.Tag is { } tag ? BddWords.TaggedScenario(Words.Verbatim(tag.TrimStart('@'))) : null,
+                scope.Feature is { } feature ? BddWords.NamedFeature(Words.Verbatim(feature)) : null, scope.Scenario is { } scenario ? BddWords.NamedScenario(Words.Verbatim(scenario)) : null]).OfType<Words>()];
+            lines.Add(BddWords.OnlyWhere(conditions.Length == 0 ? Words.Verbatim(string.Empty) : conditions.Aggregate(BddWords.Listed)));
         }
         if (binding.Summary is { } summary)
         {
-            lines.Add(summary);
+            lines.Add(Words.Verbatim(summary));
         }
-        return string.Join('\n', lines);
+        return lines.Aggregate(BddWords.Lines);
     }
 }

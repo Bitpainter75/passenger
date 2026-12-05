@@ -186,9 +186,10 @@ jobs:
           key: ${{ steps.nuget.outputs.cache-primary-key }}
 
       # .NET's mobile workloads at the workload set the tests are written for, MAUI's packages for each mobile platform
-      # (tests/MauiGraphs) and the debug relays, which the build carries: on Linux Android's, on macOS iOS's and Mac
-      # Catalyst's, with the Xcode the workload's iOS SDK names, whose simulators the tests boot themselves; and the JDK
-      # the Android workload takes, as JAVA_HOME. What fails here only has the tests needing it skip, saying why.
+      # (tests/MauiGraphs) and the debug relays (Rust, rustup's targets for them), which the build carries: on Linux
+      # Android's, on macOS iOS's and Mac Catalyst's, with the Xcode the workload's iOS SDK names, whose simulators the
+      # tests boot themselves; and the JDK the Android workload takes, as JAVA_HOME. What fails here only has the tests
+      # needing it skip, saying why.
       - name: The mobile workloads and the debug relays
         if: env.MOBILE == 'true'
         continue-on-error: true
@@ -201,6 +202,7 @@ jobs:
               || sudo "$(command -v dotnet)" workload install android maui-android --version "$WORKLOADS"
             echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
             dotnet restore tests/MauiGraphs/Android
+            rustup target add aarch64-linux-android x86_64-linux-android
             tools/debug-relay.sh android
           else
             dotnet workload install android ios maccatalyst maui --version "$WORKLOADS"
@@ -211,6 +213,7 @@ jobs:
             xcrun simctl list runtimes
             dotnet restore tests/MauiGraphs/Android
             dotnet restore tests/MauiGraphs/iOS
+            rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-ios-macabi x86_64-apple-ios-macabi
             tools/debug-relay.sh apple
           fi
 
@@ -244,17 +247,22 @@ jobs:
         continue-on-error: true
         run: |
           case "$RUNNER_OS" in
-            Linux) file=Azure.Functions.Cli.linux-x64.4.16.0.zip
-              sum=c68c7780d94c7583157f7a7d1a05e0ec3e34057c3d55e4c7be71fc4aa0c23667 ;;
-            macOS) file=Azure.Functions.Cli.osx-arm64.4.16.0.zip
-              sum=5698d54038fd0507a614af53e8bd3f91c89f96e60ae081c113373b3d2af375f3 ;;
+            Linux) file=Azure.Functions.Cli.linux-x64.4.17.0.zip
+              sum=39a83314502804bcfb70b5a9f280ae9a1afe7fe6a6c33386a05087a2c424ecd3 ;;
+            macOS) file=Azure.Functions.Cli.osx-arm64.4.17.0.zip
+              sum=b5b4aa59baeddeb8b624fe604c0044134da88fcbeea6f13b1ae9109c879b1920 ;;
           esac
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/func.zip" "https://github.com/Azure/azure-functions-core-tools/releases/download/4.16.0/$file"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/func.zip" "https://github.com/Azure/azure-functions-core-tools/releases/download/4.17.0/$file"
           echo "$sum  $RUNNER_TEMP/func.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/func.zip" -d "$RUNNER_TEMP/func"
           chmod +x "$RUNNER_TEMP/func/func"
           "$RUNNER_TEMP/func/func" --version
           echo "$RUNNER_TEMP/func" >> "$GITHUB_PATH"
+
+      # The recorder a recorded program loads (src/Passenger.Recorder, Rust) is built by the build with the runner's cargo,
+      # for the runner's own processor; a build with no cargo carries none, and the recorded-calls tests would fail.
+      - name: Rust for the recorder
+        run: cargo --version
 
       # The build's check, every analyzer and code-style rule with warnings as errors, is the gate's first shard's on
       # each system, which every run has; the others skip the analyzers (generators still run), which change nothing
@@ -329,7 +337,7 @@ jobs:
       # lane that TestTimes.json has no seconds in the lane for is weighed by its share of them, and the report lane's
       # shards in the gate's jobs begin as the gate's tests end. The report lane lists [SameOnEverySystem] on Linux alone,
       # and on macOS only [AboutMacOS]. A listing naming no test or saying discovery failed (xunit #3576) is asked again,
-      # up to three tries; the step fails where both lanes list more tests than the suite may (test-shards.py's MOST_TESTS).
+      # up to three tries.
       - name: List the tests
         env:
           SYSTEM: ${{ matrix.system }}
@@ -339,8 +347,7 @@ jobs:
           lists=artifacts/test-lists
           mkdir -p "$lists"
           "$python" -I tools/test-shards.py list "$lists/gate.txt" --lane gate --system "$SYSTEM"
-          "$python" -I tools/test-shards.py list "$lists/report.txt" --lane report --system "$SYSTEM" \
-            --beside "$lists/gate.txt"
+          "$python" -I tools/test-shards.py list "$lists/report.txt" --lane report --system "$SYSTEM"
           cat "$lists/gate.txt" "$lists/report.txt" > "$lists/whole.txt"
 
       # The deal goes in the log. Before any test runs, the lane's first shard alone lists what each shard's settings

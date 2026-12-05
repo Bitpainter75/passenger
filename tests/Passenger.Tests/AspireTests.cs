@@ -46,11 +46,11 @@ public sealed class AspireTests : IClassFixture<AspireApp>, IDisposable
         }
     }
 
-    /// <summary>A real AppHost run through the window as one flow, each step one test's check in an instance of its
-    /// own: Run with Hot Reload applying to both quiet sessions with a rude edit restarting only its service, Rerun
-    /// restarting only the edited project, copied service choices and a linked configuration surviving a reopening, the
-    /// official starter's console, telemetry, commands and restart, a starter's logs read where its orchestrator placed
-    /// the dashboard, and a discovered single-file AppHost running with its profile's values.</summary>
+    /// <summary>A real AppHost run through the window as one flow, each step one test's check in an instance of its own: Run
+    /// with Hot Reload applying to both quiet sessions with a rude edit restarting only its service, Rerun restarting only the
+    /// edited project, copied service choices and a linked configuration surviving a reopening, the official starter's
+    /// console, telemetry, commands and restart, a starter's logs read where its orchestrator placed the dashboard, a
+    /// single-file AppHost run with its profile's values, and a TypeScript AppHost run by the aspire CLI, its secret set.</summary>
     [AvaloniaFact(Skip = AspireApp.AppHostSkipped, SkipType = typeof(AspireApp), SkipWhen = nameof(AspireApp.IsUnavailable))]
     public void A_real_AppHost_runs_reruns_and_hot_reloads_through_the_window_restarting_only_what_changed()
     {
@@ -60,6 +60,7 @@ public sealed class AspireTests : IClassFixture<AspireApp>, IDisposable
         Flow.StepApart("the official starter runs through the window with its console telemetry commands and resource restart", () => new AspireTests(project), t => t.The_official_starter_runs_through_the_window_with_its_console_telemetry_commands_and_resource_restart());
         Flow.StepApart("a starter whose profile names no dashboard address has its logs read where its orchestrator placed the dashboard", () => new AspireTests(project), t => t.A_starter_whose_profile_names_no_dashboard_address_has_its_logs_read_where_its_orchestrator_placed_the_dashboard());
         Flow.StepApart("a discovered single file AppHost runs through the window with its profiles number value and one beside a project is refused before starting a process", () => new AspireTests(project), t => t.A_discovered_single_file_AppHost_runs_through_the_window_with_its_profiles_number_value_and_one_beside_a_project_is_refused_before_starting_a_process());
+        Flow.StepApart("a TypeScript AppHost runs through the aspire CLI in the window the SDK the CLI generates reads its names and a secret its fix sets is the next runs", () => new AspireTests(project), t => t.A_TypeScript_AppHost_runs_through_the_aspire_CLI_in_the_window_the_SDK_the_CLI_generates_reads_its_names_and_a_secret_its_fix_sets_is_the_next_runs());
     }
 
     /// <summary>A real AppHost's services as one flow, each step one test's check in an instance of its own: the gutter
@@ -349,9 +350,9 @@ public sealed class AspireTests : IClassFixture<AspireApp>, IDisposable
             Ui.Press(dialog, "ESCAPE");
 
             RunConfiguration discovered = window.Configurations.Single(configuration => PathNames.Same(configuration.Project, single));
-            Assert.Contains("requires apphost.cs", window.WhyNotHere(discovered), StringComparison.Ordinal);
+            Assert.Contains("requires apphost.cs", window.WhyNotHere(discovered)?.English, StringComparison.Ordinal);
             Assert.True(window.SelectConfiguration(discovered.Name));
-            Assert.Contains("requires apphost.cs", Ui.Await(window.RunAsync(), "the noncanonical single-file refusal"), StringComparison.Ordinal);
+            Assert.Contains("requires apphost.cs", Ui.Await(window.RunAsync(), "the noncanonical single-file refusal")?.English, StringComparison.Ordinal);
             Assert.Empty(window.AspireRuntime.Apps);
             Assert.True(window.SelectConfiguration(linked.Name));
             Assert.Equal([PathNames.Canonical(project.CompanionHost)], window.Configuration!.LinkedAppHosts);
@@ -688,7 +689,7 @@ public sealed class AspireTests : IClassFixture<AspireApp>, IDisposable
                 && window.Configurations.Any(configuration => PathNames.Same(configuration.Project, file)), "both single-file AppHosts' configurations");
 
             Assert.True(window.SelectConfiguration(window.Configurations.Single(configuration => PathNames.Same(configuration.Project, loose)).Name));
-            string? beside = Ui.Await(window.RunAsync(), "the pinned CLI's sibling-project refusal");
+            string? beside = Ui.Await(window.RunAsync(), "the pinned CLI's sibling-project refusal")?.English;
             Assert.Contains("13.x (13.6.0 or newer) or 17.x", beside, StringComparison.Ordinal);
             Assert.Contains("sibling .csproj", beside, StringComparison.Ordinal);
             Assert.Empty(window.AspireRuntime.Apps);
@@ -709,7 +710,7 @@ public sealed class AspireTests : IClassFixture<AspireApp>, IDisposable
             };
             window.SetConfigurations([configured], configured.Name);
             window.ApplySettings(window.Settings with { HotReload = false });
-            string? refused = Ui.Await(window.RunAsync(), "the actual single-file Aspire AppHost", TimeSpan.FromMinutes(3));
+            string? refused = Ui.Await(window.RunAsync(), "the actual single-file Aspire AppHost", TimeSpan.FromMinutes(3))?.English;
             if (refused is not null)
             {
                 Assert.Fail($"The single-file AppHost did not launch: {refused}{Ui.BuildErrors(window)}\nAppHost output:\n{Redacted(AppHostSaid(window))}");
@@ -731,6 +732,129 @@ public sealed class AspireTests : IClassFixture<AspireApp>, IDisposable
         finally
         {
             window.Close();
+        }
+    }
+
+    /// <summary>A TypeScript AppHost as Aspire 17's template makes one (its packages the tests' own, linked), run in the window
+    /// by the run's aspire CLI, which generates its SDK, installs and runs it: the Aspire window says what its code help gives,
+    /// a name no resource has is warned of by the SDK, a secret parameter with no value is asked for while what takes it waits,
+    /// and Stop ends all it ran; the parameter's fix sets it where the CLI keeps its secrets (the CLI's home, never ~/.aspire)
+    /// and the next run starts what takes it without asking. Skipped without Node.js and npm, which the CLI runs it with.</summary>
+    private void A_TypeScript_AppHost_runs_through_the_aspire_CLI_in_the_window_the_SDK_the_CLI_generates_reads_its_names_and_a_secret_its_fix_sets_is_the_next_runs()
+    {
+        Assert.SkipWhen(Programs.Node() is not { } node || Passenger.App.Web.Npm.Cli(node) is null,
+            "Runs a TypeScript AppHost, which the aspire CLI installs with npm and starts with Node.js: install Node.js with npm");
+        string folder = PathNames.Canonical(TestFolders.Create("aspire-ts-"));
+        string packages = PathNames.Canonical(Path.Combine(AppContext.BaseDirectory, "node-packages", "node_modules"));
+        string Linked(string package) => JsonSerializer.Serialize("file:" + Path.Combine(packages, package).Replace('\\', '/'));
+        string appHost = Path.Combine(folder, "apphost.mts");
+        TestFolders.WriteAll(folder, [
+            ("apphost.mts", """
+                import { createBuilder, type ResourceNotificationService } from './.aspire/modules/aspire.mjs';
+
+                const builder = await createBuilder();
+                await builder.addExecutable("clock", "sleep", ".", ["600"]);
+                const token = await builder.addParameter("token", { secret: true });
+                await builder.addExecutable("ticker", "sleep", ".", ["600"]).withEnvironment("TICKER_TOKEN", token);
+                await builder.build().run();
+
+                export async function waitForClock(notes: ResourceNotificationService) {
+                    await notes.waitForResourceHealthy("clok");
+                }
+                """),
+            ("aspire.config.json", JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                ["appHost"] = new { path = "apphost.mts", language = "typescript/nodejs" },
+                ["sdk"] = new { version = AspireApp.TemplatesVersion },
+                ["profiles"] = new Dictionary<string, object>
+                {
+                    ["http"] = new
+                    {
+                        applicationUrl = $"http://localhost:{AspireApp.FreePort()}",
+                        environmentVariables = new Dictionary<string, string>
+                        {
+                            [AspireVariables.DashboardOtlpEndpoint] = $"http://localhost:{AspireApp.FreePort()}",
+                            [AspireVariables.ResourceServiceEndpoint] = $"http://localhost:{AspireApp.FreePort()}",
+                            [AspireVariables.AllowUnsecuredTransport] = "true",
+                        },
+                    },
+                },
+                ["packages"] = new Dictionary<string, string>(),
+            })),
+            ("package.json", $$"""
+                { "name": "clock-host", "private": true, "type": "module",
+                  "dependencies": { "vscode-jsonrpc": {{Linked("vscode-jsonrpc")}} },
+                  "devDependencies": { "@types/node": {{Linked("@types/node")}}, "tsx": {{Linked("tsx")}}, "typescript": {{Linked("typescript5")}} } }
+                """),
+            ("tsconfig.apphost.json", """
+                { "compilerOptions": { "target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext", "esModuleInterop": true, "strict": true,
+                    "skipLibCheck": true, "outDir": "./dist/apphost", "rootDir": "." },
+                  "include": ["apphost.mts", ".aspire/modules/aspire.mts", ".aspire/modules/base.mts", ".aspire/modules/transport.mts"], "exclude": ["node_modules"] }
+                """)]);
+        MainWindow window = Ui.OpenFolder(folder, languageServer: false);
+        int[] owned = [];
+        string? secrets = null;
+        try
+        {
+            Ui.Await(window.Session.AspireFiles.Read, "the folder's first read for its AppHosts");
+            Ui.WaitFor(() => window.Configurations.Any(configuration => configuration.Aspire && PathNames.Same(configuration.Project, appHost)),
+                "the TypeScript AppHost's Aspire configuration, which its aspire.config.json names");
+            Assert.True(window.SelectConfiguration(window.Configurations.First(configuration => PathNames.Same(configuration.Project, appHost)).Name));
+            Assert.Null(window.OpenFile(appHost));
+            window.ApplySettings(window.Settings with { HotReload = false });
+            string? refused = Ui.Await(window.RunAsync(), "the TypeScript AppHost through the aspire CLI", TimeSpan.FromMinutes(5))?.English;
+            if (refused is not null)
+            {
+                Assert.Fail($"The TypeScript AppHost did not launch: {refused}\nThe CLI's output:\n{Redacted(AppHostSaid(window))}");
+            }
+            FindAction(window, "Show Aspire Resources");
+            Ui.WaitFor(() => window.Aspire.ResourceSnapshots.Any(resource => resource.DisplayName == "clock" && resource.State == AspireStates.Running),
+                () => $"the TypeScript AppHost's executable running in the Aspire window, as the CLI said:\n{Redacted(AppHostSaid(window))}", TimeSpan.FromMinutes(5));
+            string helpNote = AspireWords.CodeHelpOfLanguage(string.Empty, "TypeScript").English;
+            Ui.WaitFor(() => window.Aspire.Status.English.EndsWith(helpNote, StringComparison.Ordinal),
+                () => $"the Aspire window to say what Aspire's code help gives a TypeScript AppHost beside its resources, not \"{window.Aspire.Status.English}\"");
+            Assert.True(File.Exists(Path.Combine(folder, ".aspire", "modules", "aspire.mts")), "The aspire CLI generated no SDK beside the TypeScript AppHost");
+            Ui.WaitFor(() => window.EditorArea.Documents.First(document => PathNames.Same(document.Path, appHost)).Markers
+                    .Any(marker => marker.Message == "No resource of the AppHost is named 'clok'. Did you mean 'clock'?"),
+                () => "the name no resource has warned of, as read by the SDK the aspire CLI generated, not only: "
+                    + string.Join(" | ", window.EditorArea.Documents.First(document => PathNames.Same(document.Path, appHost)).Markers.Select(marker => marker.Message)));
+            Ui.WaitFor(() => window.Aspire.ResourceSnapshots.Any(resource => resource.DisplayName == "token" && resource.State == AspireStates.ValueMissing),
+                () => $"the AppHost to ask for the secret it has no value of, not {string.Join(", ", window.Aspire.ResourceSnapshots.Select(r => $"{r.DisplayName} {r.State}"))}");
+            Assert.DoesNotContain(window.Aspire.ResourceSnapshots, resource => resource.DisplayName == "ticker" && resource.State == AspireStates.Running);
+            owned = OwnedPids(window);
+            Assert.NotEmpty(owned);
+            window.Perform(AppActions.Stop);
+            Ui.WaitFor(() => window.AspireRuntime.Apps.Count == 0 && owned.All(pid => !Processes.IsRunning(pid)), "Stop to end the aspire CLI and the TypeScript AppHost it ran");
+
+            // The secret set where this run's CLI keeps the AppHost's secrets, in its own home.
+            Environment.SetEnvironmentVariable(AspireSecrets.Variable, Path.Combine(AspireCli.Home, ".aspire", "secrets"));
+            secrets = Path.Combine(AspireSecrets.Root, AspireSecrets.IdOf(appHost));
+            Ui.WaitFor(() => AspireCodeHelpTests.UnsetParameters(window).SetEquals(["token"]), "the secret parameter with no value marked, as read by the SDK the aspire CLI generated");
+            AspireCodeHelpTests.SetParameter(window, "addParameter(\"to", "Set token in the AppHost's Aspire secrets…", secret: true, "t1cker-s3cret");
+            Ui.WaitFor(() => File.Exists(Path.Combine(secrets, "Development.json")), "the secret kept where the run's aspire CLI keeps the AppHost's secrets");
+            Ui.WaitFor(() => AspireCodeHelpTests.UnsetParameters(window).Count == 0, "the secret parameter's mark to go once it has a value");
+            refused = Ui.Await(window.RunAsync(), "the TypeScript AppHost through the aspire CLI again", TimeSpan.FromMinutes(5))?.English;
+            if (refused is not null)
+            {
+                Assert.Fail($"The TypeScript AppHost did not launch again: {refused}\nThe CLI's output:\n{Redacted(AppHostSaid(window))}");
+            }
+            Ui.WaitFor(() => window.Aspire.ResourceSnapshots.Any(resource => resource.DisplayName == "ticker" && resource.State == AspireStates.Running),
+                () => $"what takes the secret to start without the AppHost asking for it, as the CLI said:\n{Redacted(AppHostSaid(window))}", TimeSpan.FromMinutes(5));
+            Assert.DoesNotContain(window.Aspire.ResourceSnapshots, resource => resource.DisplayName == "token" && resource.State == AspireStates.ValueMissing);
+            owned = OwnedPids(window);
+            window.Perform(AppActions.Stop);
+            Ui.WaitFor(() => window.AspireRuntime.Apps.Count == 0 && owned.All(pid => !Processes.IsRunning(pid)), "Stop to end the aspire CLI and the TypeScript AppHost it ran again");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(AspireSecrets.Variable, TestRun.AspireSecrets);
+            window.Close();
+            Ui.WaitFor(() => owned.All(pid => !Processes.IsRunning(pid)), "closing the window to end the aspire CLI and the TypeScript AppHost it ran");
+            TestFolders.Delete(folder);
+            if (secrets is not null)
+            {
+                TestFolders.Delete(secrets);
+            }
         }
     }
 
@@ -801,7 +925,7 @@ public sealed class AspireTests : IClassFixture<AspireApp>, IDisposable
             changedIdentity["properties"]!.AsObject()["executable.pid"] = int.MaxValue;
             AspireSelection foreignProcess = new(project.Host, new AspireResource(JsonSerializer.SerializeToElement(changedIdentity)));
             Assert.Null(window.AspireRuntime.FindService(foreignProcess));
-            Assert.Throws<InvalidOperationException>(() => window.AspireRuntime.SetDebugMode(foreignProcess, debugging: true));
+            Assert.Throws<RefusedException>(() => window.AspireRuntime.SetDebugMode(foreignProcess, debugging: true));
             ChooseResource(window, "apiservice");
             FindAction(window, "Attach to Service");
             Ui.WaitFor(() => Service(window, api).DebugTab?.IsLive == true, $"Attach to the chosen API ({window.Status})");
@@ -1024,7 +1148,7 @@ public sealed class AspireTests : IClassFixture<AspireApp>, IDisposable
         using CancellationTokenSource cancel = new();
         HashSet<int> observed = [];
         window.AspireRuntime.Changed += (_, _) => observed.UnionWith(OwnedPids(window));
-        Task<string?> starting = window.Builds.RunAsync(cancellation: cancel.Token);
+        Task<Words?> starting = window.Builds.RunAsync(cancellation: cancel.Token);
         Ui.PumpUntil(() => window.AspireRuntime.Apps.FirstOrDefault() is { Runner.IsRunning: true }
             && File.Exists(AspireApp.ConnectionInfoPath(project.Host)), "the real AppHost process to record its inherited connection before startup completes", TimeSpan.FromMinutes(3));
         Assert.Single(window.AspireRuntime.Apps);
@@ -1106,7 +1230,7 @@ public sealed class AspireTests : IClassFixture<AspireApp>, IDisposable
         window.KeyTextInput(title);
         Ui.Settle();
         Passenger.App.Navigation.ActionPopup popup = Assert.IsType<Passenger.App.Navigation.ActionPopup>(window.Popup);
-        Assert.Equal(title, popup.Rows[0].Title);
+        Assert.Equal(title, popup.Rows[0].Title.English);
         Ui.Press(window, "ENTER");
     }
 
@@ -1127,7 +1251,7 @@ public sealed class AspireTests : IClassFixture<AspireApp>, IDisposable
         Assert.True(line >= 0, $"No AddDotnetProject declaration for {resource}");
         Ui.WaitFor(() => document.RunMarks.Any(mark => mark.Line == line), $"the {resource} run gutter mark");
         Passenger.Editor.CodeEditor editor = window.EditorArea.CodeEditor;
-        editor.ScrollTo(new Vector(0, Math.Max(0, line * editor.LineHeight - editor.Bounds.Height / 3)));
+        editor.ScrollTo(new Vector(0, Math.Max(0, editor.ScrollOffset.Y + editor.PointOf(document.Text.Snapshot.GetLineStart(line)).Y - editor.Bounds.Height / 3)));
         Ui.WaitFor(() => editor.IsEffectivelyVisible && editor.RunMarks.Any(mark => mark.Line == line)
             && editor.PointOf(document.Text.Snapshot.GetLineStart(line)).Y >= 0
             && editor.PointOf(document.Text.Snapshot.GetLineStart(line)).Y + editor.LineHeight < editor.Bounds.Height,

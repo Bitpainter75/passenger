@@ -19,6 +19,14 @@ images="$repo/site/images"
 quality=82
 most=150000
 read -r -a extra <<< "${SITE_SHOTS_FLAGS---window-buttons}"
+# --language TAG first: the pages' main pictures (or the scenes named) in that language, into site/images/TAG/.
+language=
+if [[ ${1:-} == --language ]]; then
+    language=${2:?site-shots: --language takes a language tag, as Passenger does}
+    shift 2
+    images="$images/$language"
+    mkdir -p "$images"
+fi
 
 if [[ ! -x "$passenger" ]]; then
     echo "site-shots: $passenger is not there; run just build first" >&2
@@ -28,18 +36,26 @@ command -v cwebp > /dev/null || { echo "site-shots: cwebp is not on the PATH (br
 
 all_scenes=(editor debugger git find-in-files profiler xaml project-files web live-tree agent themes aspire requests
     godot-scene godot-values godot-live-tree godot-profile blazor-wasm usages resx gdscript godot-shader godot-tests
-    aspire-metrics maui)
+    aspire-metrics maui debug-ahead step-back db-deck languages)
 # Taken only when named: a window someone could see, on the screen (game.py) or in the Windows VM (vm-shots.sh).
 windowed_scenes=(godot-game html-preview)
 # Taken only when named (just first-start-shots): the app's own pictures, never the site's.
 app_scenes=(first-start)
+# The scene of each page's first picture, taken in every language the site is translated into; languages' stays German.
+main_scenes=(debug-ahead step-back xaml agent aspire db-deck godot-values)
 scenes=("$@")
-if [[ ${#scenes[@]} -eq 0 ]]; then
+if [[ ${#scenes[@]} -eq 0 && -n $language ]]; then
+    scenes=("${main_scenes[@]}")
+elif [[ ${#scenes[@]} -eq 0 ]]; then
     scenes=("${all_scenes[@]}")
 fi
 for scene in "${scenes[@]}"; do
     if [[ " ${all_scenes[*]} ${windowed_scenes[*]} ${app_scenes[*]} " != *" $scene "* ]]; then
         echo "site-shots: no scene '$scene'; the scenes are ${all_scenes[*]} ${windowed_scenes[*]} ${app_scenes[*]}" >&2
+        exit 2
+    fi
+    if [[ -n $language && " ${main_scenes[*]} " != *" $scene "* ]]; then
+        echo "site-shots: --language takes the pages' main pictures alone (${main_scenes[*]}), not '$scene'" >&2
         exit 2
     fi
 done
@@ -56,10 +72,13 @@ export npm_config_cache="$work/npm/cache"
 export npm_config_userconfig="$work/npm/npmrc"
 export GIT_CONFIG_GLOBAL="$work/gitconfig"
 export GIT_CONFIG_NOSYSTEM=1
-# A Terminal a picture shows (a theme's layout opens one) prompts with its folder alone, never the person's name.
-mkdir -p "$work/zsh"
-printf "PROMPT='%%1~ %%# '\n" > "$work/zsh/.zshrc"
-export ZDOTDIR="$work/zsh"
+# A picture's state, made afresh, with zsh's startup file there: a screenshot's Terminal (a theme's layout opens one)
+# reads it from its state, and this prompt, its folder alone, stands in for the system's, which names the person.
+fresh_state() {
+    rm -rf "$1"
+    mkdir -p "$1/zsh"
+    printf "PROMPT='%%1~ %%# '\n" > "$1/zsh/.zshrc"
+}
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 export DOTNET_NOLOGO=1
 export AVALONIA_TELEMETRY_OPTOUT=1
@@ -67,6 +86,8 @@ export AVALONIA_TELEMETRY_OPTOUT=1
 export GREENHOUSE_HEADLESS=1
 # The log shows its fixed times as they are wherever the pictures are taken.
 export TZ=UTC
+# A caret stands shown, as a system with no caret blink asks, so no picture catches it between blinks.
+export PASSENGER_SYSTEM_MOTION=full,blink=none
 
 # A canonical path, since MSBuild and Roslyn report resolved ones (macOS's TMPDIR is under the /var symbolic link).
 tmp=$(realpath "${TMPDIR:-/tmp}")
@@ -98,7 +119,8 @@ prepare() {
     done
     history "2026-10-05T09:12:00+00:00" "A greenhouse of plants and when each needs water" \
         .gitignore .editorconfig nuget.config Directory.Build.props Directory.Packages.props Greenhouse.slnx \
-        src/Greenhouse.Core/Plant.cs src/Greenhouse.Core/WateringPlan.cs src/Greenhouse.Core/Greenhouse.Core.csproj
+        src/Greenhouse.Core/Plant.cs src/Greenhouse.Core/WateringPlan.cs src/Greenhouse.Core/Sprinkler.cs \
+        src/Greenhouse.Core/Greenhouse.Core.csproj
     history "2026-10-05T15:40:00+00:00" "Tests for the watering plan" tests
     git -C "$folder" checkout -q -b forecast
     history "2026-10-06T10:05:00+00:00" "How long the rain tank lasts" src/Greenhouse.Core/Forecast.cs
@@ -121,10 +143,9 @@ fi
 
 # The aspire and requests scenes' solution, services/ beside this script, copied beside the sample's copy.
 services="$tmp/passenger-site-shots/GreenhouseServices"
-# The AppHost's home of its own, short as macOS's socket paths ask, since its record of itself is a socket there.
+# The AppHost's home, and its Passenger's HOME, short as macOS's socket paths ask: its record of itself is a socket there.
 aspire_home=/private/tmp/passenger-site-shots-aspire
-# Aspire's home there too: the aspire CLI's bundle, the dashboard and orchestrator the AppHost's build unpacks and runs on,
-# goes there, never into the person's ~/.aspire, and the CLI that unpacks it sends nothing.
+# Aspire's home there too, so the CLI's bundle the AppHost's build unpacks never goes into the person's ~/.aspire.
 export ASPIRE_HOME="$aspire_home/.aspire"
 export ASPIRE_CLI_TELEMETRY_OPTOUT=1
 services_prepared=
@@ -153,6 +174,8 @@ with open(path, "w", encoding="utf-8") as f:
 EOF
     export GIT_AUTHOR_NAME="Rosa Field" GIT_AUTHOR_EMAIL="rosa@greenhouse.example"
     export GIT_COMMITTER_NAME="Rosa Field" GIT_COMMITTER_EMAIL="rosa@greenhouse.example"
+    # The API's database as DB Deck finds it before any run: the file its connection string names, as EF Core makes it.
+    sqlite3 "$services/src/Greenhouse.Api/greenhouse.db" < "$repo/tools/site-shots/greenhouse.sql"
     git -C "$services" init -q -b main
     git -C "$services" add -- . ':!src/Greenhouse.AppHost'
     GIT_AUTHOR_DATE="2026-10-12T09:30:00+00:00" GIT_COMMITTER_DATE="2026-10-12T09:30:00+00:00" \
@@ -394,11 +417,10 @@ shot() {
         # The status bar names a profile's snapshot by its folder, so this is one named for the sample at a fixed place.
         state=/private/tmp/Greenhouse
     fi
-    rm -rf "$state"
-    mkdir -p "$state"
-    # The sample's solution, unless the scene names another (solution=…, the services scenes').
-    PASSENGER_SETTINGS="$state" "$passenger" "${solution:-$folder/Greenhouse.slnx}" --theme "$theme" --look passenger \
-        --size 1200x750 --scale 2 ${extra[@]+"${extra[@]}"} "$@" --screenshot "$png"
+    fresh_state "$state"
+    # The sample's solution unless the scene names another (solution=…), under the HOME it names (home=…, never ~/.aspire's).
+    HOME="${home:-$HOME}" PASSENGER_SETTINGS="$state" "$passenger" "${solution:-$folder/Greenhouse.slnx}" --theme "$theme" --look passenger \
+        --size 1200x750 --scale 2 ${language:+--language "$language"} ${extra[@]+"${extra[@]}"} "$@" --screenshot "$png"
     encode "$png" "$images/$name-$theme.webp"
 }
 
@@ -430,8 +452,7 @@ themes() {
     for look in "${shown[@]}"; do
         lower=$(tr '[:upper:]' '[:lower:]' <<< "$look")
         state="$tmp/passenger-site-shots/state/themes-$lower-$theme"
-        rm -rf "$state"
-        mkdir -p "$state"
+        fresh_state "$state"
         cp "$folder/Greenhouse.slnx" "$folder/$look.slnx"
         # The class's doc comment, keywords, types, a lambda and numbers in the editor, the Explorer beside it.
         if ! PASSENGER_SETTINGS="$state" "$passenger" "$folder/$look.slnx" --theme "$theme" --look "$lower" \
@@ -453,8 +474,9 @@ themes() {
 }
 
 # The first start's tiles (src/Passenger.App/Assets/FirstStart): the sample's window in Passenger's own theme and in each
-# theme the app carries, at the tiles' size and lossless, with no window buttons, since a tile is no window of any one
-# system; and the version they are of, which the unit tests hold to the app's.
+# theme the app carries, as wide as a tile draws it at most (FirstStartPictures.Widest) at the largest scale it stays
+# sharp at (Sharpest) and lossless, with no window buttons, since a tile is no window of any one system; and the version
+# they are of, which the unit tests hold to the app's.
 first_start() {
     local theme=$1 look file state out="$repo/src/Passenger.App/Assets/FirstStart" version
     mkdir -p "$work/png/first-start" "$out"
@@ -462,11 +484,10 @@ first_start() {
     while IFS= read -r look; do
         file=${look// /-}
         state="$tmp/passenger-site-shots/state/first-start-$file-$theme"
-        rm -rf "$state"
-        mkdir -p "$state"
+        fresh_state "$state"
         # The class's doc comment, keywords, types, a lambda and numbers in the editor, the theme's own layout round it.
         PASSENGER_SETTINGS="$state" "$passenger" "$folder/Greenhouse.slnx" --theme "$theme" --look "$look" \
-            --size 936x585 --scale 1.5 --file src/Greenhouse.Core/WateringPlan.cs --caret 4:21 \
+            --size 936x585 --scale 3 --file src/Greenhouse.Core/WateringPlan.cs --caret 4:21 \
             --screenshot "$work/png/first-start/$file-$theme.png"
         cwebp -quiet -lossless -z 9 "$work/png/first-start/$file-$theme.png" -o "$out/$file-$theme.webp"
         echo "site-shots: $out/$file-$theme.webp ($(($(wc -c < "$out/$file-$theme.webp") / 1024)) KB)"
@@ -517,17 +538,19 @@ scene() {
             shot "$name" "$theme" --file web/src/dashboard.ts --caret 12:20 --key enter --type "plant" --type "." \
                 --wait 1500 ;;
         live-tree)
-            # The app debugged, its summary's TextBlock chosen in the Live Visual Tree and its bindings' values inline.
+            # The app debugged, its summary's TextBlock chosen in the Live Visual Tree and Properties, values inline.
             shot "$name" "$theme" --file src/Greenhouse.App/MainWindow.axaml --caret 16:1 \
                 --click-name RunConfigButton --click 890,74 --click-name DebugButton --wait 10000 \
                 --key "meta+shift+F12" --key "meta+shift+A" --type "Live Visual Tree" --key enter --wait 3000 \
-                --click 994,363 --wait 2000 --hover 600,600 ;;
+                --click 994,363 --wait 2000 --key "meta+shift+A" --type "Properties" --key enter --wait 2000 \
+                --hover 600,600 ;;
         agent)
-            # agent.py in the Terminal's Agent tab debugs the app and clicks its button; the Live Visual Tree shows it.
+            # agent.py in the Agent tab debugs the app and clicks its button; Live Visual Tree and Properties show it.
             shot "$name" "$theme" --file src/Greenhouse.App/MainWindow.axaml --caret 16:1 \
                 --agent "python3 -I \"$repo/tools/site-shots/agent.py\"" --key "meta+shift+F12" \
-                --key "meta+shift+A" --type "Live Visual Tree" --key enter --wait 3000 --click 1020,387 --wait 2000 \
-                --key "meta+control+1" --drag 700,444,700,404 --drag 1155,124,1155,148 --wait 1000 --hover 600,300 ;;
+                --key "meta+shift+A" --type "Live Visual Tree" --key enter --wait 3000 --key "meta+control+1" \
+                --drag 700,444,700,404 --key "meta+shift+A" --type "Properties" --key enter --wait 2000 \
+                --click 1020,121 $(printf -- '--key down %.0s' {1..11}) --wait 2000 --hover 600,300 ;;
         themes)
             themes "$theme" ;;
         first-start)
@@ -535,10 +558,10 @@ scene() {
         aspire)
             # The AppHost debugged, stopped in the API's handler while the sensors run on, beside the Aspire window.
             services_ready
-            solution="$services/GreenhouseServices.slnx" shot "$name" "$theme" --file src/Greenhouse.Api/Program.cs \
-                --caret 32:9 --key F9 --click 16,50 --drag 20,329,900,640 --click-name DebugButton --wait 30000 \
+            home="$aspire_home" solution="$services/GreenhouseServices.slnx" shot "$name" "$theme" --file src/Greenhouse.Api/Program.cs \
+                --caret 32:9 --key F9 --click 16,50 --drag 20,362,900,640 --click-name DebugButton --wait 30000 \
                 --drag 600,600,585,600 --wait 500 --drag 815,640,778,640 --wait 500 --click 921,531 --wait 1500 \
-                --hover 900,120 ;;
+                --drag 700,444,700,372 --wait 1000 --hover 900,120 ;;
         godot-scene)
             # The game's C# beside its scene, whose tree Structure shows with each node's script.
             game_ready
@@ -550,19 +573,21 @@ scene() {
             # The game run: its scripts' values at their lines as it plays.
             game_ready
             solution="$game" shot "$name" "$theme" --file Greenhouse.cs --caret 8:5 --click-name RunButton --wait 30000 \
-                --key "meta+shift+F12" --wait 1000 --hover 600,640 ;;
+                --key "meta+shift+F12" --wait 1000 --hover 1000,560 ;;
         godot-live-tree)
-            # The game run: its scene's nodes as they are in the Live tree, a plant chosen with its values.
+            # The game run: its scene's nodes as they are in the Live tree, a plant chosen, its values in Properties.
             game_ready
             solution="$game" shot "$name" "$theme" --file plant.gd --caret 6:1 --click-name RunButton --wait 30000 \
                 --key "meta+shift+F12" --key "meta+shift+A" --type "Live Visual Tree" --key enter --wait 4000 \
-                --drag 859,400,740,400 --click 900,184 --key right --wait 1000 --key down --key down --key right --wait 1000 \
-                --key down --key down --wait 2000 --hover 600,640 ;;
+                --drag 859,400,740,400 --click 900,168 --key right --wait 1000 --key down --key down --key right \
+                --wait 1000 --key down --key down --wait 2000 --key "meta+shift+A" --type "Properties" --key enter \
+                --wait 2000 --hover 600,640 ;;
         godot-profile)
             # Profiled past its start: C#'s hot path open to Forecast, then GDScript's root, its heaviest opened at its line.
             game_ready
             solution="$game" shot "$name" "$theme" --file Greenhouse.cs --caret 1:1 --key "meta+shift+F12" \
                 --click-name ProfileButton --wait 40000 --click 1002,497 --wait 15000 \
+                --key "meta+shift+A" --type "Hide Side Windows" --key enter --wait 1000 \
                 --drag 700,444,700,160 --wait 1000 --drag 332,316,1147,316 --wait 4000 --click 600,470 \
                 --key end --key up --key right --key down --key down --key down --key up --key up \
                 --wait 500 --key enter --wait 2000 --hover 600,100 ;;
@@ -570,7 +595,7 @@ scene() {
             # The Blazor Web App debugged: its WebAssembly page stopped in the browser at its breakpoint, its fields shown.
             web_app_ready
             solution="$web_app" shot "$name" "$theme" --file Greenhouse.Web.Client/Pages/Benches.razor \
-                --caret 24:9 --key F9 --click-name DebugButton --wait 60000 --click 456,591 --wait 3000 --hover 200,420 ;;
+                --caret 24:9 --key F9 --click-name DebugButton --wait 60000 --click 311,589 --wait 3000 --hover 200,420 ;;
         usages)
             # Show Usages of the plant's watering interval, every use in the solution in a popup at the caret.
             shot "$name" "$theme" --file src/Greenhouse.Core/Plant.cs --caret 7:20 \
@@ -589,7 +614,8 @@ scene() {
             # Passenger's own reading of a GDScript, no Godot running: a member's completion, Godot's warning in Problems.
             more_ready
             solution="$more_game" shot "$name" "$theme" --file rain_gauge.gd --caret 21:27 --click 319,59 --key "meta+6" \
-                --wait 1000 --drag 700,444,700,630 --wait 500 --key "meta+6" --key "control+SPACE" --wait 1500 ;;
+                --wait 1000 --drag 700,444,700,630 --wait 500 --key "meta+6" --key escape --key "control+SPACE" \
+                --wait 1500 ;;
         godot-shader)
             # A shader checked as Godot's compiler checks it, no Godot running: its error in Problems, TIME explained.
             more_ready
@@ -605,13 +631,36 @@ scene() {
         aspire-metrics)
             # The AppHost run, the sensors asking the API each second: the Aspire window's Stats charting the API's metrics.
             services_ready
-            solution="$services/GreenhouseServices.slnx" shot "$name" "$theme" --file src/Greenhouse.Api/Program.cs \
+            home="$aspire_home" solution="$services/GreenhouseServices.slnx" shot "$name" "$theme" --file src/Greenhouse.Api/Program.cs \
                 --caret 31:9 --click 16,50 --click-name RunButton --wait 25000 --drag 700,444,700,200 --wait 500 \
                 --drag 489,500,330,500 --wait 500 --click 82,281 --click 415,285 --wait 80000 --hover 200,600 ;;
+        debug-ahead)
+            # Stopped in the sprinkler's first call: the code its values say won't run grayed, the values ahead shown.
+            shot "$name" "$theme" --file src/Greenhouse.Core/Sprinkler.cs --caret 8:9 --key F9 \
+                --click-name DebugButton --wait 8000 --drag 700,444,700,560 --wait 1000 --hover 150,480 ;;
+        step-back)
+            # Recorded, a check typed into the sprinkler throws for the third plant: its card, frames, values and Timeline calls.
+            shot "$name" "$theme" --file src/Greenhouse.Core/Sprinkler.cs --caret 13:9 --key end --key enter \
+                --type "if (minutes > 20)" --key enter --type "{" --key enter \
+                --type "throw new InvalidOperationException(\$\"{plant.Name} needs {minutes} minutes, more than one run gives\");" \
+                --click 16,50 --click-name DebugButton --wait 10000 --hover 600,100
+            # The check was saved to build it: the next scene's sprinkler is the sample's again.
+            git -C "$folder" checkout -q -- src/Greenhouse.Core/Sprinkler.cs ;;
+        db-deck)
+            # DB Deck over the API's SQLite database, found in its appsettings.json: the Plants table's rows.
+            services_ready
+            solution="$services/GreenhouseServices.slnx" shot "$name" "$theme" --file src/Greenhouse.Api/appsettings.json \
+                --key "meta+shift+A" --type "DB Deck" --wait 800 --key enter --wait 4000 --click 16,50 --wait 500 \
+                --click 990,123 --key right --wait 4000 --click 1020,147 --key right --wait 2000 \
+                --double-click 1040,171 --wait 4000 --hover 600,700 ;;
+        languages)
+            # The debug-ahead scene with the window in German, as Settings › General › Language puts it.
+            shot "$name" "$theme" --language de --file src/Greenhouse.Core/Sprinkler.cs --caret 8:9 --key F9 \
+                --click-name DebugButton --wait 8000 --drag 700,444,700,560 --wait 1000 --hover 150,480 ;;
         requests)
             # The AppHost run, the sensors asking the API each second: the Requests window, thirsty-plants marked N+1.
             services_ready
-            solution="$services/GreenhouseServices.slnx" shot "$name" "$theme" --file src/Greenhouse.Api/Program.cs \
+            home="$aspire_home" solution="$services/GreenhouseServices.slnx" shot "$name" "$theme" --file src/Greenhouse.Api/Program.cs \
                 --caret 31:9 --click 16,50 --click-name RunButton --wait 25000 --key "meta+shift+A" --type "Requests" \
                 --wait 1000 --key enter --click 578,463 --drag 700,444,700,290 --wait 8000 --hover 900,120 ;;
     esac

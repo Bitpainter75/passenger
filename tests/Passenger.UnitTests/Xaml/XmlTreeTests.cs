@@ -29,7 +29,7 @@ public class XmlTreeTests
         ("each kind of broken markup is said in a persons words", () => Cases.Each<(string, string)>(
         [
             ("<a></b></a>", "End tag 'b' has no start tag"),
-            ("<a/><b/>", "A XAML file has one root element"),
+            ("<a/><b/>", "A file has one root element"),
             ("<a><b></a>", "Element 'b' is not closed"),
         ], row => Each_kind_of_broken_markup_is_said_in_a_persons_words(row.Item1, row.Item2))),
         ("a caret at the end of what is typed is in the part of the markup it types", () => Cases.Each<(string, XmlPlaceKind)>(
@@ -46,7 +46,27 @@ public class XmlTreeTests
             ("&#xD83D;&#xDE00;", "&#xD83D;&#xDE00;"),
             ("&#0;&#x110000;", "&#0;&#x110000;"),
         ], row => Character_references_read_as_what_they_name_and_any_other_ampersand_as_written(row.Item1, row.Item2))),
-        ("a value written into a file escapes what would end it and reads back as it was", A_value_written_into_a_file_escapes_what_would_end_it_and_reads_back_as_it_was));
+        ("a value written into a file escapes what would end it and reads back as it was", A_value_written_into_a_file_escapes_what_would_end_it_and_reads_back_as_it_was),
+        ("a carets attribute and the one beside it read from its start tag alone are the whole files", () => Cases.Each<string>(
+        [
+            Window,
+            "<a>\n  <!-- <b x=\"1\" y=\"2\"/> -->\n  <c><![CDATA[ <d x=\"1\" y=\"2\"> ]]></c>\n  <e t=\"x > y\" u='&lt;' v=\"3\"/>\n</a>\n",
+            "<a x=\"1\"\n   y=\"2\" z>\n  <b p=\"1\" q=\"2\"\n  <c/>\n</a>",
+        ], A_carets_attribute_and_the_one_beside_it_read_from_its_start_tag_alone_are_the_whole_files)));
+
+    private static void A_carets_attribute_and_the_one_beside_it_read_from_its_start_tag_alone_are_the_whole_files(string text)
+    {
+        XmlTree whole = XmlTree.Parse(text);
+        TextSnapshot snapshot = TextSnapshot.From(text);
+        foreach (bool right in (bool[])[false, true])
+        {
+            for (int caret = 0; caret <= text.Length; caret++)
+            {
+                Assert.True(whole.AttributeSpans(caret, right) == XmlTree.AttributeSpans(snapshot, caret, right),
+                    $"At {caret} ({(right ? "right" : "left")}) the start tag alone read {XmlTree.AttributeSpans(snapshot, caret, right)}, the whole file {whole.AttributeSpans(caret, right)}");
+            }
+        }
+    }
 
     private void A_well_formed_file_reads_as_its_elements_in_order_each_name_and_value_where_it_is_written()
     {
@@ -84,7 +104,7 @@ public class XmlTreeTests
         Assert.Equal(
             ["The value of 'Content' has no closing quote", "The start tag of 'Button' is not closed", "The value of 'Text' must be in quotes", "'x' has no value",
                 "Element 'TextBlock' is not closed"],
-            tree.Problems.Select(p => p.Message));
+            tree.Problems.Select(p => p.Message.English));
         XmlElement window = tree.Root!;
         Assert.True(window.IsClosed);
         Assert.Equal(["Button", "TextBlock"], window.Children.Select(c => c.Name));
@@ -96,7 +116,7 @@ public class XmlTreeTests
 
     private void Each_kind_of_broken_markup_is_said_in_a_persons_words(string text, string problem)
     {
-        Assert.Contains(problem, XmlTree.Parse(text).Problems.Select(p => p.Message));
+        Assert.Contains(problem, XmlTree.Parse(text).Problems.Select(p => p.Message.English));
     }
 
     private void A_caret_at_the_end_of_what_is_typed_is_in_the_part_of_the_markup_it_types(string typed, XmlPlaceKind kind)
@@ -187,7 +207,7 @@ public class XmlTreeTests
     private void A_file_read_in_part_is_neither_laid_out_nor_renamed_in()
     {
         string text = Nested(100_000);
-        Assert.NotNull(XamlFormatter.Format(text, new XamlFormatSettings(), new IndentOptions(), "\n").Problem);
+        Assert.NotNull(XmlFormatter.Format(text, new XamlFormatSettings(), new IndentOptions(), "\n").Problem);
         XamlFile file = XamlFiles.Read("Deep.axaml", text, AvaloniaDialect.Instance);
         Assert.NotNull(XamlRefactorings.ElementNameProblem(file, "a", "b"));
     }
@@ -203,8 +223,8 @@ public class XmlTreeTests
             Assert.Null(tree.Stopped);
             Assert.Empty(tree.Problems);
             Assert.Equal(XmlTree.DeepestNesting, tree.Elements.Count);
-            XamlFormatted laid = XamlFormatter.Format(text, new XamlFormatSettings(), new IndentOptions(), "\n");
-            Assert.True(laid.Problem is null ? laid.Edits.Count > 0 : laid.Problem == XamlFormatter.TooDeep, $"The layout came to {laid.Problem ?? "no edits"}");
+            XmlFormatted laid = XmlFormatter.Format(text, new XamlFormatSettings(), new IndentOptions(), "\n");
+            Assert.True(laid.Problem is null ? laid.Edits.Count > 0 : laid.Problem == XmlFormatter.TooDeep, $"The layout came to {laid.Problem ?? "no edits"}");
         });
     }
 
@@ -216,7 +236,7 @@ public class XmlTreeTests
         string text = Nested(XmlTree.DeepestNesting, open, close);
         SmallStack.Run(192 * 1024, () =>
         {
-            Assert.Equal(XamlFormatter.TooDeep, XamlFormatter.Format(text, new XamlFormatSettings(), new IndentOptions(), "\n").Problem);
+            Assert.Equal(XmlFormatter.TooDeep, XmlFormatter.Format(text, new XamlFormatSettings(), new IndentOptions(), "\n").Problem);
             foreach (XamlDialect dialect in (XamlDialect[])[AvaloniaDialect.Instance, WpfDialect.Instance])
             {
                 XamlFile file = XamlFiles.Read("Deep.axaml", text, dialect);

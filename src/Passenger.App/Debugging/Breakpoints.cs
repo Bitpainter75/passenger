@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Passenger.App.State;
 using Passenger.App.Workspace;
@@ -12,9 +13,14 @@ namespace Passenger.App.Debugging;
 /// end.</summary>
 public abstract class Breakpoint
 {
+    private static int lastKey;
+
     /// <summary>What each session's debugger last said of it, by the session, with how many lines below its own a line
     /// breakpoint bound.</summary>
-    private readonly Dictionary<object, (BreakpointStatus Status, string? Message, int? Line)> said = [];
+    private readonly Dictionary<object, (BreakpointStatus Status, Words? Message, int? Line)> said = [];
+
+    /// <summary>The debuggers' number for it, by which one waiting for it names it: never another breakpoint's.</summary>
+    public int Key { get; } = Interlocked.Increment(ref lastKey);
 
     public bool Enabled { get; internal set; } = true;
     public string? Condition { get; internal set; }
@@ -32,7 +38,7 @@ public abstract class Breakpoint
     public BreakpointStatus Status { get; private set; }
 
     /// <summary>The debugger's word on a breakpoint that will not be hit ("no symbols loaded").</summary>
-    public string? Message { get; private set; }
+    public Words? Message { get; private set; }
 
     /// <summary>How many lines below its own a line breakpoint bound (above, for less than zero), where the debugger moved it
     /// to the nearest line with code; zero at its own, null while it is not bound. Kept as a distance, so it goes with the
@@ -40,7 +46,7 @@ public abstract class Breakpoint
     public int? MovedBy { get; private set; }
 
     /// <summary>Records what one session's debugger said of it, and how far from its own line a line breakpoint bound.</summary>
-    internal void Tell(object session, BreakpointStatus status, string? message, int? movedBy = null)
+    internal void Tell(object session, BreakpointStatus status, Words? message, int? movedBy = null)
     {
         said[session] = (status, message, movedBy);
         Merge();
@@ -68,12 +74,100 @@ public abstract class Breakpoint
 
     /// <summary>How the Breakpoints window and the popup name it: "Program.cs:7", "Any exception".</summary>
     public abstract string Location { get; }
+
+    /// <summary>Its name as words: <see cref="Location"/> as written, but where Passenger names it in words of its own (a
+    /// data breakpoint's member on its object), said in each reader's language, an agent reading the English.</summary>
+    public virtual Words Named => Words.Verbatim(Location);
+}
+
+/// <summary>A breakpoint placed in code, on a line or on a method: a temporary one is taken away once it takes a hit (its
+/// condition held and its hit count met), so it stops, or logs, once; one waiting for another passes over its hits until
+/// that one has taken a hit in the same run, and from then on takes them as any breakpoint does; a snapshot point never
+/// stops, each hit it takes captured as the program goes on.</summary>
+public abstract class CodeBreakpoint : Breakpoint
+{
+    /// <summary>Taken away once it takes a hit.</summary>
+    public bool Temporary { get; internal set; }
+
+    /// <summary>The breakpoint whose hit it waits for, or null for none.</summary>
+    public CodeBreakpoint? WaitsFor { get; internal set; }
+
+    /// <summary>What it captures as a snapshot point, or null for a breakpoint that stops or logs.</summary>
+    public SnapshotPoint? Snapshot { get; internal set; }
+
+    /// <summary>Whether a hit stops the program: it suspends and is no snapshot point.</summary>
+    public bool Stops => Suspend && Snapshot is null;
+}
+
+/// <summary>What a snapshot point asks of each hit it takes: the thread's frames and their values, read as a stop's and
+/// copied as the program goes on, with its own expressions (<see cref="Captures"/>, one to a line) read in its top frame;
+/// at most <see cref="Limit"/> captures in a session.</summary>
+public sealed record SnapshotPoint(string? Captures = null, int? Limit = null)
+{
+    /// <summary>Its own expressions, blank lines passed over.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> Expressions => [.. (Captures ?? string.Empty).Split('\n').Select(e => e.Trim()).Where(e => e.Length > 0)];
+
+    /// <summary>How many captures it takes in a session.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int Takes => Limit ?? BreakpointHits.CaptureLimit;
+
+    /// <summary>A snapshot point of expressions (none for none) and a limit (the default's none).</summary>
+    public static SnapshotPoint Of(IEnumerable<string> expressions, int? limit)
+    {
+        string[] kept = [.. expressions.Select(e => e.ReplaceLineEndings(" ").Trim()).Where(e => e.Length > 0)];
+        return new SnapshotPoint(kept.Length == 0 ? null : string.Join('\n', kept), limit == BreakpointHits.CaptureLimit ? null : limit);
+    }
+
+    /// <summary>Expressions written on one line, each ended by a ';' outside its strings and brackets.</summary>
+    public static IReadOnlyList<string> Split(string? text)
+    {
+        List<string> parts = [];
+        string written = text ?? string.Empty;
+        int depth = 0;
+        int start = 0;
+        char? quote = null;
+        for (int at = 0; at < written.Length; at++)
+        {
+            char c = written[at];
+            if (quote is char open)
+            {
+                if (c == '\\')
+                {
+                    at++;
+                }
+                else if (c == open)
+                {
+                    quote = null;
+                }
+                continue;
+            }
+            switch (c)
+            {
+                case '"' or '\'':
+                    quote = c;
+                    break;
+                case '(' or '[' or '{':
+                    depth++;
+                    break;
+                case ')' or ']' or '}':
+                    depth--;
+                    break;
+                case ';' when depth <= 0:
+                    parts.Add(written[start..at]);
+                    start = at + 1;
+                    break;
+            }
+        }
+        parts.Add(written[start..]);
+        return [.. parts.Select(p => p.Trim()).Where(p => p.Length > 0)];
+    }
 }
 
 /// <summary>A line breakpoint (lines from zero), carried with its file's text while it is open; in Avalonia XAML, on one
 /// attribute of the line when it names one, at the column its name begins (<see cref="XamlBreakpoints"/>); in C#, inside
 /// a lambda written on the line when it has a column (<see cref="LambdaBreakpoints"/>).</summary>
-public sealed class LineBreakpoint(string path, int line, string? attribute = null, int? column = null) : Breakpoint
+public sealed class LineBreakpoint(string path, int line, string? attribute = null, int? column = null) : CodeBreakpoint
 {
     public string Path { get; internal set; } = path;
 
@@ -95,13 +189,34 @@ public sealed class LineBreakpoint(string path, int line, string? attribute = nu
     /// <summary>Whether it is on part of its line: an attribute or a lambda.</summary>
     public bool OnPart => Attribute is not null || Column is not null;
 
-    public override string Location => $"{System.IO.Path.GetFileName(Path)}:{Line + 1}{(Column is int at ? $":{at + 1}" : string.Empty)}"
+    public override string Location => string.Create(CultureInfo.InvariantCulture, $"{System.IO.Path.GetFileName(Path)}:{Line + 1}{(Column is int at ? string.Create(CultureInfo.InvariantCulture, $":{at + 1}") : string.Empty)}")
         + (Attribute is { } on ? $" {on}" : string.Empty);
 }
 
+/// <summary>A method breakpoint: a .NET method by its name as C# writes it (Name, Type.Name or Namespace.Type.Name, a
+/// generic one's arity as Name&lt;T&gt;, and its parameters' types where only one overload is meant), stopping as each
+/// method it names begins, in every module loaded and loaded later. Set at a method's declaration in the editor, it keeps
+/// that line of its file (from zero), carried with the file's text as a line breakpoint's is, where the gutter marks it.</summary>
+public sealed class MethodBreakpoint(string name, string? path = null, int line = 0) : CodeBreakpoint
+{
+    /// <summary>The method's name as the debugger is asked for it.</summary>
+    public string Name { get; } = name;
+
+    /// <summary>The file it was set in, or null for one set by its name alone.</summary>
+    public string? Path { get; internal set; } = path;
+
+    /// <summary>The line its method is declared on in <see cref="Path"/>.</summary>
+    public int Line => At.Line;
+
+    internal AnchoredLine At { get; } = new(line);
+
+    public override string Location => Name;
+}
+
 /// <summary>A CLR exception breakpoint: an exception type by its full name, or "Any exception", which every folder has
-/// and none removes, and the scenarios it stops in. "Any exception" stops on what the user's code leaves unhandled; a
-/// breakpoint on a type added since stops wherever it is thrown.</summary>
+/// and none removes, and the scenarios it stops in. "Any exception" stops on what the user's code leaves unhandled but a
+/// test framework's outcome signals (<see cref="Testing.TestOutcomeSignals"/>); a breakpoint on a type added since stops
+/// wherever it is thrown.</summary>
 public sealed class ExceptionBreakpoint(string? type) : Breakpoint
 {
     /// <summary>The name of the breakpoint on every exception.</summary>
@@ -119,25 +234,25 @@ public sealed class ExceptionBreakpoint(string? type) : Breakpoint
     public ExceptionScenarios Scenarios { get; internal set; } = type is null ? AnyExceptionScenarios : ExceptionScenarios.All;
 
     /// <summary>Why it never stops in its scenarios (<see cref="InactiveIn"/>); null while it may.</summary>
-    public string? Inactive => InactiveIn(Scenarios);
+    public Words? Inactive => InactiveIn(Scenarios);
 
     public override string Location => Type ?? AnyException;
 
     /// <summary>Why an exception breakpoint in <paramref name="scenarios"/> never stops, the same wherever it is said (its
     /// Suspend If, an agent's answer): it stops only when one of each row, thrown and handled, holds, so a row with none
     /// leaves it inactive; null where each row has one.</summary>
-    public static string? InactiveIn(ExceptionScenarios scenarios) =>
+    public static Words? InactiveIn(ExceptionScenarios scenarios) =>
         (scenarios & ExceptionScenarios.Thrown) == 0
-            ? "Exception breakpoint is currently inactive because all 'Exception thrown in' options are disabled"
+            ? DebuggingWords.ExceptionBreakpointInactive(DebuggingWords.ExceptionThrownIn)
             : (scenarios & (ExceptionScenarios.HandledInUserCode | ExceptionScenarios.HandledInExternalCode | ExceptionScenarios.Unhandled)) == 0
-                ? "Exception breakpoint is currently inactive because all 'Exception handler' options are disabled"
+                ? DebuggingWords.ExceptionBreakpointInactive(DebuggingWords.ExceptionHandler)
                 : null;
 }
 
 /// <summary>A data breakpoint (Set Data Breakpoint on a member in Variables): a field, an auto-property or an array
 /// element of one object, watched for a write that changes it. It lasts as long as its session, the object being that
 /// session's alone, so no folder keeps it and no other session is sent it.</summary>
-public sealed class DataBreakpoint(string dataId, string location, object session) : Breakpoint
+public sealed class DataBreakpoint(string dataId, Words location, object session) : Breakpoint
 {
     /// <summary>What the debugger named the data watched by.</summary>
     public string DataId { get; } = dataId;
@@ -145,8 +260,10 @@ public sealed class DataBreakpoint(string dataId, string location, object sessio
     /// <summary>The session whose program has the object.</summary>
     public object Session { get; } = session;
 
-    /// <summary>The member, and the object it is of with its type: "count on counter (Counter)".</summary>
-    public override string Location { get; } = location;
+    /// <summary>The member, and the object it is of with its type: "count on counter (Counter)", in the person's language.</summary>
+    public override string Location => Named.Shown;
+
+    public override Words Named { get; } = location;
 }
 
 /// <summary>A property breakpoint, the Live Visual Tree's Break When Value Changes: an Avalonia property of one element of
@@ -209,7 +326,15 @@ public enum BreakpointStatus
     Invalid,
 }
 
-/// <summary>A folder's breakpoints as the store keeps them.</summary>
+/// <summary>Breakpoints that waited for one taken away (<paramref name="Gone"/>, by its place), which stop as plain breakpoints
+/// from now on.</summary>
+public sealed record WaitEnded(Words Gone, IReadOnlyList<CodeBreakpoint> Freed)
+{
+    /// <summary>What the window says of it, once.</summary>
+    public Words Words => DebuggingWords.WaitsEnded(Plural.Listed([.. Freed.Select(b => b.Named)]), Freed.Count, Gone);
+}
+
+/// <summary>A folder's breakpoints, and the values pinned to its lines, as the store keeps them.</summary>
 public sealed record BreakpointsState : IStateDocument<BreakpointsState>
 {
     public List<KeptBreakpoint> Breakpoints { get; init; } = [];
@@ -224,6 +349,12 @@ public sealed record BreakpointsState : IStateDocument<BreakpointsState>
     /// <summary>The GDScript Errors breakpoint; none kept is on.</summary>
     public KeptScriptErrorBreakpoint? ScriptErrors { get; init; }
 
+    /// <summary>The method breakpoints, in the order they were set.</summary>
+    public List<KeptMethodBreakpoint>? Methods { get; init; }
+
+    /// <summary>The expressions pinned to lines, in the order they were pinned.</summary>
+    public List<KeptPin>? Pins { get; init; }
+
     public static IReadOnlyList<Action<JsonObject>> Upgrades { get; } = [StateStore.Unversioned];
 
     /// <summary>One without a file is left out, and a line before the first is the first; an exception type kept twice is
@@ -232,6 +363,8 @@ public sealed record BreakpointsState : IStateDocument<BreakpointsState>
     {
         Breakpoints = [.. (Breakpoints ?? []).Where(b => b is { Path.Length: > 0 }).Select(b => b with { Line = Math.Max(0, b.Line), Column = b.Column is >= 0 ? b.Column : null })],
         Exceptions = Exceptions is null ? null : [.. Exceptions.Where(e => e is not null && e.Type is null or { Length: > 0 }).DistinctBy(e => e.Type ?? string.Empty)],
+        Methods = Methods is null ? null : [.. Methods.Where(m => m is { Name.Length: > 0 }).Select(m => m with { Line = Math.Max(0, m.Line) }).DistinctBy(m => m.Name.Trim())],
+        Pins = Pins is null ? null : [.. Pins.Where(p => p is { Path.Length: > 0 } && !string.IsNullOrWhiteSpace(p.Expression)).Select(p => p with { Line = Math.Max(0, p.Line) })],
     };
 }
 
@@ -247,6 +380,36 @@ public sealed record KeptBreakpoint(string Path, int Line)
     public string? Condition { get; init; }
     public string? HitCondition { get; init; }
     public string? LogMessage { get; init; }
+    public bool Temporary { get; init; }
+    public KeptWaitFor? WaitsFor { get; init; }
+    public SnapshotPoint? Snapshot { get; init; }
+}
+
+/// <summary>A method breakpoint as kept: its method's name, the file and line (from zero) it was set at, if any, and what it
+/// does.</summary>
+public sealed record KeptMethodBreakpoint(string Name)
+{
+    public string? Path { get; init; }
+    public int Line { get; init; }
+    public bool Enabled { get; init; } = true;
+    public bool Suspend { get; init; } = true;
+    public string? Condition { get; init; }
+    public string? HitCondition { get; init; }
+    public string? LogMessage { get; init; }
+    public bool Temporary { get; init; }
+    public KeptWaitFor? WaitsFor { get; init; }
+    public SnapshotPoint? Snapshot { get; init; }
+}
+
+/// <summary>The breakpoint another waits for, as kept: a line breakpoint by its file and line (from zero), with its XAML
+/// attribute or lambda's column where it has one, or a method breakpoint by its method's name.</summary>
+public sealed record KeptWaitFor
+{
+    public string? Path { get; init; }
+    public int Line { get; init; }
+    public string? Attribute { get; init; }
+    public int? Column { get; init; }
+    public string? Method { get; init; }
 }
 
 /// <summary>An exception breakpoint as kept: its type (none for "Any exception"), what it does and its "Suspend
@@ -285,14 +448,15 @@ public sealed record KeptScriptErrorBreakpoint
     public string? LogMessage { get; init; }
 }
 
-/// <summary>Every breakpoint: the line breakpoints by file, the CLR exception breakpoints, XAML Binding Errors, GDScript Errors and the
-/// session's data and property breakpoints. A breakpoint in an open file moves with the text around it by an anchor in it,
-/// so an edit above it leaves it on its line; one whose line is deleted lands where the deletion did, and two on one line
-/// become one.
+/// <summary>Every breakpoint: the line breakpoints by file, the method breakpoints, the CLR exception breakpoints, XAML Binding
+/// Errors, GDScript Errors and the session's data and property breakpoints. A breakpoint in an open file moves with the text
+/// around it by an anchor in it, so an edit above it leaves it on its line; one whose line is deleted lands where the deletion
+/// did, and two on one line become one. One taken away takes with it what others wait for, so those wait no more.
 /// Muted, none of them stops the program, though each keeps whether it is on.</summary>
 public sealed class BreakpointStore
 {
     private readonly Dictionary<string, List<LineBreakpoint>> byPath = new(StringComparer.Ordinal);
+    private readonly List<MethodBreakpoint> methods = [];
     private readonly List<ExceptionBreakpoint> exceptions = [new(null)];
     private readonly List<DataBreakpoint> data = [];
     private readonly List<PropertyBreakpoint> properties = [];
@@ -304,8 +468,24 @@ public sealed class BreakpointStore
     /// <summary>A file's breakpoints changed: added, removed, moved, muted, or the debugger said something.</summary>
     public event EventHandler<string>? Changed;
 
+    /// <summary>The values pinned to the folder's lines, which go with its files as its breakpoints do and are kept with them.</summary>
+    public PinnedValues Pins { get; } = new();
+
     /// <summary>The property breakpoints changed: added, removed, muted, what one does, or what the debugger said.</summary>
     public event EventHandler? PropertiesChanged;
+
+    /// <summary>The method breakpoints changed: added, removed, muted, moved, what one does, or what the debugger said. One set
+    /// in a file raises <see cref="Changed"/> for its file too.</summary>
+    public event EventHandler? MethodsChanged;
+
+    /// <summary>The method breakpoints, in the order they were set.</summary>
+    public IReadOnlyList<MethodBreakpoint> Methods => methods;
+
+    /// <summary>Breakpoints that waited for one taken away wait no more, and stop as plain breakpoints from now on.</summary>
+    public event EventHandler<WaitEnded>? WaitsEnded;
+
+    /// <summary>The method breakpoints set in a file, which its gutter marks.</summary>
+    public IEnumerable<MethodBreakpoint> MethodsIn(string path) => methods.Where(m => m.Path == path);
 
     /// <summary>The property breakpoints of the session, in the order they were set.</summary>
     public IReadOnlyList<PropertyBreakpoint> Properties => properties;
@@ -353,6 +533,22 @@ public sealed class BreakpointStore
             Condition = b.Condition,
             HitCondition = b.HitCondition,
             LogMessage = b.LogMessage,
+            Temporary = b.Temporary,
+            WaitsFor = Kept(b.WaitsFor),
+            Snapshot = b.Snapshot,
+        })],
+        Methods = [.. methods.Select(m => new KeptMethodBreakpoint(m.Name)
+        {
+            Path = m.Path,
+            Line = m.Line,
+            Enabled = m.Enabled,
+            Suspend = m.Suspend,
+            Condition = m.Condition,
+            HitCondition = m.HitCondition,
+            LogMessage = m.LogMessage,
+            Temporary = m.Temporary,
+            WaitsFor = Kept(m.WaitsFor),
+            Snapshot = m.Snapshot,
         })],
         Exceptions = [.. exceptions.Select(e => new KeptExceptionBreakpoint(e.Type)
         {
@@ -383,28 +579,91 @@ public sealed class BreakpointStore
             HitCondition = ScriptErrors.HitCondition,
             LogMessage = ScriptErrors.LogMessage,
         },
+        Pins = Pins.Capture(),
     };
 
-    /// <summary>Sets the breakpoints a folder kept, beside those there are; a line with one already keeps it. The exception
-    /// breakpoints are the folder's own.</summary>
+    /// <summary>The breakpoint one waits for as it is kept.</summary>
+    private static KeptWaitFor? Kept(CodeBreakpoint? waited) => waited switch
+    {
+        LineBreakpoint line => new KeptWaitFor { Path = line.Path, Line = line.Line, Attribute = line.Attribute, Column = line.At.Column },
+        MethodBreakpoint method => new KeptWaitFor { Method = method.Name },
+        _ => null,
+    };
+
+    /// <summary>The breakpoint set that a kept one waits for names, if there is one.</summary>
+    private CodeBreakpoint? Found(KeptWaitFor? waited) => waited switch
+    {
+        { Method: { } name } => FindMethod(name),
+        { Path: { } path } => In(path).FirstOrDefault(b => b.Line == waited.Line && b.Attribute == waited.Attribute && b.At.Column == waited.Column),
+        _ => null,
+    };
+
+    /// <summary>Sets the breakpoints a folder kept, beside those there are; a line with one already keeps it, and a method
+    /// named already keeps its own. What each waits for is found among them once all are set. The exception breakpoints are
+    /// the folder's own.</summary>
     public void Restore(BreakpointsState kept)
     {
+        Pins.Restore(kept.Pins ?? []);
+        List<(CodeBreakpoint Breakpoint, KeptWaitFor WaitsFor)> waiting = [];
         foreach (IGrouping<string, KeptBreakpoint> file in kept.Breakpoints.GroupBy(b => b.Path))
         {
             List<LineBreakpoint> list = For(file.Key);
             foreach (KeptBreakpoint breakpoint in file.Where(b => list.All(there => there.Line != b.Line || there.Attribute != b.Attribute || there.At.Column != b.Column)))
             {
-                list.Add(Anchored(new LineBreakpoint(breakpoint.Path, breakpoint.Line, breakpoint.Attribute, breakpoint.Column)
+                LineBreakpoint restored = Anchored(new LineBreakpoint(breakpoint.Path, breakpoint.Line, breakpoint.Attribute, breakpoint.Column)
                 {
                     Enabled = breakpoint.Enabled,
                     Suspend = breakpoint.Suspend,
                     Condition = breakpoint.Condition,
                     HitCondition = breakpoint.HitCondition,
                     LogMessage = breakpoint.LogMessage,
-                }));
+                    Temporary = breakpoint.Temporary,
+                    Snapshot = breakpoint.Snapshot,
+                });
+                list.Add(restored);
+                if (breakpoint.WaitsFor is { } waits)
+                {
+                    waiting.Add((restored, waits));
+                }
             }
             Sort(list);
-            Changed?.Invoke(this, file.Key);
+        }
+        foreach (KeptMethodBreakpoint breakpoint in kept.Methods ?? [])
+        {
+            if (FindMethod(breakpoint.Name) is not null)
+            {
+                continue;
+            }
+            MethodBreakpoint restored = Anchored(new MethodBreakpoint(breakpoint.Name.Trim(), breakpoint.Path, breakpoint.Line)
+            {
+                Enabled = breakpoint.Enabled,
+                Suspend = breakpoint.Suspend,
+                Condition = breakpoint.Condition,
+                HitCondition = breakpoint.HitCondition,
+                LogMessage = breakpoint.LogMessage,
+                Temporary = breakpoint.Temporary,
+                Snapshot = breakpoint.Snapshot,
+            });
+            methods.Add(restored);
+            if (breakpoint.WaitsFor is { } waits)
+            {
+                waiting.Add((restored, waits));
+            }
+        }
+        foreach ((CodeBreakpoint breakpoint, KeptWaitFor waits) in waiting)
+        {
+            if (Found(waits) is { } found && CanWaitFor(breakpoint, found))
+            {
+                breakpoint.WaitsFor = found;
+            }
+        }
+        foreach (string path in kept.Breakpoints.Select(b => b.Path).Concat((kept.Methods ?? []).Select(m => m.Path).OfType<string>()).Distinct(StringComparer.Ordinal))
+        {
+            Changed?.Invoke(this, path);
+        }
+        if (kept.Methods is { Count: > 0 })
+        {
+            MethodsChanged?.Invoke(this, EventArgs.Empty);
         }
         if (kept.Exceptions is { } keptExceptions)
         {
@@ -440,6 +699,42 @@ public sealed class BreakpointStore
         }
     }
 
+    /// <summary>Adds the breakpoints a file of them held (Import) beside those there are: a line or method with one already,
+    /// and an exception type with one already ("Any exception" always), keeps its own as it is. How many it added.</summary>
+    public int Import(BreakpointsState file)
+    {
+        int before = All.Count() + methods.Count + exceptions.Count;
+        Restore(file with { Exceptions = null, BindingErrors = null, ScriptErrors = null });
+        bool added = false;
+        foreach (KeptExceptionBreakpoint kept in file.Exceptions ?? [])
+        {
+            if (kept.Type is not { } type || FindException(type) is not null)
+            {
+                continue;
+            }
+            ExceptionBreakpoint exception = new(type.Trim())
+            {
+                Enabled = kept.Enabled,
+                Suspend = kept.Suspend,
+                Condition = kept.Condition,
+                HitCondition = kept.HitCondition,
+                LogMessage = kept.LogMessage,
+                Scenarios = (kept.ThrownInUserCode ? ExceptionScenarios.ThrownInUserCode : 0)
+                    | (kept.ThrownInExternalCode ? ExceptionScenarios.ThrownInExternalCode : 0)
+                    | (kept.HandledInUserCode ? ExceptionScenarios.HandledInUserCode : 0)
+                    | (kept.HandledInExternalCode ? ExceptionScenarios.HandledInExternalCode : 0)
+                    | (kept.Unhandled ? ExceptionScenarios.Unhandled : 0),
+            };
+            exceptions.Add(exception);
+            added = true;
+        }
+        if (added)
+        {
+            ExceptionsChanged?.Invoke(this, EventArgs.Empty);
+        }
+        return All.Count() + methods.Count + exceptions.Count - before;
+    }
+
     /// <summary>GDScript Errors as kept, or as a folder's is at first (on).</summary>
     private void SetScriptErrors(KeptScriptErrorBreakpoint kept)
     {
@@ -467,11 +762,26 @@ public sealed class BreakpointStore
     public void Clear()
     {
         Muted = false;
+        Pins.Clear();
         foreach (string path in Files.ToList())
         {
             Unanchor(byPath[path]);
             byPath[path].Clear();
             Changed?.Invoke(this, path);
+        }
+        if (methods.Count > 0)
+        {
+            List<string> placed = [.. methods.Select(m => m.Path).OfType<string>().Distinct(StringComparer.Ordinal)];
+            foreach (MethodBreakpoint method in methods)
+            {
+                method.At.Detach();
+            }
+            methods.Clear();
+            foreach (string path in placed)
+            {
+                Changed?.Invoke(this, path);
+            }
+            MethodsChanged?.Invoke(this, EventArgs.Empty);
         }
         exceptions.Clear();
         exceptions.Add(new ExceptionBreakpoint(null));
@@ -496,12 +806,13 @@ public sealed class BreakpointStore
         ExceptionsChanged?.Invoke(this, EventArgs.Empty);
         DataChanged?.Invoke(this, EventArgs.Empty);
         PropertiesChanged?.Invoke(this, EventArgs.Empty);
+        MethodsChanged?.Invoke(this, EventArgs.Empty);
         BindingErrorsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>The data breakpoint on what a session's debugger names by a data id, set to stop at every write that changes
     /// it; the one there is already when there is.</summary>
-    public DataBreakpoint AddData(string dataId, string location, object session)
+    public DataBreakpoint AddData(string dataId, Words location, object session)
     {
         if (FindData(dataId, session) is { } existing)
         {
@@ -537,6 +848,10 @@ public sealed class BreakpointStore
         if (exceptions.Aggregate(false, (any, e) => e.Forget(session) | any) | ScriptErrors.Forget(session))
         {
             ExceptionsChanged?.Invoke(this, EventArgs.Empty);
+        }
+        if (methods.Aggregate(false, (any, m) => m.Forget(session) | any))
+        {
+            RaiseMethods();
         }
         if (BindingErrors.Forget(session))
         {
@@ -592,11 +907,11 @@ public sealed class BreakpointStore
 
     /// <summary>Records what a session's debugger said of its property breakpoints; those it was not asked of (off, or
     /// muted) go back to unknown.</summary>
-    public void ReportProperties(object session, IReadOnlyList<(PropertyBreakpoint Breakpoint, BreakpointStatus Status, string? Message)> reports)
+    public void ReportProperties(object session, IReadOnlyList<(PropertyBreakpoint Breakpoint, BreakpointStatus Status, Words? Message)> reports)
     {
         foreach (PropertyBreakpoint breakpoint in properties.Where(p => p.Session == session))
         {
-            (BreakpointStatus status, string? message) = reports.FirstOrDefault(r => ReferenceEquals(r.Breakpoint, breakpoint)) is { Breakpoint: not null } said
+            (BreakpointStatus status, Words? message) = reports.FirstOrDefault(r => ReferenceEquals(r.Breakpoint, breakpoint)) is { Breakpoint: not null } said
                 ? (said.Status, said.Message)
                 : (BreakpointStatus.Unknown, null);
             breakpoint.Tell(session, status, message);
@@ -605,7 +920,7 @@ public sealed class BreakpointStore
     }
 
     /// <summary>Records what a session's debugger said of one property breakpoint since it was sent (bound as its app loaded).</summary>
-    public void ReportProperty(object session, PropertyBreakpoint breakpoint, BreakpointStatus status, string? message)
+    public void ReportProperty(object session, PropertyBreakpoint breakpoint, BreakpointStatus status, Words? message)
     {
         breakpoint.Tell(session, status, message);
         PropertiesChanged?.Invoke(this, EventArgs.Empty);
@@ -615,13 +930,15 @@ public sealed class BreakpointStore
     public void Toggle(string path, int line)
     {
         List<LineBreakpoint> list = For(path);
-        Unanchor(list.Where(b => b.Line == line));
+        List<LineBreakpoint> there = [.. list.Where(b => b.Line == line)];
+        Unanchor(there);
         if (list.RemoveAll(b => b.Line == line) == 0)
         {
             list.Add(Anchored(new LineBreakpoint(path, line)));
             Sort(list);
         }
         Changed?.Invoke(this, path);
+        WaitNoMore(there);
     }
 
     /// <summary>Sets a breakpoint on the XAML attribute whose name begins at a column (from zero) of a line, or removes the
@@ -629,7 +946,8 @@ public sealed class BreakpointStore
     public void ToggleAttribute(string path, int line, string attribute, int column)
     {
         List<LineBreakpoint> list = For(path);
-        if (OnAttribute(path, line, attribute, column) is { } existing)
+        LineBreakpoint? existing = OnAttribute(path, line, attribute, column);
+        if (existing is not null)
         {
             list.Remove(existing);
             existing.At.Detach();
@@ -640,6 +958,7 @@ public sealed class BreakpointStore
             Sort(list);
         }
         Changed?.Invoke(this, path);
+        WaitNoMore(existing is null ? [] : [existing]);
     }
 
     /// <summary>The breakpoint on the XAML attribute whose name begins at a column (from zero) of a line: each one's attribute
@@ -681,12 +1000,14 @@ public sealed class BreakpointStore
             return;
         }
         List<LineBreakpoint> list = For(path);
+        List<LineBreakpoint> removed = [];
         foreach (LineBreakpoint breakpoint in lost)
         {
             if (list.Any(b => b.Line == breakpoint.Line && !b.OnPart))
             {
                 list.Remove(breakpoint);
                 breakpoint.At.Detach();
+                removed.Add(breakpoint);
             }
             else
             {
@@ -695,6 +1016,7 @@ public sealed class BreakpointStore
         }
         Sort(list);
         Changed?.Invoke(this, path);
+        WaitNoMore(removed);
     }
 
     /// <summary>A file's breakpoints in order: by line, a line's own before its attributes' and its lambdas', those by their
@@ -777,6 +1099,172 @@ public sealed class BreakpointStore
         Changed?.Invoke(this, path);
     }
 
+    /// <summary>Sets a temporary breakpoint on a line, taken away once it takes a hit, or removes those on that line.</summary>
+    public void ToggleTemporary(string path, int line)
+    {
+        if (In(path).Any(b => b.Line == line))
+        {
+            Toggle(path, line);
+            return;
+        }
+        List<LineBreakpoint> list = For(path);
+        list.Add(Anchored(new LineBreakpoint(path, line) { Temporary = true }));
+        Sort(list);
+        Changed?.Invoke(this, path);
+    }
+
+    /// <summary>Sets a snapshot point on a line, capturing each hit as the program goes on, or removes those on that line.</summary>
+    public void ToggleSnapshot(string path, int line)
+    {
+        if (In(path).Any(b => b.Line == line))
+        {
+            Toggle(path, line);
+            return;
+        }
+        List<LineBreakpoint> list = For(path);
+        list.Add(Anchored(new LineBreakpoint(path, line) { Snapshot = new SnapshotPoint() }));
+        Sort(list);
+        Changed?.Invoke(this, path);
+    }
+
+    /// <summary>Makes a breakpoint a snapshot point asking <paramref name="snapshot"/> of its hits, or one that stops or logs
+    /// (null).</summary>
+    public void Capture(CodeBreakpoint breakpoint, SnapshotPoint? snapshot)
+    {
+        if (breakpoint.Snapshot == snapshot)
+        {
+            return;
+        }
+        breakpoint.Snapshot = snapshot;
+        Raise(breakpoint);
+    }
+
+    /// <summary>The method breakpoint on a method by its name, set if there is none, at the line (from zero) of a file where
+    /// it is declared when it is set from there.</summary>
+    public MethodBreakpoint AddMethod(string name, string? path = null, int line = 0)
+    {
+        if (FindMethod(name) is { } existing)
+        {
+            return existing;
+        }
+        MethodBreakpoint added = Anchored(new MethodBreakpoint(name.Trim(), path, line));
+        methods.Add(added);
+        RaiseMethods(path);
+        return added;
+    }
+
+    /// <summary>Sets a method breakpoint on a method by its name, declared at a line (from zero) of a file, or removes the one
+    /// on it.</summary>
+    public void ToggleMethod(string name, string path, int line)
+    {
+        if (FindMethod(name) is { } existing)
+        {
+            Remove(existing);
+        }
+        else
+        {
+            AddMethod(name, path, line);
+        }
+    }
+
+    /// <summary>The method breakpoint on a method by its name, if one is set.</summary>
+    public MethodBreakpoint? FindMethod(string name) => methods.FirstOrDefault(m => string.Equals(m.Name, name.Trim(), StringComparison.Ordinal));
+
+    /// <summary>Whether a breakpoint may wait for another: never itself, nor one that waits, however far along, for it, which
+    /// would leave both waiting for good.</summary>
+    public static bool CanWaitFor(CodeBreakpoint breakpoint, CodeBreakpoint waited)
+    {
+        for (CodeBreakpoint? at = waited; at is not null; at = at.WaitsFor)
+        {
+            if (ReferenceEquals(at, breakpoint))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>Makes a breakpoint temporary or not, and what it waits for (null for nothing); one it cannot wait for
+    /// (<see cref="CanWaitFor"/>) is refused.</summary>
+    public void Arrange(CodeBreakpoint breakpoint, bool temporary, CodeBreakpoint? waitsFor)
+    {
+        if (waitsFor is not null && !CanWaitFor(breakpoint, waitsFor))
+        {
+            throw new ArgumentException($"{breakpoint.Location} cannot wait for {waitsFor.Location}, which waits for it");
+        }
+        if (breakpoint.Temporary == temporary && ReferenceEquals(breakpoint.WaitsFor, waitsFor))
+        {
+            return;
+        }
+        breakpoint.Temporary = temporary;
+        breakpoint.WaitsFor = waitsFor;
+        Raise(breakpoint);
+    }
+
+    /// <summary>Breakpoints taken away: those waiting for one of them wait no more, stopping as plain breakpoints from now on,
+    /// told once for each one taken away (<see cref="WaitsEnded"/>).</summary>
+    private void WaitNoMore(IReadOnlyCollection<Breakpoint> gone)
+    {
+        if (gone.Count == 0)
+        {
+            return;
+        }
+        List<(CodeBreakpoint Waiting, CodeBreakpoint Waited)> freed = [.. All.Concat<CodeBreakpoint>(methods)
+            .Where(b => b.WaitsFor is { } waited && gone.Contains(waited)).Select(b => (b, b.WaitsFor!))];
+        foreach ((CodeBreakpoint waiting, _) in freed)
+        {
+            waiting.WaitsFor = null;
+            Raise(waiting);
+        }
+        foreach (IGrouping<CodeBreakpoint, (CodeBreakpoint Waiting, CodeBreakpoint Waited)> by in freed.GroupBy(f => f.Waited))
+        {
+            WaitsEnded?.Invoke(this, new WaitEnded(by.Key.Named, [.. by.Select(f => f.Waiting)]));
+        }
+    }
+
+    /// <summary>The method breakpoints changed, and the file of one set in it.</summary>
+    private void RaiseMethods(string? path = null)
+    {
+        if (path is not null)
+        {
+            Changed?.Invoke(this, path);
+        }
+        MethodsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Records what a session's debugger said of the method breakpoints sent, in the order they were sent; those not
+    /// sent (off, or muted) go back to unknown.</summary>
+    public void ReportMethods(object session, IReadOnlyList<(BreakpointStatus Status, Words? Message)> reports, IReadOnlyList<MethodBreakpoint> sent)
+    {
+        TellSent(session, methods, reports, sent);
+        foreach (string path in methods.Select(m => m.Path).OfType<string>().Distinct(StringComparer.Ordinal))
+        {
+            Changed?.Invoke(this, path);
+        }
+        MethodsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Records what a session's debugger said of one method breakpoint since it was sent (bound as a module loaded).</summary>
+    public void ReportMethod(object session, MethodBreakpoint breakpoint, BreakpointStatus status, Words? message)
+    {
+        breakpoint.Tell(session, status, message);
+        RaiseMethods(breakpoint.Path);
+    }
+
+    /// <summary>Remove All Breakpoints: every breakpoint in the code taken away, on a line (a lambda's and an attribute's among
+    /// them) or a method; the exceptions', data and property breakpoints stay, set in their own window.</summary>
+    public void RemoveAllInCode()
+    {
+        foreach (LineBreakpoint line in All.ToList())
+        {
+            Remove(line);
+        }
+        foreach (MethodBreakpoint method in methods.ToList())
+        {
+            Remove(method);
+        }
+    }
+
     /// <summary>Removes a breakpoint; "Any exception" stays, turned off by its box instead, as XAML Binding Errors
     /// is.</summary>
     public void Remove(Breakpoint breakpoint)
@@ -785,6 +1273,13 @@ public sealed class BreakpointStore
         {
             line.At.Detach();
             Changed?.Invoke(this, line.Path);
+            WaitNoMore([line]);
+        }
+        else if (breakpoint is MethodBreakpoint method && methods.Remove(method))
+        {
+            method.At.Detach();
+            RaiseMethods(method.Path);
+            WaitNoMore([method]);
         }
         else if (breakpoint is ExceptionBreakpoint { IsAny: false } exception && exceptions.Remove(exception))
         {
@@ -801,7 +1296,7 @@ public sealed class BreakpointStore
     }
 
     /// <summary>Records what a session's debugger said of a file's breakpoints, in the order they were sent.</summary>
-    public void Report(object session, string path, IReadOnlyList<(BreakpointStatus Status, string? Message, int? Line)> reports, IReadOnlyList<LineBreakpoint> sent)
+    public void Report(object session, string path, IReadOnlyList<(BreakpointStatus Status, Words? Message, int? Line)> reports, IReadOnlyList<LineBreakpoint> sent)
     {
         for (int i = 0; i < Math.Min(reports.Count, sent.Count); i++)
         {
@@ -811,9 +1306,9 @@ public sealed class BreakpointStore
     }
 
     /// <summary>Records what a session's debugger said of XAML Binding Errors (unknown when it was not sent).</summary>
-    public void ReportBindingErrors(object session, BreakpointStatus status, string? message)
+    public void ReportBindingErrors(object session, BreakpointStatus status, Words? message)
     {
-        (BreakpointStatus was, string? said) = (BindingErrors.Status, BindingErrors.Message);
+        (BreakpointStatus was, Words? said) = (BindingErrors.Status, BindingErrors.Message);
         BindingErrors.Tell(session, status, message);
         if (BindingErrors.Status != was || BindingErrors.Message != said)
         {
@@ -822,7 +1317,7 @@ public sealed class BreakpointStore
     }
 
     /// <summary>Records what a session's debugger said of GDScript Errors (unknown when it was not sent).</summary>
-    public void ReportScriptErrors(object session, BreakpointStatus status, string? message)
+    public void ReportScriptErrors(object session, BreakpointStatus status, Words? message)
     {
         ScriptErrors.Tell(session, status, message);
         ExceptionsChanged?.Invoke(this, EventArgs.Empty);
@@ -830,42 +1325,18 @@ public sealed class BreakpointStore
 
     /// <summary>Records what a session's debugger said of the exception breakpoints sent, in the order they were sent; those
     /// not sent (off, or muted) go back to unknown.</summary>
-    public void ReportExceptions(object session, IReadOnlyList<(BreakpointStatus Status, string? Message)> reports, IReadOnlyList<ExceptionBreakpoint> sent)
+    public void ReportExceptions(object session, IReadOnlyList<(BreakpointStatus Status, Words? Message)> reports, IReadOnlyList<ExceptionBreakpoint> sent)
     {
-        foreach (ExceptionBreakpoint breakpoint in exceptions)
-        {
-            int at = IndexOf(sent, breakpoint);
-            (BreakpointStatus status, string? message) = at >= 0 && at < reports.Count ? reports[at] : (BreakpointStatus.Unknown, null);
-            breakpoint.Tell(session, status, message);
-        }
-        ExceptionsChanged?.Invoke(this, EventArgs.Empty);
-
-        static int IndexOf(IReadOnlyList<ExceptionBreakpoint> list, ExceptionBreakpoint item)
-        {
-            for (int i = 0; i < list.Count; i++)
-            {
-                if (ReferenceEquals(list[i], item))
-                {
-                    return i;
-                }
-            }
-            return -1;
-        }
-    }
-
-    /// <summary>Records what a session's debugger said of one exception breakpoint since it was sent (a condition a hit could
-    /// not tell).</summary>
-    public void ReportException(object session, ExceptionBreakpoint breakpoint, BreakpointStatus status, string? message)
-    {
-        breakpoint.Tell(session, status, message);
+        TellSent(session, exceptions, reports, sent);
         ExceptionsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Records what a session's debugger said of its data breakpoints sent, in the order they were sent; those not
-    /// sent (off, or muted) go back to unknown.</summary>
-    public void ReportData(object session, IReadOnlyList<(BreakpointStatus Status, string? Message)> reports, IReadOnlyList<DataBreakpoint> sent)
+    /// <summary>Tells each breakpoint what a session's debugger said of it, by its place among those sent; one not sent (off,
+    /// or muted) goes back to unknown.</summary>
+    private static void TellSent<T>(object session, IEnumerable<T> breakpoints, IReadOnlyList<(BreakpointStatus Status, Words? Message)> reports, IReadOnlyList<T> sent)
+        where T : Breakpoint
     {
-        foreach (DataBreakpoint breakpoint in data.Where(d => d.Session == session))
+        foreach (T breakpoint in breakpoints)
         {
             int at = -1;
             for (int i = 0; i < sent.Count; i++)
@@ -876,15 +1347,30 @@ public sealed class BreakpointStore
                     break;
                 }
             }
-            (BreakpointStatus status, string? message) = at >= 0 && at < reports.Count ? reports[at] : (BreakpointStatus.Unknown, null);
+            (BreakpointStatus status, Words? message) = at >= 0 && at < reports.Count ? reports[at] : (BreakpointStatus.Unknown, null);
             breakpoint.Tell(session, status, message);
         }
+    }
+
+    /// <summary>Records what a session's debugger said of one exception breakpoint since it was sent (a condition a hit could
+    /// not tell).</summary>
+    public void ReportException(object session, ExceptionBreakpoint breakpoint, BreakpointStatus status, Words? message)
+    {
+        breakpoint.Tell(session, status, message);
+        ExceptionsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Records what a session's debugger said of its data breakpoints sent, in the order they were sent; those not
+    /// sent (off, or muted) go back to unknown.</summary>
+    public void ReportData(object session, IReadOnlyList<(BreakpointStatus Status, Words? Message)> reports, IReadOnlyList<DataBreakpoint> sent)
+    {
+        TellSent(session, data.Where(d => d.Session == session), reports, sent);
         DataChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Records what a session's debugger said of one data breakpoint since it was sent (a condition a hit could not
     /// tell).</summary>
-    public void ReportData(object session, DataBreakpoint breakpoint, BreakpointStatus status, string? message)
+    public void ReportData(object session, DataBreakpoint breakpoint, BreakpointStatus status, Words? message)
     {
         breakpoint.Tell(session, status, message);
         DataChanged?.Invoke(this, EventArgs.Empty);
@@ -907,20 +1393,29 @@ public sealed class BreakpointStore
             Changed?.Invoke(this, path);
             Changed?.Invoke(this, moved);
         }
-        foreach (string path in open.Keys.Where(p => PathNames.Within(p, from)).ToList())
+        foreach (MethodBreakpoint method in methods.Where(m => m.Path is { } path && PathNames.Within(path, from)).ToList())
         {
-            open.Remove(path, out TextDocument? text);
-            open[PathNames.Moved(path, from, to)] = text!;
+            string was = method.Path!;
+            method.Path = PathNames.Moved(was, from, to);
+            Changed?.Invoke(this, was);
+            RaiseMethods(method.Path);
         }
+        PathNames.MoveKeys(open, from, to);
+        Pins.Move(from, to);
     }
 
     /// <summary>A file opened: its breakpoints move with its text until it closes.</summary>
     public void Attach(string path, TextDocument text)
     {
         open[path] = text;
+        Pins.Attach(path, text);
         foreach (LineBreakpoint breakpoint in In(path))
         {
             breakpoint.At.Attach(text);
+        }
+        foreach (MethodBreakpoint method in MethodsIn(path))
+        {
+            method.At.Attach(text);
         }
     }
 
@@ -928,7 +1423,12 @@ public sealed class BreakpointStore
     public void Detach(string path)
     {
         open.Remove(path);
+        Pins.Detach(path);
         Unanchor(In(path));
+        foreach (MethodBreakpoint method in MethodsIn(path))
+        {
+            method.At.Detach();
+        }
     }
 
     /// <summary>The session ended with files still open, which the next session follows: every file is let go as if
@@ -944,6 +1444,16 @@ public sealed class BreakpointStore
     /// <summary>Reads the lines of a file's breakpoints after an edit to it, their anchors having carried them.</summary>
     public void Follow(string path)
     {
+        Pins.Follow(path);
+        bool methodsMoved = false;
+        foreach (MethodBreakpoint method in MethodsIn(path))
+        {
+            methodsMoved |= method.At.Follow();
+        }
+        if (methodsMoved)
+        {
+            RaiseMethods(path);
+        }
         if (!byPath.TryGetValue(path, out List<LineBreakpoint>? list) || list.Count == 0)
         {
             return;
@@ -956,17 +1466,28 @@ public sealed class BreakpointStore
         if (moved)
         {
             List<LineBreakpoint> unique = [.. list.GroupBy(b => (b.Line, b.Attribute, b.At.Column)).Select(g => g.First())];
-            Unanchor(list.Except(unique));
+            List<LineBreakpoint> merged = [.. list.Except(unique)];
+            Unanchor(merged);
             Sort(unique);
             list.Clear();
             list.AddRange(unique);
             Changed?.Invoke(this, path);
+            WaitNoMore(merged);
         }
     }
 
     private LineBreakpoint Anchored(LineBreakpoint breakpoint)
     {
         if (open.TryGetValue(breakpoint.Path, out TextDocument? text))
+        {
+            breakpoint.At.Attach(text);
+        }
+        return breakpoint;
+    }
+
+    private MethodBreakpoint Anchored(MethodBreakpoint breakpoint)
+    {
+        if (breakpoint.Path is { } path && open.TryGetValue(path, out TextDocument? text))
         {
             breakpoint.At.Attach(text);
         }
@@ -994,6 +1515,10 @@ public sealed class BreakpointStore
         else if (breakpoint is PropertyBreakpoint)
         {
             PropertiesChanged?.Invoke(this, EventArgs.Empty);
+        }
+        else if (breakpoint is MethodBreakpoint method)
+        {
+            RaiseMethods(method.Path);
         }
         else if (breakpoint is BindingErrorBreakpoint)
         {

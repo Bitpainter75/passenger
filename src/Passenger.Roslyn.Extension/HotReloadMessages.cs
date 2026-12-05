@@ -49,7 +49,9 @@ public sealed record HotReloadActiveStatement(
 
 /// <summary>What the edits since the session's start (or its last update taken) come to: the program paused, or running and
 /// held stopped for the update, or running; the edits its runtime can take (as it says them now), the modules it has
-/// loaded whose code can be edited (by their MVIDs) and, paused or held, the statements its threads are in.</summary>
+/// loaded whose code can be edited (by their MVIDs) and, paused or held, the statements its threads are in. A .NET MAUI
+/// app's carries its XAML files' texts (<see cref="Markup"/>, empty while none was edited), whose code MAUI's source
+/// generator writes; any other program's, none.</summary>
 public sealed record HotReloadEmit(
     [property: JsonPropertyName("session")] int Session,
     [property: JsonPropertyName("paused")] bool Paused,
@@ -58,7 +60,15 @@ public sealed record HotReloadEmit(
     [property: JsonPropertyName("modules")] IReadOnlyList<Guid> Modules,
     [property: JsonPropertyName("activeStatements")] IReadOnlyList<HotReloadActiveStatement> ActiveStatements,
     [property: JsonPropertyName("locked")] IReadOnlyList<HotReloadLockedModule> Locked,
-    [property: JsonPropertyName("originals")] IReadOnlyList<HotReloadOriginal> Originals);
+    [property: JsonPropertyName("originals")] IReadOnlyList<HotReloadOriginal> Originals,
+    [property: JsonPropertyName("markup")] IReadOnlyList<HotReloadMarkup>? Markup = null);
+
+/// <summary>A XAML file of a .NET MAUI app, whose code MAUI's source generator writes: its text as the editor has it, and the
+/// text the app holds, which MAUI's patch of its open pages is made from.</summary>
+public sealed record HotReloadMarkup(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("before")] string Before);
 
 /// <summary>A module the program has loaded whose code its runtime will not let be edited, and why (optimized code).</summary>
 public sealed record HotReloadLockedModule(
@@ -113,7 +123,7 @@ public sealed record HotReloadModuleUpdate(
 
 /// <summary>An edit the update could not take, or a warning about one: Roslyn's id (ENC0020 for a rude edit, CS1002 for a
 /// compile error) and words, whether it stops the update, whether restarting the program would take it, and its place
-/// (lines and columns from zero; no path for one of the whole project).</summary>
+/// (lines and columns from zero; no path for one of the whole project); Passenger's own words keyed (<see cref="Worded"/>).</summary>
 public sealed record HotReloadProblem(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("message")] string Message,
@@ -124,7 +134,8 @@ public sealed record HotReloadProblem(
     [property: JsonPropertyName("startColumn")] int StartColumn,
     [property: JsonPropertyName("endLine")] int EndLine,
     [property: JsonPropertyName("endColumn")] int EndColumn,
-    [property: JsonPropertyName("project")] string? Project);
+    [property: JsonPropertyName("project")] string? Project,
+    [property: JsonPropertyName("wording")] Wording? Worded = null);
 
 /// <summary>What the edits come to: "none" (nothing to apply), "ready" (updates to apply, then commit or discard) or
 /// "blocked" (problems stop it; nothing is pending), the updates, the problems, the documents whose edits make them, and
@@ -134,7 +145,24 @@ public sealed record HotReloadEmitted(
     [property: JsonPropertyName("status")] string Status,
     [property: JsonPropertyName("updates")] IReadOnlyList<HotReloadModuleUpdate> Updates,
     [property: JsonPropertyName("problems")] IReadOnlyList<HotReloadProblem> Problems,
-    [property: JsonPropertyName("changedDocuments")] IReadOnlyList<string> ChangedDocuments);
+    [property: JsonPropertyName("changedDocuments")] IReadOnlyList<string> ChangedDocuments)
+{
+    /// <summary>A .NET MAUI app's XAML files whose open pages MAUI's patch does not bring to the text, so each is made again.</summary>
+    [JsonPropertyName("remade")]
+    public IReadOnlyList<string>? Remade { get; init; }
+
+    /// <summary>The code MAUI's generator wrote of each of a .NET MAUI app's XAML files the update was made of: the program's
+    /// from the update on.</summary>
+    [JsonPropertyName("generated")]
+    public IReadOnlyList<HotReloadGeneratedCode>? Generated { get; init; }
+}
+
+/// <summary>A document a source generator wrote of a markup file (<see cref="Markup"/>, as the disk names it) for an update:
+/// its name, as the update's PDB names it, and its text.</summary>
+public sealed record HotReloadGeneratedCode(
+    [property: JsonPropertyName("markup")] string Markup,
+    [property: JsonPropertyName("document")] string Document,
+    [property: JsonPropertyName("text")] string Text);
 
 /// <summary>A message about a session alone: commit, discard or end.</summary>
 public sealed record HotReloadSessionMessage([property: JsonPropertyName("session")] int Session);

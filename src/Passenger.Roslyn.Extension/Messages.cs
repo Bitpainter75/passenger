@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Passenger.Roslyn.Extension;
@@ -29,17 +30,26 @@ public static class Handlers
     public const string AspireRunResources = "Passenger.Roslyn.Extension.AspireRunResources";
     public const string AspireRename = "Passenger.Roslyn.Extension.AspireRename";
     public const string AspireParameters = "Passenger.Roslyn.Extension.AspireParameters";
+    public const string AspireNames = "Passenger.Roslyn.Extension.AspireNames";
+    public const string AspireRenameReads = "Passenger.Roslyn.Extension.AspireRenameReads";
     public const string ConnectionReads = "Passenger.Roslyn.Extension.ConnectionReads";
     public const string WebRoutes = "Passenger.Roslyn.Extension.WebRoutes";
     public const string RouteBody = "Passenger.Roslyn.Extension.RouteBody";
     public const string LocalizedReads = "Passenger.Roslyn.Extension.LocalizedReads";
     public const string SymbolsNamed = "Passenger.Roslyn.Extension.SymbolsNamed";
     public const string SymbolAt = "Passenger.Roslyn.Extension.SymbolAt";
+    public const string LibrarySymbolAt = "Passenger.Roslyn.Extension.LibrarySymbolAt";
+    public const string LibraryDeclaredHere = "Passenger.Roslyn.Extension.LibraryDeclaredHere";
+    public const string LibraryUsages = "Passenger.Roslyn.Extension.LibraryUsages";
+    public const string LibraryHold = "Passenger.Roslyn.Extension.LibraryHold";
+    public const string LibraryDeclaration = "Passenger.Roslyn.Extension.LibraryDeclaration";
+    public const string ParameterAliases = "Passenger.Roslyn.Extension.ParameterAliases";
     public const string SymbolContainers = "Passenger.Roslyn.Extension.SymbolContainers";
     public const string WrittenPlaces = "Passenger.Roslyn.Extension.WrittenPlaces";
     public const string ComponentClass = "Passenger.Roslyn.Extension.ComponentClass";
     public const string GeneratedTexts = "Passenger.Roslyn.Extension.GeneratedTexts";
     public const string GeneratedNamed = "Passenger.Roslyn.Extension.GeneratedNamed";
+    public const string GeneratedListed = "Passenger.Roslyn.Extension.GeneratedListed";
     public const string PartialHalf = "Passenger.Roslyn.Extension.PartialHalf";
     public const string GeneratedParts = "Passenger.Roslyn.Extension.GeneratedParts";
     public const string GeneratedDocuments = "Passenger.Roslyn.Extension.GeneratedDocuments";
@@ -51,25 +61,52 @@ public static class Handlers
     public const string GodotNameStrings = "Passenger.Roslyn.Extension.GodotNameStrings";
     public const string GodotFix = "Passenger.Roslyn.Extension.GodotFix";
     public const string ToolkitRenames = "Passenger.Roslyn.Extension.ToolkitRenames";
+    public const string RenameSuggestions = "Passenger.Roslyn.Extension.RenameSuggestions";
     public const string GeneratedMembers = "Passenger.Roslyn.Extension.GeneratedMembers";
     public const string MauiExpressionCompletion = "Passenger.Roslyn.Extension.MauiExpressionCompletion";
     public const string MauiExpressionSymbol = "Passenger.Roslyn.Extension.MauiExpressionSymbol";
     public const string MauiXamlChecks = "Passenger.Roslyn.Extension.MauiXamlChecks";
     public const string MauiExpressionUses = "Passenger.Roslyn.Extension.MauiExpressionUses";
     public const string MauiExpressionHover = "Passenger.Roslyn.Extension.MauiExpressionHover";
+    public const string XamlCodeCompletion = "Passenger.Roslyn.Extension.XamlCodeCompletion";
+    public const string XamlCodeSymbol = "Passenger.Roslyn.Extension.XamlCodeSymbol";
+    public const string XamlCodeChecks = "Passenger.Roslyn.Extension.XamlCodeChecks";
+    public const string XamlCodeHover = "Passenger.Roslyn.Extension.XamlCodeHover";
+    public const string XamlCodeUses = "Passenger.Roslyn.Extension.XamlCodeUses";
+    public const string XamlCodeRename = "Passenger.Roslyn.Extension.XamlCodeRename";
+    public const string XamlCodeSignatures = "Passenger.Roslyn.Extension.XamlCodeSignatures";
     public const string CompletionCall = "Passenger.Roslyn.Extension.CompletionCall";
     public const string StepBindings = "Passenger.Roslyn.Extension.StepBindings";
     public const string EditorConfigKeys = "Passenger.Roslyn.Extension.EditorConfigKeys";
     public const string EditorConfigValues = "Passenger.Roslyn.Extension.EditorConfigValues";
+    public const string Signposts = "Passenger.Roslyn.Extension.Signposts";
+    public const string CodeClones = "Passenger.Roslyn.Extension.CodeClones";
+    public const string ExtractClones = "Passenger.Roslyn.Extension.ExtractClones";
+    public const string Dependencies = "Passenger.Roslyn.Extension.Dependencies";
+    public const string CodeMetrics = "Passenger.Roslyn.Extension.CodeMetrics";
+    public const string DependencyAt = "Passenger.Roslyn.Extension.DependencyAt";
+    public const string LayerChecks = "Passenger.Roslyn.Extension.LayerChecks";
+    public const string TestDoublesOffered = "Passenger.Roslyn.Extension.TestDoublesOffered";
+    public const string CreateFake = "Passenger.Roslyn.Extension.CreateFake";
+    public const string FillArguments = "Passenger.Roslyn.Extension.FillArguments";
+    public const string ExpressionType = "Passenger.Roslyn.Extension.ExpressionType";
+    public const string SymbolReference = "Passenger.Roslyn.Extension.SymbolReference";
+    public const string TypeFits = "Passenger.Roslyn.Extension.TypeFits";
+    public const string InspectAt = "Passenger.Roslyn.Extension.InspectAt";
+    public const string ValueFlow = "Passenger.Roslyn.Extension.ValueFlow";
+    public const string Inspections = "Passenger.Roslyn.Extension.Inspections";
+    public const string RunInspection = "Passenger.Roslyn.Extension.RunInspection";
 
     public static readonly IReadOnlyList<string> All =
     [
         DescribeSignature, ChangeSignature, DescribeInterface, ExtractInterface, DescribeType, MoveTypeToFile, MoveTypeToNamespace,
         DescribeHierarchy, PullMembersUp, PushMembersDown, InterfacesLacking, DocumentTexts, DocumentsWritten, ReferencesRead, ReferencedFiles, GeneratorsRun, AspireProjectDeclaration, AspireCodeHelp, AspireReferenceFix, AspireRunResources,
-        AspireRename, AspireParameters, ConnectionReads, WebRoutes, RouteBody, LocalizedReads, SymbolsNamed, SymbolAt, SymbolContainers, WrittenPlaces,
-        ComponentClass, GeneratedTexts, GeneratedNamed, PartialHalf, GeneratedParts, GeneratedDocuments, JsInteropCalls, GodotCode, GodotNames, GodotPaths, GodotKindStrings, GodotNameStrings, GodotFix, ToolkitRenames, GeneratedMembers,
-        MauiExpressionCompletion, MauiExpressionSymbol, MauiXamlChecks, MauiExpressionUses, MauiExpressionHover,
-        CompletionCall, StepBindings, EditorConfigKeys, EditorConfigValues,
+        AspireRename, AspireParameters, AspireNames, AspireRenameReads, ConnectionReads, WebRoutes, RouteBody, LocalizedReads, SymbolsNamed, SymbolAt, LibrarySymbolAt, LibraryDeclaredHere, LibraryUsages, LibraryHold, LibraryDeclaration, ParameterAliases, SymbolContainers, WrittenPlaces,
+        ComponentClass, GeneratedTexts, GeneratedNamed, GeneratedListed, PartialHalf, GeneratedParts, GeneratedDocuments, JsInteropCalls, GodotCode, GodotNames, GodotPaths, GodotKindStrings, GodotNameStrings, GodotFix, ToolkitRenames, GeneratedMembers,
+        MauiExpressionCompletion, MauiExpressionSymbol, MauiXamlChecks, MauiExpressionUses, MauiExpressionHover, XamlCodeCompletion, XamlCodeSymbol, XamlCodeChecks, XamlCodeHover, XamlCodeUses,
+        XamlCodeRename, XamlCodeSignatures,
+        CompletionCall, RenameSuggestions, StepBindings, EditorConfigKeys, EditorConfigValues, Signposts, CodeClones, ExtractClones, Dependencies, DependencyAt, LayerChecks,
+        TestDoublesOffered, CreateFake, FillArguments, ExpressionType, SymbolReference, TypeFits, InspectAt, ValueFlow, Inspections, RunInspection,
     ];
 }
 
@@ -101,6 +138,9 @@ public static class ExtensionMethods
 
     /// <summary>textDocument/hover, answered as the server answers it, with its code's parts (<see cref="CodeParts"/>).</summary>
     public const string Hover = "passenger/hover";
+
+    /// <summary>Where a symbol named by one of the hover signature's parts is declared.</summary>
+    public const string HoverDeclaration = "passenger/hoverDeclaration";
 
     /// <summary>completionItem/resolve, answered as the server answers it, with its documentation's code's parts
     /// (<see cref="CodeParts"/>).</summary>
@@ -134,10 +174,34 @@ public static class CodeParts
     public const string OverloadFits = "passengerOverloadFits";
 }
 
-/// <summary>A stretch of code and its semantic token type, null for none.</summary>
+/// <summary>A link in a C# hover's words to a symbol they name, which the client follows to its declaration: the scheme, then
+/// the symbol's key and the words, each escaped, the words after a <c>#</c>.</summary>
+public static class SymbolLinks
+{
+    public const string Scheme = "passenger-symbol";
+
+    public static string Of(string key, string words) => $"{Scheme}:{Uri.EscapeDataString(key)}#{Uri.EscapeDataString(words)}";
+
+    /// <summary>The symbol's key and the words a link names it by; null for a link of another scheme.</summary>
+    public static (string Key, string Words)? Read(string link)
+    {
+        if (!link.StartsWith(Scheme + ":", StringComparison.Ordinal))
+        {
+            return null;
+        }
+        string rest = link[(Scheme.Length + 1)..];
+        int words = rest.IndexOf('#', StringComparison.Ordinal);
+        return words < 0
+            ? (Uri.UnescapeDataString(rest), string.Empty)
+            : (Uri.UnescapeDataString(rest[..words]), Uri.UnescapeDataString(rest[(words + 1)..]));
+    }
+}
+
+/// <summary>A stretch of code, its semantic token type, and the symbol key of a navigable hover signature part.</summary>
 public sealed record CodePart(
     [property: JsonPropertyName("text")] string Text,
-    [property: JsonPropertyName("type")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Type);
+    [property: JsonPropertyName("type")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Type,
+    [property: JsonPropertyName("declaration")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Declaration = null);
 
 /// <summary>A C# completion list asked in two parts: what is in scope first, then the types and extension members of
 /// namespaces not imported, which the server lists after every other item and is slowest to find, worked out at once but
@@ -222,6 +286,34 @@ public sealed record SymbolsAsked([property: JsonPropertyName("name")] string Na
 /// <summary>The symbols found, at most the limit asked, and how many more there were.</summary>
 public sealed record SymbolsFound([property: JsonPropertyName("symbols")] IReadOnlyList<NamedSymbol> Symbols, [property: JsonPropertyName("more")] int More);
 
+/// <summary>A place in a library's code the server wrote for Go to Declaration (<see cref="Handlers.LibrarySymbolAt"/>, <see
+/// cref="Handlers.LibraryDeclaredHere"/>, <see cref="Handlers.LibraryUsages"/>), by the server's URI of its file.</summary>
+public sealed record LibraryCaret([property: JsonPropertyName("uri")] string Uri, [property: JsonPropertyName("at")] Place At);
+
+/// <summary>A file of Passenger's own copy of a library's code for the server to hold (<see cref="Handlers.LibraryHold"/>): its
+/// URI as it is opened, the folder its library's version's files are kept in, and the assembly they are of, where known.</summary>
+public sealed record LibraryFileGiven(
+    [property: JsonPropertyName("uri")] string Uri,
+    [property: JsonPropertyName("entry")] string Entry,
+    [property: JsonPropertyName("assembly")] string? Assembly);
+
+/// <summary>Whether the server holds a file of a library's code given it (<see cref="Handlers.LibraryHold"/>).</summary>
+public sealed record LibraryFileHeld([property: JsonPropertyName("held")] bool Held);
+
+/// <summary>A library's type, or a member of it, that a XAML file names, whose declaration is asked for in the compilation of
+/// the project holding the file (<see cref="Handlers.LibraryDeclaration"/>): the type by its metadata name (a nested type's after a
+/// <c>+</c>), a member by its name and kind, as a documentation id's letter (P, F, M or E).</summary>
+public sealed record LibraryAsked(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("member")] string? Member,
+    [property: JsonPropertyName("kind")] string? Kind);
+
+/// <summary>Where a library's symbol is declared, as Go to Declaration finds it in C# (<see cref="Handlers.LibraryDeclaration"/>)
+/// or in the library's code asked from (<see cref="Handlers.LibraryDeclaredHere"/>), or where the solution uses it
+/// (<see cref="Handlers.LibraryUsages"/>); none where there is no such symbol, or nothing to show of it.</summary>
+public sealed record LibraryDeclared([property: JsonPropertyName("places")] IReadOnlyList<UriSpan> Places);
+
 /// <summary>A symbol as C# shows it (<paramref name="Shown"/>, with its parameters), its kind as LSP names it, its
 /// documentation id, the symbol it is in, and its first declaration's place in the solution's own files (null for one
 /// declared outside them, a package's or the framework's).</summary>
@@ -292,6 +384,22 @@ public sealed record GeneratedSource(
 /// <summary>Documents source generators make under a file name, for the projects of a name (a project's file without its
 /// extension, or its name where it has no file).</summary>
 public sealed record GeneratedNameAsked([property: JsonPropertyName("project")] string Project, [property: JsonPropertyName("file")] string File);
+
+/// <summary>Projects by their files, whose source generators' documents are listed.</summary>
+public sealed record GeneratedListAsked([property: JsonPropertyName("projects")] IReadOnlyList<string> Projects);
+
+/// <summary>The documents the projects' source generators make now, every target framework's, in no order.</summary>
+public sealed record GeneratedListFound([property: JsonPropertyName("files")] IReadOnlyList<GeneratedFile> Files);
+
+/// <summary>A document a source generator makes: its project's file, the target framework of the project's build that
+/// makes it (null for a project of one), its generator's type and assembly, its hint name and the URI the server names it by.</summary>
+public sealed record GeneratedFile(
+    [property: JsonPropertyName("projectPath")] string ProjectPath,
+    [property: JsonPropertyName("framework")] string? Framework,
+    [property: JsonPropertyName("generator")] string Generator,
+    [property: JsonPropertyName("assembly")] string Assembly,
+    [property: JsonPropertyName("hint")] string Hint,
+    [property: JsonPropertyName("uri")] string Uri);
 
 /// <summary>Each document asked for, in order, or null for one no generator makes now.</summary>
 public sealed record GeneratedFound([property: JsonPropertyName("texts")] IReadOnlyList<GeneratedText?> Texts);
@@ -382,6 +490,92 @@ public sealed record MauiCheck(
     [property: JsonPropertyName("code")] string Code,
     [property: JsonPropertyName("message")] string Message);
 
+/// <summary>A XAML page's x:Code blocks, whose C# its compiler puts in the page's class (<paramref name="Class"/>, its x:Class).</summary>
+public sealed record XamlCode(
+    [property: JsonPropertyName("class")] string Class,
+    [property: JsonPropertyName("blocks")] IReadOnlyList<XamlCodeBlock> Blocks);
+
+/// <summary>An x:Code block's code, and for each of its characters and its end the offset in the XAML file it is written at.</summary>
+public sealed record XamlCodeBlock(
+    [property: JsonPropertyName("code")] string Code,
+    [property: JsonPropertyName("writtenOf")] IReadOnlyList<int> WrittenOf);
+
+/// <summary>A place in a XAML file's x:Code (an offset of the file, whose text is given), at which completion or the
+/// symbol named is asked for.</summary>
+public sealed record XamlCodeAsked(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("code")] XamlCode Code,
+    [property: JsonPropertyName("at")] int At);
+
+/// <summary>A XAML file's x:Code, in which the uses of a C# symbol, by its documentation id, are asked for, and with
+/// <paramref name="Elsewhere"/> those in the solution's own files too.</summary>
+public sealed record XamlCodeUsesAsked(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("code")] XamlCode Code,
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("elsewhere")] bool Elsewhere = false);
+
+/// <summary>Where a XAML file's x:Code names the symbol asked of, its declarations there among them: each name's span,
+/// offsets of the file; and, where asked, where the solution's own files name it (<paramref name="Elsewhere"/>).</summary>
+public sealed record XamlCodeUsesFound(
+    [property: JsonPropertyName("uses")] IReadOnlyList<XamlCodeEdit> Uses,
+    [property: JsonPropertyName("elsewhere")] IReadOnlyList<CodePlace>? Elsewhere = null);
+
+/// <summary>A span of a file of the solution's own, in the server's lines.</summary>
+public sealed record CodePlace(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("start")] Place Start,
+    [property: JsonPropertyName("end")] Place End);
+
+/// <summary>The symbol at a place in a XAML file's x:Code (<paramref name="Asked"/>), to be renamed to <paramref name="Name"/>.</summary>
+public sealed record XamlCodeRenameAsked(
+    [property: JsonPropertyName("asked")] XamlCodeAsked Asked,
+    [property: JsonPropertyName("name")] string Name);
+
+/// <summary>A rename at a place in a XAML file's x:Code: its edits in the file's x:Code (<paramref name="Written"/>) and in
+/// the solution's own files (<paramref name="Files"/>); none where no symbol of the solution's own is named there.</summary>
+public sealed record XamlCodeRenamed(
+    [property: JsonPropertyName("written")] IReadOnlyList<XamlCodeEdit> Written,
+    [property: JsonPropertyName("files")] IReadOnlyList<FileChange> Files);
+
+/// <summary>The signatures of the call a place in a XAML file's x:Code is in, as the protocol's signature help writes them;
+/// none where it is in no call.</summary>
+public sealed record XamlCodeSignaturesFound(
+    [property: JsonPropertyName("help")] JsonElement? Help);
+
+/// <summary>A stretch of a XAML file's x:Code from <paramref name="Start"/> to <paramref name="End"/> (offsets of the file),
+/// and what it is to be written as (empty for a use found).</summary>
+public sealed record XamlCodeEdit(
+    [property: JsonPropertyName("start")] int Start,
+    [property: JsonPropertyName("end")] int End,
+    [property: JsonPropertyName("text")] string Text);
+
+/// <summary>A XAML file's x:Code, whose C#'s problems are asked for.</summary>
+public sealed record XamlCodeChecked(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("code")] XamlCode Code);
+
+/// <summary>The problems C# finds in a XAML file's x:Code, each from <paramref name="Start"/> to <paramref name="End"/>, offsets
+/// of the file, and its colours as C# gives them.</summary>
+public sealed record XamlCodeChecksFound(
+    [property: JsonPropertyName("checks")] IReadOnlyList<XamlCodeCheck> Checks,
+    [property: JsonPropertyName("colours")] IReadOnlyList<XamlCodeColour> Colours);
+
+/// <summary>What C# colours a stretch of a XAML file's x:Code as, from <paramref name="Start"/> to <paramref name="End"/>
+/// (offsets of the file), by the semantic token type the server's own colours name it by.</summary>
+public sealed record XamlCodeColour(
+    [property: JsonPropertyName("start")] int Start,
+    [property: JsonPropertyName("end")] int End,
+    [property: JsonPropertyName("type")] string Type);
+
+public sealed record XamlCodeCheck(
+    [property: JsonPropertyName("start")] int Start,
+    [property: JsonPropertyName("end")] int End,
+    [property: JsonPropertyName("error")] bool Error,
+    [property: JsonPropertyName("code")] string Code,
+    [property: JsonPropertyName("message")] string Message);
+
 /// <summary>A Razor component's file, whose class is asked for.</summary>
 public sealed record ComponentAsked([property: JsonPropertyName("path")] string Path);
 
@@ -389,21 +583,167 @@ public sealed record ComponentAsked([property: JsonPropertyName("path")] string 
 /// server takes the class; both null for a file of no project's.</summary>
 public sealed record ComponentFound([property: JsonPropertyName("symbol")] NamedSymbol? Symbol, [property: JsonPropertyName("name")] UriSpan? Name);
 
+/// <summary>The declarations of a document whose signposts are asked for, each by where its name stands, whether their
+/// usages and what inherits from them are counted, and whether the places their usages count are given too.</summary>
+public sealed record SignpostsAsked([property: JsonPropertyName("at")] IReadOnlyList<Place> At, [property: JsonPropertyName("usages")] bool Usages,
+    [property: JsonPropertyName("inheriting")] bool Inheriting, [property: JsonPropertyName("places")] bool Places = false);
+
+/// <summary>Each declaration's counts, in the order asked.</summary>
+public sealed record SignpostsFound([property: JsonPropertyName("counts")] IReadOnlyList<SignpostCount> Counts);
+
+/// <summary>A declaration's own usages, those of what implements or overrides it left out, and how many implement, override
+/// or derive from it; null where it was not asked, or nothing may. Asked for, the places its usages count, as many as they.</summary>
+public sealed record SignpostCount([property: JsonPropertyName("usages")] int? Usages, [property: JsonPropertyName("inheriting")] int? Inheriting,
+    [property: JsonPropertyName("places")] IReadOnlyList<UriSpan>? Places = null);
+
+/// <summary>Code clones asked for, among the documents under <paramref name="Within"/>'s paths (files, folders or project
+/// files; every C# document where it is empty): runs of whole statements of at least <paramref name="Tokens"/> tokens that
+/// are the same, or the same but for names and literals, the groups listed from <paramref name="From"/> on, counted from 0
+/// the largest first. With a <paramref name="Selection"/>, the runs alike to the statements it covers, of any size.</summary>
+public sealed record ClonesAsked(
+    [property: JsonPropertyName("within")] IReadOnlyList<string> Within,
+    [property: JsonPropertyName("tokens")] int Tokens,
+    [property: JsonPropertyName("selection")] CloneRun? Selection = null,
+    [property: JsonPropertyName("from")] int From = 0);
+
+/// <summary>The groups of clones listed, the largest first, at most so many from the group asked for on; how many documents
+/// were read; how many groups were found in all (<paramref name="Total"/>), those before and after the ones listed too; and
+/// why none could be looked for (a selection covering no statement), null where they were.</summary>
+public sealed record ClonesFound(
+    [property: JsonPropertyName("groups")] IReadOnlyList<CloneGroup> Groups,
+    [property: JsonPropertyName("documents")] int Documents,
+    [property: JsonPropertyName("total")] int Total,
+    [property: JsonPropertyName("problem")] Wording? Problem = null);
+
+/// <summary>Runs of statements alike: the same text (<paramref name="Exact"/>, trivia aside) or the same but for names and
+/// literals, the share of their tokens written alike in every one of them (<paramref name="Alike"/>, a percent), and how many
+/// statements and tokens each holds. A selection's group has the selection first.</summary>
+public sealed record CloneGroup(
+    [property: JsonPropertyName("exact")] bool Exact,
+    [property: JsonPropertyName("alike")] int Alike,
+    [property: JsonPropertyName("statements")] int Statements,
+    [property: JsonPropertyName("tokens")] int Tokens,
+    [property: JsonPropertyName("clones")] IReadOnlyList<CloneRun> Clones);
+
+/// <summary>A run of statements in a file, from its first statement's start to its last's end, and the member it is in
+/// ("Order.Add"); a selection to check has none.</summary>
+public sealed record CloneRun(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("start")] Place Start,
+    [property: JsonPropertyName("end")] Place End,
+    [property: JsonPropertyName("member")] string? Member = null);
+
+/// <summary>A group's clones to share one method: one Extract Method over the first, every other replaced by a call of it,
+/// named <paramref name="Name"/>; with <paramref name="Apply"/> false only whether it can be, its problem said where not.</summary>
+public sealed record ClonesExtraction(
+    [property: JsonPropertyName("clones")] IReadOnlyList<CloneRun> Clones,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("apply")] bool Apply);
+
 /// <summary>Where the caret is: what a describing message asks about.</summary>
 public sealed record Caret([property: JsonPropertyName("at")] Place At);
+
+/// <summary>The aliases a parameter list names (<see cref="ParameterAliases"/>).</summary>
+public sealed record AliasesFound([property: JsonPropertyName("aliases")] IReadOnlyList<AliasFound> Aliases);
+
+/// <summary>An alias by its name, and the type it stands for written whole (<c>global::System.Guid</c>).</summary>
+public sealed record AliasFound([property: JsonPropertyName("name")] string Name, [property: JsonPropertyName("target")] string Target);
+
+/// <summary>The type of the expression at a caret as C# writes it there (<see cref="Handlers.ExpressionType"/>); null for none.</summary>
+public sealed record ExpressionTyped([property: JsonPropertyName("type")] string? Type);
+
+/// <summary>What Inspect This offers of the symbol at a caret (<see cref="Handlers.InspectAt"/>): its name, its value's place
+/// to follow where it comes from and goes to (a variable, a parameter, a field, a property or what a method returns), and
+/// whether it has callers and callees, or supertypes and subtypes; no name where no symbol is there.</summary>
+public sealed record Inspected(
+    [property: JsonPropertyName("name")] string? Name,
+    [property: JsonPropertyName("value")] ValueFlowItem? Value,
+    [property: JsonPropertyName("calls")] bool Calls,
+    [property: JsonPropertyName("types")] bool Types);
+
+/// <summary>A place a value comes from or goes to: the code there (its line), what holds the value there, its kind as the
+/// language server protocol numbers a symbol's, its file and place, its span in the file and its symbol's key to follow it
+/// on, the place it was found from (<see cref="Parent"/>, its own parent left out) and whether it is the caret's own.</summary>
+public sealed record ValueFlowItem(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("detail")] string Detail,
+    [property: JsonPropertyName("kind")] int Kind,
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("from")] Place From,
+    [property: JsonPropertyName("to")] Place To,
+    [property: JsonPropertyName("start")] int Start,
+    [property: JsonPropertyName("length")] int Length,
+    [property: JsonPropertyName("symbol")] string Symbol,
+    [property: JsonPropertyName("root")] bool Root,
+    [property: JsonPropertyName("parent")] ValueFlowItem? Parent);
+
+/// <summary>Where a place's value comes from (<paramref name="Origins"/>), or where it goes (<see cref="Handlers.ValueFlow"/>).</summary>
+public sealed record ValueFlowAsked([property: JsonPropertyName("item")] ValueFlowItem Item, [property: JsonPropertyName("origins")] bool Origins);
+
+/// <summary>The places a value comes from or goes to, one level of them.</summary>
+public sealed record ValueFlowFound([property: JsonPropertyName("items")] IReadOnlyList<ValueFlowItem> Items);
+
+/// <summary>Every rule the solution's and its projects' analyzers report, to run one by name (<see cref="Handlers.Inspections"/>).</summary>
+public sealed record InspectionsAsked;
+
+/// <summary>The rules, each once, by id.</summary>
+public sealed record InspectionsFound([property: JsonPropertyName("rules")] IReadOnlyList<EditorConfigDiagnostic> Rules);
+
+/// <summary>One rule run over every C# project, whatever its severity (<see cref="Handlers.RunInspection"/>).</summary>
+public sealed record InspectionAsked([property: JsonPropertyName("id")] string Id);
+
+/// <summary>A place a rule reports: its file and place in the server's lines, what it says there, its severity there as
+/// .editorconfig writes it (none or silent where it is turned off), and its project.</summary>
+public sealed record InspectionPlace(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("at")] Place At,
+    [property: JsonPropertyName("message")] string Message,
+    [property: JsonPropertyName("severity")] string Severity,
+    [property: JsonPropertyName("project")] string Project);
+
+/// <summary>Where a rule reports, each place once, and how many projects run an analyzer of it.</summary>
+public sealed record InspectionFound(
+    [property: JsonPropertyName("places")] IReadOnlyList<InspectionPlace> Places,
+    [property: JsonPropertyName("projects")] int Projects);
+
+/// <summary>The symbol at a caret named whole, its namespace and the types it is in before it (<see cref="Handlers.SymbolReference"/>):
+/// <c>Shop.Pet.Describe</c>; null where the caret stands on no symbol named apart from its method (a local, a parameter).</summary>
+public sealed record SymbolReferenced([property: JsonPropertyName("reference")] string? Reference);
+
+/// <summary>The type C# expects at a caret, as written there, and the names in reach there whose type fits it (<see
+/// cref="Handlers.TypeFits"/>): locals, parameters, fields, properties, methods by what they return, an enum's type for its
+/// members; no type where none is expected.</summary>
+public sealed record FittingNames(
+    [property: JsonPropertyName("expected")] string? Expected,
+    [property: JsonPropertyName("names")] IReadOnlyList<string> Names);
 
 /// <summary>Where Go to Declaration goes in Aspire's code: an AddProject call's project file, or the AppHost's file and the
 /// place (<paramref name="At"/>) its Add call names a resource a service reads; a null path when neither can be proven.</summary>
 public sealed record AspireProjectTarget([property: JsonPropertyName("path")] string? Path, [property: JsonPropertyName("at")] Place? At = null);
 
-/// <summary>Semantic Aspire help; a caret requests resource-name completion as well as diagnostics.</summary>
-public sealed record AspireHelpRequest([property: JsonPropertyName("at")] Place? At, bool Explain = false);
+/// <summary>Semantic Aspire help; a caret requests resource-name completion as well as diagnostics. A service of an AppHost
+/// of another language than C# is given that AppHost's graph as Passenger read it (<paramref name="Given"/>), in place of one
+/// the solution's C# AppHosts prove.</summary>
+public sealed record AspireHelpRequest([property: JsonPropertyName("at")] Place? At, bool Explain = false, AspireGivenGraph? Given = null);
+
+/// <summary>An AppHost of another language than C# as Passenger read it, given a service's help: its file, its resources,
+/// the references it gives and the resources whose environment it sets by hand.</summary>
+public sealed record AspireGivenGraph(string AppHost, IReadOnlyList<AspireGivenResource> Resources, IReadOnlyList<AspireGivenEdge> Edges, IReadOnlyList<string> Environed);
+
+/// <summary>A resource of a given graph: its name, the project it runs (a .NET service's, by its full path), whether it
+/// gives a connection string or is found by service discovery, and whether its AppHost keeps it in a name, by which a
+/// reference to it or from it can be written.</summary>
+public sealed record AspireGivenResource(string Name, string? Project, bool Connection, bool Discovery, bool Kept);
+
+/// <summary>A reference a given graph's AppHost gives: <paramref name="Service"/> is given <paramref name="Target"/>.</summary>
+public sealed record AspireGivenEdge(string Service, string Target);
 
 /// <summary>The selected missing edge; its identity is checked again against the current semantic graph.</summary>
 public sealed record AspireFixRequest(Place At, string Service, string Resource);
 
-/// <summary>A proven absent AppHost reference, with its source range and proposed workspace change.</summary>
-public sealed record AspireMissingReference(Place Start, Place End, string Service, string Resource, Refactored Fix);
+/// <summary>A proven absent AppHost reference, with its source range and proposed workspace change; none for a given graph's,
+/// whose AppHost Passenger writes in its own language.</summary>
+public sealed record AspireMissingReference(Place Start, Place End, string Service, string Resource, Refactored? Fix);
 
 /// <summary>A connection string a service reads by a name no resource of its AppHost has: where the name is (its characters
 /// within the string when it is written plainly, <paramref name="Exact"/>, else the whole expression), the name, the
@@ -415,8 +755,15 @@ public sealed record AspireUnknownConnection(Place Start, Place End, string Name
 public sealed record AspireHelp(Place? Start, Place? End, IReadOnlyList<string> Names, IReadOnlyList<AspireMissingReference> Missing, string? Evidence = null,
     IReadOnlyList<AspireUnknownConnection>? Unknown = null);
 
-/// <summary>Rename of the resource whose name is at a place: described (no new name), or made with the new name.</summary>
-public sealed record AspireRenameRequest([property: JsonPropertyName("at")] Place At, [property: JsonPropertyName("newName")] string? NewName = null);
+/// <summary>Rename of the resource whose name is at a place: described (no new name), or made with the new name; in a
+/// service of an AppHost of another language, by that AppHost's graph (<paramref name="Given"/>), the AppHost's own names
+/// left to Passenger.</summary>
+public sealed record AspireRenameRequest([property: JsonPropertyName("at")] Place At, [property: JsonPropertyName("newName")] string? NewName = null,
+    AspireGivenGraph? Given = null);
+
+/// <summary>A resource of an AppHost of another language renamed where its services read it: the AppHost's graph, the
+/// resource's name and the new one.</summary>
+public sealed record AspireRenameReadsRequest(AspireGivenGraph Given, string Name, string NewName);
 
 /// <summary>The resource a rename would rename, by its name and the stretch of it at the place asked (none where no resource's
 /// name is), and once a new name is given, what renaming it changes or why it does not.</summary>
@@ -430,6 +777,15 @@ public sealed record AspireParameter(string Name, bool Secret, Place Start, Plac
 
 /// <summary>The parameters an AppHost's file declares that take their value from its configuration alone.</summary>
 public sealed record AspireParametersFound(IReadOnlyList<AspireParameter> Parameters);
+
+/// <summary>An AppHost file's names Aspire refuses are asked for.</summary>
+public sealed record AspireNamesRequest;
+
+/// <summary>A name an AppHost's file adds a resource by that Aspire refuses: where it is written and why.</summary>
+public sealed record AspireNameProblem(Place Start, Place End, Wording Problem);
+
+/// <summary>The names an AppHost's file adds resources by that Aspire refuses (<see cref="AspireServices.AddedNameProblems"/>).</summary>
+public sealed record AspireNamesFound(IReadOnlyList<AspireNameProblem> Problems);
 
 /// <summary>The projects whose code's connection-string reads are asked for, by their project files' paths, and with
 /// <paramref name="Keys"/> every configuration key their code reads or binds too (<see cref="ConfigurationKey"/>); with
@@ -941,30 +1297,56 @@ public sealed record ToolkitAsked([property: JsonPropertyName("at")] Place At, [
 /// name it takes once that is renamed; and why not, where the new name makes no such member (<paramref name="Problem"/>).</summary>
 public sealed record ToolkitFound(
     [property: JsonPropertyName("uses")] IReadOnlyList<ToolkitUse> Uses,
-    [property: JsonPropertyName("problem")] string? Problem)
+    [property: JsonPropertyName("problem")] Wording? Problem)
 {
     public static readonly ToolkitFound None = new([], null);
 }
 
 /// <summary>The members source generators add to the types the solution's own files declare: every such type of the
-/// projects named by their files (<paramref name="Projects"/>), and each a C# file named declares (<paramref name="Files"/>).</summary>
+/// projects named by their files (<paramref name="Projects"/>), with the types generated code alone declares there, and each
+/// a C# file named declares (<paramref name="Files"/>); as the code of the project <paramref name="Asking"/> reaches them,
+/// another's internal ones only where its assembly gives that project's access.</summary>
 public sealed record GeneratedMembersAsked(
     [property: JsonPropertyName("projects")] IReadOnlyList<string> Projects,
-    [property: JsonPropertyName("files")] IReadOnlyList<string> Files);
+    [property: JsonPropertyName("files")] IReadOnlyList<string> Files,
+    [property: JsonPropertyName("asking")] string? Asking = null);
 
-/// <summary>Each type asked of that generators add members to.</summary>
-public sealed record GeneratedMembersFound([property: JsonPropertyName("types")] IReadOnlyList<GeneratedType> Types);
+/// <summary>Each type asked of that generators add members to; and the files the projects asked whole give their source
+/// generators (<paramref name="Inputs"/>: additional and analyzer config files), whose change changes what they make.</summary>
+public sealed record GeneratedMembersFound(
+    [property: JsonPropertyName("types")] IReadOnlyList<GeneratedType> Types,
+    [property: JsonPropertyName("inputs")] IReadOnlyList<string>? Inputs = null);
 
 /// <summary>A type of the solution's own files by its metadata name (a nested one's after its declaring type's and a '+'),
-/// the files of its own that declare it, and the members only generators declare.</summary>
+/// the files of its own that declare it, and the members only generators declare; of a type generated code alone declares,
+/// no file, every member the project's own code reaches, and its <paramref name="Shape"/>.</summary>
 public sealed record GeneratedType(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("files")] IReadOnlyList<string> Files,
-    [property: JsonPropertyName("members")] IReadOnlyList<GeneratedMember> Members);
+    [property: JsonPropertyName("members")] IReadOnlyList<GeneratedMember> Members,
+    [property: JsonPropertyName("shape")] GeneratedShape? Shape = null);
+
+/// <summary>A type generated code alone declares: its namespace, its metadata name and the type it is nested in; its kind
+/// (<c>class</c>, <c>struct</c>, <c>interface</c>, <c>enum</c> or <c>delegate</c>), base and interfaces, its attributes,
+/// whether it is abstract or static, whether the project's own code can make one with no arguments, and its generic
+/// parameters.</summary>
+public sealed record GeneratedShape(
+    [property: JsonPropertyName("namespace")] string Namespace,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("declaring")] string? DeclaringType,
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("base")] MemberType? Base,
+    [property: JsonPropertyName("interfaces")] IReadOnlyList<MemberType> Interfaces,
+    [property: JsonPropertyName("attributes")] IReadOnlyList<MemberAttribute> Attributes,
+    [property: JsonPropertyName("abstract")] bool IsAbstract,
+    [property: JsonPropertyName("static")] bool IsStatic,
+    [property: JsonPropertyName("made")] bool HasDefaultConstructor,
+    [property: JsonPropertyName("generics")] IReadOnlyList<string> GenericParameters);
 
 /// <summary>A member a generator declares, its kind as a documentation id names it (P, F, M or E), reachable from the
 /// project's own code; and where a person goes to it in the type's own files (<paramref name="Path"/>, <paramref name="At"/>):
-/// the field or method of the type marked for the generator that the member's code uses, else the type's own declaration.</summary>
+/// the field or method of the type marked for the generator that the member's code uses, else the type's own declaration;
+/// nowhere for a member of a type generated code alone declares.</summary>
 public sealed record GeneratedMember(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("kind")] string Kind,
@@ -974,8 +1356,8 @@ public sealed record GeneratedMember(
     [property: JsonPropertyName("parameters")] IReadOnlyList<MemberType> Parameters,
     [property: JsonPropertyName("parameterNames")] IReadOnlyList<string> ParameterNames,
     [property: JsonPropertyName("attributes")] IReadOnlyList<MemberAttribute> Attributes,
-    [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("at")] Place At);
+    [property: JsonPropertyName("path")] string? Path,
+    [property: JsonPropertyName("at")] Place? At);
 
 /// <summary>A type as metadata names it (<c>System.Collections.Generic.List`1</c>), with its generic arguments; an array of
 /// it; or a generic parameter by its name.</summary>
@@ -1086,10 +1468,12 @@ public sealed record RoutesFound(
     [property: JsonPropertyName("projects")] IReadOnlyList<string> Projects);
 
 /// <summary>The projects whose Reqnroll or SpecFlow bindings are asked for, by their project files' paths (none asks for every
-/// project's), with the assemblies beside a project's own its configuration names (<c>bindingAssemblies</c>), by project.</summary>
+/// project's), with the assemblies beside a project's own its configuration names (<c>bindingAssemblies</c>), by project; or,
+/// with a <c>file</c>, the bindings written in that file alone, of the projects holding it.</summary>
 public sealed record StepsRequest(
     [property: JsonPropertyName("projects")] IReadOnlyList<string> Projects,
-    [property: JsonPropertyName("bindingAssemblies")] IReadOnlyDictionary<string, IReadOnlyList<string>>? BindingAssemblies = null);
+    [property: JsonPropertyName("bindingAssemblies")] IReadOnlyDictionary<string, IReadOnlyList<string>>? BindingAssemblies = null,
+    [property: JsonPropertyName("file")] string? File = null);
 
 /// <summary>A place in a file and the length written there.</summary>
 public sealed record StepPlace(
@@ -1193,7 +1577,26 @@ public sealed record AspireResourcesRequest(string AppHost);
 public sealed record AspireRunResource(string Name, string Project, string Source, Place At, string SourceHash);
 
 /// <summary>Proven resources, or why the AppHost cannot be read yet.</summary>
-public sealed record AspireRunResourcesResult(IReadOnlyList<AspireRunResource> Resources, string? Problem = null);
+public sealed record AspireRunResourcesResult(IReadOnlyList<AspireRunResource> Resources, Wording? Problem = null);
+
+/// <summary>Words the extension answers for a person to read, made by its Wordings: their English, which any
+/// reader takes as it is (an agent, a log), and what they say as the window's resources keep them (Passenger.Lsp's
+/// ExtensionWords): their key there with its arguments, or words listed as a sentence lists them; neither for words said as
+/// written (a name). The window says them in the person's language (<c>Said</c>), the English where its resources lack
+/// the key or take other arguments.</summary>
+public sealed partial record Wording(
+    [property: JsonPropertyName("english")] string English,
+    [property: JsonPropertyName("key")] string? Key = null,
+    [property: JsonPropertyName("arguments")] IReadOnlyList<WordingArgument>? Arguments = null,
+    [property: JsonPropertyName("listed")] IReadOnlyList<Wording>? Listed = null);
+
+/// <summary>An argument of <see cref="Wording"/> by its name in the words' pattern: words in turn, a number, or text as
+/// written.</summary>
+public sealed record WordingArgument(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("text")] string? Text = null,
+    [property: JsonPropertyName("number")] double? Number = null,
+    [property: JsonPropertyName("words")] Wording? Words = null);
 
 /// <summary>One edit to a file's text, between two places of it as it was.</summary>
 public sealed record Edit(
@@ -1210,7 +1613,7 @@ public sealed record FileChange(
 /// <summary>A refactoring's answer: the files it changes, or why it changes none; and the uses it leaves as they were,
 /// which the change leaves wrong.</summary>
 public sealed record Refactored(
-    [property: JsonPropertyName("problem")] string? Problem,
+    [property: JsonPropertyName("problem")] Wording? Problem,
     [property: JsonPropertyName("changes")] IReadOnlyList<FileChange> Changes,
     [property: JsonPropertyName("left")] IReadOnlyList<UseLeft>? Left = null);
 
@@ -1219,7 +1622,7 @@ public sealed record Refactored(
 public sealed record UseLeft(
     [property: JsonPropertyName("path")] string Path,
     [property: JsonPropertyName("at")] Place At,
-    [property: JsonPropertyName("why")] string Why);
+    [property: JsonPropertyName("why")] Wording Why);
 
 /// <summary>A parameter as a signature has it: its modifier (ref, out, in, params, this, or none), type, name and the
 /// default value its declaration gives (none when empty).</summary>
@@ -1233,7 +1636,7 @@ public sealed record Parameter(
 /// its type's name, its modifiers ("public static"), its name, its return type (empty for a constructor), its parameters,
 /// and whether it extends a type, whose first parameter stays first. A problem instead when there is none to change.</summary>
 public sealed record Signature(
-    [property: JsonPropertyName("problem")] string? Problem,
+    [property: JsonPropertyName("problem")] Wording? Problem,
     [property: JsonPropertyName("kind")] string Kind,
     [property: JsonPropertyName("container")] string Container,
     [property: JsonPropertyName("modifiers")] string Modifiers,
@@ -1269,7 +1672,7 @@ public sealed record Member(
 /// <summary>The type at the caret, for Extract Interface: its name, the interface's suggested name and file, its
 /// namespace, and the members it could give the interface. A problem instead when there is none.</summary>
 public sealed record InterfaceSource(
-    [property: JsonPropertyName("problem")] string? Problem,
+    [property: JsonPropertyName("problem")] Wording? Problem,
     [property: JsonPropertyName("type")] string Type,
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("fileName")] string FileName,
@@ -1287,7 +1690,7 @@ public sealed record InterfaceExtraction(
 /// <summary>The type at the caret, for Move: its name and kind, its namespace (empty for the global one), the
 /// file it is in, the file it would move to, and how many types that file declares. A problem instead when there is none.</summary>
 public sealed record TypeSource(
-    [property: JsonPropertyName("problem")] string? Problem,
+    [property: JsonPropertyName("problem")] Wording? Problem,
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("kind")] string Kind,
     [property: JsonPropertyName("namespace")] string Namespace,
@@ -1308,7 +1711,7 @@ public sealed record TypeToNamespace(
 /// <summary>A type's place in its hierarchy, for Pull Members Up and Push Members Down: its name, its members that
 /// could move, the base types in the solution they could go up to, and its derived types they could go down to.</summary>
 public sealed record Hierarchy(
-    [property: JsonPropertyName("problem")] string? Problem,
+    [property: JsonPropertyName("problem")] Wording? Problem,
     [property: JsonPropertyName("type")] string Type,
     [property: JsonPropertyName("members")] IReadOnlyList<Member> Members,
     [property: JsonPropertyName("bases")] IReadOnlyList<Member> Bases,
@@ -1348,13 +1751,13 @@ public sealed record CallFound([property: JsonPropertyName("call")] bool Call, [
 /// <summary>The .editorconfig at a path whose keys are asked for: those of the projects that read it, else of every project.</summary>
 public sealed record EditorConfigKeysAsked([property: JsonPropertyName("path")] string Path);
 
-/// <summary>An option Roslyn's server reads from .editorconfig for C#: its key, the feature and groups it stands in, what
-/// its value is (<see cref="EditorConfigValueKinds"/>), the values it takes where they are few (or the words a list of
+/// <summary>An option Roslyn's server reads from .editorconfig for C#: its key, the feature and groups it stands in (the
+/// outermost group first, each in the server's words), what its value is (<see cref="EditorConfigValueKinds"/>), the values it takes where they are few (or the words a list of
 /// them is made of), its default as written, and whether a severity may follow its value (<c>true:warning</c>).</summary>
 public sealed record EditorConfigOption(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("feature")] string Feature,
-    [property: JsonPropertyName("group")] string Group,
+    [property: JsonPropertyName("groups")] IReadOnlyList<string> Groups,
     [property: JsonPropertyName("kind")] string Kind,
     [property: JsonPropertyName("values")] IReadOnlyList<string> Values,
     [property: JsonPropertyName("default")] string? Default,

@@ -1,5 +1,4 @@
 using Avalonia.Interactivity;
-using Avalonia.Platform.Storage;
 using Passenger.App.Profiling;
 using Passenger.Profiler;
 
@@ -21,25 +20,25 @@ public partial class MainWindow
     public string SnapshotFolder => profiler!.SnapshotFolder;
 
     private void AddProfiler() => profiler = new ProfilerCommands(new ProfilerParts(() => session, () => buildRun, Dock, actions!, Bottom.Run,
-        text => status.Text = text, () => StateFolder, PickSnapshotAsync, NavigateTo, NavigateTo, (process, control) => liveTree?.Reveal(process, control) == true, Editors,
-        ChooseProfiledAsync, ProfiledInContainerAsync, ShowInFileManager, (title, text, yes) => Confirm(title, text, yes), ProfileAspireAsync, ShowInTerminal));
+        text => Say(text), why => Refuse(why), () => StateFolder, PickSnapshotAsync, NavigateTo, NavigateTo, (process, control) => liveTree?.Reveal(process, control) == true, Editors,
+        ChooseProfiledAsync, ProfiledInContainerAsync, ShowInFileManager, (title, text, yes) => ConfirmAsync(title, text, yes, null), ProfileAspireAsync, ShowInTerminal));
 
     /// <summary>Profiles the chosen configuration as Profile does: null once it runs, else what stopped it.</summary>
-    public Task<string?> ProfileAsync(string? arguments = null) => profiler!.ProfileAsync(arguments);
+    public Task<Passenger.Core.Words?> ProfileAsync(string? arguments = null) => profiler!.ProfileAsync(arguments);
 
     /// <summary>Profiles a configuration not chosen in the toolbar (a gutter icon's one service) as Profile does.</summary>
-    public Task<string?> ProfileAsync(Run.RunConfiguration configuration) => profiler!.ProfileAsync(configuration: configuration);
+    public Task<Passenger.Core.Words?> ProfileAsync(Run.RunConfiguration configuration) => profiler!.ProfileAsync(configuration: configuration);
 
     /// <summary>Attach Profiler: the program being debugged (else the one Run runs), or a program in a running container
     /// (as Attach to Process lists it), profiled from now; null once it is, else why not.</summary>
-    public Task<string?> AttachProfilerAsync(Passenger.Core.DotnetProcess? inContainer = null) => profiler!.AttachAsync(inContainer);
+    public Task<Passenger.Core.Words?> AttachProfilerAsync(Passenger.Core.DotnetProcess? inContainer = null) => profiler!.AttachAsync(inContainer);
 
     /// <summary>Get Snapshot: the run ended and its snapshot read, or why there is none.</summary>
     public Task<SnapshotRead> SnapshotAsync() => profiler!.SnapshotAsync();
 
     /// <summary>An agent's end of a run whose program the debugger holds paused: let go unread, and why; null when the
     /// program is not held.</summary>
-    public string? LetGoHeldProfile() => profiler!.LetGoHeld();
+    public Core.Words? LetGoHeldProfile() => profiler!.LetGoHeld();
 
     /// <summary>Get Memory Snapshot of the program being profiled; one given up by <paramref name="cancel"/> (an agent's) is
     /// said so, and the tools taking it in a container are ended.</summary>
@@ -55,13 +54,6 @@ public partial class MainWindow
     private Task KeepSnapshotsAsync() => profiler!.KeepSnapshotsAsync();
 
     /// <summary>The system's panel, for a .nettrace file to open.</summary>
-    private async Task<string?> PickSnapshotAsync()
-    {
-        IReadOnlyList<IStorageFile> picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "Open Snapshot",
-            FileTypeFilter = [new FilePickerFileType("EventPipe traces") { Patterns = ["*.nettrace"] }],
-        });
-        return picked.Count == 1 ? picked[0].TryGetLocalPath() : null;
-    }
+    private Task<string?> PickSnapshotAsync() =>
+        Pickers.FileAsync(this, Passenger.App.Profiling.ProfilingWords.OpenSnapshot, types: [Pickers.Type(Passenger.App.Profiling.ProfilingWords.EventPipeTraces, ["*.nettrace"])]);
 }

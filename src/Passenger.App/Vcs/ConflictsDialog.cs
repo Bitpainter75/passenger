@@ -7,6 +7,8 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Vcs;
 
 namespace Passenger.App.Vcs;
@@ -48,15 +50,15 @@ public sealed class ConflictsDialog : IdeWindow
     {
         this.vcs = vcs;
         this.merge = merge;
-        Title = "Conflicts";
+        this[ShownWords.TitleProperty] = VcsWords.ConflictsTitle;
         Width = DialogWidths.Wide;
         Height = 420;
         MinWidth = 520;
         MinHeight = 260;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-        description = new TextBlock { [DockPanel.DockProperty] = Avalonia.Controls.Dock.Top, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, Gaps.Wide) };
-        ColumnTitles titles = ColumnTitles.Of(ColumnWidths, ["Name", string.Empty, string.Empty], ColumnTitles.OverList, CellInset);
+        description = new WrappingWords { [DockPanel.DockProperty] = Avalonia.Controls.Dock.Top, Margin = new Thickness(0, 0, 0, Gaps.Wide) };
+        ColumnTitles titles = ColumnTitles.Of(ColumnWidths, [VcsWords.NameLabel, Words.Verbatim(string.Empty), Words.Verbatim(string.Empty)], ColumnTitles.OverList, CellInset);
         yoursColumn = titles.Titles[1];
         theirsColumn = titles.Titles[2];
         list = new ListBox
@@ -75,9 +77,9 @@ public sealed class ConflictsDialog : IdeWindow
             Child = new DockPanel { Children = { titles, list } },
         };
 
-        acceptYours = ActionButton("Accept Yours", () => AcceptAsync(yours: true));
-        acceptTheirs = ActionButton("Accept Theirs", () => AcceptAsync(yours: false));
-        mergeButton = ActionButton("Merge…", MergeAsync);
+        acceptYours = ActionButton(VcsWords.AcceptYoursActivity, () => AcceptAsync(yours: true));
+        acceptTheirs = ActionButton(VcsWords.AcceptTheirsActivity, () => AcceptAsync(yours: false));
+        mergeButton = ActionButton(VcsWords.MergeEllipsis, MergeAsync);
         StackPanel actions = new()
         {
             [DockPanel.DockProperty] = Avalonia.Controls.Dock.Right,
@@ -85,8 +87,7 @@ public sealed class ConflictsDialog : IdeWindow
             Margin = new Thickness(Gaps.Wide, 0, 0, 0),
             Children = { acceptYours, acceptTheirs, mergeButton },
         };
-        Button close = new() { Content = "Close", IsCancel = true };
-        close.Click += (_, _) => Close();
+        Button close = DialogFooter.Cancel(Close, SharedWords.Close);
         Content = DialogFooter.Page(new DockPanel { [DialogFooter.InsetProperty] = true, Children = { description, actions, table } }, DialogFooter.Bar(DialogFooter.Listed(close)));
 
         EventHandler changed = (_, _) => Fill();
@@ -109,7 +110,7 @@ public sealed class ConflictsDialog : IdeWindow
     public string Description => description.Text ?? string.Empty;
 
     /// <summary>The columns' titles: Name, then yours and theirs with their branches.</summary>
-    public IReadOnlyList<string> Columns => ["Name", yoursColumn.Text ?? string.Empty, theirsColumn.Text ?? string.Empty];
+    public IReadOnlyList<string> Columns => [VcsWords.NameLabel.Shown, yoursColumn.Text ?? string.Empty, theirsColumn.Text ?? string.Empty];
 
     /// <summary>The rows chosen, which the buttons act on.</summary>
     public IReadOnlyList<ConflictRow> Chosen
@@ -153,15 +154,15 @@ public sealed class ConflictsDialog : IdeWindow
             return;
         }
         ConflictSides sides = vcs.Sides;
-        description.Text = sides.Description;
-        yoursColumn.Text = sides.YoursColumn;
-        theirsColumn.Text = sides.TheirsColumn;
+        ShownWords.Set(description, TextBlock.TextProperty, sides.Description);
+        ShownWords.Set(yoursColumn, TextBlock.TextProperty, sides.YoursColumn);
+        ShownWords.Set(theirsColumn, TextBlock.TextProperty, sides.TheirsColumn);
         HashSet<string> chosen = [.. Chosen.Select(r => r.Conflict.Path)];
         rows.Clear();
         foreach (GitConflict conflict in vcs.Conflicts.OrderBy(c => c.Path, StringComparer.Ordinal))
         {
             string folder = vcs.Repository is { } repository ? ChangedFileRow.Folder(repository.Relative(conflict.Path)) : string.Empty;
-            rows.Add(new ConflictRow(conflict, folder, sides.YoursHas(conflict) ? "Modified" : "Deleted", sides.TheirsHas(conflict) ? "Modified" : "Deleted"));
+            rows.Add(new ConflictRow(conflict, folder, Change(sides.YoursHas(conflict)), Change(sides.TheirsHas(conflict))));
         }
         Chosen = [.. rows.Where(r => chosen.Contains(r.Conflict.Path))];
         if (Chosen.Count == 0)
@@ -195,8 +196,8 @@ public sealed class ConflictsDialog : IdeWindow
         Grid line = new() { ColumnDefinitions = new ColumnDefinitions(ColumnWidths), Height = ListRow.Height, Children = { file, yours, theirs } };
         return line.Showing<ConflictRow>(row =>
         {
-            icon.Data = Explorer.FileIcons.ForFile(row.Conflict.Path);
-            icon.ForegroundKey = Explorer.FileIcons.TintForFile(row.Conflict.Path);
+            icon.DataKey = Explorer.FileIcons.FileKey(row.Conflict.Path);
+            icon.ForegroundKey = Explorer.FileIcons.FileBrushKey(row.Conflict.Path);
             name.Text = row.Conflict.Name;
             folder.Text = row.Folder;
             yours.Text = row.Yours;
@@ -211,10 +212,13 @@ public sealed class ConflictsDialog : IdeWindow
         }
     }
 
-    private static Button ActionButton(string label, Func<Task> run)
+    /// <summary>What a side did to a file in conflict, as its column says it.</summary>
+    private static string Change(bool has) => (has ? VcsWords.ChangeModified : VcsWords.ChangeDeleted).Shown;
+
+    private static Button ActionButton(Words label, Func<Task> run)
     {
         // The column's buttons one width, the widest's.
-        Button button = new() { Content = label, MinWidth = 120, HorizontalAlignment = HorizontalAlignment.Stretch };
+        Button button = new() { [ShownWords.ContentProperty] = label, MinWidth = 120, HorizontalAlignment = HorizontalAlignment.Stretch };
         button.Click += (_, _) => IdeErrors.Observe(run());
         return button;
     }

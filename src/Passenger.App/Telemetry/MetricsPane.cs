@@ -37,7 +37,7 @@ public sealed class MetricsPane : DockPanel
     private LiveMetrics? live;
     private string? key;
     private string name = string.Empty;
-    private string said = string.Empty;
+    private Words said = Words.Verbatim(string.Empty);
     private int process;
     private ProfilePlace? place;
 
@@ -68,7 +68,7 @@ public sealed class MetricsPane : DockPanel
     }
 
     /// <summary>What the pane says of its program: in place of the charts while it has none, over them once it has.</summary>
-    public string Said => said;
+    public string Said => said.Shown;
 
     /// <summary>The instruments charted, by name, with how many readings each line holds.</summary>
     public IReadOnlyDictionary<string, int> Charted => charts.ToDictionary(chart => chart.Key.Instrument, chart => chart.Value.Line.Count, StringComparer.Ordinal);
@@ -79,7 +79,7 @@ public sealed class MetricsPane : DockPanel
     /// <summary>Reads a program's metrics, or nothing (<paramref name="shown"/> null); without a program it says
     /// <paramref name="none"/>. One in a container (<paramref name="where"/>) is read through Passenger's tools there, the
     /// meters .NET ships alone. The same program again leaves its reading as it is.</summary>
-    public void Show(string? shown, int? program, string? none = null, ProfilePlace? where = null)
+    public void Show(string? shown, int? program, Words? none = null, ProfilePlace? where = null)
     {
         UiThread.Check();
         if (shown is null)
@@ -88,10 +88,10 @@ public sealed class MetricsPane : DockPanel
             {
                 Stop();
             }
-            Say(none ?? string.Empty);
+            Say(none ?? Words.Verbatim(string.Empty));
             return;
         }
-        string next = $"{shown}\n{program}\n{where?.Where}";
+        string next = string.Create(CultureInfo.InvariantCulture, $"{shown}\n{program}\n{where?.Where}");
         if (next == key)
         {
             return;
@@ -101,7 +101,7 @@ public sealed class MetricsPane : DockPanel
         name = shown;
         if (program is not int id)
         {
-            Say(none ?? $"{shown} runs no .NET program on this machine to read metrics from");
+            Say(none ?? TelemetryWords.NoProgram(Words.Verbatim(shown)));
             return;
         }
         process = id;
@@ -110,10 +110,10 @@ public sealed class MetricsPane : DockPanel
         if (Paused?.Invoke(id, where) == true)
         {
             held = true;
-            Say(Refusals.MetricsWhilePaused(shown));
+            Say(Refusals.MetricsWhilePaused(Words.Verbatim(shown)));
             return;
         }
-        Say($"Waiting for {shown}'s first metrics…");
+        Say(TelemetryWords.WaitingForMetrics(Words.Verbatim(shown)));
         IdeErrors.Observe(FollowAsync(++follows, again: false));
     }
 
@@ -134,19 +134,19 @@ public sealed class MetricsPane : DockPanel
         else if (held)
         {
             held = false;
-            Say($"Waiting for {name}'s first metrics…");
+            Say(TelemetryWords.WaitingForMetrics(Words.Verbatim(name)));
             IdeErrors.Observe(FollowAsync(++follows, again: false));
         }
-        else if (said == Refusals.MetricsWhilePaused(name))
+        else if (said.Equals(Refusals.MetricsWhilePaused(name)))
         {
-            Say(charts.Count == 0 ? $"Waiting for {name}'s first metrics…" : string.Empty);
+            Say(charts.Count == 0 ? TelemetryWords.WaitingForMetrics(Words.Verbatim(name)) : Words.Verbatim(string.Empty));
         }
     }
 
     /// <summary>Charts what a source of its own feeds it (<see cref="Feed"/>: a Godot game's monitors), or nothing
     /// (<paramref name="shown"/> null), saying <paramref name="waiting"/> until the first readings come. The same source again
     /// leaves its charts as they are.</summary>
-    public void ShowFed(string? shown, string waiting)
+    public void ShowFed(string? shown, Words waiting)
     {
         UiThread.Check();
         if (shown is null)
@@ -215,7 +215,7 @@ public sealed class MetricsPane : DockPanel
                             if (follow == follows)
                             {
                                 waited = true;
-                                Say(wait.Saying(name, "reading its metrics"));
+                                Say(wait.Saying(name, ProfilerWords.ReadingMetrics));
                             }
                         }, asked.Token);
                     if (follow != follows)
@@ -226,7 +226,7 @@ public sealed class MetricsPane : DockPanel
                     live = started;
                     if (waited && charts.Count == 0)
                     {
-                        Say($"Waiting for {name}'s first metrics…");
+                        Say(TelemetryWords.WaitingForMetrics(Words.Verbatim(name)));
                     }
                     IdeErrors.Observe(EndedAsync(started, follow));
                     return;
@@ -246,10 +246,10 @@ public sealed class MetricsPane : DockPanel
                     bool askAgain = place is null ? SessionStarts.AskAgain(error, Stopwatch.GetElapsedTime(first), HeldStart.PortLimit) : attempt < ContainerAttempts;
                     if (!askAgain)
                     {
-                        Say($"{name}: {error.Message}");
+                        Say(TelemetryWords.Failed(Words.Verbatim(name), RefusedException.Of(error)));
                         return;
                     }
-                    Say(place is null ? $"Waiting for {name}'s runtime to open its diagnostic port…" : $"{name}: {error.Message}; asking again…");
+                    Say(place is null ? TelemetryWords.WaitingForPort(Words.Verbatim(name)) : TelemetryWords.AskingAgain(Words.Verbatim(name), RefusedException.Of(error)));
                     await Task.Delay(TimeSpan.FromMilliseconds(200), asked.Token);
                 }
             }
@@ -293,7 +293,7 @@ public sealed class MetricsPane : DockPanel
         {
             if (follow == follows)
             {
-                Say($"{name}: {why}");
+                Say(TelemetryWords.Failed(Words.Verbatim(name), Words.Verbatim(why)));
             }
         }));
 
@@ -305,7 +305,7 @@ public sealed class MetricsPane : DockPanel
             if (follow == follows && live == session)
             {
                 live = null;
-                Say(charts.Count == 0 ? $"{name} ended before its first metrics" : $"{name} ended: its metrics stop at its end");
+                Say(charts.Count == 0 ? TelemetryWords.EndedBefore(Words.Verbatim(name)) : TelemetryWords.EndedAfter(Words.Verbatim(name)));
             }
         });
     }
@@ -328,7 +328,7 @@ public sealed class MetricsPane : DockPanel
         fed = false;
         held = false;
         process = 0;
-        said = string.Empty;
+        said = Words.Verbatim(string.Empty);
         meters.Clear();
         charts.Clear();
         headings.Clear();
@@ -344,7 +344,7 @@ public sealed class MetricsPane : DockPanel
         await session.DisposeAsync();
     }
 
-    private void Say(string words)
+    private void Say(Words words)
     {
         said = words;
         Showing();
@@ -354,13 +354,12 @@ public sealed class MetricsPane : DockPanel
     private void Showing()
     {
         bool none = charts.Count == 0;
-        waiting.Text = said;
+        waiting.Say(said);
         waiting.IsVisible = none;
-        status.Text = said;
-        status.IsVisible = !none && said.Length > 0;
+        ShownWords.Set(status, TextBlock.TextProperty, said);
+        status.IsVisible = !none && !said.IsEmpty;
     }
 
-    /// <summary>An interval's readings, one value an instrument added to its line; the rows laid out again only as one comes.</summary>
     /// <summary>An interval's readings as one value an instrument: a counter's rates and a gauge's values summed across its
     /// series, a histogram's highest series' quantiles with how many all measured; a histogram that measured nothing has
     /// none (<see cref="MetricValue.Idle"/>). The Stats tab's lines and an agent's telemetry read the same.</summary>
@@ -381,6 +380,7 @@ public sealed class MetricsPane : DockPanel
         }),
     ];
 
+    /// <summary>An interval's readings, one value an instrument added to its line; the rows laid out again only as one comes.</summary>
     private void Take(IReadOnlyList<MetricReading> readings)
     {
         bool came = false;
@@ -393,7 +393,7 @@ public sealed class MetricsPane : DockPanel
                 // A histogram that measured nothing this second has no median to draw: its line waits for the next.
                 if (charts.TryGetValue(named, out Chart? idle))
                 {
-                    idle.Value.Text = "none this second";
+                    ShownWords.Set(idle.Value, TextBlock.TextProperty, TelemetryWords.NoneThisSecond);
                 }
                 continue;
             }
@@ -410,7 +410,7 @@ public sealed class MetricsPane : DockPanel
             {
                 chart.Line.Add(instrument.Value);
             }
-            string words = instrument.Shown;
+            string words = instrument.Said.Shown;
             if (chart.Value.Text != words)
             {
                 chart.Value.Text = words;
@@ -422,8 +422,8 @@ public sealed class MetricsPane : DockPanel
         }
         if (first && charts.Count > 0)
         {
-            Say(fed ? $"{name}: sent every second"
-                : $"{name}, process {process.ToString(CultureInfo.InvariantCulture)}{(place is null ? string.Empty : " in its container")}: read every second");
+            Say(fed ? TelemetryWords.SentEverySecond(Words.Verbatim(name))
+                : TelemetryWords.ReadEverySecond(Words.Verbatim(name), Words.Verbatim(process.ToString(CultureInfo.InvariantCulture)), place is null ? "false" : "true"));
         }
     }
 
@@ -449,25 +449,27 @@ public sealed class MetricsPane : DockPanel
     }
 
     /// <summary>An instrument's value as a person reads it: a rate a second, a histogram's count a second, median and 95th percentile.</summary>
-    internal static string Shown(MetricKind kind, string unit, double value, double? upper, double? counted = null) => kind switch
+    internal static Words Shown(MetricKind kind, string unit, double value, double? upper, double? counted = null) => (kind, counted, upper) switch
     {
-        MetricKind.Histogram => (counted is double count ? $"{Number(count)}/s, " : string.Empty) + $"median {Amount(value, unit)}"
-            + (upper is double high ? $", 95% under {Amount(high, unit)}" : string.Empty),
-        MetricKind.Rate => $"{Amount(value, unit)}/s",
+        (MetricKind.Histogram, double count, double high) => TelemetryWords.CountedMedianUnder(Number(count), Amount(value, unit), Amount(high, unit)),
+        (MetricKind.Histogram, double count, null) => TelemetryWords.CountedMedian(Number(count), Amount(value, unit)),
+        (MetricKind.Histogram, null, double high) => TelemetryWords.MedianUnder(Amount(value, unit), Amount(high, unit)),
+        (MetricKind.Histogram, null, null) => TelemetryWords.Median(Amount(value, unit)),
+        (MetricKind.Rate, _, _) => TelemetryWords.PerSecond(Amount(value, unit)),
         _ => Amount(value, unit),
     };
 
-    /// <summary>A value in its unit's words: seconds under one as milliseconds, bytes as their size, a counted thing's
-    /// ({request}) as its number alone.</summary>
-    private static string Amount(double value, string unit) => unit switch
+    /// <summary>A value in its unit's words: seconds as a while, bytes as their size, a counted thing's ({request}) as its
+    /// number alone, any other unit as OpenTelemetry names it.</summary>
+    private static Words Amount(double value, string unit) => unit switch
     {
-        "s" when Math.Abs(value) < 1 => $"{Number(value * 1000)} ms",
-        "By" => Sizes.Said((long)Math.Round(value)),
+        "s" => Durations.Words(TimeSpan.FromSeconds(value)),
+        "By" => Sizes.Words((long)Math.Round(value)),
         "" or ['{', .., '}'] => Number(value),
-        _ => $"{Number(value)} {unit}",
+        _ => TelemetryWords.InUnit(Number(value), unit),
     };
 
-    private static string Number(double value) => value.ToString(Math.Abs(value) >= 100 ? "N0" : "0.##", CultureInfo.InvariantCulture);
+    private static Words Number(double value) => Numbers.Words(value, Math.Abs(value) >= 100 ? 0 : 2);
 
     /// <summary>An instrument's row: its name and latest value, then its line, a histogram's 95th percentile beside its median.</summary>
     private sealed class Chart
@@ -479,7 +481,8 @@ public sealed class MetricsPane : DockPanel
                 ? new Sparkline(Kept, fromZero: true, fromRight: false, TokenKeys.Link, TokenKeys.Graph_2) { Least = 0 }
                 : new Sparkline(Kept, fromZero: true, fromRight: false, TokenKeys.Link) { Least = 0 };
             TextBlock title = new() { Text = first.Instrument, TextTrimming = TextTrimming.CharacterEllipsis };
-            ToolTip.SetTip(title, first.Unit.Length > 0 ? $"{first.Meter}: {first.Instrument} ({first.Unit})" : $"{first.Meter}: {first.Instrument}");
+            ShownWords.Set(title, ToolTip.TipProperty, first.Unit.Length > 0 ? TelemetryWords.MetricInUnitTip(Words.Verbatim(first.Meter), Words.Verbatim(first.Instrument), Words.Verbatim(first.Unit))
+                : TelemetryWords.MetricTip(Words.Verbatim(first.Meter), Words.Verbatim(first.Instrument)));
             Value = MutedText.Caption(string.Empty);
             StackPanel words = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, Gaps.Normal, 0), Children = { title, Value } };
             Border frame = new() { Classes = { StyleClasses.Framed }, Child = Line, [Grid.ColumnProperty] = 1 };
@@ -504,5 +507,5 @@ public sealed class MetricsPane : DockPanel
 public sealed record MetricValue(string Meter, string Instrument, string Unit, MetricKind Kind, double Value, double? Upper, double? Counted, bool Idle)
 {
     /// <summary>Its value as a person reads it, as the Stats tab says it.</summary>
-    public string Shown => Idle ? "none this second" : MetricsPane.Shown(Kind, Unit, Value, Upper, Counted);
+    public Words Said => Idle ? TelemetryWords.NoneThisSecond : MetricsPane.Shown(Kind, Unit, Value, Upper, Counted);
 }

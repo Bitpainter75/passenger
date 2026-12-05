@@ -342,6 +342,9 @@ public sealed class GodotAddonTests : IDisposable
                 TimeSpan.FromMinutes(3));
             Assert.Equal("Spinner in Godot", window.Debugger.Tabs.Single(t => t.IsLive).Name);
             Assert.False(File.Exists(Ready), "The game went past its breakpoint before the debugger let it go on");
+            // Recorded from its start with nothing turned on, as Godot's editor played it: its stop's Timeline holds _Ready's call.
+            Ui.WaitFor(() => window.BottomPanel.Debug.TimelineRead?.Moments.Any(m => m.Kind == Passenger.Dap.DapMomentKinds.Call && m.Said.Format.StartsWith("_Ready(", StringComparison.Ordinal)) == true,
+                () => $"the played game's recording to hold _Ready's call, where it holds {string.Join(", ", window.BottomPanel.Debug.TimelineRead?.Moments.Select(m => m.Said.Format) ?? [])}: {Ui.Said(window)}");
             // Stop lets the game go, Godot's to end: it goes on from the breakpoint and writes its answer.
             Ui.Run(window, AppActions.Stop);
             Ui.WaitFor(() => !window.Debugger.IsDebugging && File.Exists(Ready),
@@ -434,7 +437,7 @@ public sealed class GodotAddonTests : IDisposable
             window.OpenFile(Path.Combine(folder, "Main.cs"));
             return window;
         }
-        Assert.Null(window.Actions.Run(AppActions.GodotAddon));
+        Assert.Null(window.Actions.Run(AppActions.GodotAddon)?.Shown);
         Ui.WaitFor(() => window.Status?.Contains("Passenger's addon is installed", StringComparison.Ordinal) == true, () => $"the addon to be installed ({window.Status})");
         string enabled = File.ReadAllText(project);
         Assert.True(File.Exists(Path.Combine(folder, "addons", "passenger", "passenger.gd")) && File.Exists(Path.Combine(folder, "addons", "passenger", "plugin.cfg"))
@@ -530,7 +533,7 @@ public sealed class GodotAddonTests : IDisposable
             Ui.WaitFor(() => File.Exists(Ready) && window.Session.Game is { Relayed: true, State: Passenger.App.LiveTree.LiveAppState.Connected },
                 () => $"the played game to be relayed here ({Games(window)}; Godot said: {Said()})", TimeSpan.FromMinutes(2));
 
-            Ui.WaitFor(() => script.LiveValues.Any(v => v.Line == frames - 1 && v.Text.StartsWith("frames: ", StringComparison.Ordinal)),
+            Ui.WaitFor(() => script.LiveValues.Any(v => v.Line == frames - 1 && v.Text.English.StartsWith("frames: ", StringComparison.Ordinal)),
                 () => $"the frame count's value at its line ({string.Join("; ", script.LiveValues.Select(v => $"line {v.Line + 1}: {v.Text}"))}; the last read: {window.GodotValues.Unread ?? "answered"}; "
                     + $"IDE: {string.Join(" | ", Ui.Shared(IdeLog.PathOf(IdeLog.Ide)).Split('\n').Where(l => l.Contains("Godot:", StringComparison.Ordinal) || l.Contains("xception", StringComparison.Ordinal)).TakeLast(10))}; Godot said: {Said()})", TimeSpan.FromMinutes(1));
             // Its monitors, its own custom one among them, charted as one Passenger starts has them.
@@ -734,8 +737,8 @@ public sealed class GodotAddonTests : IDisposable
         }
         Assert.True(asked.Count == before + 1 && asked[^1].StartsWith($"Write Over What Godot Holds?: {held}", StringComparison.Ordinal),
             $"The replace in {open.Name} was to ask once, saying \"{held}\"; asked: {string.Join(" | ", asked.Skip(before))}");
-        Assert.True(!changed && !open.IsModified && open.Text.Snapshot.ToString() == text && done.Refused is [(string path, string why)] && PathNames.Same(path, open.Path)
-            && why.StartsWith(held, StringComparison.Ordinal), $"The declined replace was to leave {open.Name} as it was, refused: {string.Join("; ", done.Refused.Select(r => $"{r.Path}: {r.Why}"))}");
+        Assert.True(!changed && !open.IsModified && open.Text.Snapshot.ToString() == text && done.Refused is [(string path, Words why)] && PathNames.Same(path, open.Path)
+            && why.English.StartsWith(held, StringComparison.Ordinal), $"The declined replace was to leave {open.Name} as it was, refused: {string.Join("; ", done.Refused.Select(r => $"{r.Path}: {r.Why}"))}");
 
         void Changed(object? sender, DocumentChangedEventArgs e) => changed = true;
     }
@@ -896,12 +899,12 @@ public sealed class GodotAddonTests : IDisposable
             CodeEditor code = window.EditorArea.CodeEditor;
             string script = window.EditorArea.Active!.Path;
             code.GoTo(new TextPosition(1, 1));
-            Assert.Null(window.Actions.Run(AppActions.GodotOpenInEditor));
+            Assert.Null(window.Actions.Run(AppActions.GodotOpenInEditor)?.Shown);
             Ui.WaitFor(() => said.Any(l => l.Contains("TEST: selection res://main.tscn .", StringComparison.Ordinal)),
                 () => $"Godot's editor to show the script's node ({window.Status}; Godot said: {Said()})", TimeSpan.FromMinutes(1));
 
             Ui.PlaceAfter(code, "GetNode<Button>(\"Ui/Pr");
-            Assert.Null(window.Actions.Run(AppActions.GodotOpenInEditor));
+            Assert.Null(window.Actions.Run(AppActions.GodotOpenInEditor)?.Shown);
             Ui.WaitFor(() => said.Any(l => l.Contains("TEST: selection res://main.tscn Ui/Press", StringComparison.Ordinal)),
                 () => $"Godot's editor to show the node the caret's path names ({window.Status}; Godot said: {Said()})", TimeSpan.FromMinutes(1));
             Assert.Contains("shows Ui/Press in main.tscn", window.Status, StringComparison.Ordinal);
@@ -910,7 +913,7 @@ public sealed class GodotAddonTests : IDisposable
 
             window.OpenFile(ScenePath);
             Ui.PlaceAfter(window.EditorArea.CodeEditor, "[node name=\"Ui\" type=");
-            Assert.Null(window.Actions.Run(AppActions.GodotOpenInEditor));
+            Assert.Null(window.Actions.Run(AppActions.GodotOpenInEditor)?.Shown);
             Ui.WaitFor(() => said.Any(l => l.Contains("TEST: selection res://main.tscn Ui", StringComparison.Ordinal) && !l.Contains("Ui/", StringComparison.Ordinal)),
                 () => $"Godot's editor to show the scene's node at the caret ({window.Status}; Godot said: {Said()})", TimeSpan.FromMinutes(1));
             Assert.Equal(1, EditorsOn(folder));
@@ -967,8 +970,8 @@ public sealed class GodotAddonTests : IDisposable
             Ui.WaitFor(() => window.SceneProperties?.Shown?.Name == "Main" && shown().Rows.Any(r => r.Property.Name == "Speed") && shown().EditorOf("Speed") is not null,
                 () => $"Main's properties with its script's Speed ({string.Join(", ", window.SceneProperties?.Rows.Select(r => r.Property.Name) ?? [])}; {window.Status})", TimeSpan.FromMinutes(2));
             Assert.True(shown().Rows is [{ Property.Name: "Speed" }, ..], $"The script's export was to come first, as Godot's inspector lists it: {string.Join(", ", shown().Rows.Take(3).Select(r => r.Property.Name))}");
-            Assert.Contains(shown().Rows, r => r is { Property.Name: "position", Set: true, Source: "Set in main.tscn:6" });
-            Assert.Contains(shown().Rows, r => r is { Property.Name: "modulate", Set: false, Source: "Default", Text: "Color(1, 1, 1, 1)" });
+            Assert.Contains(shown().Rows, r => r is { Property.Name: "position", Set: true, Source.English: "Set in main.tscn:6" });
+            Assert.Contains(shown().Rows, r => r is { Property.Name: "modulate", Set: false, Source.English: "Default", Text: "Color(1, 1, 1, 1)" });
             Assert.Contains(shown().Rows, r => r is { Property.Name: "Speed", Set: false, Text: "1" });
             List<string> lines = [.. PacedScene.Split('\n')];
 
@@ -1088,7 +1091,7 @@ public sealed class GodotAddonTests : IDisposable
     {
         if (window.Debugger.IsDebugging)
         {
-            Assert.Null(window.Actions.Run(AppActions.StopAll));
+            Assert.Null(window.Actions.Run(AppActions.StopAll)?.Shown);
             Ui.WaitFor(() => !window.Debugger.IsDebugging, "the debugger to let every game go");
         }
         window.Close();

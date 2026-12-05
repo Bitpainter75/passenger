@@ -1,3 +1,4 @@
+using System.Globalization;
 using static Passenger.App.ThemeColours;
 
 namespace Passenger.App;
@@ -18,11 +19,15 @@ public static class ThemePalettes
     /// fourth to sixth brace colours are given where the colours for the code name them.</summary>
     public static readonly IReadOnlyList<string> SyntaxKinds =
     [
-        "Keyword", "ControlKeyword", "Comment", "DocComment", "String", "StringEscape", "Number", "Preprocessor", "Class", "Interface", "Struct",
-        "Enum", "Delegate", "TypeParameter", "Method", "Property", "Event", "Field", "Constant", "EnumMember", "ErrorOutput", "UserInput", "Link",
+        "Keyword", "ControlKeyword", "Comment", "DocComment", "DocCommentTag", "DocCommentAttributeName", "DocCommentAttributeValue", "String",
+        "StringEscape", "Number", "Preprocessor", "Class", "Interface", "Struct", "Enum", "Delegate", "TypeParameter", "Method", "Property", "Event", "Field", "Constant", "EnumMember", "ErrorOutput", "UserInput", "Link",
         "BuildError", "BuildWarning", "Brace1", "Brace2", "Brace3", "Tag", "AttributeName", "AttributeValue", "Entity", "JsonKey", "YamlKey",
         "Heading", "Code", "Quote", "LinkDestination", "Parameter", "Local", "Namespace", "Operator",
     ];
+
+    /// <summary>The code's kinds a list's row draws its words in (a step's argument, an element's name, an HTTP method's
+    /// tag), held to AA on the chosen row as well.</summary>
+    private static readonly string[] RowKinds = ["Constant", "Field", "Method", "Number"];
 
     private const double Text = 4.6;
     private const double Mark = 3.1;
@@ -74,8 +79,9 @@ public static class ThemePalettes
         uint accentHover = G("AccentHover", Shift(accent, IsDark(accentText) ? 0.04 : -0.04));
         uint row = Ground("RowSelected", Mix(panel, accent, dark ? 0.24 : 0.16), panel);
         uint banner = Mix(editor, accent, 0.12);
+        uint past = Mix(editor, p.Purple, dark ? 0.14 : 0.11);
         uint tile = Mix(editor, panel, 0.5);
-        uint[] textGrounds = [panel, frame, field, popup, list, Over(hover, panel), Over(hover, frame), Over(selected, panel), row, editor, button, banner, tile];
+        uint[] textGrounds = [panel, frame, field, popup, list, Over(hover, panel), Over(hover, frame), Over(selected, panel), row, editor, button, banner, past, tile];
         // A plain button under the pointer and pressed: the hover and pressed washes over its ground.
         uint buttonHover = Over(hover, button);
         uint buttonPressed = Over(selected, button);
@@ -94,6 +100,7 @@ public static class ThemePalettes
         t["PopupBorder"] = G("PopupBorder", Mix(popup, text, 0.16));
         t["Popup.Edge"] = t["PopupBorder"];
         t["Banner"] = banner;
+        t["Banner.Past"] = past;
         t["DropZone"] = Wash(accent, dark ? (byte)0x38 : (byte)0x24);
         t["Divider"] = divider;
         t["Separator"] = G("Separator", Mix(panel, text, 0.1));
@@ -105,14 +112,14 @@ public static class ThemePalettes
         t["TextDisabled"] = Mix(panel, text, 0.36);
         t["DisabledBorder"] = t["Separator"];
         uint[] marks = [panel, frame, popup, editor];
-        t["Icon"] = L("Icon", Mix(text, muted, 0.5), marks, Mark, dark);
-        uint link = L("Link", p.Blue, marks, Text, dark);
+        t["Icon"] = L("Icon", Mix(text, muted, 0.5), [.. marks, past, row], Mark, dark);
+        uint link = L("Link", p.Blue, [.. marks, past, row], Text, dark);
         t["Link"] = link;
-        t["LinkHover"] = L("LinkHover", Shift(link, dark ? 0.06 : -0.06), [panel], Text, dark);
+        t["LinkHover"] = L("LinkHover", Shift(link, dark ? 0.06 : -0.06), [panel, row], Text, dark);
         t["AccentText"] = accentText;
         t["BadgeText"] = dark ? field : 0xFFFFFFFF;
-        t["Error"] = L("Error", p.Red, marks, Text, dark);
-        t["Warning"] = L("Warning", dark ? p.Yellow : p.Orange, marks, Text, dark);
+        t["Error"] = L("Error", p.Red, [.. marks, row], Text, dark);
+        t["Warning"] = L("Warning", dark ? p.Yellow : p.Orange, [.. marks, row], Text, dark);
         uint selection = Over(G("Editor.Selection", Mix(editor, p.Blue, dark ? 0.3 : 0.22)), editor);
         t["TextSelection"] = Legible(Over(G("TextSelection", selection), field), [t["Text"]], Text, !dark);
 
@@ -165,7 +172,7 @@ public static class ThemePalettes
         t["Tab.ActiveText"] = L("Tab.ActiveText", text, [tab], Text, dark);
         t["ChosenMark"] = L("ChosenMark", accent,
             [panel, frame, popup, list, Over(hover, panel), row, Over(selected, panel), Over(selected, frame), Over(selected, popup), tab, stripe], Mark, dark);
-        t["Modified"] = L("Modified", glance, [frame, panel], Mark, dark);
+        t["Modified"] = L("Modified", glance, [frame, panel, row], Mark, dark);
 
         t["Welcome.Tile"] = tile;
         t["Welcome.TileBorder"] = Mix(tile, text, 0.1);
@@ -173,14 +180,14 @@ public static class ThemePalettes
         t["Welcome.ChipIcon"] = t["Stripe.SelectedIcon"];
         t["Welcome.Badge"] = accent;
 
-        t["Run"] = L("Run", p.Green, [panel, frame], Mark, dark);
+        t["Run"] = L("Run", p.Green, [panel, frame, row], Mark, dark);
         t["HotReload"] = Legible(p.Orange, [panel, frame], Mark, dark);
         t["Debug"] = Legible(p.Purple, [panel, frame], Mark, dark);
-        t["Test.Passed"] = L("Test.Passed", t["Run"], [panel], Mark, dark);
-        t["Test.Failed"] = L("Test.Failed", p.Red, [panel], Mark, dark);
-        t["Test.Skipped"] = L("Test.Skipped", Mix(muted, panel, 0.15), [panel], Mark, dark);
-        t["Test.Running"] = Legible(p.Blue, [panel], Mark, dark);
-        t["Test.NotRun"] = t["CheckBorder"];
+        t["Test.Passed"] = L("Test.Passed", t["Run"], [panel, row], Mark, dark);
+        t["Test.Failed"] = L("Test.Failed", p.Red, [panel, row], Mark, dark);
+        t["Test.Skipped"] = L("Test.Skipped", Mix(muted, panel, 0.15), [panel, row], Mark, dark);
+        t["Test.Running"] = Legible(p.Blue, [panel, row], Mark, dark);
+        t["Test.NotRun"] = Legible(t["CheckBorder"], [panel, row], Mark, dark);
 
         uint gutterGround = given.TryGetValue("Editor.Gutter", out uint ownGutter) && IsDark(ownGutter) == dark ? Over(ownGutter, editor) : editor;
         t["Vcs.Added"] = L("Vcs.Added", p.Green, [gutterGround], Mark, dark);
@@ -196,11 +203,11 @@ public static class ThemePalettes
         uint[] lanes = [p.Blue, p.Green, p.Yellow, p.Purple, p.Red, p.Cyan];
         for (int i = 0; i < lanes.Length; i++)
         {
-            t[$"Graph.{i}"] = Legible(lanes[i], [panel], 2.2, dark);
+            t[string.Create(CultureInfo.InvariantCulture, $"Graph.{i}")] = Legible(lanes[i], [panel], 2.2, dark);
         }
         t["Vcs.Ref"] = Mix(panel, text, 0.1);
         t["Vcs.RefText"] = Legible(Mix(text, muted, 0.5), [t["Vcs.Ref"]], Text, dark);
-        t["Vcs.Favorite"] = Legible(p.Yellow, [panel], Mark, dark);
+        t["Vcs.Favorite"] = Legible(p.Yellow, [panel, row], Mark, dark);
         t["Vcs.Signature.Good"] = t["Run"];
         t["Vcs.Signature.Unverified"] = t["Test.Skipped"];
         t["Vcs.Signature.Bad"] = t["Test.Failed"];
@@ -221,15 +228,15 @@ public static class ThemePalettes
         t["Terminal.Ansi0"] = G("Terminal.Ansi0", dark ? Mix(editor, text, 0.2) : Shift(text, -0.1));
         for (int i = 1; i <= ansi.Length; i++)
         {
-            t[$"Terminal.Ansi{i}"] = G($"Terminal.Ansi{i}", dark ? ansi[i - 1] : Legible(ansi[i - 1], [terminal], 3.0, dark));
-            t[$"Terminal.Ansi{i + 8}"] = G($"Terminal.Ansi{i + 8}", Shift(t[$"Terminal.Ansi{i}"], up));
+            t[string.Create(CultureInfo.InvariantCulture, $"Terminal.Ansi{i}")] = G(string.Create(CultureInfo.InvariantCulture, $"Terminal.Ansi{i}"), dark ? ansi[i - 1] : Legible(ansi[i - 1], [terminal], 3.0, dark));
+            t[string.Create(CultureInfo.InvariantCulture, $"Terminal.Ansi{i + 8}")] = G(string.Create(CultureInfo.InvariantCulture, $"Terminal.Ansi{i + 8}"), Shift(t[string.Create(CultureInfo.InvariantCulture, $"Terminal.Ansi{i}")], up));
         }
         t["Terminal.Ansi7"] = G("Terminal.Ansi7", Mix(muted, text, 0.3));
         t["Terminal.Ansi8"] = G("Terminal.Ansi8", Mix(editor, text, 0.42));
         t["Terminal.Ansi15"] = G("Terminal.Ansi15", dark ? Shift(text, 0.08) : Mix(editor, text, 0.32));
 
-        t["File.Folder"] = Legible(Mix(text, muted, 0.6), [panel], Mark, dark);
-        t["File.SolutionFolder"] = Legible(p.Purple, [panel], Mark, dark);
+        t["File.Folder"] = Legible(Mix(text, muted, 0.6), [panel, row], Mark, dark);
+        t["File.SolutionFolder"] = Legible(p.Purple, [panel, row], Mark, dark);
         t["File.Plain"] = t["File.Folder"];
         (string Name, uint Hue)[] icons =
         [
@@ -238,7 +245,7 @@ public static class ThemePalettes
         ];
         foreach ((string name, uint hue) in icons)
         {
-            t[$"FileIcon.{name}"] = Legible(hue, [panel], Mark, dark);
+            t[$"FileIcon.{name}"] = Legible(hue, [panel, row], Mark, dark);
         }
 
         t["Editor.Background"] = editor;
@@ -250,7 +257,7 @@ public static class ThemePalettes
         uint execution = Over(G("Editor.ExecutionLine", Mix(editor, p.Blue, 0.18)), editor);
         uint[] code = [editor, current];
         t["Editor.Text"] = L("Editor.Text", text, [editor, current, selection, execution], Text, dark);
-        t["Editor.LineNumber"] = L("Editor.LineNumber", Mix(muted, editor, 0.25), [t["Editor.Gutter"]], Text, dark);
+        t["Editor.LineNumber"] = L("Editor.LineNumber", Mix(muted, editor, 0.25), [t["Editor.Gutter"], editor], Text, dark);
         t["Editor.LineNumberCurrent"] = L("Editor.LineNumberCurrent", glance, [t["Editor.Gutter"]], Text, dark);
         t["Editor.CurrentLine"] = current;
         t["Editor.Selection"] = selection;
@@ -263,7 +270,8 @@ public static class ThemePalettes
         t["Editor.Error"] = Legible(L("Editor.Error", p.Red, [editor], Mark, dark), [badge], Text, IsDark(badge));
         t["Editor.Warning"] = Legible(L("Editor.Warning", dark ? p.Yellow : p.Orange, [editor], Mark, dark), [badge], Text, IsDark(badge));
         t["Editor.Info"] = L("Editor.Info", muted, [editor], Mark, dark);
-        t["Editor.Breakpoint"] = L("Editor.Breakpoint", p.Red, [gutterGround], Mark, dark);
+        t["Editor.Fine"] = L("Editor.Fine", p.Green, [editor], Mark, dark);
+        t["Editor.Breakpoint"] = L("Editor.Breakpoint", p.Red, [gutterGround, panel, row], Mark, dark);
         t["Editor.BreakpointLine"] = Mix(editor, p.Red, 0.12);
         t["Editor.BreakpointMuted"] = t["Icon"];
         t["Editor.Tracepoint"] = Legible(p.Yellow, [gutterGround], Mark, dark);
@@ -271,6 +279,7 @@ public static class ThemePalettes
         t["Editor.ExecutionPoint"] = Legible(glance, [gutterGround], Mark, dark);
         t["Editor.ExceptionBack"] = Mix(editor, p.Red, 0.18);
         t["Editor.InlineValue"] = Legible(muted, [editor, execution], Text, dark);
+        t["Debug.Changed"] = Legible(p.Orange, [panel, popup, editor, execution, row], Text, dark);
         uint hintBack = Over(G("Editor.InlayHintBack", Mix(editor, text, 0.06)), editor);
         t["Editor.InlayHint"] = L("Editor.InlayHint", muted, [hintBack], Text, dark);
         t["Editor.InlayHintBack"] = hintBack;
@@ -303,11 +312,11 @@ public static class ThemePalettes
 
         foreach (string kind in SyntaxKinds)
         {
-            t[$"Syntax.{kind}"] = Legible(syntax.TryGetValue(kind, out uint colour) ? Opaque(colour) : Fallback(kind), code, Text, dark);
+            t[$"Syntax.{kind}"] = Legible(syntax.TryGetValue(kind, out uint colour) ? Opaque(colour) : Fallback(kind), RowKinds.Contains(kind) ? [.. code, row] : code, Text, dark);
         }
-        for (int level = 4; level <= 6 && syntax.TryGetValue($"Brace{level}", out uint brace); level++)
+        for (int level = 4; level <= 6 && syntax.TryGetValue(string.Create(CultureInfo.InvariantCulture, $"Brace{level}"), out uint brace); level++)
         {
-            t[$"Syntax.Brace{level}"] = Legible(Opaque(brace), code, Text, dark);
+            t[string.Create(CultureInfo.InvariantCulture, $"Syntax.Brace{level}")] = Legible(Opaque(brace), code, Text, dark);
         }
         t["Syntax.Excluded"] = Mix(editor, text, 0.35);
 
@@ -327,6 +336,9 @@ public static class ThemePalettes
             "Keyword" or "ControlKeyword" or "YamlKey" => p.Purple,
             "Comment" or "Quote" => p.Comment,
             "DocComment" => Mix(p.Comment, p.Yellow, 0.35),
+            "DocCommentTag" => p.Comment,
+            "DocCommentAttributeName" => Mix(p.Comment, p.Member, 0.7),
+            "DocCommentAttributeValue" => Mix(p.Comment, p.Green, 0.7),
             "String" or "AttributeValue" or "Code" or "UserInput" => p.Green,
             "StringEscape" or "Entity" => p.Pink,
             "Number" or "Constant" => p.Orange,

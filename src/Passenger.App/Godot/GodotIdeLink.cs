@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.Core;
 using Passenger.Workspace;
 
@@ -134,7 +135,7 @@ internal sealed class GodotIdeLink : IAsyncDisposable
                 ? await GodotIdeClient.ConnectAsync(port, Patience, CancellationToken.None) : null;
             if (client is not null)
             {
-                IdeErrors.Write($"Godot: the editor open on {project} answers on port {client.Port}");
+                IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"Godot: the editor open on {project} answers on port {client.Port}"));
             }
             lock (gate)
             {
@@ -165,26 +166,26 @@ internal sealed class GodotIdeLink : IAsyncDisposable
 
     /// <summary>Asks the editor open on a project to do what a request says (play, stop): null once it answered as asked, else
     /// why not, in words that follow "Godot's editor".</summary>
-    public async Task<string?> RequestAsync(string project, string id, string body)
+    public async Task<Words?> RequestAsync(string project, string id, string body)
     {
         if (await BackgroundWork.Run(() => EditorAsync(project)) is not { } client)
         {
-            return "is not open on the project";
+            return GodotWording.IdeNotOpen;
         }
         using CancellationTokenSource within = new(Patience);
         try
         {
             GodotIdeMessage? answer = await client.AskAsync(id, body, within.Token);
             return answer is { Request: false, Status: GodotIdeMessaging.Ok } ? null
-                : answer is null ? "closed before it answered" : $"answered {answer.Status}";
+                : answer is null ? GodotWording.IdeClosedUnanswered : GodotWording.IdeAnswered(answer.Status);
         }
         catch (OperationCanceledException)
         {
-            return $"did not answer within {Durations.Said(Patience)}";
+            return GodotWording.IdeUnanswered(Durations.Words(Patience));
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         List<GodotIdeClient> clients;
         lock (gate)
@@ -193,9 +194,13 @@ internal sealed class GodotIdeLink : IAsyncDisposable
             clients = [.. linked.Values.Select(l => l.Client).OfType<GodotIdeClient>()];
             linked.Clear();
         }
-        foreach (GodotIdeClient client in clients)
+        // Not held: the window's end waits for it with no UI thread to come back to (MainWindow.Ended).
+        return clients.Count == 0 ? ValueTask.CompletedTask : new ValueTask(BackgroundWork.Unheld(async () =>
         {
-            await client.DisposeAsync();
-        }
+            foreach (GodotIdeClient client in clients)
+            {
+                await client.DisposeAsync();
+            }
+        }));
     }
 }

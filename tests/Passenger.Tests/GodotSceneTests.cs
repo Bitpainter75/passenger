@@ -732,8 +732,8 @@ public sealed class GodotSceneTests : IClassFixture<GodotSceneTests.Game>
             Assert.Equal([("Main", ": Node2D", 0), ("Main.cs", "script", 1), ("Scored", "→ Hud.OnScored", 1), ("Hud", ": CanvasLayer", 1), ("Hud.cs", "script", 2),
                 ("Score", ": Label", 2), ("Start", ": Button", 2), ("pressed", "→ Main.OnStartPressed", 3), ("pressed", "→ Main.OnQuitPressed", 3),
                 ("toggled", "→ Main.OnStartPressed", 3), ("Player", ": CharacterBody2D", 1), ("player.tscn", "instance", 2)],
-                structure.Rows.Select(r => (r.Name, r.Detail ?? string.Empty, r.Depth)));
-            Assert.Equal("%Score", structure.Rows.Single(r => r.Name == "Score").Where);
+                structure.Rows.Select(r => (r.Name, r.Detail?.English ?? string.Empty, r.Depth)));
+            Assert.Equal("%Score", structure.Rows.Single(r => r.Name == "Score").Where?.English);
             ListBox list = structure.GetVisualDescendants().OfType<ListBox>().First();
             CodeEditor editor = window.EditorArea.CodeEditor;
 
@@ -758,8 +758,8 @@ public sealed class GodotSceneTests : IClassFixture<GodotSceneTests.Game>
             Ui.WaitFor(() => window.EditorArea.Active?.Name == "player.tscn", () => $"the instanced scene to open ({window.EditorArea.Active?.Name})");
 
             window.OpenFile(ScenePath);
-            Ui.WaitFor(() => structure.Rows.Any(r => r.Detail == "→ Main.OnStartPressed"), () => $"the scene's tree in Structure again: {Listed(structure)}");
-            Ui.Click(Ui.Row(list, structure.Rows.First(r => r.Detail == "→ Main.OnStartPressed")));
+            Ui.WaitFor(() => structure.Rows.Any(r => r.Detail?.English == "→ Main.OnStartPressed"), () => $"the scene's tree in Structure again: {Listed(structure)}");
+            Ui.Click(Ui.Row(list, structure.Rows.First(r => r.Detail?.English == "→ Main.OnStartPressed")));
             Ui.WaitFor(() => window.EditorArea.Active?.Name == "Main.cs" && window.EditorArea.CodeEditor.Document.Snapshot.GetLineText(window.EditorArea.CodeEditor.CaretPosition.Line)
                 .Contains("private void OnStartPressed()", StringComparison.Ordinal),
                 () => $"the connection to go to its handler ({window.EditorArea.Active?.Name}: {window.EditorArea.CodeEditor.Document.Snapshot.GetLineText(window.EditorArea.CodeEditor.CaretPosition.Line)}; {window.Status})");
@@ -786,9 +786,7 @@ public sealed class GodotSceneTests : IClassFixture<GodotSceneTests.Game>
         Ui.Press(window, "ESCAPE");
         window.MouseMove(new Point(0, 0), RawInputModifiers.None);
         Ui.WaitFor(() => window.Assist.HoverText is null, "the last card to go");
-        int at = editor.Document.Snapshot.ToString().IndexOf(text, StringComparison.Ordinal) + 1;
-        Point point = editor.TranslatePoint(editor.PointOf(at) + new Point(1, editor.LineHeight / 2), window)!.Value;
-        window.MouseMove(point, RawInputModifiers.None);
+        Ui.RestOn(editor, editor.Document.Snapshot.ToString().IndexOf(text, StringComparison.Ordinal) + 1);
         Ui.WaitFor(() => window.Assist.HoverText?.Contains(until, StringComparison.Ordinal) == true, () => $"the card on {text}: {window.Assist.HoverText}");
         return window.Assist.HoverText!;
     }

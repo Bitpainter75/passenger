@@ -29,7 +29,7 @@ public class ThemeFilesTests
     private static ThemeFile Read(string json)
     {
         ThemeRead<ThemeFile> read = Theme(json);
-        Assert.True(read.Read is not null, read.Refused);
+        Assert.True(read.Read is not null, read.Refused?.English);
         return read.Read;
     }
 
@@ -37,7 +37,7 @@ public class ThemeFilesTests
     {
         ThemeRead<ThemeFile> read = Theme(json);
         Assert.Null(read.Read);
-        return read.Refused!;
+        return read.Refused!.English;
     }
 
     private static string Dark(string token, string value) => $$$"""{"format": 1, "name": "Mine", "dark": {"{{{token}}}": {{{value}}}}}""";
@@ -46,6 +46,7 @@ public class ThemeFilesTests
     public void A_theme_file_gives_its_tokens_as_the_window_draws_them() => Cases.All(
         ("a theme gives its name description and tokens for both variants and for each", A_theme_gives_its_name_description_and_tokens_for_both_variants_and_for_each),
         ("a theme may leave out its description and any section whose tokens stay the defaults", A_theme_may_leave_out_its_description_and_any_section_whose_tokens_stay_the_defaults),
+        ("a theme describes itself in the language read where its file gives it by the language's chain else in English", A_theme_describes_itself_in_the_language_read_where_its_file_gives_it_by_the_languages_chain_else_in_English),
         ("a colour is six hex digits opaque or eight with its alpha first", () => Cases.Each<(string, uint)>(
         [
             ("\"#3D78F5\"", 0xFF3D78F5u),
@@ -102,8 +103,8 @@ public class ThemeFilesTests
     public void A_theme_file_that_does_not_read_is_refused_whole_saying_why_and_what_it_does_not_know_is_passed_over() => Cases.All(
         ("a value of the wrong kind refuses the whole file naming the token and what it takes", () => Cases.Each<(string, string, string)>(
         [
-            ("Frame", "\"red\"", "a colour"),
-            ("Accent", """{"start": [0, 0], "end": [1, 0], "stops": [{"offset": 0, "colour": "#000000"}, {"offset": 1, "colour": "#FFFFFF"}]}""", "a colour"),
+            ("Frame", "\"red\"", "a color"),
+            ("Accent", """{"start": [0, 0], "end": [1, 0], "stops": [{"offset": 0, "colour": "#000000"}, {"offset": 1, "colour": "#FFFFFF"}]}""", "a color"),
             ("TitleBar", """{"start": [0, 0], "end": [1, 0], "stops": [{"offset": 1, "colour": "#000000"}, {"offset": 0, "colour": "#FFFFFF"}]}""", "a gradient"),
             ("PopupShadow", "\"0 6 -20 0 #80000000\"", "shadows"),
             ("ControlRadius", "\"8\"", "a radius"),
@@ -118,11 +119,32 @@ public class ThemeFilesTests
             ("{\"format\": 1}", "gives no name"),
             ("{\"format\": 1, \"name\": \"Mine\", \"dark\": {\"Frame\": \"#000000\", \"Frame\": \"#111111\"}}", "is not JSON"),
             ("{\"format\": 1, \"name\": \"Mine\", \"tokens\": {\"Frame\": \"#000000\"}, \"light\": {\"Frame\": \"#111111\"}}", "gives Frame in tokens and in light"),
+            ("{\"format\": 1, \"name\": \"Mine\", \"descriptions\": \"Warm\"}", "gives descriptions as \"Warm\": descriptions is an object of a language's tag"),
+            ("{\"format\": 1, \"name\": \"Mine\", \"descriptions\": {\"de\": \"Warm\\nund ruhig\"}}", "gives descriptions.de as \"Warm\\nund ruhig\": its descriptions.de is words on one line"),
         ], row => A_file_that_is_no_theme_is_refused_whole_saying_why(row.Item1, row.Item2))),
         ("a file saved with a byte order mark reads as one without", A_file_saved_with_a_byte_order_mark_reads_as_one_without),
         ("a file nested deeper than a theme is refused", A_file_nested_deeper_than_a_theme_is_refused),
         ("a file larger than a theme may be is refused unread", A_file_larger_than_a_theme_may_be_is_refused_unread),
         ("a code colour scheme giving a colour of the window is refused", A_code_colour_scheme_giving_a_colour_of_the_window_is_refused));
+
+    private void A_theme_describes_itself_in_the_language_read_where_its_file_gives_it_by_the_languages_chain_else_in_English()
+    {
+        ThemeRead<ThemeFile> read = Theme("""
+            {"format": 1, "name": "Mine", "description": "Warm and quiet: teal on linen", "descriptions": {"de": "Warm und ruhig: Petrol auf Leinen", "pt": "Quente e calmo: petróleo sobre linho", "Deutsch": "Warm"}}
+            """);
+        ThemeFile theme = read.Read!;
+        Assert.Equal(["Mine.json: Deutsch in descriptions is no language's tag (\"de\", \"pt-BR\", \"zh-Hans\"), so it was passed over"], read.Problems.Select(p => p.English));
+        Cases.Each<(string Tag, string Described)>(
+        [
+            ("de", "Warm und ruhig: Petrol auf Leinen"),
+            ("de-AT", "Warm und ruhig: Petrol auf Leinen"),
+            ("pt-BR", "Quente e calmo: petróleo sobre linho"),
+            ("fr", "Warm and quiet: teal on linen"),
+            ("en", "Warm and quiet: teal on linen"),
+            (Passenger.Core.UiLanguage.PseudoTag, "Warm and quiet: teal on linen"),
+        ], row => Assert.Equal(row.Described, theme.DescribedIn(Passenger.Core.UiLanguage.Of(row.Tag, [.. new[] { "de", "fr", "pt" }.Select(System.Globalization.CultureInfo.GetCultureInfo)])!)),
+            row => row.Tag);
+    }
 
     private void A_value_of_the_wrong_kind_refuses_the_whole_file_naming_the_token_and_what_it_takes(string token, string value, string expected)
     {
@@ -137,7 +159,7 @@ public class ThemeFilesTests
         Assert.NotNull(read.Read);
         Assert.Equal(["Frame"], read.Read.Dark.Keys);
         Assert.Equal(["Mine.json: Fram in dark is no token this Passenger knows, so it was passed over",
-            "Mine.json: Passenger.Frame in dark is no token this Passenger knows (a token is named without \"Passenger.\"), so it was passed over"], read.Problems);
+            "Mine.json: Passenger.Frame in dark is no token this Passenger knows (a token is named without \"Passenger.\"), so it was passed over"], read.Problems.Select(p => p.English));
     }
 
     private void A_file_that_is_no_theme_is_refused_whole_saying_why(string json, string why)
@@ -157,7 +179,7 @@ public class ThemeFilesTests
     {
         ThemeRead<ThemeFile> read = ThemeFiles.ReadTheme("Mine.json", new byte[1_300_000], Tokens);
         Assert.Null(read.Read);
-        Assert.Equal("Mine.json is 1.2 MB, more than the 1 MB a theme file may hold", read.Refused);
+        Assert.Equal("Mine.json is 1.2 MB, more than the 1 MB a theme file may hold", read.Refused?.English);
     }
 
     private void A_code_colour_scheme_gives_the_codes_colours_for_either_variant()
@@ -174,7 +196,7 @@ public class ThemeFilesTests
     {
         ThemeRead<ThemeFile> read = ThemeFiles.ReadCodeColours("Code.json", Encoding.UTF8.GetBytes("""{"format": 1, "name": "Code", "light": {"Frame": "#FFFFFF"}}"""), Tokens);
         Assert.Null(read.Read);
-        Assert.StartsWith("Code.json gives Frame, which is not the code's", read.Refused, StringComparison.Ordinal);
+        Assert.StartsWith("Code.json gives Frame, which is not the code's", read.Refused?.English, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -197,13 +219,13 @@ public class ThemeFilesTests
             """));
         Assert.Equal(["Harbour.json", "anime/Sakura/theme.json"], read.Read!.Themes);
         Assert.Equal(["Code.json"], read.Read.CodeColours);
-        Assert.Equal(["passenger-themes.json: extra is no member of an index this Passenger knows, so it was passed over"], read.Problems);
+        Assert.Equal(["passenger-themes.json: extra is no member of an index this Passenger knows, so it was passed over"], read.Problems.Select(p => p.English));
     }
 
     private void An_index_entry_that_is_no_path_inside_the_source_refuses_the_index(string path)
     {
         ThemeRead<ThemeIndex> read = ThemeFiles.ReadIndex(ThemeFiles.IndexFile, Encoding.UTF8.GetBytes($$"""{"format": 1, "themes": ["{{path}}"]}"""));
         Assert.Null(read.Read);
-        Assert.Contains("each is a path inside the source", read.Refused, StringComparison.Ordinal);
+        Assert.Contains("each is a path inside the source", read.Refused?.English, StringComparison.Ordinal);
     }
 }

@@ -2,21 +2,35 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Passenger.Core;
+using Passenger.Editor;
+using Passenger.Text;
 
 namespace Passenger.App.Vcs;
 
-/// <summary>One thing a <see cref="ChoicePopup"/> offers: what it is called, what it says beside that, and what it is.</summary>
-public sealed record Choice(string Label, string Detail, object Value);
+/// <summary>One thing a <see cref="ChoicePopup"/> offers: what it is called, what it says beside that, and what it is;
+/// a label that is code (a text copied from an editor) in the code's look.</summary>
+public sealed record Choice(Words Label, Words Detail, object Value, bool IsCode = false)
+{
+    /// <summary>A text of one or more lines (a commit's message, a text copied) by its first line, its other lines counted
+    /// beside it; in the code's look where it is code.</summary>
+    public static Choice OfLines(string text, object value, bool code = false)
+    {
+        string[] lines = text.TrimEnd('\r', '\n').Split('\n');
+        return new Choice(Words.Verbatim(lines[0].Trim()), lines.Length > 1 ? VcsWords.MoreLines(lines.Length - 1) : Words.Verbatim(string.Empty), value, code);
+    }
+}
 
 /// <summary>The popups that choose a version to compare with (Compare with Branch or Tag, Compare with Revision) or a
-/// change set (Recent Changes): a search box over the list, narrowed as words are typed; Enter or a double-click takes the
-/// chosen one, Escape gives up.</summary>
+/// change set (Recent Changes), a rule to run or an action: a search box over the list, narrowed as words are typed
+/// (<see cref="Narrowed"/>, which Run Anything's popup narrows by too); Enter or a double-click takes the chosen one, Escape
+/// gives up.</summary>
 public sealed class ChoicePopup : SearchPopup<Choice>
 {
     private readonly IReadOnlyList<Choice> choices;
-    private readonly string nothing;
+    private readonly Words nothing;
 
-    public ChoicePopup(string title, string placeholder, IReadOnlyList<Choice> choices, string nothing)
+    public ChoicePopup(Words title, Words placeholder, IReadOnlyList<Choice> choices, Words nothing)
         : base(title, placeholder, PopupFrame.Medium)
     {
         this.choices = choices;
@@ -24,24 +38,32 @@ public sealed class ChoicePopup : SearchPopup<Choice>
         QueryChanged();
     }
 
-    protected override void QueryChanged()
-    {
-        string[] words = Query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        Show([.. choices.Where(c => words.All(w => c.Label.Contains(w, StringComparison.OrdinalIgnoreCase) || c.Detail.Contains(w, StringComparison.OrdinalIgnoreCase)))], nothing);
-    }
+    protected override void QueryChanged() => Show(Narrowed(choices, Query, c => c.Label, c => c.Detail), nothing);
 
     /// <summary>A choice's row: its label, and what it says beside that at the right, muted.</summary>
-    protected override Control Row()
+    protected override Control Row() => RowOf<Choice>(c => c.Label, c => c.Detail, code: c => c.IsCode);
+
+    /// <summary>What a query leaves of a choice popup's choices, as every one narrows (<see cref="FuzzyMatch.Narrowed"/>):
+    /// by the words their label and what they say beside it show.</summary>
+    public static IReadOnlyList<T> Narrowed<T>(IReadOnlyList<T> choices, string query, Func<T, Words> label, Func<T, Words> detail) =>
+        FuzzyMatch.Narrowed(choices, query, c => label(c).Shown, c => detail(c).Shown);
+
+    /// <summary>A choice popup's row: its label, muted where <paramref name="muted"/> says and in the code's look where
+    /// <paramref name="code"/> says, and what it says beside that at the right, muted.</summary>
+    public static Control RowOf<T>(Func<T, Words> label, Func<T, Words> detail, Func<T, bool>? muted = null, Func<T, bool>? code = null)
+        where T : class
     {
-        TextBlock detail = ListRow.DetailText();
-        TextBlock label = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        TextBlock beside = ListRow.DetailText();
+        TextBlock named = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         DockPanel row = new() { Height = ListRow.Height, Margin = ListRow.Inset };
-        row.Children.Add(detail);
-        row.Children.Add(label);
-        return row.Showing<Choice>(choice =>
+        row.Children.Add(beside);
+        row.Children.Add(named);
+        return row.Showing<T>(choice =>
         {
-            detail.Text = choice.Detail;
-            label.Text = choice.Label;
+            ShownWords.Set(beside, TextBlock.TextProperty, detail(choice));
+            ShownWords.Set(named, TextBlock.TextProperty, label(choice));
+            named.Classes.Set(StyleClasses.Muted, muted?.Invoke(choice) == true);
+            named.Classes.Set(StyleClasses.Code, code?.Invoke(choice) == true);
         });
     }
 }

@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Passenger.App.State;
 using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.Settings;
 
@@ -16,13 +17,13 @@ public sealed class TrustedFoldersTable : EditableTable
     public sealed record Row(string Folder, CheckBox Trusted, Button Forget, Border View);
 
     /// <summary>What it says with no folder answered for.</summary>
-    public const string NoneAnswered = "None yet: a folder is asked of as it first opens, and your answer is kept here";
+    public static Words NoneAnswered => SettingsWords.NoneAnswered;
 
     private readonly List<Row> rows = [];
 
     /// <summary>Its columns: the folder, its Trusted box, and its Forget.</summary>
     public TrustedFoldersTable()
-        : base("*,72,36", ["Folder", "Trusted", string.Empty])
+        : base("*,72,36", [SettingsWords.FolderColumn, SettingsWords.TrustedColumn, Words.Verbatim(string.Empty)])
     {
     }
 
@@ -54,14 +55,12 @@ public sealed class TrustedFoldersTable : EditableTable
     private void Add(string folder, bool trusted)
     {
         TextBlock name = new() { Text = folder, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(Gaps.Normal, 0), TextTrimming = TextTrimming.PathSegmentEllipsis };
-        ToolTip.SetTip(name, folder);
         CheckBox box = CheckRows.Box();
         box.IsChecked = trusted;
         Avalonia.Automation.AutomationProperties.SetLabeledBy(box, name);
         box.HorizontalAlignment = HorizontalAlignment.Center;
-        ToolTip.SetTip(box, "Checked, Passenger runs the folder's code; cleared, it runs none of it, and the folder opens without asking");
-        Button forget = ToolButtons.Glyph(IconKeys.Close, "Forget: the folder is asked of again the next time it opens");
-        forget.VerticalAlignment = VerticalAlignment.Center;
+        ShownWords.Set(box, ToolTip.TipProperty, SettingsWords.TrustedTip);
+        Button forget = Remover(SettingsWords.ForgetTip);
         Border view = Ruled(name, box, forget);
         Row row = new(folder, box, forget, view);
         rows.Add(row);

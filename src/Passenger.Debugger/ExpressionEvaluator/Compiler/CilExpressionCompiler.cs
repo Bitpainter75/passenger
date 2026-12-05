@@ -92,7 +92,7 @@ internal sealed class CompiledEvaluationMethod : IDisposable
             }
         }
 
-        throw new InvalidOperationException($"Generated evaluation method '{typeName}.{methodName}' was not found");
+        throw new System.Diagnostics.UnreachableException($"Generated evaluation method '{typeName}.{methodName}' was not found");
     }
 }
 internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
@@ -118,7 +118,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
     private DelegateMaterializerAssembly? _delegateMaterializer;
     private int _cachedModuleVersion = -1;
 
-    public CompiledEvaluationMethod? TryCompile(string expression, CompiledExpressionEvaluationContext context, out string? errorMessage) =>
+    public CompiledEvaluationMethod? TryCompile(string expression, CompiledExpressionEvaluationContext context, out Passenger.Core.Words? errorMessage) =>
         TryCompile(expression, context, out errorMessage, out _, out _);
 
     /// <summary>The language a PDB names for a document of Visual Basic.</summary>
@@ -127,10 +127,10 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
     /// <summary>Compiles an expression in the frame or type context (<see cref="CompileAs"/>). In a frame of Visual Basic code
     /// one that reads as Visual Basic is compiled as its readings in C# first (<see cref="VisualBasicExpressions"/>), so
     /// <c>a = b</c> compares there, and as C# written only where none of them binds, whose errors are then the first reading's.</summary>
-    public CompiledEvaluationMethod? TryCompile(string expression, CompiledExpressionEvaluationContext context, out string? errorMessage, out ImmutableArray<string> errors,
+    public CompiledEvaluationMethod? TryCompile(string expression, CompiledExpressionEvaluationContext context, out Passenger.Core.Words? errorMessage, out ImmutableArray<string> errors,
         out ImmutableArray<string> missingAssemblies)
     {
-        (string? Message, ImmutableArray<string> Errors, ImmutableArray<string> Missing)? first = null;
+        (Passenger.Core.Words? Message, ImmutableArray<string> Errors, ImmutableArray<string> Missing)? first = null;
         if (context.RootValue is null && InVisualBasic(context))
         {
             foreach (string reading in VisualBasicExpressions.ToCSharp(expression))
@@ -155,7 +155,8 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
     {
         ICorDebugILFrame frame = debugger.GetIlFrameForThreadIdAndStackDepth(context.ThreadId, context.StackDepth);
         mdMethodDef token = frame.Function.Token;
-        MetadataReader? pdb = debugger.GetModuleInfoForModule(frame.Function.Module).MetadataReader.DebugOf(token, ModuleMetadataReader.VersionOf(frame) ?? 1)?.Reader;
+        ModuleMetadataReader metadata = debugger.GetModuleInfoForModule(frame.Function.Module).MetadataReader;
+        MetadataReader? pdb = metadata.DebugOf(token, metadata.VersionOf(frame) ?? 1)?.Reader;
         if (pdb is null)
         {
             return false;
@@ -175,7 +176,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
     /// <summary>Compiles a C# expression in the frame or type context, or says why not, with its errors' ids (CS8331), and
     /// which assemblies it needs that the program has not loaded (System.Linq, for a LINQ method on a list where the program
     /// has used none yet), to be loaded and the expression compiled again. One nested too deep for the parser is refused.</summary>
-    private CompiledEvaluationMethod? CompileAs(string expression, CompiledExpressionEvaluationContext context, out string? errorMessage, out ImmutableArray<string> errors,
+    private CompiledEvaluationMethod? CompileAs(string expression, CompiledExpressionEvaluationContext context, out Passenger.Core.Words? errorMessage, out ImmutableArray<string> errors,
         out ImmutableArray<string> missingAssemblies)
     {
         errorMessage = null;
@@ -183,7 +184,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
         missingAssemblies = [];
         if (CodeBrackets.Expression(expression) is not { } syntax)
         {
-            errorMessage = $"The expression {ManagedDebugger.NestedTooDeep}";
+            errorMessage = DebuggerWords.ExpressionNestedTooDeep;
             return null;
         }
         if (context.RootValue is not null)
@@ -195,8 +196,10 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
         // The exception's type in the program's assemblies, where the compiler looks, not the debugger's runtime's.
         string? exception = debugger.GetCurrentException(context.ThreadId) is { } thrown ? debugger.AliasTypeName(thrown.ExactType) : null;
         IReadOnlyList<(string Name, string Type)> returnValues = context.RootValue is null ? debugger.ReturnValueAliases(context.ThreadId) : [];
+        IReadOnlyList<(string Name, string Type)> marks = context.RootValue is null ? debugger.MarkAliases() : [];
         EnsureModuleVersion();
-        CompileCacheKey key = CreateCacheKey(expression, context, frame, preferredModule, exception, string.Join(';', returnValues.Select(r => r.Type)));
+        CompileCacheKey key = CreateCacheKey(expression, context, frame, preferredModule, exception,
+            string.Join(';', returnValues.Select(r => r.Type).Concat(marks.Select(m => $"{m.Name} {m.Type}"))));
         if (TryGetCachedCompiled(key, out CompiledEvaluationMethod? cached))
         {
             return cached;
@@ -217,13 +220,14 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
         DiagnosticBag diagnostics = DiagnosticBag.GetInstance();
         try
         {
-            ImmutableArray<Alias> aliases = GetAliases(exception, returnValues);
+            ImmutableArray<Alias> aliases = GetAliases(exception, returnValues, marks);
             (CompileResult? result, bool atExactType) = CodeBrackets.OnStack(expression, () => Compile(evaluationContext, expression, aliases, diagnostics, exactType, definition));
             if (result is null || diagnostics.HasAnyErrors())
             {
-                errorMessage = string.Join("; ", diagnostics.AsEnumerable()
+                // The compiler's own words, as it writes them.
+                errorMessage = Passenger.Core.Words.Verbatim(string.Join("; ", diagnostics.AsEnumerable()
                     .Where(d => d.Severity == DiagnosticSeverity.Error)
-                    .Select(d => d.GetMessage()));
+                    .Select(d => d.GetMessage())));
                 errors = [.. diagnostics.AsEnumerable().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id)];
                 evaluationContext.GetErrorMessageAndMissingAssemblyIdentities(diagnostics, DebuggerDiagnosticFormatter.Instance, preferredUICulture: null,
                     EvaluationContextBase.SystemLinqIdentity, out _, out ImmutableArray<AssemblyIdentity> missing);
@@ -387,12 +391,13 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
         _metadataBlocksCache.Clear();
     }
 
-    /// <summary>The debugger's own names an expression may use: $exception while the thread has one, and the values the
-    /// last step's calls returned, each typed as it is.</summary>
-    private static ImmutableArray<Alias> GetAliases(string? exception, IReadOnlyList<(string Name, string Type)> returnValues) =>
+    /// <summary>The debugger's own names an expression may use: $exception while the thread has one, the values the last
+    /// step's calls returned and the objects marked ($1), each typed as it is.</summary>
+    private static ImmutableArray<Alias> GetAliases(string? exception, IReadOnlyList<(string Name, string Type)> returnValues, IReadOnlyList<(string Name, string Type)> marks) =>
     [
         .. exception is not null ? [new Alias(DkmClrAliasKind.Exception, "Error", DapRows.Exception, exception, Guid.Empty, null!)] : ImmutableArray<Alias>.Empty,
         .. returnValues.Select(returned => new Alias(DkmClrAliasKind.ReturnValue, returned.Name, returned.Name, returned.Type, Guid.Empty, null!)),
+        .. marks.Select(marked => new Alias(DkmClrAliasKind.ObjectId, marked.Name, marked.Name, marked.Type, Guid.Empty, null!)),
     ];
 
     internal DelegateMaterializerAssembly GetDelegateMaterializer(CompiledExpressionEvaluationContext context)
@@ -497,24 +502,61 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 
     private static string ToHexString(byte[] bytes) => Convert.ToHexString(bytes);
 
+    /// <summary>Whether the compiler has been warmed in this process (<see cref="WarmUp"/>).</summary>
+    private static int _warmed;
+
+    /// <summary>Compiles an expression in a method of the debugger's own runtime, once a process, as a frame's is compiled, so
+    /// the compiler's code is ready before the session's first condition, message, watch or snapshot needs it: a first
+    /// compile costs about half a second more than any after. Off every lock; it reads nothing of the program.</summary>
+    public static unsafe void WarmUp()
+    {
+        if (Interlocked.Exchange(ref _warmed, 1) != 0 || !typeof(object).Assembly.TryGetRawMetadata(out byte* metadata, out int length))
+        {
+            return;
+        }
+        System.Reflection.Module own = typeof(object).Module;
+        ModuleId moduleId = new(own.ModuleVersionId, own.Name);
+        ImmutableArray<MetadataBlock> blocks = [new MetadataBlock(moduleId, Guid.Empty, (nint)metadata, length)];
+        CSharpCompilation compilation = AddRuntimeAccessAttributes(blocks.ToCompilation(moduleId: default, MakeAssemblyReferencesKind.AllAssemblies).AddReferences(_intrinsicMethodsReference));
+        MethodDefinitionHandle method = (MethodDefinitionHandle)MetadataTokens.Handle(typeof(object).GetMethod(nameof(ToString))!.MetadataToken);
+        PEMethodSymbol frame = compilation.GetMethod(moduleId, method);
+        EvaluationContext context = new(new MethodContextReuseConstraints(moduleId, MetadataTokens.GetToken(method), methodVersion: 1, ILSpan.MaxValue), compilation, frame,
+            compilation.GetSourceMethod(moduleId, method), [], ImmutableSortedSet<int>.Empty, MethodDebugInfo<TypeSymbol, LocalSymbol>.None);
+        DiagnosticBag diagnostics = DiagnosticBag.GetInstance();
+        try
+        {
+            context.CompileExpression("GetHashCode() * 10 + ToString().Length", DkmEvaluationFlags.TreatAsExpression, [], diagnostics, out _, testData: null);
+        }
+        finally
+        {
+            diagnostics.Free();
+        }
+    }
+
+    /// <summary>The compilation an evaluation binds in, over the program's metadata, with the module it stands in and its id.</summary>
+    private (ModuleInfo Module, ModuleId Id, CSharpCompilation Compilation) CompilationIn(ImmutableArray<MetadataBlock> blocks, ICorDebugModule module)
+    {
+        ModuleInfo moduleInfo = debugger.GetModuleInfoForModule(module);
+        return (moduleInfo, new ModuleId(moduleInfo.MetadataReader.Mvid, moduleInfo.ModuleName),
+            AddRuntimeAccessAttributes(blocks.ToCompilation(moduleId: default, MakeAssemblyReferencesKind.AllAssemblies).AddReferences(_intrinsicMethodsReference)));
+    }
+
     private EvaluationContext CreateMethodContext(ImmutableArray<MetadataBlock> blocks, ICorDebugILFrame frame)
     {
-        ModuleInfo moduleInfo = debugger.GetModuleInfoForModule(frame.Function.Module);
-        ModuleId moduleId = new ModuleId(moduleInfo.MetadataReader.Mvid, moduleInfo.ModuleName);
-        CSharpCompilation compilation = AddRuntimeAccessAttributes(blocks.ToCompilation(moduleId: default, MakeAssemblyReferencesKind.AllAssemblies).AddReferences(_intrinsicMethodsReference));
+        (ModuleInfo moduleInfo, ModuleId moduleId, CSharpCompilation compilation) = CompilationIn(blocks, frame.Function.Module);
         mdMethodDef methodToken = frame.Function.Token;
         MethodDefinitionHandle methodHandle = (MethodDefinitionHandle)MetadataTokens.Handle(methodToken);
         PEMethodSymbol currentSourceMethod = compilation.GetSourceMethod(moduleId, methodHandle);
         PEMethodSymbol currentFrame = compilation.GetMethod(moduleId, methodHandle);
         CSharpEESymbolProvider symbolProvider = new CSharpEESymbolProvider(compilation.SourceAssembly, (PEModuleSymbol)currentFrame.ContainingModule, currentFrame);
         MetadataDecoder metadataDecoder = new MetadataDecoder((PEModuleSymbol)currentFrame.ContainingModule, currentFrame);
-        StandaloneSignatureHandle localSignature = frame.Function.LocalVarSigToken == 0
-            ? default
-            : (StandaloneSignatureHandle)MetadataTokens.Handle(frame.Function.LocalVarSigToken);
+        // The frame's version of the method, read from the PDB delta of the update that made it, as Roslyn's reader reads one.
+        int version = moduleInfo.MetadataReader.VersionOf(frame) ?? 1;
+        // Its locals as that version declares them: the runtime's code of an interpreted frame an update changed is another's.
+        StandaloneSignatureHandle localSignature = moduleInfo.MetadataReader.LocalSignature(methodToken, version)
+            ?? (frame.Function.LocalVarSigToken == 0 ? default : (StandaloneSignatureHandle)MetadataTokens.Handle(frame.Function.LocalVarSigToken));
         ImmutableArray<LocalInfo<TypeSymbol>> localInfo = metadataDecoder.GetLocalInfo(localSignature);
         int ilOffset = EvaluationContextBase.NormalizeILOffset((uint)frame.IP.pnOffset);
-        // The frame's version of the method, read from the PDB delta of the update that made it, as Roslyn's reader reads one.
-        int version = ModuleMetadataReader.VersionOf(frame) ?? 1;
         MetadataReader? pdbReader = moduleInfo.MetadataReader.DebugOf(methodToken, version)?.Reader;
         MethodDebugInfo<TypeSymbol, LocalSymbol> debugInfo = pdbReader is null
             ? MethodDebugInfo<TypeSymbol, LocalSymbol>.None
@@ -544,9 +586,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
     private EvaluationContext CreateTypeContext(ImmutableArray<MetadataBlock> blocks, ICorDebugValue rootValue, out NamedTypeSymbol definition)
     {
         ICorDebugType rootType = rootValue.ExactType;
-        ModuleInfo moduleInfo = debugger.GetModuleInfoForModule(rootType.Class.Module);
-        ModuleId moduleId = new ModuleId(moduleInfo.MetadataReader.Mvid, moduleInfo.ModuleName);
-        CSharpCompilation compilation = AddRuntimeAccessAttributes(blocks.ToCompilation(moduleId: default, MakeAssemblyReferencesKind.AllAssemblies).AddReferences(_intrinsicMethodsReference));
+        (_, ModuleId moduleId, CSharpCompilation compilation) = CompilationIn(blocks, rootType.Class.Module);
         PENamedTypeSymbol currentType = compilation.GetType(moduleId, rootType.Class.Token);
         definition = currentType;
         SynthesizedContextMethodSymbol currentFrame = new SynthesizedContextMethodSymbol(currentType);

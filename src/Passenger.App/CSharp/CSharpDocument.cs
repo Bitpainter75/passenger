@@ -67,6 +67,18 @@ public sealed partial class CSharpDocument : IServerDocument, IDisposable
     /// <summary>The data a finding of Passenger's own carries for its fix (<see cref="OwnOn"/>).</summary>
     private static JsonElement DataOf<T>(T data) => JsonSerializer.SerializeToElement(data, OwnData);
 
+    /// <summary>A finding of Passenger's own over a stretch of the file, from <paramref name="source"/>, in its words, and
+    /// carrying the data its fix reads (<see cref="OwnOn"/>); a warning unless said otherwise.</summary>
+    private static Diagnostic Own<T>(string source, Words said, LspRange range, T data, DiagnosticSeverity severity = DiagnosticSeverity.Warning) => new()
+    {
+        Range = range,
+        Severity = severity,
+        Source = source,
+        Message = said.English,
+        Worded = said,
+        Data = DataOf(data),
+    };
+
     /// <summary>Passenger's own findings of a source on a server's line of the text as it stands (any line for null), each
     /// with where it now lies, its words and its data; one whose data is none, or of another kind, is passed over.</summary>
     internal IReadOnlyList<(TextRange Range, string Message, T Data)> OwnOn<T>(string source, int? line) where T : class
@@ -428,11 +440,13 @@ public sealed partial class CSharpDocument : IServerDocument, IDisposable
         IReadOnlyList<Diagnostic> localization = await LocalizationFindingsAsync(cancel);
         IReadOnlyList<Diagnostic> godot = await GodotFindingsAsync(cancel);
         IReadOnlyList<Diagnostic> classes = await StylesheetFindingsAsync(lsp, cancel);
+        IReadOnlyList<Diagnostic> layers = await LayerFindingsAsync(lsp, cancel);
+        IReadOnlyList<Diagnostic> steps = await StepFindingsAsync(lsp, cancel);
         if (cancel.IsCancellationRequested || version != document.Text.Version || Lsp != lsp)
         {
             return null;
         }
-        IReadOnlyList<Diagnostic> own = [.. found, .. aspire, .. compose, .. configuration, .. localization, .. godot, .. classes];
+        IReadOnlyList<Diagnostic> own = [.. found, .. aspire, .. compose, .. configuration, .. localization, .. godot, .. classes, .. layers, .. steps];
         IReadOnlyList<Diagnostic> carried = lsp.PullsProjectWide ? diagnostics.Late : [];
         Show(diagnostics.Take([.. own, .. carried], DiagnosticMarks.Marker, carried.Count));
         ShowGodotMarks();
@@ -455,22 +469,25 @@ public sealed partial class CSharpDocument : IServerDocument, IDisposable
     }
 
     /// <summary>Aspire's own diagnostics of the file for the text as it stands: a service's references its AppHost lacks, an
-    /// AppHost's parameters with no value; none for any other file, which asks nothing for them.</summary>
+    /// AppHost's parameters with no value and the names it adds resources by that Aspire refuses; none for any other file,
+    /// which asks nothing for them.</summary>
     internal async Task<IReadOnlyList<Diagnostic>> AspireFindingsAsync(LspDocument lsp, CancellationToken cancel) => AspireRole switch
     {
         Aspire.AspireRole.Service => await AspireDiagnosticsAsync(lsp, cancel),
-        Aspire.AspireRole.AppHost => await AspireUnsetParametersAsync(lsp, cancel),
+        Aspire.AspireRole.AppHost => [.. await AspireUnsetParametersAsync(lsp, cancel), .. await AspireNameProblemsAsync(lsp, cancel)],
         _ => [],
     };
 
     /// <summary>Passenger's own diagnostics of the file for the text as it stands, as its pull marks them: Aspire's, its reads
     /// of configuration keys nothing gives (<see cref="ConfigurationFindingsAsync"/>), of localized strings a language lacks
-    /// (<see cref="LocalizationFindingsAsync"/>) and what its Godot scenes say of it (<see cref="GodotFindingsAsync"/>); an
-    /// agent's <c>diagnostics</c> lists them.</summary>
+    /// (<see cref="LocalizationFindingsAsync"/>), what its Godot scenes say of it (<see cref="GodotFindingsAsync"/>), its uses
+    /// breaking the folder's layer rules (<see cref="LayerFindingsAsync"/>) and its step definitions taking more or fewer
+    /// parameters than their steps give (<see cref="StepFindingsAsync"/>); an agent's <c>diagnostics</c> lists them.</summary>
     internal async Task<IReadOnlyList<Diagnostic>> PassengerFindingsAsync(LspDocument lsp, CancellationToken cancel)
     {
         IReadOnlyList<Diagnostic> aspire = await AspireFindingsAsync(lsp, cancel);
-        return [.. aspire, .. await ConfigurationFindingsAsync(aspire, cancel), .. await LocalizationFindingsAsync(cancel), .. await GodotFindingsAsync(cancel)];
+        return [.. aspire, .. await ConfigurationFindingsAsync(aspire, cancel), .. await LocalizationFindingsAsync(cancel), .. await GodotFindingsAsync(cancel),
+            .. await LayerFindingsAsync(lsp, cancel), .. await StepFindingsAsync(lsp, cancel)];
     }
 
     /// <summary>The file's diagnostics pulled and shown now, Aspire's with them, as a typing pause's pull shows them: for an

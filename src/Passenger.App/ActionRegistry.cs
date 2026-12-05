@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Passenger.Core;
 using Passenger.Editor;
 
 namespace Passenger.App;
@@ -13,7 +14,27 @@ public sealed class ActionRegistry(Func<ActionContext> context, Func<Keymap> key
     private readonly Dictionary<string, IdeAction> byId = new(StringComparer.Ordinal);
     private IReadOnlyList<IdeAction>? sorted;
 
+    /// <summary>The language <see cref="sorted"/> was put in order in, as its titles say.</summary>
+    private UiLanguage? sortedIn;
+
+    /// <summary>Each action as Find Action matches it, in <see cref="All"/>'s order: its names and group said once in the
+    /// language in force and folded (<see cref="WordsMatch"/>), as <see cref="All"/> is sorted, never again at each key.</summary>
+    private Searched[] searched = [];
+
+    /// <summary>An action's names (its title as the person reads it and in English, then its other names) and its group
+    /// in both, folded as Find Action matches them, the title as the person reads it first.</summary>
+    private sealed record Searched(IdeAction Action, string[] Names, string Group, string GroupEnglish, int TitleLength)
+    {
+        public static Searched Of(IdeAction action)
+        {
+            string title = action.Title.Shown;
+            return new(action, [WordsMatch.Folded(title), WordsMatch.Folded(action.Title.English), .. action.Words.Select(WordsMatch.Folded)],
+                WordsMatch.Folded(action.Group.Shown), WordsMatch.Folded(action.Group.English), title.Length);
+        }
+    }
+
     /// <summary>Adds an action; an id added twice is a mistake in the code, never a choice between two.</summary>
+    [VerbatimWords("a call made wrongly, which only a bug reaches and a bug report reads")]
     public void Add(IdeAction action)
     {
         if (!byId.TryAdd(action.Id, action))
@@ -33,9 +54,22 @@ public sealed class ActionRegistry(Func<ActionContext> context, Func<Keymap> key
     /// refactoring writes by it, and Find Usages' results take the keys only where they still are.</summary>
     public event EventHandler<(IdeAction Action, ActionContext Context)>? Running;
 
-    /// <summary>Every action, in the order Find Action lists them before anything is typed: by group, then title.</summary>
-    public IReadOnlyList<IdeAction> All => sorted ??=
-        InMenuOrder([.. byId.Values.OrderBy(a => a.Group, StringComparer.Ordinal).ThenBy(a => a.Title, StringComparer.Ordinal)]);
+    /// <summary>Every action, in the order Find Action lists them before anything is typed: by group, then title, as the
+    /// language in force says and orders them (<see cref="Collation"/>).</summary>
+    public IReadOnlyList<IdeAction> All
+    {
+        get
+        {
+            if (sorted is null || sortedIn != UiLanguage.InForce)
+            {
+                sortedIn = UiLanguage.InForce;
+                StringComparer order = Collation.Shown;
+                sorted = InMenuOrder([.. byId.Values.OrderBy(a => a.Group.Shown, order).ThenBy(a => a.Title.Shown, order)]);
+                searched = [.. sorted.Select(Searched.Of)];
+            }
+            return sorted;
+        }
+    }
 
     /// <summary>Actions as listed, but those that keep their menu's order (<see cref="IdeAction.KeepsMenuOrder"/>) put in
     /// it, each run of a menu's in the places its actions took.</summary>
@@ -63,13 +97,13 @@ public sealed class ActionRegistry(Func<ActionContext> context, Func<Keymap> key
     public ActionContext Context() => context();
 
     /// <summary>An action's first shortcut as menus and tips show it ("⌘K, W"), or null with none.</summary>
-    public string? Shortcut(string id) => KeyWords.Of(Keymap, KeysOf(id));
+    public Words? Shortcut(string id) => KeyWords.Of(Keymap, KeysOf(id));
 
     /// <summary>An action's first shortcut and its first mouse shortcut beside it, as Find Action and the menus show them
     /// ("F12, ⌘Click"), or null with neither.</summary>
-    public string? ShortcutsShown(string id) => Joined(Shortcut(id), Keymap.MouseShortcutsFor(KeysOf(id)) is { Count: > 0 } mouse ? KeyWords.Of(mouse[0]) : null);
+    public Words? ShortcutsShown(string id) => Joined(Shortcut(id), Keymap.MouseShortcutsFor(KeysOf(id)) is { Count: > 0 } mouse ? KeyWords.Of(mouse[0]) : null);
 
-    private static string? Joined(string? keys, string? mouse) => keys is null ? mouse : mouse is null ? keys : $"{keys}, {mouse}";
+    private static Words? Joined(Words? keys, Words? mouse) => keys is null ? mouse : mouse is null ? keys : Words.Joined(", ", keys, mouse);
 
     /// <summary>An action's one-keystroke shortcut as a menu shows it; none for a chord, which a menu cannot show.</summary>
     public KeyGesture? Gesture(string id) =>
@@ -86,9 +120,9 @@ public sealed class ActionRegistry(Func<ActionContext> context, Func<Keymap> key
     public void ShowKeys(MenuItem item, string id)
     {
         item.InputGesture = Gesture(id);
-        string? keys = item.InputGesture is { } gesture ? KeyWords.Of(gesture.Key, gesture.KeyModifiers)
+        Words? keys = item.InputGesture is { } gesture ? KeyWords.Of(gesture.Key, gesture.KeyModifiers)
             : Keymap.ShortcutsFor(KeysOf(id)).FirstOrDefault() is { Second: not null } chord ? KeyWords.Of(chord) : null;
-        string? mouse = Keymap.MouseShortcutsFor(KeysOf(id)) is { Count: > 0 } gestures ? KeyWords.Of(gestures[0]) : null;
+        Words? mouse = Keymap.MouseShortcutsFor(KeysOf(id)) is { Count: > 0 } gestures ? KeyWords.Of(gestures[0]) : null;
         if ((item.InputGesture is null && keys is not null) || mouse is not null)
         {
             ShowText(item, Joined(keys, mouse)!);
@@ -102,51 +136,52 @@ public sealed class ActionRegistry(Func<ActionContext> context, Func<Keymap> key
     /// keystroke, so the text Fluent's item draws its gesture with is given them. macOS's menu bar gets neither, since a
     /// key equivalent there would take the chord's first key before the window could wait for its second, and holds no
     /// gesture of the mouse.</summary>
-    private static void ShowText(MenuItem item, string shown) => item.TemplateApplied += (_, e) =>
+    private static void ShowText(MenuItem item, Words shown) => item.TemplateApplied += (_, e) =>
     {
         if (e.NameScope.Find<TextBlock>("PART_InputGestureText") is { } keys)
         {
-            keys.Text = shown;
+            ShownWords.Set(keys, TextBlock.TextProperty, shown);
         }
     };
 
     /// <summary>The actions whose title, group, id or other names have every word typed, those whose title or other name
-    /// starts with the query first.</summary>
+    /// starts with the query first: the title as the person reads it and in English, so an action is found by either, each
+    /// matched ignoring case and accents (<see cref="WordsMatch"/>).</summary>
     public IReadOnlyList<IdeAction> Find(string query)
     {
-        string[] words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string[] words = WordsMatch.Folded(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0)
         {
             return All;
         }
-        string typed = query.Trim();
-        IEnumerable<string> Names(IdeAction action) => [action.Title, .. action.Words];
-        return InMenuOrder([.. All
-            .Where(a => words.All(w => Names(a).Any(n => n.Contains(w, StringComparison.OrdinalIgnoreCase)) || a.Group.Contains(w, StringComparison.OrdinalIgnoreCase)
-                || a.Id.Contains(w, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(a => Names(a).Any(n => n.StartsWith(typed, StringComparison.OrdinalIgnoreCase)) ? 0
-                : Names(a).Any(n => words.All(w => n.Contains(w, StringComparison.OrdinalIgnoreCase))) ? 1 : 2)
-            .ThenBy(a => a.Title.Length)]);
+        string typed = string.Join(' ', words);
+        _ = All;
+        return InMenuOrder([.. searched
+            .Where(a => words.All(w => a.Names.Any(n => WordsMatch.Holds(n, w)) || WordsMatch.Holds(a.Group, w) || WordsMatch.Holds(a.GroupEnglish, w)
+                || a.Action.Id.Contains(w, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(a => a.Names.Any(n => WordsMatch.Begins(n, typed)) ? 0 : a.Names.Any(n => words.All(w => WordsMatch.Holds(n, w))) ? 1 : 2)
+            .ThenBy(a => a.TitleLength)
+            .Select(a => a.Action)]);
     }
 
     /// <summary>Null when the action can run in this context, else why not: no action has the id, its work is under way
     /// already, or what it needs is not there.</summary>
-    public string? WhyNot(string id, ActionContext context) =>
-        !byId.TryGetValue(AppActions.Now(id), out IdeAction? action) ? $"No action is called {id}"
+    public Words? WhyNot(string id, ActionContext context) =>
+        !byId.TryGetValue(AppActions.Now(id), out IdeAction? action) ? Refusals.NoActionCalled(id)
         : work.Of(action.WorkId) is { } under ? ActionWork.Busy(under)
         : action.WhyNot(context);
 
     /// <summary>Runs an action where it is asked for now; null once it has run, else why it could not.</summary>
-    public string? Run(string id) => Run(id, Context());
+    public Words? Run(string id) => Run(id, Context());
 
     /// <summary>Runs an action an agent asks for (ide_action) where it is asked for now, without the person's keys or a
     /// window brought forward (<see cref="ActionContext.ByAgent"/>), and refused where it would open a popup or dialog
     /// (<see cref="AgentAsks.Act"/>); null once it has run, else why it could not.</summary>
-    public string? RunForAgent(string id) => Run(id, Context().ForAgent());
+    public Words? RunForAgent(string id) => Run(id, Context().ForAgent());
 
     /// <summary>Runs an action in a context made before something else took the keys (a menu, a popup); null once it has
     /// run, else why it could not.</summary>
-    public string? Run(string id, ActionContext context)
+    public Words? Run(string id, ActionContext context)
     {
         if (WhyNot(id, context) is { } why)
         {

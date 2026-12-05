@@ -11,9 +11,6 @@ namespace Passenger.App.Containers;
 /// as the person attaches, say them. Off the UI thread.</summary>
 public static class ContainerProcesses
 {
-    /// <summary>What the dialog says under a container that has no tools in it yet: that attaching copies them in.</summary>
-    public const string CopiesTools = "attaching copies Passenger's container tools into it (" + ContainerTools.Copied + ")";
-
     /// <summary>Programs in a container's processes that are no .NET program of the person's.</summary>
     private static readonly HashSet<string> NotDotnet = new(StringComparer.Ordinal)
     {
@@ -57,7 +54,7 @@ public static class ContainerProcesses
                 return [];
             }
             ContainerSystem system = await ContainerTools.SystemOfContainerAsync(engine, name, cancel);
-            string? emulated = system.Architecture == engineArchitecture ? null : ContainerTools.Emulation(system.Architecture, engineArchitecture);
+            Words? emulated = system.Architecture == engineArchitecture ? null : ContainerTools.Emulation(system.Architecture, engineArchitecture);
             IReadOnlyList<DotnetProcess> found = await ContainerTools.InContainerAsync(engine, name, cancel) is { } tools
                 ? await ContainerTools.ProcessesAsync(engine, name, tools, cancel)
                 : outside;

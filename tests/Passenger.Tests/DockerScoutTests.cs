@@ -98,14 +98,14 @@ public sealed class DockerScoutTests
             Ui.Settle();
             ImageDetailsPane details = view.ImageDetails;
             Assert.Equal(RunWindows.DetailsTab, view.ShownTab);
-            Assert.Contains(DockerScout.Sends, Words(details));
+            Assert.Contains(DockerScout.Sends.Shown, Words(details));
             Assert.True(scout.Asked.Count == 0, $"Docker Scout was asked unasked: {string.Join("; ", scout.Asked)}");
 
             Ui.Click(details.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Single(b => b.Name == "imageScout"));
             Ui.WaitFor(() => details.Report is not null, "Docker Scout's report on the image");
             Ui.Settle();
             Assert.Null(details.Report!.Problem);
-            Assert.Equal("1 critical, 1 high, 1 medium", details.Report.Counts);
+            Assert.Equal("1 critical, 1 high, 1 medium", details.Report.Counts.English);
             string[] said = Words(details);
             Assert.Contains("critical: openssl 3.0.11, fixed in 3.0.14", said);
             Assert.Contains("medium: libc6 2.36, no fix yet", said);
@@ -165,7 +165,7 @@ public sealed class DockerScoutTests
             Ui.Settle();
             OpenDocument document = window.EditorArea.Active!;
             Assert.True(window.Perform(AppActions.ScoutBaseImages), "Check Base Images with Docker Scout did not run");
-            Ui.WaitFor(() => document.Markers.Any(m => m.Message == $"Docker Scout: {DockerScout.Missing}"),
+            Ui.WaitFor(() => document.Markers.Any(m => m.Message == ContainerWords.ScoutSaid(DockerScout.Missing).English),
                 () => $"the FROM marked saying there is no scout, not [{string.Join(", ", document.Markers.Select(m => m.Message))}]");
         }
         finally

@@ -49,9 +49,9 @@ public sealed class FolderWatcher : WatchedTree
     /// <summary>How long after a save its file's events are taken for the save's own.</summary>
     private static readonly TimeSpan OwnWriteHeard = TimeSpan.FromSeconds(5);
 
-    /// <summary>How long a save taken in as it landed passes over the system's own word of it, which may come that late
-    /// behind (<see cref="WatchLag"/>).</summary>
-    private static readonly TimeSpan SaveEchoes = TimeSpan.FromMinutes(5);
+    /// <summary>How late the system's own word of a change the IDE made itself (a save landed, a folder moved) may come
+    /// behind it (<see cref="WatchLag"/>): so long a save taken in as it landed passes over it.</summary>
+    public static readonly TimeSpan OwnEchoes = TimeSpan.FromMinutes(5);
 
     /// <summary>The file a restore writes in a project's obj (or, with UseArtifactsOutput, in artifacts/obj/Project).</summary>
     private const string Assets = "project.assets.json";
@@ -66,7 +66,6 @@ public sealed class FolderWatcher : WatchedTree
     /// <summary>Each file a save wrote, taken in as it landed, by its canonical path: its last write then, and until when a
     /// change of it seen is passed over while the file still stands as written.</summary>
     private readonly Dictionary<string, (DateTime Written, Deadline Until)> landed = new(StringComparer.Ordinal);
-    private bool structure;
     private bool projects;
     private bool launchProfiles;
     private bool git;
@@ -106,7 +105,7 @@ public sealed class FolderWatcher : WatchedTree
     /// <summary>A save landed: its file under the folder is taken in at once, as written, rather than when the system's
     /// watcher says so, which may be minutes behind under load (macOS's); what it says of the file later, while the file
     /// stands as the save left it, is passed over.</summary>
-    private void OnWrote(string path, byte[]? before, byte[] bytes)
+    private void OnWrote(string path, byte[]? before, byte[]? bytes)
     {
         string canonical = PathNames.Canonical(path);
         if (!PathNames.IsUnder(canonical, folder) || IsDisposed)
@@ -125,7 +124,7 @@ public sealed class FolderWatcher : WatchedTree
                     landed.Remove(saved);
                 }
             }
-            landed[canonical] = (written, Deadline.In(SaveEchoes, now));
+            landed[canonical] = (written, Deadline.In(OwnEchoes, now));
         }
     }
 
@@ -322,7 +321,6 @@ public sealed class FolderWatcher : WatchedTree
         bool saved = ownWrites.TryGetValue(canonical, out Deadline until) && !until.Passed;
         if (created && !saved)
         {
-            structure = true;
             comeOrGone.Add(canonical);
             if (notice.Named is { } named)
             {
@@ -331,7 +329,7 @@ public sealed class FolderWatcher : WatchedTree
         }
         projects |= IsReadFor(path);
         launchProfiles |= Path.GetFileName(path.AsSpan()).Equals(Run.LaunchProfile.SettingsFile, StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith(".run.json", StringComparison.OrdinalIgnoreCase) || SolutionLaunch.IsFile(path);
+            || path.EndsWith(".run.json", StringComparison.OrdinalIgnoreCase) || SolutionLaunch.IsFile(path) || RunsFile.IsFile(path);
     }
 
     /// <summary>A path's names but its last.</summary>
@@ -342,14 +340,24 @@ public sealed class FolderWatcher : WatchedTree
     }
 
     /// <summary>Whether a file is a solution, project, props or targets file, or a shared project's or its items file, which
-    /// the folder is read again for as it is written; come or gone, the folder's index weighs it against what the read found
-    /// (<see cref="ProjectSession.ProjectsCameOrWent"/>).</summary>
+    /// the folder is read again for as it is written, but a project's own file, which only its evaluation reads again; come
+    /// or gone, the folder's index weighs it against what the read found (<see cref="ProjectSession.ProjectsCameOrWent"/>).</summary>
     public static bool IsReadFor(string path) =>
         WorkspaceModel.IsSolution(path) || WorkspaceModel.IsProjectFile(path) || PathNames.HasExtension(path, [".props", ".targets", SharedProjects.Extension, EvaluatedItem.SharedItemsExtension]);
 
+    /// <summary>A file taken in as come that was written: a change of its text, which changes no folder's files.</summary>
+    protected override void TakeAsWritten(Notice made)
+    {
+        comeOrGone.Remove(made.Canonical!);
+        if (made.Named is { } named)
+        {
+            comeOrGone.Remove(named);
+        }
+    }
+
     protected override FolderChanges? Gathered(bool lost, bool overflowed)
     {
-        FolderChanges changes = new(new HashSet<string>(paths, StringComparer.Ordinal), structure, projects, git)
+        FolderChanges changes = new(new HashSet<string>(paths, StringComparer.Ordinal), Structure: comeOrGone.Count > 0, projects, git)
         {
             Restored = new HashSet<string>(restored, StringComparer.Ordinal),
             ComeOrGone = new HashSet<string>(comeOrGone, StringComparer.Ordinal),
@@ -360,7 +368,7 @@ public sealed class FolderWatcher : WatchedTree
         paths.Clear();
         restored.Clear();
         comeOrGone.Clear();
-        structure = projects = launchProfiles = git = false;
+        projects = launchProfiles = git = false;
         return changes.Paths.Count > 0 || changes.Restored.Count > 0 || changes.Git || changes.Overflowed ? changes : null;
     }
 

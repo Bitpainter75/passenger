@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App;
 
@@ -26,11 +28,19 @@ public static class ActionButtons
     public static bool IsWorking(Control button) => button.GetValue(WorkingProperty);
 
     /// <summary>Makes the button run the action through <paramref name="request"/> (the window's, which says why one cannot
-    /// run) and show its work, its tip naming the action's keys (<see cref="ActionTips"/>).</summary>
+    /// run) and show its work, its tip naming the action's keys (<see cref="ActionTips"/>) after the words it was given,
+    /// else the action's title.</summary>
     public static void Bind(Button button, string id, ActionRegistry actions, Func<string, bool> request)
     {
         button.Click += (_, _) => request(id);
-        ActionTips.Set(button, id, ToolTip.GetTip(button) as string ?? actions[id]?.Title ?? id);
+        Words? own = ShownWords.Of(button, ToolTip.TipProperty);
+        Words? given = own ?? (Words?)(ToolTip.GetTip(button) as string);
+        if (own is not null)
+        {
+            // ActionTips says them from here, with the action's keys, again as the language changes.
+            ShownWords.Set(button, ToolTip.TipProperty, null);
+        }
+        ActionTips.Set(button, id, given ?? actions[id]?.Title ?? id);
         Show(button, id, actions);
     }
 
@@ -54,30 +64,15 @@ public static class ActionButtons
     private static void Show(Button button, string id, ActionRegistry actions)
     {
         button.SetValue(ActionProperty, id);
-        string? tip = ToolTip.GetTip(button) as string;
-        Panel? shown = null;
+        Words? tip = ShownWords.Of(button, ToolTip.TipProperty) ?? ToolTip.GetTip(button) as string;
         void Show()
         {
             Working? under = actions.Work.Of(actions[id]?.WorkId ?? id);
             button.SetValue(WorkingProperty, under is not null);
             // A tip naming the action's keys names those of the keymap in force now.
-            string? words = ActionTips.Of(button) ?? tip;
-            ToolTip.SetTip(button, under is null ? words : $"{words}: {under.Stage}");
-            if (under is not null && shown is null && button.Content is Control icon)
-            {
-                // Over the icon, standing out past it without growing the button, so nothing on the toolbar moves.
-                WorkingRing ring = new() { Margin = new Thickness(-RingOutset), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
-                button.Content = null;
-                shown = new Panel { Children = { icon, ring } };
-                button.Content = shown;
-            }
-            else if (under is null && shown is not null)
-            {
-                Control own = shown.Children[0];
-                shown.Children.Clear();
-                button.Content = own;
-                shown = null;
-            }
+            Words? words = ActionTips.Said(button) ?? tip;
+            ShownWords.Set(button, ToolTip.TipProperty, under is null ? words : WindowWords.WorkingTip(words ?? Words.Verbatim(string.Empty), under.Stage));
+            Ring(button, under is not null);
         }
         actions.Work.Changed += (_, change) =>
         {
@@ -86,5 +81,23 @@ public static class ActionButtons
                 Show();
             }
         };
+    }
+
+    /// <summary>Shows a ring turning round a button's icon, or takes it away: over the icon, standing out past it without
+    /// growing the button, so nothing beside it moves. A working action's button shows it (<see cref="Bind"/>), as does a
+    /// toggle while what it turns on works.</summary>
+    public static void Ring(Button button, bool on)
+    {
+        if (on && button.Content is Control icon and not Panel { Children: [_, WorkingRing] })
+        {
+            WorkingRing ring = new() { Margin = new Thickness(-RingOutset), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+            button.Content = null;
+            button.Content = new Panel { Children = { icon, ring } };
+        }
+        else if (!on && button.Content is Panel { Children: [Control own, WorkingRing] } shown)
+        {
+            shown.Children.Clear();
+            button.Content = own;
+        }
     }
 }

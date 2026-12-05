@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -123,7 +124,7 @@ public static class DockerFiles
             text.Append($"ENV {AspNetCoreVariables.HttpPorts}=").Append(string.Join(';', project.HttpPorts)).Append('\n');
             foreach (int port in project.HttpPorts)
             {
-                text.Append("EXPOSE ").Append(port).Append('\n');
+                text.Append("EXPOSE ").Append(port.ToString(CultureInfo.InvariantCulture)).Append('\n');
             }
         }
         else if (project.Web)
@@ -362,22 +363,7 @@ public static class DockerFiles
     }
 
     /// <summary>A compose service's name from a project's: lowercase, every run of other characters a dash.</summary>
-    public static string ServiceName(string name)
-    {
-        StringBuilder made = new();
-        foreach (char c in name.ToLowerInvariant())
-        {
-            if (char.IsAsciiLetterOrDigit(c))
-            {
-                made.Append(c);
-            }
-            else if (made.Length > 0 && made[^1] != '-')
-            {
-                made.Append('-');
-            }
-        }
-        return made.ToString().Trim('-') is { Length: > 0 } service ? service : "app";
-    }
+    public static string ServiceName(string name) => Hyphenated.Of(name) is { Length: > 0 } service ? service : "app";
 
     /// <summary>How compose.yaml builds a project's image, from the solution's folder (<paramref name="context"/>, where
     /// compose.yaml is), and the ports it publishes: Passenger's own Dockerfile (<paramref name="existing"/> null) from
@@ -500,7 +486,7 @@ public static class DockerFiles
                 text.Append("    ports:\n");
                 foreach (int port in ports)
                 {
-                    text.Append("      - \"").Append(port).Append(':').Append(port).Append("\"\n");
+                    text.Append("      - \"").Append(port.ToString(CultureInfo.InvariantCulture)).Append(':').Append(port.ToString(CultureInfo.InvariantCulture)).Append("\"\n");
                 }
             }
             if (reached.Count > 0)
@@ -567,7 +553,7 @@ public static class DockerFiles
             string name = project.Service;
             for (int n = 2; !taken.Add(name); n++)
             {
-                name = $"{project.Service}-{n}";
+                name = string.Create(CultureInfo.InvariantCulture, $"{project.Service}-{n}");
             }
             names.Add(name);
         }
@@ -582,16 +568,16 @@ public static class DockerFiles
     /// wrote for it) after the last line of its services, indented as its services are, and the build secrets they name
     /// that it does not declare after the last of its own (a block of them begun at its end where it has none), every
     /// other character as it was; null with why when it has no block of services or one of that name.</summary>
-    public static (string? Text, string? Problem) WithService(string text, string service, string made)
+    public static (string? Text, Words? Problem) WithService(string text, string service, string made)
     {
         if (ComposeText.Of(text).Entries.Any(e => e.Path.Count == 2 && e.Path[0] == "services" && e.Path[1] == service))
         {
-            return (null, $"it has a service named {service} already");
+            return (null, WorkspaceWords.ServiceNamedAlready(service));
         }
         string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         if (Inserted(text, "services", Block(made, "services"), newline) is not { } added)
         {
-            return (null, "it has no block of services");
+            return (null, WorkspaceWords.NoBlockOfServices);
         }
         HashSet<string> declared = [.. ComposeText.Of(text).Entries.Where(e => e.Path.Count == 2 && e.Path[0] == "secrets").Select(e => e.Path[1])];
         string[] secrets = Block(made, "secrets");

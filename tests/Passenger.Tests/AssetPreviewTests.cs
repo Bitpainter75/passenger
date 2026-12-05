@@ -131,6 +131,7 @@ public sealed class AssetPreviewTests : IDisposable
             Ui.Press(window, $"{command} EQUALS");
         }
         Assert.Equal(new Size(400, 300), picture.DrawnSize);
+        Assert.Equal("400%", preview.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ZoomShown").Text);
         Drawn("Zoomed in five steps");
         Ui.Press(window, $"{command} SLASH");
         Assert.Equal(new Size(100, 75), picture.DrawnSize);
@@ -442,7 +443,7 @@ public sealed class AssetPreviewTests : IDisposable
         ];
         foreach ((string file, string why) in refused)
         {
-            string? error = window.OpenFile(file);
+            string? error = window.OpenFile(file)?.English;
             Ui.Settle();
             Assert.Empty(window.EditorArea.Documents);
             Assert.Contains(why, error ?? window.Status ?? "", StringComparison.Ordinal);
@@ -479,7 +480,7 @@ public sealed class AssetPreviewTests : IDisposable
         string? error;
         using (BackgroundWork.AtOnce decoding = BackgroundWork.EndingAtOnce())
         {
-            error = window.OpenFile("huge.bmp");
+            error = window.OpenFile("huge.bmp")?.English;
             Assert.True(decoding.Ran > 0, "The decode never ran at once, so this test stood in for nothing");
         }
         Ui.Settle();

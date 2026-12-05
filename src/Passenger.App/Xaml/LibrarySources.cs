@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using ICSharpCode.Decompiler;
@@ -5,6 +6,7 @@ using ICSharpCode.Decompiler.CSharp;
 using ICSharpCode.Decompiler.TypeSystem;
 using Passenger.App.State;
 using Passenger.Core;
+using Passenger.Lsp;
 using Passenger.Text;
 using Passenger.Xaml.Metadata;
 
@@ -33,7 +35,18 @@ public static partial class LibrarySources
     private static bool pruned;
 
     /// <summary>Where the decompiled files are kept.</summary>
-    public static string Folder => Path.Combine(StateStore.DefaultRoot, "MetadataAsSource");
+    public static string Folder => Path.Combine(StateStore.DefaultRoot, MetadataAsSource.Folder);
+
+    /// <summary>Whether a file (a canonical path) is one kept here, Passenger's own copy of a library's code.</summary>
+    public static bool Holds(string path) => PathNames.IsUnder(path, PathNames.Canonical(Folder));
+
+    /// <summary>The entry a file kept here is in (a canonical path): its folder and the name it is kept under, the assembly's
+    /// for a decompile and XAML's library files; null for a file kept nowhere here.</summary>
+    public static (string Folder, string Name)? EntryOf(string path)
+    {
+        string root = PathNames.Canonical(Folder);
+        return PathNames.Relative(path, root)?.Split('/') is [var kind, var name, var stamp, _, ..] ? (Path.Combine(root, kind, name, stamp), name) : null;
+    }
 
     /// <summary>The cache at <see cref="Folder"/>, an entry a folder of one version's files (<c>kind/Name/stamp</c>).</summary>
     private static UsedCache Cache => new(Folder, UsedEntries.Folders(3), new UsedLimits(UnusedFor, InUse, MostBytes, Abandoned),
@@ -72,9 +85,12 @@ public static partial class LibrarySources
 
     /// <summary>The folder of one version of an assembly's files (<c>kind/Name/stamp</c>), marked as used now, the cache
     /// pruned first if this process has not yet; null for a name that is no plain folder name. Off the UI thread.</summary>
-    public static string? Entry(string kind, string assemblyName, string assembly)
+    public static string? Entry(string kind, string assemblyName, string assembly) => Plain(assemblyName) ? StampedEntry(kind, assemblyName, Stamp(assembly)) : null;
+
+    /// <summary>An entry (<c>kind/Name/stamp</c>) whose stamp the caller gives, as <see cref="Entry"/> marks and prunes them.</summary>
+    public static string? StampedEntry(string kind, string assemblyName, string stamp)
     {
-        if (assemblyName.Length == 0 || assemblyName is "." or ".." || assemblyName.IndexOfAny(['/', '\\', ':']) >= 0)
+        if (!Plain(assemblyName) || !Plain(stamp))
         {
             return null;
         }
@@ -87,7 +103,7 @@ public static partial class LibrarySources
                 cache.Prune(DateTime.UtcNow);
             }
         }
-        string folder = Path.Combine(cache.Folder, kind, assemblyName, Stamp(assembly));
+        string folder = Path.Combine(cache.Folder, kind, assemblyName, stamp);
         try
         {
             Directory.CreateDirectory(folder);
@@ -99,6 +115,8 @@ public static partial class LibrarySources
         cache.Touch(folder);
         return folder;
     }
+
+    private static bool Plain(string name) => name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(['/', '\\', ':']) < 0;
 
     /// <summary>A path inside an entry, by its path from there; null when it would lead out of it (<c>../</c>, a rooted
     /// path, a link out), compared as canonical paths.</summary>
@@ -143,7 +161,7 @@ public static partial class LibrarySources
     public static string Stamp(string assembly)
     {
         FileInfo file = new(assembly);
-        return FileNames.Hash($"{assembly}\n{file.LastWriteTimeUtc.Ticks}\n{file.Length}", 16);
+        return FileNames.Hash(string.Create(CultureInfo.InvariantCulture, $"{assembly}\n{file.LastWriteTimeUtc.Ticks}\n{file.Length}"), 16);
     }
 
     /// <summary>Where a name is declared in decompiled code: the first line declaring it with an access modifier (an enum's

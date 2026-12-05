@@ -47,8 +47,8 @@ public sealed class MauiXamlTests : IClassFixture<MauiXamlTests.Gallery>
     }
 
     /// <summary>MAUI's names lead from XAML to C# and back and rename together: Go to Declaration from the page, a C#
-    /// expression's completion, declarations and usages as MAUI's generator writes it, its hover card, an element's
-    /// field from the code-behind, and renames from an element, a view model's property and an expression.</summary>
+    /// expression's completion, declarations and usages as MAUI's generator writes it, its hover card, an x:Code block's
+    /// C#, an element's field from the code-behind, and renames from an element, a view model's property and an expression.</summary>
     [AvaloniaFact]
     public void Mauis_names_lead_from_xaml_to_csharp_and_back_and_rename_together()
     {
@@ -60,6 +60,8 @@ public sealed class MauiXamlTests : IClassFixture<MauiXamlTests.Gallery>
             t => t.Prefixed_types_attached_properties_and_char_arguments_read_as_mauis_generator_writes_them_and_find_usages_from_csharp_lists_expressions());
         Flow.StepApart("hover in a C# expression shows the card of the element or member a name reads", () => new MauiXamlTests(app),
             t => t.Hover_in_a_csharp_expression_shows_the_card_of_the_element_or_member_a_name_reads());
+        Flow.StepApart("an x:Code block's C# completes the page's members, is checked where it is written, coloured and carded as C#, leads to its declarations and finds and renames with them", () => new MauiXamlTests(app),
+            t => t.An_x_code_blocks_csharp_completes_the_pages_members_is_checked_where_it_is_written_and_leads_to_its_declarations());
         Flow.StepApart("from the code-behind an element's field goes to the element, and its usages list the element and the expressions reading it", () => new MauiXamlTests(app),
             t => t.From_the_code_behind_an_elements_field_goes_to_the_element_and_its_usages_list_the_element_and_the_expressions_reading_it());
         Flow.StepApart("rename from an element an expression reads renames it, its reads and the code-behind's uses", () => new MauiXamlTests(app),
@@ -80,8 +82,8 @@ public sealed class MauiXamlTests : IClassFixture<MauiXamlTests.Gallery>
             t => t.The_template_page_previews_from_its_build_outlines_the_carets_element_chooses_one_clicked_and_says_a_misspelt_property_over_its_frame());
         Flow.StepApart("OnPlatform and AppThemeBinding draw the platform and theme chosen, which the next page previews with", () => new MauiPreviewTests(app),
             t => t.OnPlatform_and_AppThemeBinding_draw_the_platform_and_theme_chosen_which_the_next_page_previews_with());
-        Flow.StepApart("in the XAML workspace a MAUI page shows what the caret's element sets itself under its preview", () => new MauiPreviewTests(app),
-            t => t.In_the_xaml_workspace_a_maui_page_shows_what_the_carets_element_sets_itself_under_its_preview());
+        Flow.StepApart("in the XAML workspace a MAUI page shows what the caret's element sets itself in the Properties window", () => new MauiPreviewTests(app),
+            t => t.In_the_xaml_workspace_a_maui_page_shows_what_the_carets_element_sets_itself_in_the_Properties_window());
         Flow.StepApart("an open dictionary's unsaved colour is drawn in the page that takes it through App.xaml", () => new MauiPreviewTests(app),
             t => t.An_open_dictionarys_unsaved_colour_is_drawn_in_the_page_that_takes_it_through_app_xaml());
     }
@@ -130,11 +132,13 @@ public sealed class MauiXamlTests : IClassFixture<MauiXamlTests.Gallery>
         Ui.Settle();
         editor = window.EditorArea.CodeEditor;
         OpenDocument page = window.EditorArea.Active!;
-        // .NET 11's C# expressions are its source generator's to judge.
-        Replace(editor, "<Label Text=\"{Binding Age}\" />", "<Label Text=\"{Binding Age}\" />\n<Label Text=\"{$'{Name} ({Age})'}\" IsVisible=\"{Age GT 17}\" />");
+        // .NET 11's C# expressions are its source generator's to judge: one reading a static type of a global using's too.
+        Replace(editor, "<Label Text=\"{Binding Age}\" />", "<Label Text=\"{Binding Age}\" />\n<Label Text=\"{$'{Name} ({Age})'}\" IsVisible=\"{Age GT 17}\" />\n"
+            + "<Label Text=\"{string.Concat(Name, string.Empty)}\" FontSize=\"{OnIdiom 18, Phone=14}\" />\n<Label Text=\"{DateTime.Now.ToString()}\" />");
         Replace(editor, "Title=\"{Binding Greeting}\"", "Title=\"{Greeting}\"");
-        // A generic element names its type arguments.
-        Replace(editor, "<CollectionView.ItemTemplate>", "<CollectionView.Margin>\n<OnPlatform x:TypeArguments=\"Thickness\" Default=\"0\">\n<On Platform=\"iOS\" Value=\"0,8\" />\n</OnPlatform>\n</CollectionView.Margin>\n<CollectionView.ItemTemplate>");
+        // Type arguments by {x:Type}, an OnPlatform with no default and x:Array's bare Type, as MAUI 11.0.10 takes them.
+        Replace(editor, "<CollectionView.ItemTemplate>", "<CollectionView.Margin>\n<OnPlatform x:TypeArguments=\"{x:Type Thickness}\">\n<On Platform=\"iOS\" Value=\"0,8\" />\n</OnPlatform>\n</CollectionView.Margin>\n<CollectionView.ItemTemplate>");
+        Replace(editor, "<Color x:Key=\"Accent\">#512BD4</Color>", "<Color x:Key=\"Accent\">#512BD4</Color>\n<x:Array x:Key=\"Sizes\" Type=\"x:Double\">\n<x:Double>1.5</x:Double>\n</x:Array>");
         Replace(editor, "{Binding Owner.Name}", "{Binding Owner.Nam}");
         Replace(editor, "{Binding Age}", "{Binding Agee}");
         Replace(editor, "Light={StaticResource Primary}", "Light={StaticResource Primry}");
@@ -359,6 +363,89 @@ public sealed class MauiXamlTests : IClassFixture<MauiXamlTests.Gallery>
         Ui.Settle();
         Ui.PlaceAfter(window.EditorArea.CodeEditor, "{Gree");
         Assert.Contains("MainViewModel.cs:14 public string Greeting { get; set; } = \"Hello\";", FoundUsages(window));
+        window.Close();
+    }
+
+    /// <summary>An x:Code block's C#, which the page's compiler puts in its class, served as C# at its places in the XAML:
+    /// completion offers the page's members, a member it names that is not there, a using of no namespace and a method it
+    /// declares twice are marked where they are written, its names coloured and the hover card of a method it calls C#'s,
+    /// Go to Declaration leads to a method the block declares, in the block, and to a field of the code-behind's, whose
+    /// usages list the block's and whose rename renames it; a method the block declares renames from it, call and all.</summary>
+    private void An_x_code_blocks_csharp_completes_the_pages_members_is_checked_where_it_is_written_and_leads_to_its_declarations()
+    {
+        MainWindow window = app.Open(app.PathOf("MainPage.xaml"));
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        OpenDocument document = window.EditorArea.Active!;
+        Replace(editor, "<ContentPage x:Class=\"MauiApp1.MainPage\">\n", """
+            <ContentPage x:Class="MauiApp1.MainPage">
+                <x:Code><![CDATA[
+                    using Nowhere.AtAll;
+
+                    private string Shout() => CounterBtn.Text.ToUpperInvariant();
+
+                    private int Twice() => count * 2 + Shout().Length + Missing;
+
+                    private int Once() => 1;
+
+                    private int Once() => 2;
+                ]]></x:Code>
+
+            """);
+        string[] names = ["Missing", "Nowhere", "Once"];
+        Ui.WaitFor(() => names.All(n => document.Markers.Any(m => m.Message.Contains(n, StringComparison.Ordinal))),
+            () => $"C#'s errors for a name the page lacks, a using of no namespace and a method declared twice, marked in the x:Code: {string.Join("; ", document.Markers.Select(m => m.Message))}");
+        string text = editor.Document.Snapshot.ToString();
+        foreach (string name in names)
+        {
+            Marker marked = document.Markers.First(m => m.Message.Contains(name, StringComparison.Ordinal));
+            Assert.True(text[marked.Range.Start..marked.Range.End] == name, $"The error for {name} is marked on \"{text[marked.Range.Start..marked.Range.End]}\", not the name it is for");
+        }
+        Assert.True(text.IndexOf("Once", StringComparison.Ordinal) < document.Markers.First(m => m.Message.Contains("Once", StringComparison.Ordinal)).Range.Start,
+            "The method declared twice is marked at its first declaration, not its second");
+        // MAUI 11.0's own generator refuses x:Code, which its later previews compile: only C#'s marks in the block are asked of.
+        int block = text.IndexOf("<![CDATA[", StringComparison.Ordinal);
+        int blockEnd = text.IndexOf("]]>", StringComparison.Ordinal);
+        Assert.True(document.Markers.Count(m => m.Range.Start > block && m.Range.End < blockEnd) == 3,
+            $"The x:Code's other code, which compiles, is marked: {string.Join("; ", document.Markers.Select(m => m.Message))}");
+        Ui.WaitFor(() => GDScriptColoursTests.KindAt(editor, "Shout().Length", 5) == TokenKind.Method && GDScriptColoursTests.KindAt(editor, "count * 2", 5) == TokenKind.Field,
+            () => $"the x:Code's call and field coloured as C# colours them, not {GDScriptColoursTests.KindAt(editor, "Shout().Length", 5)} and {GDScriptColoursTests.KindAt(editor, "count * 2", 5)}");
+        string card = Hover(window, editor, "+ Shout()", "Shout");
+        Assert.True(card.Contains("MainPage.Shout()", StringComparison.Ordinal), $"The card on the x:Code's own method is not C#'s of it: {card}");
+
+        Ui.PlaceAfter(editor, "=> cou");
+        Ui.Run(window, AppActions.Complete);
+        Ui.WaitFor(() => window.Assist.CompletionLabels.Contains("count") && window.Assist.CompletionLabels.Contains("CounterBtn"),
+            () => $"the page's members, its code-behind's and its XAML's, offered in the x:Code: {string.Join(", ", window.Assist.CompletionLabels.Take(30))}");
+        Ui.Press(window, "ESCAPE");
+
+        Ui.PlaceAfter(editor, "+ Sho");
+        Ui.Run(window, AppActions.GoToDeclaration);
+        Ui.Settle();
+        Assert.True(window.EditorArea.Active?.Name == "MainPage.xaml" && CaretLine(editor).Contains("private string |Shout()", StringComparison.Ordinal),
+            $"Go to Declaration from a call of the x:Code's own method went to {window.EditorArea.Active?.Name}: {CaretLine(window.EditorArea.CodeEditor)}");
+        Ui.PlaceAfter(editor, "=> cou");
+        Ui.Run(window, AppActions.GoToDeclaration);
+        Ui.Settle();
+        Assert.True(window.EditorArea.Active?.Name == "MainPage.xaml.cs" && CaretLine(window.EditorArea.CodeEditor).Contains("int |count", StringComparison.Ordinal),
+            $"Go to Declaration from the code-behind's field went to {window.EditorArea.Active?.Name}: {CaretLine(window.EditorArea.CodeEditor)}");
+
+        IReadOnlyList<string> fieldUses = FoundUsages(window);
+        Assert.True(fieldUses.Any(u => u.StartsWith("MainPage.xaml:", StringComparison.Ordinal) && u.Contains("count * 2", StringComparison.Ordinal)),
+            $"Find Usages of the code-behind's field does not list the x:Code's use: {string.Join("; ", fieldUses)}");
+        RenameInCode(window, "int cou", "clicks");
+        Ui.WaitFor(() => document.Text.Snapshot.ToString().Contains("=> clicks * 2 +", StringComparison.Ordinal),
+            () => $"the x:Code's use of the code-behind's field renamed with it: {document.Text.Snapshot}");
+
+        window.OpenFile(app.PathOf("MainPage.xaml"));
+        Ui.Settle();
+        RenameInCode(window, "private string Sho", "Yell");
+        Ui.WaitFor(() => document.Text.Snapshot.ToString() is { } renamed && renamed.Contains("private string Yell() =>", StringComparison.Ordinal)
+            && renamed.Contains("+ Yell().Length", StringComparison.Ordinal) && !renamed.Contains("Shout", StringComparison.Ordinal),
+            () => $"the x:Code's own method renamed from the block where it declares and calls it: {document.Text.Snapshot}");
+        Ui.PlaceAfter(editor, "private string Ye");
+        IReadOnlyList<string> methodUses = FoundUsages(window);
+        Assert.True(methodUses.Any(u => u.StartsWith("MainPage.xaml:", StringComparison.Ordinal) && u.Contains("+ Yell().Length", StringComparison.Ordinal)),
+            $"Find Usages of the x:Code's own method does not list its call in the block: {string.Join("; ", methodUses)}");
         window.Close();
     }
 
@@ -653,8 +740,7 @@ public sealed class MauiXamlTests : IClassFixture<MauiXamlTests.Gallery>
         Ui.WaitFor(() => window.Assist.HoverText is null, "the last card to go");
         string written = editor.Document.Snapshot.ToString();
         int at = written.IndexOf(text, StringComparison.Ordinal) + text.IndexOf(name, StringComparison.Ordinal) + 1;
-        Avalonia.Point point = editor.TranslatePoint(editor.PointOf(at) + new Avalonia.Point(1, editor.LineHeight / 2), window)!.Value;
-        window.MouseMove(point, Avalonia.Input.RawInputModifiers.None);
+        Ui.RestOn(editor, at);
         Ui.WaitFor(() => window.Assist.HoverText is not null, $"the card on {name} in {text}");
         return window.Assist.HoverText!;
     }

@@ -1,3 +1,5 @@
+using System.Globalization;
+using Passenger.Core;
 using Passenger.Vcs;
 
 namespace Passenger.App.Vcs;
@@ -8,14 +10,14 @@ public sealed record WorkingTreeComparison(string Name, string Revision, StashIn
 {
     public static WorkingTreeComparison Of(BranchInfo branch) => new(branch.Name, branch.Ref.FullName);
 
-    public static WorkingTreeComparison Of(StashInfo stash) => new($"stash@{{{stash.Index}}}", stash.Commit, stash);
+    public static WorkingTreeComparison Of(StashInfo stash) => new(string.Create(CultureInfo.InvariantCulture, $"stash@{{{stash.Index}}}"), stash.Commit, stash);
 
     /// <summary>The revision that holds a listed file as the comparison has it: a stash's files git did not track are in
     /// its third parent.</summary>
     public string RevisionOf(FileChange file) => Stash is not null && file.Kind == ChangeKind.Unversioned ? $"{Revision}^3" : Revision;
 
     /// <summary>What the tab says above its files.</summary>
-    public string Explanation => Stash is { } stash
-        ? $"Files that {Name} changes (\"{stash.Message}\"), each to compare with the working tree"
-        : $"Files that differ between {Name} and the working tree";
+    public Words Explanation => Stash is { } stash
+        ? VcsWords.StashFilesTitle(Words.Verbatim(Name), Words.Verbatim(stash.Message))
+        : VcsWords.DifferFilesTitle(Words.Verbatim(Name));
 }

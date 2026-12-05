@@ -115,7 +115,7 @@ public sealed class McpGodotScriptGameTests : McpRig
             $"A click whose handler stopped at a breakpoint answered: {Text(clicked)}");
         Assert.Equal("press.gd:9:1", (await Call(client, McpTools.DebugState)).GetProperty("location").GetString());
         CallToolResult next = await Result(client, McpTools.DebugSetNextStatement, new() { ["path"] = "press.gd", ["line"] = 10 });
-        Assert.True(next.IsError == true && Text(next).Contains(Passenger.App.Refusals.NoNextStatement, StringComparison.Ordinal),
+        Assert.True(next.IsError == true && Text(next).Contains(Passenger.App.Refusals.NoNextStatement.English, StringComparison.Ordinal),
             $"Set Next Statement in a game's GDScript answered: {Text(next)}");
         await Call(client, McpTools.Stop);
     }
@@ -317,7 +317,7 @@ public sealed class McpGodotScriptGameTests : McpRig
         JsonElement doubled = (await Call(client, McpTools.BreakpointSet, new() { ["path"] = "ticker.gd", ["line"] = paused, ["logMessage"] = "{{i}}" }))
             .EnumerateArray().Single(b => b.GetProperty("line").GetInt32() == paused);
         string? refused = doubled.TryGetProperty("message", out JsonElement message) ? message.GetString() : null;
-        Assert.True(refused == DisplayFormat.Misread("{{i}}"), $"The tracepoint writing a brace as {{{{ was taken, to log what it was not meant to, or refused saying something else: {doubled}");
+        Assert.True(refused == DisplayFormat.Misread("{{i}}")?.English, $"The tracepoint writing a brace as {{{{ was taken, to log what it was not meant to, or refused saying something else: {doubled}");
         await Call(client, McpTools.BreakpointSet, new() { ["path"] = "ticker.gd", ["line"] = paused, ["remove"] = true });
         await Call(client, McpTools.DebugContinue, new() { ["waitSeconds"] = 30 });
         string location = (await Call(client, McpTools.DebugState)).GetProperty("location").GetString()!;
@@ -327,7 +327,8 @@ public sealed class McpGodotScriptGameTests : McpRig
         await Call(client, McpTools.DebugContinue, new() { ["waitSeconds"] = 5 });
         string said = string.Empty;
         await Until(async () => (said = Text(await Call(client, McpTools.Output, new() { ["of"] = "debug" }))).Contains("done ", StringComparison.Ordinal), "the game to say the loop's end");
-        Assert.True(said.Contains("second {14} \"Ada\" Ada 0x000000000000000e\n", StringComparison.Ordinal) && !said.Contains("first 1", StringComparison.Ordinal)
+        // The logged line is said with its tracepoint's place after it, as every debugger's is.
+        Assert.True(said.Contains("second {14} \"Ada\" Ada 0x000000000000000e" + Passenger.App.ToolWindows.ConsoleSink.PlaceApart + $"ticker.gd:{counted}\n", StringComparison.Ordinal) && !said.Contains("first 1", StringComparison.Ordinal)
             && said.Contains($"Breakpoint reached at ticker.gd:{done}", StringComparison.Ordinal),
             $"The game's console did not say the edited message at the stop, then where the breakpoint that neither stops nor logs was reached: {said}");
         await Call(client, McpTools.Stop);

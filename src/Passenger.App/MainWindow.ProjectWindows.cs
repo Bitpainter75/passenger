@@ -86,13 +86,13 @@ public partial class MainWindow
 
     private void AddProjectWindows()
     {
-        actions!.Add(new IdeAction(AppActions.NextProjectWindow, "Next Solution Window", "Window", _ => PassengerApp.Step(this, 1))
+        actions!.Add(new IdeAction(AppActions.NextProjectWindow, ActionTitles.NextProjectWindow, ActionGroups.Window, _ => PassengerApp.Step(this, 1))
         {
             WhyNot = _ => OtherWindows(),
             Menus = [new MenuPlace("Window", 4, 0)],
             FromTerminal = true,
         });
-        actions.Add(new IdeAction(AppActions.PreviousProjectWindow, "Previous Solution Window", "Window", _ => PassengerApp.Step(this, -1))
+        actions.Add(new IdeAction(AppActions.PreviousProjectWindow, ActionTitles.PreviousProjectWindow, ActionGroups.Window, _ => PassengerApp.Step(this, -1))
         {
             WhyNot = _ => OtherWindows(),
             Menus = [new MenuPlace("Window", 4, 1)],
@@ -102,7 +102,7 @@ public partial class MainWindow
         Closed += (_, _) => PassengerApp.FrontChanged -= OnFrontChanged;
         Closing += (_, _) => LeaveRecentOpen();
 
-        string? OtherWindows() => PassengerApp.Windows.Any(w => w != this && w.IsVisible) ? null : "No other solution window is open";
+        Words? OtherWindows() => PassengerApp.Windows.Any(w => w != this && w.IsVisible) ? null : Refusals.NoOtherWindow;
     }
 
     /// <summary>The window in front changed: Discord shows the one in front.</summary>
@@ -168,7 +168,7 @@ public partial class MainWindow
         }, w == this))];
 
     /// <summary>The window as a list of windows names it: its solution (or project, or folder), else the Welcome window's.</summary>
-    public string SolutionTitle => Folder is null ? "Welcome to Passenger" : session.Workspace?.Name ?? Path.GetFileName(Folder);
+    public Words SolutionTitle => FolderNamed is { } named ? Words.Verbatim(named) : Passenger.App.Welcome.WelcomeWords.WelcomeTitle;
 
     /// <summary>The workspace just opened is marked open among the recent ones, and the one it replaced in this window no
     /// longer is.</summary>

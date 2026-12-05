@@ -26,7 +26,7 @@ public partial class MainWindow
     {
         string[] words = ["command line", "terminal", "shell", "PATH", "launcher", "CLI"];
         MenuPlace[] Tools(int order) => OperatingSystem.IsMacOS() ? [new MenuPlace("Tools", 1, order)] : [];
-        actions!.Add(new IdeAction(AppActions.AddCommand, $"Add the {PassengerCommand.Name} Command…", "IDE", _ => IdeErrors.Observe(AddCommandAsync()))
+        actions!.Add(new IdeAction(AppActions.AddCommand, ActionTitles.AddCommand(PassengerCommand.Name), ActionGroups.Ide, _ => IdeErrors.Observe(AddCommandAsync()))
         {
             WhyNot = context => AskedByAgent(context) ? Refusals.CommandIsThePersons
                 : Refusals.CommandMadeElsewhere ?? (macCommand is { } read ? NotAdded(read) : Refusals.CommandStillRead),
@@ -34,7 +34,7 @@ public partial class MainWindow
             Words = words,
             Works = AppActions.AddCommand,
         });
-        actions.Add(new IdeAction(AppActions.RemoveCommand, $"Remove the {PassengerCommand.Name} Command…", "IDE", _ => IdeErrors.Observe(RemoveCommandAsync()))
+        actions.Add(new IdeAction(AppActions.RemoveCommand, ActionTitles.RemoveCommand(PassengerCommand.Name), ActionGroups.Ide, _ => IdeErrors.Observe(RemoveCommandAsync()))
         {
             WhyNot = context => AskedByAgent(context) ? Refusals.CommandIsThePersons
                 : Refusals.CommandMadeElsewhere ?? (macCommand is { } read ? NotRemoved(read) : Refusals.CommandStillRead),
@@ -50,13 +50,13 @@ public partial class MainWindow
     }
 
     /// <summary>Why the command is not added as it stands: none where adding it changes something.</summary>
-    private static string? NotAdded(MacCommand read) =>
+    private static Words? NotAdded(MacCommand read) =>
         read.Unlinkable ?? (read.Held == CommandHeld.Others ? Refusals.CommandOthers(read.Link)
             : read is { Held: CommandHeld.This, OnPath: null } ? Refusals.CommandThere(read.Link)
             : null);
 
     /// <summary>Why the command is not removed as it stands: none where a link of Passenger's is there.</summary>
-    private static string? NotRemoved(MacCommand read) => read.Held switch
+    private static Words? NotRemoved(MacCommand read) => read.Held switch
     {
         CommandHeld.None => Refusals.NoCommand(read.Link),
         CommandHeld.Others => Refusals.CommandOthers(read.Link),
@@ -96,7 +96,7 @@ public partial class MainWindow
     {
         UiThread.Check();
         if (RefusedToAgentsInput(Refusals.CommandIsThePersons)
-            || work.Begin(AppActions.AddCommand, $"Asking to add the {PassengerCommand.Name} command", stoppable: false) is not { } adding)
+            || work.Begin(AppActions.AddCommand, MachineWords.AskingToAddCommand(PassengerCommand.Name), stoppable: false) is not { } adding)
         {
             return;
         }
@@ -111,25 +111,13 @@ public partial class MainWindow
             }
             string link = PathNames.Shown(read.Link, null);
             string folder = PathNames.Shown(PassengerCommand.Folder, null);
-            string replacing = read.Held == CommandHeld.Passengers ? ", in place of the link there to another Passenger's" : string.Empty;
-            string path = read.OnPath is { } change ? $" It then {change.Shown}: a terminal open now finds the command once it reads that file again."
-                : $" {folder} is on your shell's PATH already.";
-            string text = $"Passenger links {link} to the {PassengerCommand.Name} script it carries{replacing}, so in a terminal {PassengerCommand.Name} opens a folder, a solution "
-                + $"or a file in Passenger, the Passenger running taking it where one is.{path} No administrator is asked; Tools, Remove the {PassengerCommand.Name} Command… takes it away.";
-            if (!await ConfirmAsync($"Add the {PassengerCommand.Name} command?", text, "Add Command", null, Refusals.CommandIsThePersons))
+            Words path = read.OnPath is { } change ? MachineWords.CommandPathThen(change.Change) : MachineWords.CommandPathAlready(folder);
+            Words text = MachineWords.AddCommandSays(link, PassengerCommand.Name, read.Held == CommandHeld.Passengers ? "true" : "false", path, PassengerCommand.RemovePlace);
+            if (await AskedChangeAsync(adding, MachineWords.AddCommandAsked(PassengerCommand.Name), text, MachineWords.AddCommand, MachineWords.CommandNotAdded(PassengerCommand.Name),
+                PassengerCommand.Add, failed => MachineWords.CommandNotAddedWhy(PassengerCommand.Name, failed)))
             {
-                Told(adding, false, $"The {PassengerCommand.Name} command was not added");
-                return;
+                Told(adding, true, read.OnPath?.File is { } file ? MachineWords.CommandAddedOnPath(link, PathNames.Shown(file, null), folder) : MachineWords.CommandAdded(link));
             }
-            (MacCommand? made, string? failed) = await BackgroundWork.Run(() => Changed(PassengerCommand.Add));
-            if (made is null)
-            {
-                Told(adding, false, $"The {PassengerCommand.Name} command was not added: {failed}");
-                return;
-            }
-            Took(made);
-            string onPath = read.OnPath?.File is { } file ? $"; {PathNames.Shown(file, null)} puts {folder} on the PATH of shells started from now on" : string.Empty;
-            Told(adding, true, $"{link} leads to this Passenger{onPath}");
         }
     }
 
@@ -138,7 +126,7 @@ public partial class MainWindow
     {
         UiThread.Check();
         if (RefusedToAgentsInput(Refusals.CommandIsThePersons)
-            || work.Begin(AppActions.RemoveCommand, $"Asking to remove the {PassengerCommand.Name} command", stoppable: false) is not { } removing)
+            || work.Begin(AppActions.RemoveCommand, MachineWords.AskingToRemoveCommand(PassengerCommand.Name), stoppable: false) is not { } removing)
         {
             return;
         }
@@ -152,26 +140,37 @@ public partial class MainWindow
                 return;
             }
             string link = PathNames.Shown(read.Link, null);
-            string text = $"Passenger removes {link}, which leads to {(read.Held == CommandHeld.This ? "this Passenger" : "another Passenger")}. "
-                + $"{PathNames.Shown(PassengerCommand.Folder, null)} stays on your shell's PATH, where other programs' commands may be.";
-            if (!await ConfirmAsync($"Remove the {PassengerCommand.Name} command?", text, "Remove Command", null, Refusals.CommandIsThePersons))
+            Words text = MachineWords.RemoveCommandSays(link, read.Held == CommandHeld.This ? "this" : "other", PathNames.Shown(PassengerCommand.Folder, null));
+            if (await AskedChangeAsync(removing, MachineWords.RemoveCommandAsked(PassengerCommand.Name), text, MachineWords.RemoveCommand, MachineWords.CommandLeft(PassengerCommand.Name),
+                PassengerCommand.Remove, failed => MachineWords.CommandNotRemoved(PassengerCommand.Name, failed)))
             {
-                Told(removing, false, $"The {PassengerCommand.Name} command was left as it was");
-                return;
+                Told(removing, true, MachineWords.CommandRemoved(link));
             }
-            (MacCommand? left, string? failed) = await BackgroundWork.Run(() => Changed(PassengerCommand.Remove));
-            if (left is null)
-            {
-                Told(removing, false, $"The {PassengerCommand.Name} command was not removed: {failed}");
-                return;
-            }
-            Took(left);
-            Told(removing, true, $"{link} is removed");
         }
     }
 
+    /// <summary>A change of the command, once the person allows it (<paramref name="asked"/>, said in <paramref name="text"/>,
+    /// done by <paramref name="button"/>), made off the UI thread and taken as it leaves the command; whether it was made,
+    /// <paramref name="work"/> told where not: <paramref name="declined"/>, or why it failed in <paramref name="failed"/>'s words.</summary>
+    private async Task<bool> AskedChangeAsync(Working work, Words asked, Words text, Words button, Words declined, Func<MacCommand> change, Func<Words, Words> failed)
+    {
+        if (!await ConfirmAsync(asked, text, button, null, Refusals.CommandIsThePersons))
+        {
+            Told(work, false, declined);
+            return false;
+        }
+        (MacCommand? after, Words? why) = await BackgroundWork.Run(() => Changed(change));
+        if (after is null)
+        {
+            Told(work, false, failed(why!));
+            return false;
+        }
+        Took(after);
+        return true;
+    }
+
     /// <summary>A change of the command, off the UI thread: the command after it, or why it failed.</summary>
-    private static (MacCommand? After, string? Failed) Changed(Func<MacCommand> change)
+    private static (MacCommand? After, Words? Failed) Changed(Func<MacCommand> change)
     {
         try
         {
@@ -179,7 +178,7 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return (null, error.Message);
+            return (null, RefusedException.Of(error));
         }
     }
 }

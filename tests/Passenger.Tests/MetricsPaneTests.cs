@@ -47,7 +47,7 @@ public sealed class MetricsPaneTests
         {
             pane.Show("api", Environment.ProcessId);
             Ui.Settle();
-            Assert.Equal(Refusals.MetricsWhilePaused("api"), pane.Said);
+            Assert.Equal(Refusals.MetricsWhilePaused("api").Shown, pane.Said);
             Assert.Empty(pane.Charted);
 
             paused = false;
@@ -57,7 +57,7 @@ public sealed class MetricsPaneTests
 
             paused = true;
             pane.DebuggerChanged();
-            Assert.Equal(Refusals.MetricsWhilePaused("api"), pane.Said);
+            Assert.Equal(Refusals.MetricsWhilePaused("api").Shown, pane.Said);
             paused = false;
             pane.DebuggerChanged();
             Assert.Equal(string.Empty, pane.Said);
@@ -116,7 +116,7 @@ public sealed class MetricsPaneTests
             Assert.Contains("System.Diagnostics.Metrics", first, StringComparison.Ordinal);
             // The pane's account of the port once its start's time runs out: a session of no provider, started and stopped.
             port.PassOn(2);
-            string asking = new Passenger.Profiler.RuntimeAskedAgain(Passenger.Profiler.SessionStarts.Limit).Saying("api", "reading its metrics");
+            string asking = new Passenger.Profiler.RuntimeAskedAgain(Passenger.Profiler.SessionStarts.Limit).Saying("api", Passenger.Profiler.ProfilerWords.ReadingMetrics).Shown;
             Ui.PumpUntil(() => pane.Said == asking || pane.Said.StartsWith("api: ", StringComparison.Ordinal), "the pane to say it asks again, or why it gave up",
                 TimeSpan.FromMinutes(1));
             Assert.True(pane.Said == asking, $"The pane was to say \"{asking}\" as it asked again, where it says \"{pane.Said}\"; the port took {port.Account()}");

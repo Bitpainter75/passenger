@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using ModelContextProtocol.Server;
 using Passenger.App.Containers;
 using Passenger.Core;
@@ -11,7 +12,7 @@ public sealed partial class PassengerTools
 {
     // A container's log is this tool's with container: a tool of its own cost every session's list more.
     [McpServerTool(Name = McpTools.Containers, Title = "The container engine", ReadOnly = true), Description(
-        "The docker engine of the person's current context: its status (with what to do when it cannot serve), its Compose " +
+        "The container engine (Docker, Podman or WSL Containers) of the person's current context: its name, its status (with what to do when it cannot serve), its Compose " +
         "projects with their services, and every container with its state, health, ports and image. With container (its name " +
         "or id, a Compose project or project/service with every service's lines), its log instead: the last tail lines, or " +
         "those since a time (2026-10-21T10:00:00, or 10m); followSeconds keeps reading new lines up to that long.")]
@@ -23,7 +24,7 @@ public sealed partial class PassengerTools
     {
         AgentCall.Say("Asking the container engine");
         (EngineState state, ContainerSnapshot snapshot) = await EngineHoldsAsync(again: true, cancel);
-        return new ContainersInfo(state.Status.ToString(), state.Problem, state.Context, state.ServerVersion, state.ComposeVersion,
+        return new ContainersInfo(state.EngineName, state.Status.ToString(), state.Problem?.English, state.Context, state.ServerVersion, state.ComposeVersion,
             [.. snapshot.Projects.Select(p => new ComposeInfo(p.Name, p.Status, [.. p.Services.Select(s => s.Service)]))],
             [.. snapshot.AllContainers.Select(c => new ContainerSummary(c.Name, c.Id, c.Image, c.State, c.Health, c.Project, c.Service, [.. c.Ports.Select(p => p.ToString())],
                 c.IsTestcontainers ? true : null))]);
@@ -45,7 +46,7 @@ public sealed partial class PassengerTools
             : [.. row.Project!.Arguments, "logs", "--no-color", .. options, .. row.Service is { } service ? ["--", service] : Array.Empty<string>()];
         ContainerEngine engine = window.Engine;
         TimeSpan time = TimeSpan.FromSeconds(Math.Clamp(followSeconds, 0, 300)) + ContainerEngine.AskLimit;
-        AgentCall.Say(followSeconds > 0 ? $"Following {row.Name}'s log for {followSeconds} s" : $"Reading {row.Name}'s log");
+        AgentCall.Say(followSeconds > 0 ? string.Create(CultureInfo.InvariantCulture, $"Following {row.Name}'s log for {followSeconds} s") : $"Reading {row.Name}'s log");
         // Not held: the agent's answer, which its call waits for; nothing drawn changes.
         ChildResult result = await BackgroundWork.Unheld(() => followSeconds > 0
             ? engine.RunForAsync(words, TimeSpan.FromSeconds(Math.Clamp(followSeconds, 1, 300)), cancel)
@@ -99,9 +100,9 @@ public sealed partial class PassengerTools
             "restart" => AppActions.ContainerRestart,
             _ => AppActions.ContainerRemove,
         };
-        AgentCall.Say(ContainerCommands.Stage(action, row));
+        AgentCall.Say(ContainerCommands.Stage(action, row).English);
         return await window.ContainerActAsync(id, action, row) is { } problem
-            ? throw new InvalidOperationException($"{action} {row.Name} failed: {problem}")
+            ? throw new InvalidOperationException($"{action} {row.Name} failed: {problem.English}")
             : $"{row.Name}: {action} done";
     });
 
@@ -113,7 +114,7 @@ public sealed partial class PassengerTools
         (EngineState state, ContainerSnapshot snapshot) = await EngineHoldsAsync(again: false, cancel, containersOnly: true);
         if (state.Problem is { } problem && state.Status is not EngineStatus.NoCompose)
         {
-            throw new InvalidOperationException(problem);
+            throw new InvalidOperationException(problem.English);
         }
         return ContainerRow.Named(snapshot, name) ?? throw new ArgumentException($"No container, Compose project or project/service is named {name}: containers lists them");
     }
@@ -139,8 +140,9 @@ public sealed partial class PassengerTools
     }
 }
 
-/// <summary>The engine as an agent reads it: its status and problem, context and versions, Compose projects and containers.</summary>
-public sealed record ContainersInfo(string Status, string? Problem, string? Context, string? Version, string? Compose, IReadOnlyList<ComposeInfo> Projects,
+/// <summary>The engine as an agent reads it: its name (Docker, Podman, WSL Containers), status and problem, context and versions,
+/// Compose projects and containers.</summary>
+public sealed record ContainersInfo(string Engine, string Status, string? Problem, string? Context, string? Version, string? Compose, IReadOnlyList<ComposeInfo> Projects,
     IReadOnlyList<ContainerSummary> Containers);
 
 /// <summary>A Compose project: its name, status and services.</summary>

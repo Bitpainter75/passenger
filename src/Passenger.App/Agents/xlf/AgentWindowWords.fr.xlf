@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.2" xsi:schemaLocation="urn:oasis:names:tc:xliff:document:1.2 xliff-core-1.2-transitional.xsd">
+  <file datatype="xml" source-language="en" target-language="fr" original="../AgentWindowWords.resx">
+    <body>
+      <trans-unit id="Prompt">
+        <source>Prompt</source>
+        <target state="new">Prompt</target>
+        <note>The accessible name of the Agent window's box the person writes to the agent in.</note>
+      </trans-unit>
+      <trans-unit id="AskAgent">
+        <source>Ask {agent}</source>
+        <target state="new">Ask {agent}</target>
+        <note>The Agent window's box, empty; {agent} is Claude Code or Codex.</note>
+      </trans-unit>
+      <trans-unit id="AskAgentModel">
+        <source>Ask {agent} ({model})</source>
+        <target state="new">Ask {agent} ({model})</target>
+        <note>The Agent window's box, empty; {agent} is Claude Code or Codex, {model} the model it runs (a name it gives).</note>
+      </trans-unit>
+      <trans-unit id="AskAbout">
+        <source>Ask {agent} about this folder, or to change it: it works here as it does in a terminal, signed in as you signed it in</source>
+        <target state="new">Ask {agent} about this folder, or to change it: it works here as it does in a terminal, signed in as you signed it in</target>
+        <note>What the Agent window says before a conversation; {agent} is Claude Code or Codex.</note>
+      </trans-unit>
+      <trans-unit id="Output">
+        <source>Output</source>
+        <target state="new">Output</target>
+        <note>The link opening what a tool the agent ran wrote.</note>
+      </trans-unit>
+      <trans-unit id="AgentAsks">
+        <source>{agent} asks: {title}</source>
+        <target state="new">{agent} asks: {title}</target>
+        <note>A question the agent waits on the person for; {title} is the agent's own words of what it wants leave for.</note>
+      </trans-unit>
+      <trans-unit id="Allowed">
+        <source>Allowed</source>
+        <target state="new">Allowed</target>
+        <note>How the person answered an agent's question.</note>
+      </trans-unit>
+      <trans-unit id="AllowedAlways">
+        <source>Allowed, and not asked again</source>
+        <target state="new">Allowed, and not asked again</target>
+        <note>How the person answered an agent's question.</note>
+      </trans-unit>
+      <trans-unit id="NotAllowed">
+        <source>Not allowed</source>
+        <target state="new">Not allowed</target>
+        <note>How the person answered an agent's question.</note>
+      </trans-unit>
+      <trans-unit id="NotAnswered">
+        <source>Not answered</source>
+        <target state="new">Not answered</target>
+        <note>An agent's question that ended without an answer.</note>
+      </trans-unit>
+      <trans-unit id="Allow">
+        <source>Allow</source>
+        <target state="new">Allow</target>
+        <note>A button answering an agent's question: let it do what it asked.</note>
+      </trans-unit>
+      <trans-unit id="AllowAlways">
+        <source>Allow, Don't Ask Again</source>
+        <target state="new">Allow, Don't Ask Again</target>
+        <note>A button answering an agent's question: let it do this now and later without asking.</note>
+      </trans-unit>
+      <trans-unit id="DontAllow">
+        <source>Don't Allow</source>
+        <target state="new">Don't Allow</target>
+        <note>A button answering an agent's question: refuse what it asked.</note>
+      </trans-unit>
+      <trans-unit id="Agent">
+        <source>Agent</source>
+        <target state="new">Agent</target>
+        <note>The Agent window's title, and the group of its actions.</note>
+      </trans-unit>
+      <trans-unit id="AgentNamed">
+        <source>Agent: {agent}</source>
+        <target state="new">Agent: {agent}</target>
+        <note>The action showing the Agent window's conversation with an agent; {agent} is Claude Code or Codex.</note>
+      </trans-unit>
+      <trans-unit id="SendToAgent">
+        <source>Send to Agent</source>
+        <target state="new">Send to Agent</target>
+        <note>The action sending the Agent window's box to the agent chosen.</note>
+      </trans-unit>
+      <trans-unit id="StopAgent">
+        <source>Stop Agent</source>
+        <target state="new">Stop Agent</target>
+        <note>The action ending the agent's turn under way.</note>
+      </trans-unit>
+      <trans-unit id="NewAgentConversation">
+        <source>New Agent Conversation</source>
+        <target state="new">New Agent Conversation</target>
+        <note>The action beginning a new conversation with the agent chosen.</note>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

@@ -2,12 +2,13 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Passenger.Editor;
 
 namespace Passenger.App.Navigation;
 
-/// <summary>Find Action: every action by name, the recently run ones first, narrowed as words are typed, each with its
-/// group, shortcut and mouse shortcut and greyed where it cannot run; Enter or a double-click runs the chosen one, Escape gives
-/// up.</summary>
+/// <summary>Find Action: every action by name, the recently run ones first, narrowed as words are typed, those that can run
+/// where it was opened before those greyed, each with its group, shortcut and mouse shortcut; Enter or a double-click runs
+/// the chosen one, Escape gives up.</summary>
 public sealed class ActionPopup : SearchPopup<IdeAction>
 {
     private readonly ActionRegistry actions;
@@ -15,7 +16,7 @@ public sealed class ActionPopup : SearchPopup<IdeAction>
     private readonly IReadOnlyList<string> recent;
 
     public ActionPopup(ActionRegistry actions, ActionContext context, IReadOnlyList<string> recent, string? initialQuery = null)
-        : base("Actions", "Type an action's name", PopupFrame.Wide, initialQuery)
+        : base(NavigationWords.Actions, NavigationWords.TypeAction, PopupFrame.Wide, initialQuery)
     {
         this.actions = actions;
         this.context = context;
@@ -30,7 +31,13 @@ public sealed class ActionPopup : SearchPopup<IdeAction>
         {
             found = [.. recent.Select(id => found.FirstOrDefault(a => a.Id == id)).OfType<IdeAction>(), .. found.Where(a => !recent.Contains(a.Id))];
         }
-        Show(found, "No actions match");
+        else
+        {
+            // What can run now first, each part in the order the words found it.
+            ILookup<bool, IdeAction> runs = found.ToLookup(action => action.CanRun(context));
+            found = [.. runs[true], .. runs[false]];
+        }
+        Show(found, NavigationWords.NoActionsMatch);
     }
 
     /// <summary>An action's row: its title, greyed where it cannot run, its group, and its shortcuts at the right.</summary>
@@ -42,18 +49,14 @@ public sealed class ActionPopup : SearchPopup<IdeAction>
         TextBlock keys = ListRow.DetailText();
         DockPanel row = new() { Height = ListRow.Height, Margin = ListRow.Inset };
         row.Children.Add(keys);
-        row.Children.Add(new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Children = { title, group },
-        });
+        row.Children.Add(new ShrinkingRow { Children = { title, group } });
         return row.Showing<IdeAction>(action =>
         {
-            title.Text = action.Title;
+            ShownWords.Set(title, TextBlock.TextProperty, action.Title);
             // Listed, so it can be found, but greyed: it cannot run here.
             title.Classes.Set(StyleClasses.Muted, !action.CanRun(context));
-            group.Text = action.Group;
-            keys.Text = actions.ShortcutsShown(action.Id) ?? string.Empty;
+            ShownWords.Set(group, TextBlock.TextProperty, action.Group);
+            ShownWords.Set(keys, TextBlock.TextProperty, actions.ShortcutsShown(action.Id));
         });
     }
 }

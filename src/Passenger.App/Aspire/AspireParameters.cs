@@ -23,17 +23,27 @@ public sealed record AspireAppHostSettings(string AppHost, string? UserSecretsId
 }
 
 /// <summary>An AppHost's parameters' values where Passenger can know them before it runs: <c>Parameters:NAME</c> in the
-/// settings files it reads in the environments its launch profiles run it in (<see cref="ConfigurationFiles.Environments"/>)
-/// and in its user secrets (an environment variable or the command line only a run has), and the change that sets one: in
-/// the user secrets for a secret, else in appsettings.json, every other character of the file kept. A value is never read
-/// back out of either, only whether it is there.</summary>
+/// settings files it reads in the environments its launch profiles run it in (<see cref="ConfigurationFiles.Environments"/>),
+/// in its user secrets and in Aspire's secrets of those environments (<see cref="AspireSecrets"/>) (an environment variable
+/// or the command line only a run has), and the change that sets one: in the user secrets for a secret, else in
+/// appsettings.json, every other character of the file kept. A value is never read back out of any, only whether it is there.</summary>
 public static class AspireParameters
 {
     /// <summary>Whether the AppHost's configuration gives a parameter a value, read from <paramref name="text"/> (an open
     /// file's text as it stands, else the disk's).</summary>
-    public static bool HasValue(AspireAppHostSettings host, string name, Func<string, string?> text) =>
-        AppSettingsFiles.Read(ConfigurationFiles.Environments(host.LaunchSettings, text)).Select(file => Path.Combine(host.Folder, file))
-            .Append(host.SecretsIn(text)).OfType<string>().Any(file => Holds(text(file), name));
+    public static bool HasValue(AspireAppHostSettings host, string name, Func<string, string?> text)
+    {
+        IReadOnlyList<string> environments = ConfigurationFiles.Environments(host.LaunchSettings, text);
+        return AppSettingsFiles.Read(environments).Select(file => Path.Combine(host.Folder, file))
+            .Append(host.SecretsIn(text)).OfType<string>()
+            .Concat(AspireSecrets.FilesOf(UserSecrets.Of(host.AppHost, host.UserSecretsId, text), environments))
+            .Any(file => Holds(text(file), name));
+    }
+
+    /// <summary>Whether Aspire's secrets of an AppHost of another language give a parameter a value in the environment it runs
+    /// in (<see cref="AspireSecrets.EnvironmentOf"/>), read from <paramref name="text"/>. Reads the disk.</summary>
+    public static bool ScriptHasValue(string appHost, string name, Func<string, string?> text) =>
+        AspireSecrets.FilesOf(AspireSecrets.IdOf(appHost), [AspireSecrets.EnvironmentOf(appHost)]).Any(file => Holds(text(file), name));
 
     /// <summary>Whether a configuration file's text gives Parameters:NAME a value, its keys read as .NET's configuration
     /// reads them (nested objects joined by ':', letter case aside), the name also with its dashes as underscores.</summary>
@@ -77,20 +87,20 @@ public static class AspireParameters
     /// it cannot be: where the file has its key already (with no value, null), there, flat or in its Parameters object,
     /// so the configuration never reads the key twice; else in user secrets for a secret (as <c>dotnet user-secrets set</c>
     /// writes them, beside a Parameters object when the file has one), else in appsettings.json's Parameters object.</summary>
-    public static (string? Text, string? Problem) Setting(string path, string? was, string name, bool secret, string value)
+    public static (string? Text, Words? Problem) Setting(string path, string? was, string name, bool secret, string value)
     {
         if (string.IsNullOrWhiteSpace(was))
         {
             JsonObject made = secret ? new JsonObject { [$"Parameters:{name}"] = value } : new JsonObject { ["Parameters"] = new JsonObject { [name] = value } };
             return (made.ToJsonString(new JsonSerializerOptions(JsonText.Written) { WriteIndented = true }) + "\n", null);
         }
-        (string? changed, string? problem) = KeyIn(was, name) switch
+        (string? changed, Words? problem) = KeyIn(was, name) switch
         {
             ({ } flat, null) => JsonText.SetInRoot(was, flat, null, value),
             ({ } parameters, { } entry) => JsonText.SetInRoot(was, parameters, entry, value),
             _ => !secret || NestsParameters(was) ? JsonText.SetInRoot(was, "Parameters", name, value) : JsonText.SetInRoot(was, $"Parameters:{name}", null, value),
         };
-        return changed is null ? (null, $"{Path.GetFileName(path)} was not changed: {problem}") : (changed, null);
+        return changed is null ? (null, AspireWords.FileNotChanged(Words.Verbatim(Path.GetFileName(path)), problem!)) : (changed, null);
     }
 
     /// <summary>Where a configuration file's root has a parameter's key, as written: a flat <c>Parameters:NAME</c> member

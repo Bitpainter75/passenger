@@ -26,7 +26,7 @@ public partial class MainWindow
     private void AddStepLibrary()
     {
         // Built as it is first shown or asked for, over the session's bindings then.
-        Dock.Add(new Docking.ToolWindow(ToolWindowIds.StepLibrary, "Step Library", IconKeys.StepLibrary, () =>
+        Dock.Add(new Docking.ToolWindow(ToolWindowIds.StepLibrary, ToolWindowTitles.StepLibrary, IconKeys.StepLibrary, () =>
         {
             StepLibraryView view = new(RowMenuItem);
             stepLibrary = view;
@@ -52,10 +52,10 @@ public partial class MainWindow
         {
             Serves = ToolWindowServes.StepDefinitions,
             Action = AppActions.ShowStepLibrary,
-            Menus = [new MenuPlace("Tools", 0, 5)],
+            Menus = [new MenuPlace("Tools", 0, 10)],
             Chosen = () => stepLibrary?.Chosen,
         });
-        actions!.Add(new IdeAction(AppActions.InsertStep, "Insert Step into Feature", "Step Library",
+        actions!.Add(new IdeAction(AppActions.InsertStep, ActionTitles.InsertStep, ActionGroups.StepLibrary,
             context => IdeErrors.Observe(InsertStepAsync(stepLibrary!.Chosen!, context)))
         {
             WhyNot = _ => stepLibrary?.Chosen is null ? Refusals.NoStepChosen : assist.Languages.Gherkin.WhyNotInsertStep(),
@@ -161,8 +161,8 @@ public partial class MainWindow
             listed = (catalog.Version, StepLibrary.Definitions(catalog.Projects), StepLibrary.Hooks(catalog.Projects));
             stepsListed = listed;
         }
-        string? none = (catalog.HasRead && !catalog.Projects.Any()) || session.Workspace is { Projects.Count: 0 } ? "No Reqnroll or SpecFlow project is in the folder"
-            : !catalog.HasRead ? (session.CSharp is { IsReady: true } ? "Reading the step definitions…" : "The step definitions are read once C# has loaded")
+        Words? none = (catalog.HasRead && !catalog.Projects.Any()) || session.Workspace is { Projects.Count: 0 } ? BddWords.NoBddProject
+            : !catalog.HasRead ? (session.CSharp is { IsReady: true } ? BddWords.ReadingStepDefinitions : BddWords.StepDefinitionsAfterCSharp)
             : null;
         view.Show(uses.CountedAs == catalog.Version ? StepLibrary.Counted(listed.Steps, uses.Bound) : listed.Steps, listed.Hooks, none);
     }

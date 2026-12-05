@@ -8,6 +8,7 @@ using Passenger.App.Editors;
 using Passenger.App;
 using Passenger.App.Debugging;
 using Passenger.App.LiveTree;
+using Passenger.App.Settings;
 using Passenger.Core;
 using Passenger.Dap;
 using Passenger.Editor;
@@ -99,7 +100,7 @@ public sealed class XamlBreakpointsTests : IClassFixture<RestoredFolders>, IDisp
         Ui.Run(window, AppActions.ViewBreakpoints);
         BreakpointsWindow breakpoints = Assert.IsType<BreakpointsWindow>(window.Popup);
         Assert.Equal([$"MainWindow.axaml:{top + 1} Width", $"MainWindow.axaml:{save + 1}", $"MainWindow.axaml:{save + 1} Background", $"MainWindow.axaml:{row + 1}", ExceptionBreakpoint.AnyException,
-            BindingErrorBreakpoint.AnyBindingError, ScriptErrorBreakpoint.AnyScriptError], breakpoints.Listed.Select(b => b.Location));
+            BindingErrorBreakpoint.AnyBindingError], breakpoints.Listed.Select(b => b.Location));
         Ui.Click(Row(breakpoints, $"MainWindow.axaml:{row + 1}"));
         Ui.Click(breakpoints.GetVisualDescendants().OfType<TextBox>().First(t => t.PlaceholderText?.StartsWith("Stop on hits", StringComparison.Ordinal) == true));
         window.KeyTextInput("==2");
@@ -240,6 +241,7 @@ public sealed class XamlBreakpointsTests : IClassFixture<RestoredFolders>, IDisp
         DebugStop stop = Stopped(window, "the stop where paint sets Save's Background");
         AssertAt(stop, CodeBehind, Line(CodeBehind, "Save.Background = Brushes.Green;"));
         Says(window, "Property Breakpoint Hit: Background on Button#Save is changed (Previous Value: Orange, New Value: Green, its local value)");
+        SaysNoEnglish(window, "Button#Save", "Background", "Orange", "Green");
         Resume(window);
         stop = Stopped(window, "the stop where paint sets Save's Background again");
         AssertAt(stop, CodeBehind, Line(CodeBehind, "Save.Background = Brushes.Blue;"));
@@ -248,7 +250,7 @@ public sealed class XamlBreakpointsTests : IClassFixture<RestoredFolders>, IDisp
 
         Ui.Run(window, AppActions.ViewBreakpoints);
         BreakpointsWindow breakpoints = Assert.IsType<BreakpointsWindow>(window.Popup);
-        Assert.Equal([background.Location, ExceptionBreakpoint.AnyException, BindingErrorBreakpoint.AnyBindingError, ScriptErrorBreakpoint.AnyScriptError], breakpoints.Listed.Select(b => b.Location));
+        Assert.Equal([background.Location, ExceptionBreakpoint.AnyException, BindingErrorBreakpoint.AnyBindingError], breakpoints.Listed.Select(b => b.Location));
         Assert.Contains(breakpoints.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Avalonia Property Breakpoints");
         Ui.Click(Row(breakpoints, background.Location));
         Ui.Click(breakpoints.GetVisualDescendants().OfType<TextBox>().First(t => t.PlaceholderText?.StartsWith("Stop on hits", StringComparison.Ordinal) == true));
@@ -276,7 +278,7 @@ public sealed class XamlBreakpointsTests : IClassFixture<RestoredFolders>, IDisp
         Ui.TypeToDebugged(window, "paint");
         stop = Stopped(window, "the stop where Width goes over 150");
         AssertAt(stop, CodeBehind, Line(CodeBehind, "Save.Width = 200;"));
-        Assert.DoesNotContain(BreakpointConditions.NotEvaluated(DebugSession.EngineCondition(width)), Console(window), StringComparison.Ordinal);
+        Assert.DoesNotContain($"The condition '{DebugSession.EngineCondition(width)}' could not be evaluated", Console(window), StringComparison.Ordinal);
         Resume(window);
 
         PropertyBreakpoint foreground = Watch(window, "Save", "Foreground");
@@ -291,8 +293,8 @@ public sealed class XamlBreakpointsTests : IClassFixture<RestoredFolders>, IDisp
 
         // A compiled binding to one member of the DataContext, which Avalonia 12.2 makes a typed expression of.
         Watch(window, "Caption", "Text");
-        PropertyValue text = window.LiveTree.PropertyRows.First(p => p.Name == "Text");
-        Assert.True(text is { Source: ValueSources.Local, Detail: "Caption" }, $"The caption's Text row named no binding: {text.Source} {text.Detail}");
+        PropertyValue text = window.LiveDetails.PropertyRows.First(p => p.Name == "Text");
+        Assert.True(text is { Source.Key: ValueSources.Local, Detail.English: "Caption" }, $"The caption's Text row named no binding: {text.Source.English} {text.Detail?.English}");
         Ui.TypeToDebugged(window, "rename");
         stop = Stopped(window, "the stop where the caption's binding sets its Text");
         AssertAt(stop, Path.Combine(folder, "MainViewModel.cs"), Line(Path.Combine(folder, "MainViewModel.cs"), "PropertyChanged?.Invoke"));
@@ -315,14 +317,14 @@ public sealed class XamlBreakpointsTests : IClassFixture<RestoredFolders>, IDisp
         LiveTreeView tree = window.LiveTree;
         // Chosen afresh, so its properties are as they are now (a value set since lists it as local).
         tree.Tree.SelectedItem = tree.Rows.First(r => r.Element.Name == "Panel");
-        Ui.WaitFor(() => tree.Details?.Name == "Panel", "the panel's details");
+        Ui.WaitFor(() => window.LiveDetails.Details?.Name == "Panel", "the panel's details");
         tree.Tree.SelectedItem = tree.Rows.First(r => r.Element.Name == element);
-        Ui.WaitFor(() => tree.Details?.Name == element, $"{element}'s details");
-        tree.ShowPage(LiveTreePage.Properties);
+        Ui.WaitFor(() => window.LiveDetails.Details?.Name == element, $"{element}'s details");
+        window.LiveDetails.ShowPage(LiveTreePage.Properties);
         Ui.Settle();
-        tree.PropertyList.SelectedItem = tree.PropertyRows.First(p => p.Name == property);
-        Ui.ChooseFromMenu(tree.PropertyList, LiveTreeView.BreakWhenValueChanges);
-        return window.Debugger.Breakpoints.FindProperty(window.Debugger.Session!, tree.Details!.Id, property)!;
+        window.LiveDetails.PropertyList.SelectedItem = window.LiveDetails.PropertyRows.First(p => p.Name == property);
+        Ui.ChooseFromMenu(window.LiveDetails.PropertyList, LiveDetailsView.BreakWhenValueChanges.English);
+        return window.Debugger.Breakpoints.FindProperty(window.Debugger.Session!, window.LiveDetails.Details!.Id, property)!;
     }
 
     /// <summary>Waits for the program to stop and the stop to be read, which it returns.</summary>
@@ -371,6 +373,30 @@ public sealed class XamlBreakpointsTests : IClassFixture<RestoredFolders>, IDisp
     private static void Says(MainWindow window, string text) =>
         Ui.WaitFor(() => window.Status?.Contains(text, StringComparison.Ordinal) == true, $"the status bar to say \"{text}\", not \"{window.Status}\"", TimeSpan.FromSeconds(20));
 
+    /// <summary>Holds what the status bar says of the stop to reading in the pseudo-locale, the app's names and values given
+    /// (<paramref name="names"/>) as written.</summary>
+    private static void SaysNoEnglish(MainWindow window, params string[] names)
+    {
+        PseudoEnglish english = new();
+        foreach (string name in names)
+        {
+            english.Name(name);
+        }
+        UiLanguage.Put(UiLanguage.Of(UiLanguage.PseudoTag, LanguageSetting.Carried)!);
+        try
+        {
+            Ui.Settle();
+            string said = window.Status ?? string.Empty;
+            Assert.True(names.All(n => said.Contains(n, StringComparison.Ordinal)) && english.English(said).Length == 0,
+                $"The status bar says the stop in English in the pseudo-locale, where an inspector's words read in the window's: \"{said}\" ({english.English(said)})");
+        }
+        finally
+        {
+            UiLanguage.Put(UiLanguage.English);
+            Ui.Settle();
+        }
+    }
+
     private static ListBoxItem Row(BreakpointsWindow breakpoints, string location) =>
         breakpoints.GetVisualDescendants().OfType<ListBoxItem>().First(i => (i.Tag as Breakpoint)?.Location == location);
 
@@ -385,7 +411,7 @@ public sealed class XamlBreakpointsTests : IClassFixture<RestoredFolders>, IDisp
     private static List<string?> FrameRows(MainWindow window)
     {
         Passenger.App.ToolWindows.DebugModel view = window.BottomPanel.Debug;
-        ListBox frames = window.DebugWindow.GetVisualDescendants().OfType<ListBox>().First(l => ReferenceEquals(l.ItemsSource, view.Frames));
+        ListBox frames = window.DebugWindow.GetVisualDescendants().OfType<ListBox>().First(l => ReferenceEquals(l.ItemsSource, view.FrameRows));
         return [.. frames.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text)];
     }
 

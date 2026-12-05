@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using Avalonia;
@@ -8,6 +9,7 @@ using Avalonia.Remote.Protocol;
 using Avalonia.Remote.Protocol.Designer;
 using Avalonia.Remote.Protocol.Viewport;
 using RemoteFormat = Avalonia.Remote.Protocol.Viewport.PixelFormat;
+using Passenger.App.Run;
 using Passenger.Core;
 using Passenger.Text;
 using Passenger.Xaml.Projects;
@@ -53,10 +55,6 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
     /// <summary>The text last loaded whose elements' boxes are yet to be asked for, once its frame is drawn.</summary>
     private TextSnapshot? unplaced;
 
-    /// <summary>The DPI a rescale asked the host to draw at whose frame is yet to come, which screenshots and tests are held
-    /// for; null while none is.</summary>
-    private double? rescaled;
-
     private AvaloniaPreviewHost(XamlPreview preview, PreviewedBuild build)
     {
         this.preview = preview;
@@ -71,7 +69,7 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
     /// <summary>Starts the host on the project's last build; null, having said why, when there is none to start.</summary>
     public static async Task<AvaloniaPreviewHost?> StartAsync(XamlPreview preview, ProjectInputs inputs)
     {
-        string? built = XamlPreview.Output(inputs);
+        string? built = await BackgroundWork.Run(() => XamlPreview.Output(inputs));
         string? library = null;
         if (built is null)
         {
@@ -87,8 +85,8 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
         string? runs = await BackgroundWork.Run(() => RuntimeConfig.Read(built)?.TargetFramework) ?? inputs.TargetFramework;
         if (HostApp(inputs, runs) is not { } designer)
         {
-            string why = NoHostApp(inputs, runs);
-            IdeLog.Write(IdeLog.Ide, $"Preview of {Path.GetFileName(preview.Document.Document.Path)}: {why}");
+            Words why = NoHostApp(inputs, runs);
+            IdeLog.Write(IdeLog.Ide, $"Preview of {Path.GetFileName(preview.Document.Document.Path)}: {why.English}");
             preview.Say(why);
             return null;
         }
@@ -101,7 +99,7 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
         catch (Exception error) when (error is SocketException || ChildFailures.Of(error))
         {
             started.Dispose();
-            preview.Say($"The previewer could not start: {error.Message}");
+            preview.Say(XamlWords.CouldNotStart(RefusedException.Of(error)));
             return null;
         }
     }
@@ -115,7 +113,7 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
         string folder = Path.GetDirectoryName(output)!;
         string name = Path.GetFileNameWithoutExtension(output);
         ProcessStartInfo start = ChildProcesses.DotnetCommand(["exec", "--runtimeconfig", Path.Combine(folder, name + ".runtimeconfig.json"),
-            "--depsfile", Path.Combine(folder, name + ".deps.json"), designer, "--transport", $"tcp-bson://127.0.0.1:{port}/", "--method", "avalonia-remote",
+            "--depsfile", Path.Combine(folder, name + ".deps.json"), designer, "--transport", string.Create(CultureInfo.InvariantCulture, $"tcp-bson://127.0.0.1:{port}/"), "--method", "avalonia-remote",
             "--session-id", Guid.NewGuid().ToString("N"), output], folder);
         start.RedirectStandardOutput = true;
         start.RedirectStandardError = true;
@@ -142,7 +140,7 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
         IdeErrors.Observe(heard);
         HearEnd(started, [heard], () => Ended(started));
         starting = Stopwatch.StartNew();
-        preview.Say($"Starting the previewer on {Path.GetFileName(output)}…");
+        preview.Say(XamlWords.StartingPreviewerOn(Words.Verbatim(Path.GetFileName(output))));
         preview.Hold();
     }
 
@@ -153,7 +151,6 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
             return;
         }
         // The load's first frame lets the hold go, at whatever scale its window takes.
-        rescaled = null;
         preview.Hold();
         TextSnapshot text = preview.Document.Document.Text.Snapshot;
         unanswered.Enqueue(text);
@@ -161,8 +158,10 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
         IdeErrors.Observe(open.Send(new UpdateXamlMessage { Xaml = xaml, AssemblyPath = xamlAssembly, XamlFileProjectPath = preview.ProjectPath() }));
     }
 
-    /// <summary>The host's window drawn again at a scale, screenshots and tests held for its frame where the host has a
-    /// window drawn to draw again: none before its first frame, after a load it refused or at 0 × 0.</summary>
+    /// <summary>The host's window made again at a scale, the text loaded afresh where it has one drawn (none before its first
+    /// frame, after a load it refused or at 0 × 0): a window the host draws at a new scale keeps its size in whole pixels of
+    /// the scale it stood at, rounded up again, so a root drawn small and then large would stand pixels past its own size.
+    /// Screenshots and tests are held for the load's frame.</summary>
     public void Rescale(double scaling)
     {
         if (connection is not { } open || !session || disposed)
@@ -170,12 +169,12 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
             return;
         }
         double dpi = 96 * scaling;
+        // Ahead of the load, so the window it makes takes this scale from the one it replaces.
+        IdeErrors.Observe(open.Send(new ClientRenderInfoMessage { DpiX = dpi, DpiY = dpi }));
         if (preview.Frame is not null && preview.Error is null && !empty)
         {
-            rescaled = dpi;
-            preview.Hold();
+            Update();
         }
-        IdeErrors.Observe(open.Send(new ClientRenderInfoMessage { DpiX = dpi, DpiY = dpi }));
     }
 
     /// <summary>A connection as the listener makes it, on its thread: heard from at once, as a message coming before its
@@ -189,7 +188,7 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
         {
             if (!ended && !disposed)
             {
-                preview.Say($"The previewer's connection failed: {error.Message}");
+                preview.Say(XamlWords.ConnectionFailed(RefusedException.Of(error)));
             }
         });
         opened.Start();
@@ -237,7 +236,6 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
                 preview.Error = result.Error is { Length: > 0 } ? Describe(result, answered) : null;
                 if (preview.Error is not null)
                 {
-                    rescaled = null;
                     preview.Let();
                 }
                 else if (preview.Frame is null || Math.Abs(drawnAt - (96 * preview.Scaling)) > 0.5)
@@ -247,12 +245,11 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
                     IdeErrors.Observe(from.Send(new ClientRenderInfoMessage { DpiX = scale, DpiY = scale }));
                 }
                 unplaced = preview.Error is null ? answered : null;
-                preview.Status = preview.Error is null ? "Live" : "The XAML did not load";
+                preview.Status = preview.Error is null ? XamlWords.Live : XamlWords.NotLoaded;
                 if (preview.Error is null && empty)
                 {
                     preview.Frame = null;
-                    preview.Status = "Nothing to draw: the root is 0 × 0 (hidden, or sized to content with none and no d:DesignWidth and d:DesignHeight)";
-                    rescaled = null;
+                    preview.Status = XamlWords.EmptyRoot;
                     preview.Let();
                 }
                 preview.Tell();
@@ -262,7 +259,7 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
                 if (starting is { } clock)
                 {
                     starting = null;
-                    IdeErrors.Write($"Preview of {Path.GetFileName(preview.Document.Document.Path)}: first frame {frame.Width}x{frame.Height} after {clock.ElapsedMilliseconds} ms");
+                    IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"Preview of {Path.GetFileName(preview.Document.Document.Path)}: first frame {frame.Width}x{frame.Height} after {clock.ElapsedMilliseconds} ms"));
                 }
                 // Unanswered while a load is on its way: its new window counts frames from one and would take this answer as its own.
                 if (unanswered.Count == 0)
@@ -274,12 +271,11 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
                     unplaced = null;
                     IdeErrors.Observe(PlaceAsync(live, drawn));
                 }
-                preview.Status = "Live";
+                preview.Status = XamlWords.Live;
                 preview.Tell();
-                // The hold waits for a rescale's frame, and for a load's own frame over one of the window that load replaces.
-                if (unanswered.Count == 0 && (rescaled is not { } asked || Math.Abs(frame.DpiX - asked) <= 0.5))
+                // The hold waits for a load's own frame over one of the window that load replaces.
+                if (unanswered.Count == 0)
                 {
-                    rescaled = null;
                     preview.Let();
                 }
                 break;
@@ -343,14 +339,14 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
 
     /// <summary>What the host said of a XAML it could not load, with the line it names in the text it was sent, as the editor
     /// counts that text's lines (<see cref="XamlPreview.Where"/>), in place of the compiler's its message repeats.</summary>
-    private static string Describe(UpdateXamlResultMessage result, TextSnapshot sent)
+    private static Words Describe(UpdateXamlResultMessage result, TextSnapshot sent)
     {
         if (result.Exception is { } details)
         {
-            string message = details.LineNumber is null ? details.Message : XamlDocument.Plain(details.Message);
-            return $"{details.ExceptionType}: {message}{XamlPreview.Where(sent, details.LineNumber, details.LinePosition)}";
+            string message = details.LineNumber is null ? details.Message : BuildOutput.Unplaced(details.Message);
+            return XamlPreview.Where(Words.Verbatim($"{details.ExceptionType}: {message}"), sent, details.LineNumber, details.LinePosition);
         }
-        return ChildResult.FirstLineOf(result.Error);
+        return Words.Verbatim(ChildResult.FirstLineOf(result.Error));
     }
 
     /// <summary>Has <paramref name="ended"/> run once on the window's thread after a previewer's process ends, an end
@@ -413,18 +409,19 @@ internal sealed class AvaloniaPreviewHost : IPreviewHost
     }
 
     /// <summary>Why the project has no previewer host for the framework its build runs on, naming where it was looked for.</summary>
-    private static string NoHostApp(ProjectInputs inputs, string? runs)
+    private static Words NoHostApp(ProjectInputs inputs, string? runs)
     {
-        string project = Path.GetFileNameWithoutExtension(inputs.ProjectPath);
+        Words project = Words.Verbatim(Path.GetFileNameWithoutExtension(inputs.ProjectPath));
         if (!inputs.PackageFolders.TryGetValue("Avalonia", out string? package))
         {
             return inputs.AssetsFile is { } assets
-                ? $"{project}'s restore ({PathNames.Shown(assets, null)}) names no Avalonia package in the package cache: restore {project}, then build it"
-                : $"{project} has not been restored (no project.assets.json): build it to preview its XAML";
+                ? XamlWords.NotRestoredAvalonia(project, Words.Verbatim(PathNames.Shown(assets, null)))
+                : XamlWords.NotRestored(project);
         }
         string tools = Path.Combine(package, "tools");
         string[] frameworks = Directory.Exists(tools) ? [.. Directory.EnumerateDirectories(tools).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal)] : [];
-        return $"No previewer for {runs ?? project} in {PathNames.Shown(tools, null)} (it has {(frameworks.Length == 0 ? "none" : string.Join(", ", frameworks))}): designer/Avalonia.Designer.HostApp.dll is looked for in each";
+        return XamlWords.NoHostApp(runs is null ? project : Words.Verbatim(runs), Words.Verbatim(PathNames.Shown(tools, null)),
+            frameworks.Length == 0 ? XamlWords.NoFrameworks : Words.Verbatim(string.Join(", ", frameworks)));
     }
 
     /// <summary>A tools/ folder's framework: its .NET for net5.0 and later and netcoreapp, and netstandard (Avalonia 11's

@@ -10,8 +10,12 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Passenger.App.Editors;
+using Passenger.Core;
 using Passenger.Editor;
+using Passenger.Text;
 
 namespace Passenger.App.CSharp;
 
@@ -22,7 +26,7 @@ namespace Passenger.App.CSharp;
 /// any words to read are (<see cref="SelectableWords"/>), taking the keys only once the person moves into it. A paused
 /// program's value with members is its row of the stop's values (<see cref="AddValues"/>), up to the popups' Wide. A
 /// screen reader meets it as a tooltip called by what it is for (Parameter Info).</summary>
-internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
+internal class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
 {
     /// <summary>The most rows of a value the card shows before it scrolls.</summary>
     private const int MostRows = 16;
@@ -30,18 +34,26 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
     private readonly StackPanel parts = new() { Spacing = Gaps.Small };
     private readonly MarkdownPage documentationPage;
 
+    /// <summary>The card's own parts, which <see cref="Clear"/> empties.</summary>
+    private protected StackPanel Parts => parts;
+
+    /// <summary>Where the parts added go: the card's own, or a panel among them (<see cref="SignatureCard.Below"/>) until
+    /// the card is cleared.</summary>
+    private protected StackPanel Into { get; set; }
+
     /// <summary>The width a card of values has taken: it only grows while it shows them, so a row closed never narrows it
     /// under the pointer.</summary>
     private double fitted;
 
-    public InfoCard(string called, Action<Uri> browse)
+    public InfoCard(Words called, Action<Uri> browse)
     {
         Called = called;
-        documentationPage = new MarkdownPage(browse);
+        documentationPage = new MarkdownPage(link => Follow(link, browse)) { SymbolLinks = () => OpenDeclaration is not null };
         Classes.Add(StyleClasses.Popup);
         Padding = PopupFrame.CardInset;
         MaxWidth = PopupFrame.Medium;
         Child = parts;
+        Into = parts;
     }
 
     /// <summary>The most the card is wide: a value's rows the widest of the popups, words and code a width they read at.</summary>
@@ -49,12 +61,27 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
 
     public AutomationControlType Role => AutomationControlType.ToolTip;
 
-    public string Called { get; }
+    public Words Called { get; }
 
     public bool IsEmpty => parts.Children.Count == 0;
 
     /// <summary>Plays a sound a preview offers; nothing without it.</summary>
     public Action<string>? Play { get; set; }
+
+    /// <summary>Opens a signature part, or a symbol the documentation links, by its displayed name and the symbol key Roslyn
+    /// gave it; the documentation's links to symbols are drawn as links only while it is set.</summary>
+    public Action<string, string>? OpenDeclaration { get; set; }
+
+    /// <summary>A link of the documentation followed: a symbol's to its declaration, any other through the window.</summary>
+    private void Follow(Uri link, Action<Uri> browse)
+    {
+        if (Roslyn.Extension.SymbolLinks.Read(link.OriginalString) is { } symbol)
+        {
+            OpenDeclaration?.Invoke(symbol.Words, symbol.Key);
+            return;
+        }
+        browse(link);
+    }
 
     /// <summary>The largest a preview's picture is drawn, in logical units.</summary>
     private const double PictureSize = 128;
@@ -66,11 +93,15 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
     public Debugging.VariablesList? Values { get; private set; }
 
     /// <summary>What the card says, a line a part, a value's rows a line each, indented as they are.</summary>
-    public string Text => string.Join('\n', parts.Children.Select(part => part switch
+    public string Text => Said(parts.Children);
+
+    /// <summary>What parts say, a line a part, those a scrolled panel holds as its own.</summary>
+    private static string Said(Avalonia.Controls.Controls shown) => string.Join('\n', shown.Select(part => part switch
     {
         MarkdownText markdown => markdown.Shown.Replace('\u00A0', ' '),
         TextBlock words => words.Text,
         ColouredCode code => code.Code,
+        ScrollViewer { Content: Panel scrolled } => Said(scrolled.Children),
         Border { Child: Panel { Children: [ColouredCode overload, ..] } } => overload.Code,
         Panel row => string.Join(' ', row.Children.OfType<TextBlock>().Select(t => t.Text)),
         Debugging.VariablesList values => string.Join('\n', values.Tree.Rows.Select(r => $"{new string(' ', r.Depth * 2)}{r.Name} = {r.TypeLabel}{r.Shown}")),
@@ -80,6 +111,7 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
     public void Clear()
     {
         parts.Children.Clear();
+        Into = parts;
         foreach (Avalonia.Media.Imaging.Bitmap picture in pictures)
         {
             picture.Dispose();
@@ -108,7 +140,7 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
         double rows = Math.Max(ListRow.Height * 4, Math.Min(ListRow.Height * MostRows, room - Padding.Top - Padding.Bottom));
         double holds = whole - Padding.Top - Padding.Bottom - BorderThickness.Top - BorderThickness.Bottom - values.Padding.Top - values.Padding.Bottom;
         values.MaxHeight = Math.Max(ListRow.Height, Math.Min(rows, holds)) + values.Padding.Top + values.Padding.Bottom;
-        parts.Children.Add(values);
+        Into.Children.Add(values);
         values.Tree.Rows.CollectionChanged += (_, _) =>
         {
             if (Values == values)
@@ -134,16 +166,17 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
 
     /// <summary>Code in a language, coloured as its highlighter colours it (<see cref="ColouredCode"/>); plain for none. A
     /// signature too long for the card is laid out a parameter a line.</summary>
-    public void AddCode(string code, Languages.Language? language = null) => parts.Children.Add(Signed(ColouredCode.Of(code, language)));
+    public void AddCode(string code, Languages.Language? language = null) => Into.Children.Add(Signed(ColouredCode.Of(code, language)));
 
     /// <summary>Code a language server shows of a file in <paramref name="language"/>: in the colours of the parts it gives
     /// where they spell it (C#'s, through Passenger's extension), else as the language's highlighter colours it, but plain
     /// for C# and Razor, whose server shows display text rather than code to parse.</summary>
     public void AddServed(string code, IReadOnlyList<Roslyn.Extension.CodePart>? given, Languages.Language? language)
     {
-        if (given is not null && Languages.CSharp.ServerCode.Of(given) is var (shown, spans) && Languages.CSharp.ServerCode.SameCode(shown, code))
+        Dictionary<int, string>? declarations = OpenDeclaration is not null && given?.Any(part => part.Declaration is not null) == true ? [] : null;
+        if (given is not null && Languages.CSharp.ServerCode.Of(given, declarations) is var (shown, spans) && Languages.CSharp.ServerCode.SameCode(shown, code))
         {
-            parts.Children.Add(Signed(ColouredCode.Of(shown, spans, language)));
+            Into.Children.Add(Signed(ColouredCode.Of(shown, spans, language, declarations, OpenDeclaration)));
             return;
         }
         AddCode(code, language == Languages.Language.CSharp || language == Languages.Language.Razor ? null : language);
@@ -156,7 +189,7 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
         bool? chosen = null)
     {
         AddServed(code, given, language);
-        ColouredCode shown = (ColouredCode)parts.Children[^1];
+        ColouredCode shown = (ColouredCode)Into.Children[^1];
         if (parameter >= 0 && Languages.SignatureLines.Parameters(shown.Code) is { } places && parameter < places.Count)
         {
             shown.Marked = places[parameter];
@@ -168,11 +201,11 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
         if (chosen is { } isChosen)
         {
             // A list stepped through: each a row, the one chosen marked as a chosen row is.
-            parts.Children.RemoveAt(parts.Children.Count - 1);
+            Into.Children.RemoveAt(Into.Children.Count - 1);
             Border row = new();
             ChosenMark.Hold(row, shown);
             row.Classes.Set(StyleClasses.Chosen, isChosen);
-            parts.Children.Add(row);
+            Into.Children.Add(row);
         }
     }
 
@@ -191,7 +224,7 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
         }
         if (overloads.Count > listed)
         {
-            AddText(Core.Plural.Of(overloads.Count - listed, "more overload"));
+            AddText(AssistWords.MoreOverloads(overloads.Count - listed).Shown);
         }
     }
 
@@ -202,7 +235,7 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
         return code;
     }
 
-    public void AddText(string text, IBrush? colour = null) => parts.Children.Add(new SelectableWords
+    public void AddText(string text, IBrush? colour = null) => Into.Children.Add(new SelectableWords
     {
         Text = text,
         TextWrapping = TextWrapping.Wrap,
@@ -210,9 +243,11 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
         Foreground = colour ?? Brush(TokenKeys.TextMuted),
     });
 
-    void IHoverCard.AddText(string text) => AddText(text);
+    void IHoverCard.AddText(Words text) => AddText(text.Shown);
 
-    public void AddChart(Control chart) => parts.Children.Add(chart);
+    void IHoverCard.AddCode(Words code, Languages.Language? language) => AddCode(code.Shown, language);
+
+    public void AddChart(Control chart) => Into.Children.Add(chart);
 
     /// <summary>A file's preview: a picture drawn small (decoded off the window's thread), a sound with a button that plays
     /// it, a scene's top nodes in the code's font, each over its words.</summary>
@@ -222,13 +257,13 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
         {
             case PreviewKind.Picture:
                 Image picture = new() { MaxWidth = PictureSize, MaxHeight = PictureSize, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left };
-                parts.Children.Add(picture);
+                Into.Children.Add(picture);
                 IdeErrors.Observe(ShowPictureAsync(picture, preview.File));
                 AddText(preview.Named);
                 break;
             case PreviewKind.Sound:
-                Button play = ToolButtons.Of(IconKeys.Run, "Play", () => Play?.Invoke(preview.File));
-                parts.Children.Add(new StackPanel
+                Button play = ToolButtons.Of(IconKeys.Run, AssistWords.Play, () => Play?.Invoke(preview.File));
+                Into.Children.Add(new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
                     Spacing = Gaps.Small,
@@ -239,7 +274,8 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
                 AddText(preview.Named);
                 if (preview.Nodes.Count > 0)
                 {
-                    AddCode(string.Join('\n', preview.Nodes.Select((n, i) => i == 0 ? n : $"  {n}")));
+                    AddCode(string.Join('\n', preview.Nodes.Select((n, i) => i == 0 ? n.Shown : $"  {n.Shown}"))
+                        + (preview.More > 0 ? $"\n  {Godot.GodotWording.AndMoreNodes(preview.More).Shown}" : string.Empty));
                 }
                 break;
         }
@@ -253,7 +289,7 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
         {
             return;
         }
-        if (picture.Parent != parts)
+        if (picture.Parent is null)
         {
             // Cleared while it decoded: another card's words stand there now.
             made.Dispose();
@@ -317,6 +353,11 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
             if (code)
             {
                 int at = unused.FindIndex(p => Languages.CSharp.ServerCode.SameCode(Languages.CSharp.ServerCode.Of(p).Text, text));
+                if (at < 0 && rich && info == "text")
+                {
+                    Into.Children.Add(ColouredCode.Of(text, IsCSharpExample(text) ? Languages.Language.CSharp : null));
+                    continue;
+                }
                 AddServed(text, at < 0 ? null : unused[at], ColouredCode.LanguageOf(info));
                 if (at >= 0)
                 {
@@ -329,7 +370,7 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
                 if (words.Shown.Length > 0)
                 {
                     words.Foreground = Brush(TokenKeys.TextMuted);
-                    parts.Children.Add(words);
+                    Into.Children.Add(words);
                 }
             }
             else
@@ -339,8 +380,55 @@ internal sealed class InfoCard : Border, IHoverCard, IHeldToEditor, IHeardPopup
         }
     }
 
+    /// <summary>Whether a documentation comment's code example, which comes fenced as text, reads as C#: parsed without an
+    /// error and declaring something (a using, a namespace, a type, a variable of a type or of <c>var</c>), as a log's
+    /// line or a lone call of words does not.</summary>
+    private static bool IsCSharpExample(string code)
+    {
+        SyntaxNode root = Languages.CSharp.CSharpParsing.Parse(code).GetRoot();
+        return !root.ContainsDiagnostics && root.DescendantNodes().Any(node => node is PredefinedTypeSyntax or UsingDirectiveSyntax
+            or BaseNamespaceDeclarationSyntax or BaseTypeDeclarationSyntax or VariableDeclarationSyntax { Type.IsVar: true });
+    }
+
     internal static IBrush Brush(string key) =>
         Application.Current is { } app ? Tokens.Brush(app, key) : Brushes.Transparent;
+}
+
+/// <summary>Parameter Info's card: a card as every other (<see cref="InfoCard"/>), whose signature stays whole while what
+/// lies under it (<see cref="Below"/>) gives way in height, scrolled, where the room under and over the line is short, so
+/// the card never stands over the line typed (<see cref="PopupPlacement"/>).</summary>
+internal sealed class SignatureCard(Words called, Action<Uri> browse) : InfoCard(called, browse), IGivesWayInHeight
+{
+    /// <summary>The least of what lies under the signature the card shows as it gives way: a few lines of words.</summary>
+    private const double LeastBelow = ListRow.Height * 2;
+
+    private readonly ScrollViewer scroller = PopupFrame.Scrolled();
+
+    /// <summary>The parts added from here on lie under the signature, scrolled where the card gives way, from their top.</summary>
+    public void Below()
+    {
+        if (scroller.Parent is not null)
+        {
+            return;
+        }
+        StackPanel below = new() { Spacing = Gaps.Small };
+        scroller.Content = below;
+        scroller.Offset = default;
+        Parts.Children.Add(scroller);
+        Into = below;
+    }
+
+    /// <summary>Held to a room lower than it would be, what lies under the signature scrolled, down to
+    /// <see cref="LeastBelow"/>; as tall as it is of itself in a taller one.</summary>
+    public void WithinHeight(double room)
+    {
+        scroller.MaxHeight = double.PositiveInfinity;
+        if (double.IsFinite(room) && scroller.Parent is not null)
+        {
+            Measure(Size.Infinity);
+            scroller.MaxHeight = Math.Max(LeastBelow, Math.Floor(room - (DesiredSize.Height - scroller.DesiredSize.Height)));
+        }
+    }
 }
 
 /// <summary>One completion row: the badge for its kind (a coloured letter, its colour the theme's resource of that key,
@@ -471,7 +559,7 @@ internal sealed class CompletionPopup : Border, IHeardPopup
 
     public AutomationControlType Role => AutomationControlType.List;
 
-    public string Called => "Completion";
+    public Words Called => AssistWords.Completion;
 
     /// <summary>Held to a room narrower than it would be, even than its least width, its names and details ending in an
     /// ellipsis rather than past the editor's edge; as wide as its rows make it, from the popups' Narrow to their Wide
@@ -709,20 +797,21 @@ public sealed class ChoicePopup : FittingFrame, IHeardPopup, IHeldToEditor
 {
     private readonly ListBox list;
 
-    /// <summary>What is offered, by its words.</summary>
-    public IReadOnlyList<string> Titles { get; }
+    private readonly IReadOnlyList<Choice> choices;
+
+    /// <summary>What is offered, by its words in the language in force.</summary>
+    public IReadOnlyList<string> Titles => [.. choices.Select(c => c.Text.Shown)];
 
     /// <summary>What each choice says beside its words.</summary>
-    public IReadOnlyList<string> Details { get; }
+    public IReadOnlyList<string> Details => [.. choices.Select(c => c.Detail.Shown)];
 
     /// <summary>What the list is titled.</summary>
-    public string Title { get; }
+    public Words Title { get; }
 
-    public ChoicePopup(string title, IReadOnlyList<Choice> choices)
+    public ChoicePopup(Words title, IReadOnlyList<Choice> choices)
     {
         Title = title;
-        Titles = [.. choices.Select(c => c.Text)];
-        Details = [.. choices.Select(c => c.Detail)];
+        this.choices = choices;
         bool numbered = choices.Any(c => c.Mnemonic is not null);
         Padding = ListRow.PopupList;
         list = new ListBox
@@ -740,7 +829,7 @@ public sealed class ChoicePopup : FittingFrame, IHeardPopup, IHeldToEditor
             Spacing = Gaps.Tight,
             Children =
             {
-                new TextBlock { Text = title, Classes = { StyleClasses.PaneTitle }, Margin = new Thickness(Gaps.Wide, Gaps.Hair) },
+                new TextBlock { [ShownWords.TextProperty] = title, Classes = { StyleClasses.PaneTitle }, Margin = new Thickness(Gaps.Wide, Gaps.Hair) },
                 list,
             },
         };
@@ -751,7 +840,7 @@ public sealed class ChoicePopup : FittingFrame, IHeardPopup, IHeldToEditor
 
     public AutomationControlType Role => AutomationControlType.List;
 
-    public string Called => Title;
+    public Words Called => Title;
 
     /// <summary>Held to a room narrower than the width it takes, its words then ending in an ellipsis.</summary>
     public void Within(double room) => MaxWidth = Math.Max(0, room);
@@ -786,15 +875,14 @@ public sealed class ChoicePopup : FittingFrame, IHeardPopup, IHeldToEditor
         detail.MaxWidth = 460;
         DockPanel row = new() { Height = ListRow.Height, Children = { digit, detail, text } };
         AutomationProperties.SetLabeledBy(row, text);
-        string? detailFont = null;
         return row.Showing<Choice>(choice =>
         {
             digit.Text = choice.Mnemonic?.ToString();
             digit.Foreground = InfoCard.Brush(TokenKeys.TextMuted);
-            text.Text = choice.Text;
-            detail.Text = choice.Detail;
+            ShownWords.Set(text, TextBlock.TextProperty, choice.Text);
+            ShownWords.Set(detail, TextBlock.TextProperty, choice.Detail);
             detail.Foreground = InfoCard.Brush(TokenKeys.TextMuted);
-            detail.Resource(TextBlock.FontFamilyProperty, ref detailFont, choice.DetailIsCode ? CodeFonts.Key : null);
+            detail.Classes.Set(StyleClasses.Code, choice.DetailIsCode);
         });
     }
 
@@ -816,26 +904,30 @@ public sealed class ChoicePopup : FittingFrame, IHeardPopup, IHeldToEditor
 
 /// <summary>One thing to choose: what it says, a quieter detail beside it, what it stands for, and the digit that
 /// chooses it, if it has one.</summary>
-public sealed record Choice(string Text, string Detail, object Value, bool DetailIsCode = false, char? Mnemonic = null);
+public sealed record Choice(Words Text, Words Detail, object Value, bool DetailIsCode = false, char? Mnemonic = null);
 
 /// <summary>Inline rename: the name in a box over itself, all of it selected; Enter renames (a new name's box, under its
 /// own caption, names what a refactoring makes). For a
 /// type declared in files named after it, Also rename files to reflect this change is a check box under it, with the
 /// files it would rename, clicked while the keys stay with the name.</summary>
-public sealed class RenameBox : Border, IHeardPopup, IHeldToEditor
+public sealed class RenameBox : Border, IHeardPopup, IGivesWayInHeight
 {
+    private const int VisibleNameLimit = 6;
+    private readonly string original;
     private readonly TextBox name;
     private readonly StackPanel body;
     private CheckBox? renameFiles;
+    private ListBox? suggestionList;
 
-    public RenameBox(string current, string caption = "Rename")
+    public RenameBox(string current, Words? caption = null)
     {
-        Called = caption;
+        original = current;
+        Called = caption ??= ActionTitles.Rename.TrimmedEnd('…');
         Classes.Add(StyleClasses.Popup);
         Width = PopupFrame.Narrow;
         Padding = PopupFrame.Inset;
         name = new TextBox { Classes = { StyleClasses.Code }, Text = current };
-        TextBlock captioned = new() { Text = caption, Classes = { StyleClasses.PaneTitle } };
+        TextBlock captioned = new() { [ShownWords.TextProperty] = caption, Classes = { StyleClasses.PaneTitle } };
         AutomationProperties.SetLabeledBy(name, captioned);
         body = new StackPanel
         {
@@ -860,8 +952,24 @@ public sealed class RenameBox : Border, IHeardPopup, IHeldToEditor
     /// <summary>Held to a room narrower than a name's popup is wide.</summary>
     public void Within(double room) => Width = Math.Min(PopupFrame.Narrow, Math.Max(0, room));
 
+    /// <summary>Held to a room lower than it would be, its names' list giving way, down to a row, so the name and one name
+    /// offered show whole; as tall as it is of itself in a taller one.</summary>
+    public void WithinHeight(double room)
+    {
+        if (suggestionList is not { } list)
+        {
+            return;
+        }
+        list.MaxHeight = double.PositiveInfinity;
+        if (double.IsFinite(room) && list.IsEffectivelyVisible)
+        {
+            Measure(Size.Infinity);
+            list.MaxHeight = Math.Max(ListRow.Height, room - (DesiredSize.Height - list.DesiredSize.Height));
+        }
+    }
+
     /// <summary>What the box asks for, its caption.</summary>
-    public string Called { get; }
+    public Words Called { get; }
 
     /// <summary>The new name, or null when cancelled.</summary>
     public event EventHandler<string?>? Done;
@@ -878,25 +986,85 @@ public sealed class RenameBox : Border, IHeardPopup, IHeldToEditor
     /// <summary>Also rename files to reflect this change, checked or cleared.</summary>
     public event EventHandler<bool>? RenamesFilesChanged;
 
+    /// <summary>Names offered in place of the one renamed, best first: shown under the name, at most six at a time, those the
+    /// name as typed matches as completion matches its names (<see cref="FuzzyMatch.Label"/>), best way first and the
+    /// offer's order within a way, every one while the box holds the name it opened on; Up and Down or a click put one in
+    /// the box, the keys staying there.</summary>
+    internal void OfferSuggestions(IReadOnlyList<string> suggestions)
+    {
+        if (suggestions.Count == 0)
+        {
+            return;
+        }
+        ListBox list = new() { Classes = { StyleClasses.Tree }, Focusable = false };
+        ReusedRows.Use(list, () =>
+        {
+            TextBlock row = new() { Classes = { StyleClasses.Code }, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            return row.Showing<string>(offered => row.Text = offered);
+        });
+        suggestionList = list;
+        TextBlock label = new() { Classes = { StyleClasses.Muted, StyleClasses.Caption } };
+        ShownWords.Set(label, TextBlock.TextProperty, AssistWords.SuggestedNames);
+        AutomationProperties.SetLabeledBy(list, label);
+        StackPanel offered = new() { Spacing = Gaps.Tight, Children = { label, list } };
+        body.Children.Insert(2, offered);
+
+        void Filter(string typed)
+        {
+            string[] matches = [.. suggestions.Select((name, at) => (name, at, score: FuzzyMatch.Label(typed, name)))
+                .Where(m => m.score is not null)
+                .OrderByDescending(m => FuzzyMatch.LabelWay(typed, m.name, m.score!.Value)).ThenBy(m => m.at)
+                .Take(VisibleNameLimit).Select(m => m.name)];
+            list.SelectedIndex = -1;
+            list.ItemsSource = matches;
+            offered.IsVisible = matches.Length > 0;
+            InvalidateMeasure();
+        }
+
+        list.SelectionChanged += (_, _) =>
+        {
+            if (list.SelectedItem is string selected)
+            {
+                TypedText.Set(name, selected);
+                name.Focus();
+                name.CaretIndex = selected.Length;
+            }
+        };
+        TypedText.Hear(name, () => Filter(Typed()));
+        Filter(Typed());
+
+        string Typed() => Text == original ? string.Empty : Text;
+    }
+
     /// <summary>Offers to rename the files named after the type with it, checked as the option was left.</summary>
     public void OfferFiles(IReadOnlyList<string> files, bool on)
     {
         Files = files;
-        renameFiles = PopupFrame.Option("Also rename files to reflect this change", on);
+        renameFiles = PopupFrame.Option(AssistWords.AlsoRenameFiles, on);
         renameFiles.IsCheckedChanged += (_, _) => RenamesFilesChanged?.Invoke(this, RenamesFiles);
         body.Children.Add(renameFiles);
-        body.Children.Add(new TextBlock
+        TextBlock corresponding = new WrappingWords
         {
-            Text = $"Corresponding files to be renamed: {string.Join(", ", files.Select(Path.GetFileName))}",
             Classes = { StyleClasses.Muted, StyleClasses.Caption },
-            TextWrapping = TextWrapping.Wrap,
-        });
+        };
+        ShownWords.Set(corresponding, TextBlock.TextProperty, AssistWords.CorrespondingFiles(Words.Verbatim(string.Join(", ", files.Select(Path.GetFileName)))));
+        body.Children.Add(corresponding);
         // Measured again now, as it grew, so it is placed for its new size before the next layout.
         InvalidateMeasure();
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.Up or Key.Down && suggestionList is { ItemCount: > 0 } list)
+        {
+            int direction = e.Key == Key.Down ? 1 : -1;
+            int selected = list.SelectedIndex;
+            list.SelectedIndex = selected < 0 ? (direction > 0 ? 0 : list.ItemCount - 1)
+                : (selected + direction + list.ItemCount) % list.ItemCount;
+            list.ScrollIntoView(list.SelectedIndex);
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Enter)
         {
             string text = name.Text?.Trim() ?? string.Empty;

@@ -22,15 +22,28 @@ public sealed class SymbolAt : IExtensionDocumentMessageHandler<Caret, SymbolsFo
 {
     public async Task<SymbolsFound> ExecuteAsync(Caret message, ExtensionDocumentMessageContext context, CancellationToken cancellationToken)
     {
-        Document document = context.Document();
-        SourceText text = await document.GetTextAsync(cancellationToken).ConfigureAwait(false);
-        int position = text.Lines.GetPosition(new LinePosition(message.At.Line, message.At.Character));
-        ISymbol? symbol = await SymbolFinder.FindSymbolAtPositionAsync(document, position, cancellationToken).ConfigureAwait(false);
-        if (symbol is not null && await document.GetSyntaxTreeAsync(cancellationToken).ConfigureAwait(false) is { } tree)
-        {
-            symbol = SymbolNames.PositionalPropertyAt(symbol, tree, position) ?? symbol;
-        }
+        ISymbol? symbol = await SymbolNames.AtAsync(context.Document(), message.At, cancellationToken).ConfigureAwait(false);
         return new SymbolsFound(symbol is null ? [] : [SymbolNames.Named(context.Solution, symbol)], 0);
+    }
+}
+
+/// <summary>Copy Reference's name of the symbol at a caret, as <see cref="SymbolAt"/> finds it: its namespace, the types it
+/// is in and its own name with its type parameters, no parameters; none for a local, a parameter or a label.</summary>
+public sealed class SymbolReference : IExtensionDocumentMessageHandler<Caret, SymbolReferenced>
+{
+    private static readonly SymbolDisplayFormat Whole = new(
+        globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
+        typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
+        genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
+        memberOptions: SymbolDisplayMemberOptions.IncludeContainingType,
+        miscellaneousOptions: SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
+
+    public async Task<SymbolReferenced> ExecuteAsync(Caret message, ExtensionDocumentMessageContext context, CancellationToken cancellationToken)
+    {
+        ISymbol? symbol = await SymbolNames.AtAsync(context.Document(), message.At, cancellationToken).ConfigureAwait(false);
+        return new SymbolReferenced(symbol is null or ILocalSymbol or IParameterSymbol or ILabelSymbol or IRangeVariableSymbol or IDiscardSymbol
+            ? null
+            : symbol.OriginalDefinition.ToDisplayString(Whole));
     }
 }
 
@@ -53,8 +66,7 @@ public sealed class SymbolContainers : IExtensionWorkspaceMessageHandler<Contain
     private static async Task<string?> ContainerAsync(Solution solution, UriSpan declared, CancellationToken cancel)
     {
         if ((await solution.GetTextDocumentsAsync(new global::Roslyn.LanguageServer.Protocol.DocumentUri(declared.Uri), cancel).ConfigureAwait(false)).OfType<Document>().FirstOrDefault() is not { } document
-            || await document.GetSyntaxRootAsync(cancel).ConfigureAwait(false) is not { } root
-            || await document.GetSemanticModelAsync(cancel).ConfigureAwait(false) is not { } model)
+            || await BoundAsync(document, cancel).ConfigureAwait(false) is not ({ } root, { } model))
         {
             return null;
         }
@@ -183,12 +195,31 @@ internal static class SymbolNames
     public static NamedSymbol Named(Solution solution, ISymbol symbol)
     {
         (string? path, Place? at) = Declared(solution, symbol);
-        NamedSymbol named = new(symbol.Name, symbol.ToDisplayString(Short), KindOf(symbol), symbol.OriginalDefinition.GetDocumentationCommentId(), ContainerOf(symbol), path, at);
+        NamedSymbol named = new(symbol.Name, symbol.ToDisplayString(Short), SymbolKinds.Of(symbol), symbol.OriginalDefinition.GetDocumentationCommentId(), ContainerOf(symbol), path, at);
         if (path is not null || GeneratedPlace(solution, symbol) is not { } made)
         {
             return named;
         }
         return named with { Generated = made.Uri, At = made.At, MadeOf = ToolkitRenames.MakerOf(symbol, solution) is { } maker ? Named(solution, maker) : null };
+    }
+
+    /// <summary>The symbol a name at an offset refers to, else the one it ends just before, as a caret at a name's end
+    /// stands after it.</summary>
+    public static async Task<ISymbol?> AtOrBeforeAsync(Document document, int position, CancellationToken cancel) =>
+        await SymbolFinder.FindSymbolAtPositionAsync(document, position, cancel).ConfigureAwait(false)
+        ?? (position > 0 ? await SymbolFinder.FindSymbolAtPositionAsync(document, position - 1, cancel).ConfigureAwait(false) : null);
+
+    /// <summary>The symbol at a caret, the one a name there refers to or a declaration there declares, at a record's
+    /// positional parameter the property it declares (<see cref="PositionalPropertyAt"/>).</summary>
+    public static async Task<ISymbol?> AtAsync(Document document, Place at, CancellationToken cancel)
+    {
+        int position = await Changes.OffsetAsync(document, at, cancel).ConfigureAwait(false);
+        ISymbol? symbol = await SymbolFinder.FindSymbolAtPositionAsync(document, position, cancel).ConfigureAwait(false);
+        if (symbol is not null && await document.GetSyntaxTreeAsync(cancel).ConfigureAwait(false) is { } tree)
+        {
+            symbol = PositionalPropertyAt(symbol, tree, position) ?? symbol;
+        }
+        return symbol;
     }
 
     /// <summary>The property a record's positional parameter declares, where a place is on the parameter's declaration, which
@@ -230,7 +261,7 @@ internal static class SymbolNames
             FileLinePositionSpan mapped = location.GetMappedLineSpan();
             if (mapped.HasMappedPath && mapped.Path.Length > 0)
             {
-                return (mapped.Path, PlaceOf(mapped.StartLinePosition));
+                return (MappedPath(location.SourceTree!, mapped.Path), PlaceOf(mapped.StartLinePosition));
             }
             if (solution.GetDocument(location.SourceTree!) is { FilePath: { Length: > 0 } file } document && document is not SourceGeneratedDocument)
             {
@@ -386,24 +417,4 @@ internal static class SymbolNames
         }
         return trimmed.Replace(" ", string.Empty, StringComparison.Ordinal);
     }
-
-    /// <summary>A symbol's kind as LSP's SymbolKind names it, as Go to Symbol's are.</summary>
-    private static string KindOf(ISymbol symbol) => symbol switch
-    {
-        INamespaceSymbol => "namespace",
-        INamedTypeSymbol { TypeKind: TypeKind.Interface } => "interface",
-        INamedTypeSymbol { TypeKind: TypeKind.Struct } => "struct",
-        INamedTypeSymbol { TypeKind: TypeKind.Enum } => "enum",
-        INamedTypeSymbol { TypeKind: TypeKind.Delegate } => "delegate",
-        INamedTypeSymbol => "class",
-        IMethodSymbol { MethodKind: MethodKind.Constructor or MethodKind.StaticConstructor } => "constructor",
-        IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator or MethodKind.Conversion } => "operator",
-        IMethodSymbol => "method",
-        IPropertySymbol => "property",
-        IFieldSymbol { ContainingType.TypeKind: TypeKind.Enum } => "enum member",
-        IFieldSymbol { IsConst: true } => "constant",
-        IFieldSymbol => "field",
-        IEventSymbol => "event",
-        _ => "symbol",
-    };
 }

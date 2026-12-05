@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -28,12 +29,10 @@ public sealed class SqlServerView : DockPanel
     /// <summary>The most rows of a statement of a script that are read.</summary>
     public const int MostRows = 10_000;
 
-    private const string MessagesTab = "Messages";
-
     private readonly Func<SqlServersState> kept;
     private readonly Action<Func<SqlServersState, SqlServersState>> keep;
     private readonly Action<string> request;
-    private readonly Action<string> say;
+    private readonly Action<Words> say;
     private readonly Window owner;
     private readonly TreeRows<SqlNode> rows = [];
     private readonly TreeList tree = new() { Name = "SqlTree", Classes = { StyleClasses.Tree } };
@@ -53,7 +52,7 @@ public sealed class SqlServerView : DockPanel
     /// <summary>What opened the rows shown, to read them again after a change: where, and the table or view.</summary>
     private (SqlTarget Target, SqlObject Opened)? opened;
 
-    public SqlServerView(Func<SqlServersState> kept, Action<Func<SqlServersState, SqlServersState>> keep, Action<string> request, Action<string> say, Window owner)
+    public SqlServerView(Func<SqlServersState> kept, Action<Func<SqlServersState, SqlServersState>> keep, Action<string> request, Action<Words> say, Window owner)
     {
         this.owner = owner;
         this.kept = kept;
@@ -62,14 +61,14 @@ public sealed class SqlServerView : DockPanel
         this.say = say;
         tabs.Chosen += (_, index) => ShowTab(index);
         Children.Add(ToolBars.Side(
-            ToolButtons.Of(AppActions.SqlConnect, IconKeys.Add, "Connect to SQL Server…", request),
-            ToolButtons.Of(AppActions.SqlDisconnect, IconKeys.Detach, "Disconnect", request),
-            ToolButtons.Of(AppActions.SqlRefresh, IconKeys.Rerun, "Refresh", request),
+            ToolButtons.Of(AppActions.SqlConnect, IconKeys.Add, SqlWindowWords.Connect.TrimmedEnd('…'), request),
+            ToolButtons.Of(AppActions.SqlDisconnect, IconKeys.Detach, SqlWindowWords.Disconnect, request),
+            ToolButtons.Of(AppActions.SqlRefresh, IconKeys.Rerun, SqlWindowWords.Refresh, request),
             ToolBars.Gap(),
-            ToolButtons.Of(AppActions.SqlOpenData, IconKeys.Table, "Open Rows", request),
-            ToolButtons.Of(AppActions.SqlNewTable, IconKeys.Add, "New Table…", request),
-            ToolButtons.Of(AppActions.SqlDesign, IconKeys.Edit, "Design Table or Edit View…", request),
-            ToolButtons.Of(AppActions.SqlDrop, IconKeys.Clear, "Drop…", request)));
+            ToolButtons.Of(AppActions.SqlOpenData, IconKeys.Table, SqlWindowWords.OpenRows, request),
+            ToolButtons.Of(AppActions.SqlNewTable, IconKeys.Add, SqlWindowWords.NewTable.TrimmedEnd('…'), request),
+            ToolButtons.Of(AppActions.SqlDesign, IconKeys.Edit, SqlWindowWords.Design.TrimmedEnd('…'), request),
+            ToolButtons.Of(AppActions.SqlDrop, IconKeys.Clear, SqlWindowWords.Drop.TrimmedEnd('…'), request)));
 
         tree.ItemsSource = rows;
         ReusedRows.Use(tree, Row);
@@ -85,13 +84,13 @@ public sealed class SqlServerView : DockPanel
         tree.SelectionChanged += (_, _) => Aim();
         ListMenus.Attach(tree, () => Chosen is not { } node ? [] : node.Kind switch
         {
-            SqlNodeKind.Server => [Item(AppActions.SqlConnect, "Connect…"), Item(AppActions.SqlDisconnect, "Disconnect"), Item(AppActions.SqlRefresh, "Refresh"), Item(AppActions.SqlRestore, "Restore Database…"), Item(AppActions.SqlImport, "Import BACPAC…"), Item(AppActions.SqlForget, "Forget Server")],
+            SqlNodeKind.Server => [Item(AppActions.SqlConnect, SqlWindowWords.MenuConnect), Item(AppActions.SqlDisconnect, SqlWindowWords.ToolDisconnect), Item(AppActions.SqlRefresh, SqlWindowWords.ToolRefresh), Item(AppActions.SqlRestore, SqlWindowWords.MenuRestore), Item(AppActions.SqlImport, SqlWindowWords.MenuImport), Item(AppActions.SqlForget, SqlWindowWords.MenuForget)],
             SqlNodeKind.Database or SqlNodeKind.Folder =>
             [
-                Item(AppActions.SqlNewTable, "New Table…"), Item(AppActions.SqlNewView, "New View"), Item(AppActions.SqlRefresh, "Refresh"),
-                Item(AppActions.SqlBackup, "Back Up Database…"), Item(AppActions.SqlRestore, "Restore Database…"), Item(AppActions.SqlExport, "Export BACPAC…"),
+                Item(AppActions.SqlNewTable, SqlWindowWords.ToolNewTable), Item(AppActions.SqlNewView, SqlWindowWords.MenuNewView), Item(AppActions.SqlRefresh, SqlWindowWords.ToolRefresh),
+                Item(AppActions.SqlBackup, SqlWindowWords.MenuBackup), Item(AppActions.SqlRestore, SqlWindowWords.MenuRestore), Item(AppActions.SqlExport, SqlWindowWords.MenuExport),
             ],
-            _ => [Item(AppActions.SqlOpenData, "Open Rows"), Item(AppActions.SqlDesign, node.Of?.Kind == SqlObjectKind.View ? "Edit View" : "Design Table…"), Item(AppActions.SqlDrop, "Drop…")],
+            _ => [Item(AppActions.SqlOpenData, SqlWindowWords.ToolOpenRows), Item(AppActions.SqlDesign, node.Of?.Kind == SqlObjectKind.View ? SqlWindowWords.MenuEditView : SqlWindowWords.MenuDesignTable), Item(AppActions.SqlDrop, SqlWindowWords.ToolDrop)],
         });
 
         ReusedRows.Use(targets, () =>
@@ -99,7 +98,7 @@ public sealed class SqlServerView : DockPanel
             TextBlock name = new();
             return name.Showing<SqlTarget>(target => name.Text = target.Shown);
         });
-        ToolTip.SetTip(targets, "The database the script runs in");
+        ShownWords.SetTip(targets, SqlWindowWords.DatabaseTip);
         status.Name = "SqlStatus";
         status.Margin = new Thickness(Gaps.Normal, 0);
         status.Classes.Add(StyleClasses.Caption);
@@ -107,7 +106,7 @@ public sealed class SqlServerView : DockPanel
         ToolFlow bar = new() { Margin = new Thickness(Gaps.Small, Gaps.Hair) };
         bar.Children.AddRange(
         [
-            ToolButtons.Of(AppActions.SqlExecute, IconKeys.Run, "Execute", request), ToolButtons.Of(AppActions.SqlStop, IconKeys.Stop, "Stop", request), targets,
+            ToolButtons.Of(AppActions.SqlExecute, IconKeys.Run, SqlWindowWords.Execute, request), ToolButtons.Of(AppActions.SqlStop, IconKeys.Stop, SqlWindowWords.StopScript, request), targets,
         ]);
         script = new TextBox
         {
@@ -119,8 +118,8 @@ public sealed class SqlServerView : DockPanel
             MaxHeight = 220,
             [DockProperty] = Dock.Top,
         };
-        AutomationProperties.SetName(script, "T-SQL script");
-        ActionTips.SetWords(script, AppActions.SqlExecute, keys => keys is null ? "Write T-SQL here" : $"Write T-SQL here: {keys} runs it, or what of it is selected");
+        ShownWords.SetName(script, SqlWindowWords.ScriptName);
+        ActionTips.SetWords(script, AppActions.SqlExecute, keys => keys is null ? SqlWindowWords.WriteHere : SqlWindowWords.WriteHereKeys(keys));
         script.AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key is Key.Enter && e.KeyModifiers == KeyModifiers.Control)
@@ -132,19 +131,13 @@ public sealed class SqlServerView : DockPanel
         messagesPage = new ScrollViewer { Content = messages, IsVisible = false };
         grid.CellWritten += (_, write) => IdeErrors.Observe(WriteAsync(write));
         grid.RowsDeleted += (_, write) => IdeErrors.Observe(DeleteAsync(write));
-        DockPanel right = new()
-        {
-            Children =
+        DockPanel right = TablePage.Of(new Panel { Children = { grid, messagesPage } },
+            TablePage.Bar(bar),
+            new Border { Padding = new Thickness(Gaps.Normal, Gaps.Small), Child = script },
+            TablePage.Bar(new DockPanel
             {
-                ToolBars.Top(bar),
-                new Border { [DockProperty] = Dock.Top, Padding = new Thickness(Gaps.Normal, Gaps.Small), Child = script },
-                ToolBars.Top(new DockPanel
-                {
-                    Children = { status, new ScrollViewer { Content = tabs, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled } },
-                }),
-                new Panel { Children = { grid, messagesPage } },
-            },
-        };
+                Children = { status, new ScrollViewer { Content = tabs, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled } },
+            }));
         Children.Add(new PaneSplit(new Panel { Children = { tree, empty } }, right, "1*,1,3*"));
         empty.ActionRequested += (_, action) => request(action);
         foreach (SqlServerEntry entry in kept().Servers)
@@ -156,13 +149,13 @@ public sealed class SqlServerView : DockPanel
         Paint();
     }
 
-    private MenuItem Item(string action, string title) => ListMenus.Item(title, () => request(action));
+    private MenuItem Item(string action, Words title) => ListMenus.Item(title, () => request(action));
 
     /// <summary>The row chosen in the tree.</summary>
     public SqlNode? Chosen => tree.SelectedItem as SqlNode;
 
     /// <summary>The tree's rows as shown, each indented by its depth: its title and what is said after it.</summary>
-    public IReadOnlyList<string> Tree => [.. rows.Select(r => $"{new string(' ', r.Depth * 2)}{r.Title}{(r.Detail.Length > 0 ? $" ({r.Detail})" : string.Empty)}")];
+    public IReadOnlyList<string> Tree => [.. rows.Select(r => $"{new string(' ', r.Depth * 2)}{r.Title}{(r.Detail.English.Length > 0 ? $" ({r.Detail.English})" : string.Empty)}")];
 
     /// <summary>The script written.</summary>
     public string Script
@@ -198,30 +191,30 @@ public sealed class SqlServerView : DockPanel
         return found is not null;
     }
 
-    private SqlNode ServerRow(SqlConnectionInfo info) => new(SqlNodeKind.Server, info.Title, 0, null) { Info = info, Detail = "not connected" };
+    private SqlNode ServerRow(SqlConnectionInfo info) => new(SqlNodeKind.Server, info.Title, 0, null) { Info = info, Detail = SqlWindowWords.NotConnectedDetail };
 
     /// <summary>The window its dialogs are shown over.</summary>
     private Window? Owner => owner;
 
     /// <summary>Why one of the window's actions cannot run here, else null.</summary>
-    public string? WhyNot(string action)
+    public Words? WhyNot(string action)
     {
         SqlNode? node = Chosen;
         bool connected = node?.ServerRow.Connected is not null;
-        const string NoServer = "No server is chosen in the SQL Server window";
-        const string NotConnected = "The server chosen in the SQL Server window is not connected";
-        const string Busy = "The SQL Server window is at work: Stop ends it";
+        Words NoServer = SqlWindowWords.NoServerChosen;
+        Words NotConnected = SqlWindowWords.NotConnected;
+        Words Busy = SqlWindowWords.Busy;
         return action switch
         {
             AppActions.SqlConnect => null,
             AppActions.SqlForget => node is null ? NoServer : null,
             AppActions.SqlDisconnect or AppActions.SqlRefresh => node is null ? NoServer : connected ? null : NotConnected,
             AppActions.SqlRestore or AppActions.SqlImport => Running ? Busy : node is null ? NoServer : connected ? null : NotConnected,
-            AppActions.SqlBackup or AppActions.SqlExport => Running ? Busy : node?.Database is null ? "No database is chosen in the SQL Server window" : connected ? null : NotConnected,
-            AppActions.SqlExecute => Running ? Busy : Target is null ? "No SQL Server is connected" : string.IsNullOrWhiteSpace(Script) ? "No script is written in the SQL Server window" : null,
-            AppActions.SqlStop => Running ? null : "The SQL Server window is not at work",
-            AppActions.SqlNewTable or AppActions.SqlNewView => node?.Database is null ? "No database is chosen in the SQL Server window" : connected ? null : NotConnected,
-            AppActions.SqlOpenData or AppActions.SqlDesign or AppActions.SqlDrop => node?.Of is null ? "No table or view is chosen in the SQL Server window" : connected ? null : NotConnected,
+            AppActions.SqlBackup or AppActions.SqlExport => Running ? Busy : node?.Database is null ? SqlWindowWords.NoDatabaseChosen : connected ? null : NotConnected,
+            AppActions.SqlExecute => Running ? Busy : Target is null ? SqlWindowWords.NoServerConnected : string.IsNullOrWhiteSpace(Script) ? SqlWindowWords.NoScript : null,
+            AppActions.SqlStop => Running ? null : SqlWindowWords.NotAtWork,
+            AppActions.SqlNewTable or AppActions.SqlNewView => node?.Database is null ? SqlWindowWords.NoDatabaseChosen : connected ? null : NotConnected,
+            AppActions.SqlOpenData or AppActions.SqlDesign or AppActions.SqlDrop => node?.Of is null ? SqlWindowWords.NoObjectChosen : connected ? null : NotConnected,
             _ => null,
         };
     }
@@ -248,7 +241,7 @@ public sealed class SqlServerView : DockPanel
             }
             catch (SqlFailure refused)
             {
-                return refused.Message;
+                return refused.Why;
             }
             connected = server;
             return null;
@@ -261,7 +254,7 @@ public sealed class SqlServerView : DockPanel
         keep(state => state.With(made.Info));
         SqlNode row = ServerRow(made.Info);
         row.Connected = made;
-        row.Detail = string.Empty;
+        row.Detail = Words.Verbatim(string.Empty);
         row.Children = [.. databases.Select(d => new SqlNode(SqlNodeKind.Database, d, 1, row))];
         row.IsExpanded = true;
         int at = servers.FindIndex(s => s.Title == row.Title || s == before);
@@ -294,7 +287,7 @@ public sealed class SqlServerView : DockPanel
             server.Connected = null;
             server.Children = null;
             server.IsExpanded = false;
-            server.Detail = "not connected";
+            server.Detail = SqlWindowWords.NotConnectedDetail;
             ShowTree();
             Paint();
         }
@@ -351,12 +344,12 @@ public sealed class SqlServerView : DockPanel
                     break;
                 case SqlNodeKind.Database:
                     IReadOnlyList<SqlObject> objects = await BackgroundWork.Run(() => server.ObjectsAsync(node.Title));
-                    node.Children = [Folder("Tables", SqlObjectKind.Table), Folder("Views", SqlObjectKind.View)];
-                    SqlNode Folder(string title, SqlObjectKind kind)
+                    node.Children = [Folder(SqlWindowWords.Tables, SqlObjectKind.Table), Folder(SqlWindowWords.Views, SqlObjectKind.View)];
+                    SqlNode Folder(Words title, SqlObjectKind kind)
                     {
-                        SqlNode folder = new(SqlNodeKind.Folder, title, 2, node) { IsExpanded = kind == SqlObjectKind.Table };
+                        SqlNode folder = new(SqlNodeKind.Folder, title.Shown, 2, node) { IsExpanded = kind == SqlObjectKind.Table };
                         folder.Children = [.. objects.Where(o => o.Kind == kind).Select(o => new SqlNode(SqlNodeKind.Object, o.Shown, 3, folder) { Object = o })];
-                        folder.Detail = folder.Children.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        folder.Detail = Numbers.Words(folder.Children.Count);
                         return folder;
                     }
                     break;
@@ -364,7 +357,7 @@ public sealed class SqlServerView : DockPanel
                     SqlTableDesign design = await BackgroundWork.Run(() => server.DesignAsync(node.Database!, node.Object!));
                     node.Children = [.. design.Columns.Select(c => new SqlNode(SqlNodeKind.Column, c.Name, node.Depth + 1, node)
                     {
-                        Detail = $"{(c.PrimaryKey ? "key, " : string.Empty)}{c.Type}, {(c.Nullable ? "null" : "not null")}",
+                        Detail = SqlWindowWords.ColumnDetail(c.PrimaryKey ? "true" : "false", c.Type, c.Nullable ? "true" : "false"),
                     })];
                     break;
             }
@@ -372,7 +365,7 @@ public sealed class SqlServerView : DockPanel
         }
         catch (SqlFailure refused)
         {
-            say(refused.Message);
+            say(refused.Why);
             return false;
         }
     }
@@ -419,8 +412,8 @@ public sealed class SqlServerView : DockPanel
     private void Paint()
     {
         Aim();
-        empty.Text = "No SQL Server yet";
-        empty.Offer(AppActions.SqlConnect, "Connect to SQL Server…");
+        empty.Say(SqlWindowWords.NoServerYet);
+        empty.Offer(AppActions.SqlConnect, SqlWindowWords.Connect);
         empty.IsVisible = servers.Count == 0;
         tree.IsVisible = servers.Count > 0;
     }
@@ -451,7 +444,7 @@ public sealed class SqlServerView : DockPanel
             return Task.CompletedTask;
         }
         SqlTableDesign? design = null;
-        return WorkAsync("Running…", async stop =>
+        return WorkAsync(SqlWindowWords.Running, async stop =>
         {
             design = of is { Kind: SqlObjectKind.Table } ? await server.DesignAsync(target.Database!, of, stop) : null;
             return await server.RunAsync(target.Database, text, of is null ? MostRows : OpenedRows, stop);
@@ -465,14 +458,14 @@ public sealed class SqlServerView : DockPanel
     /// <summary>Does work on a server off the window's thread, one at a time, and shows what it came to: a script's results
     /// and messages, or a backup's or package's steps. <paramref name="design"/> gives, once done, the table whose rows a
     /// result is, where they can be written.</summary>
-    private async Task<bool> WorkAsync(string doing, Func<CancellationToken, Task<SqlRun>> work, Func<SqlTableDesign?>? design = null)
+    private async Task<bool> WorkAsync(Words doing, Func<CancellationToken, Task<SqlRun>> work, Func<SqlTableDesign?>? design = null)
     {
         if (Running)
         {
             return false;
         }
         using CancellationTokenSource stop = running = new();
-        status.Text = doing;
+        ShownWords.SetText(status, doing);
         try
         {
             SqlRun run = await BackgroundWork.Run(() => work(stop.Token));
@@ -481,7 +474,7 @@ public sealed class SqlServerView : DockPanel
         }
         catch (SqlFailure refused)
         {
-            Show(new SqlRun([], [new SqlMessage(refused.Message, IsError: true)], TimeSpan.Zero, Failed: true), null);
+            Show(new SqlRun([], [new SqlMessage(refused.Why.Shown, IsError: true)], TimeSpan.Zero, Failed: true), null);
             return false;
         }
         finally
@@ -510,15 +503,15 @@ public sealed class SqlServerView : DockPanel
         try
         {
             string folder = await BackgroundWork.Run(() => server.BackupFolderAsync());
-            if (await AskFileAsync(new SqlFileDialog($"Back Up {database}", "The backup is written by the server, to its own disk: the path is one of the server's machine, and a file there of that name is written over.",
-                "Back Up", database, names: false, $"{folder}{database}.bak", local: null)) is { } asked)
+            if (await AskFileAsync(new SqlFileDialog(SqlWindowWords.BackUpTitle(database), SqlWindowWords.BackUpAbout,
+                SqlWindowWords.BackUpButton, database, names: false, $"{folder}{database}.bak", local: null)) is { } asked)
             {
-                await WorkAsync("Backing up…", stop => server.BackupAsync(database, asked.File, stop));
+                await WorkAsync(SqlWindowWords.BackingUp, stop => server.BackupAsync(database, asked.File, stop));
             }
         }
         catch (SqlFailure refused)
         {
-            say(refused.Message);
+            say(refused.Why);
         }
     }
 
@@ -533,16 +526,16 @@ public sealed class SqlServerView : DockPanel
         {
             string folder = await BackgroundWork.Run(() => server.BackupFolderAsync());
             string named = node.Database ?? string.Empty;
-            if (await AskFileAsync(new SqlFileDialog("Restore Database", "The backup is read by the server, from its own disk. A database of this name is replaced by the backup, everyone connected to it disconnected first; a new name makes a new database. This cannot be undone.",
-                "Restore", named, names: true, $"{folder}{(named.Length > 0 ? named : "Database")}.bak", local: null)) is { } asked
-                && await WorkAsync("Restoring…", stop => server.RestoreAsync(asked.Database, asked.File, stop)))
+            if (await AskFileAsync(new SqlFileDialog(SqlWindowWords.RestoreTitle, SqlWindowWords.RestoreAbout,
+                SqlWindowWords.RestoreButton, named, names: true, $"{folder}{(named.Length > 0 ? named : "Database")}.bak", local: null)) is { } asked
+                && await WorkAsync(SqlWindowWords.Restoring, stop => server.RestoreAsync(asked.Database, asked.File, stop)))
             {
                 await RefreshAsync(node.ServerRow);
             }
         }
         catch (SqlFailure refused)
         {
-            say(refused.Message);
+            say(refused.Why);
         }
     }
 
@@ -550,10 +543,10 @@ public sealed class SqlServerView : DockPanel
     public async Task ExportAsync()
     {
         if (Chosen is { Database: { } database } node && node.ServerRow.Connected is { } server
-            && await AskFileAsync(new SqlFileDialog($"Export {database}", "The database's schema and rows are written to a .bacpac on this machine, which Import BACPAC, SQL Server Management Studio and Azure SQL read.",
-                "Export", database, names: false, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"{database}.bacpac"), local: false)) is { } asked)
+            && await AskFileAsync(new SqlFileDialog(SqlWindowWords.ExportTitle(database), SqlWindowWords.ExportAbout,
+                SqlWindowWords.ExportButton, database, names: false, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"{database}.bacpac"), local: false)) is { } asked)
         {
-            await WorkAsync("Exporting…", stop => server.ExportAsync(database, asked.File, stop));
+            await WorkAsync(SqlWindowWords.Exporting, stop => server.ExportAsync(database, asked.File, stop));
         }
     }
 
@@ -561,9 +554,9 @@ public sealed class SqlServerView : DockPanel
     public async Task ImportAsync()
     {
         if (Chosen is { } node && node.ServerRow.Connected is { } server
-            && await AskFileAsync(new SqlFileDialog("Import BACPAC", "A new database is made of a .bacpac on this machine: its schema, then its rows. The name must be one no database with tables of its own has.",
-                "Import", string.Empty, names: true, string.Empty, local: true)) is { } asked
-            && await WorkAsync("Importing…", stop => server.ImportAsync(asked.Database, asked.File, stop)))
+            && await AskFileAsync(new SqlFileDialog(SqlWindowWords.ImportTitle, SqlWindowWords.ImportAbout,
+                SqlWindowWords.ImportButton, string.Empty, names: true, string.Empty, local: true)) is { } asked
+            && await WorkAsync(SqlWindowWords.Importing, stop => server.ImportAsync(asked.Database, asked.File, stop)))
         {
             await RefreshAsync(node.ServerRow);
         }
@@ -573,21 +566,22 @@ public sealed class SqlServerView : DockPanel
     private void Show(SqlRun? run, SqlTableDesign? design)
     {
         results = [.. (run?.Results ?? []).Select(r => new SqlRowsTable(r, design))];
-        messages.Text = run is null ? string.Empty : string.Join('\n', run.Messages.Select(m => m.Line is { } line ? $"Line {line}: {m.Text}" : m.Text));
+        ShownWords.SetText(messages, run is null ? Words.Verbatim(string.Empty) : Words.Joined("\n", [.. run.Messages.Select(m => m.Line is { } line ? SqlWindowWords.MessageLine(Numbers.Words(line), Words.Verbatim(m.Text)) : Words.Verbatim(m.Text))]));
         tabs.Clear();
         for (int i = 0; i <= results.Count; i++)
         {
-            tabs.Add(i, i == results.Count ? MessagesTab : results.Count == 1 ? "Result" : $"Result {i + 1}");
+            tabs.Add(i, i == results.Count ? SqlWindowWords.Messages : results.Count == 1 ? SqlWindowWords.Result : SqlWindowWords.ResultNumbered(Numbers.Words(i + 1)));
         }
         ShowTab(results.Count == 0 || run is { Failed: true, Results.Count: 0 } ? results.Count : 0);
         if (run is not null)
         {
             long read = results.Sum(r => (long)r.Rows.Rows.Count);
-            string cut = results.Any(r => r.Rows.Cut) ? ", the first of more" : string.Empty;
-            string took = run.Took.TotalSeconds.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+            bool cut = results.Any(r => r.Rows.Cut);
+            Words took = Numbers.Words(run.Took.TotalSeconds, 2);
             // Work that returns no rows (a backup, a package, a table made) says how it ended, not a count of none.
-            status.Text = results.Count == 0 ? $"{(run.Failed ? "Failed" : "Done")}, {took} s"
-                : $"{(run.Failed ? "Failed: " : string.Empty)}{Numbers.Said(read)} {Plural.Noun(read, "row")}{cut}, {took} s";
+            ShownWords.SetText(status, results.Count == 0 ? run.Failed ? SqlWindowWords.Failed(took) : SqlWindowWords.Done(took)
+                : run.Failed ? cut ? SqlWindowWords.FailedRowsCut(read, took) : SqlWindowWords.FailedRows(read, took)
+                : cut ? SqlWindowWords.RowsReadCut(read, took) : SqlWindowWords.RowsRead(read, took));
         }
     }
 
@@ -622,7 +616,7 @@ public sealed class SqlServerView : DockPanel
                     table.Pending[write.Column] = write.Text;
                     List<int> typed = [.. table.Pending.Keys.Order()];
                     await BackgroundWork.Run(() => server.ChangeAsync(at.Target.Database!, [SqlScripts.InsertRow(design, [.. typed.Select(c => design.Columns[c].Name)])],
-                        [.. typed.Select((c, i) => new KeyValuePair<string, object>($"@v{i}", SqlValues.Written(table.Pending[c])))], rows: 1));
+                        [.. typed.Select((c, i) => new KeyValuePair<string, object>(string.Create(CultureInfo.InvariantCulture, $"@v{i}"), SqlValues.Written(table.Pending[c])))], rows: 1));
                 }
                 else
                 {
@@ -634,7 +628,7 @@ public sealed class SqlServerView : DockPanel
         }
         catch (SqlFailure refused)
         {
-            say(table.Pending.Count > 0 ? $"The new row is not added yet: {refused.Message}" : refused.Message);
+            say(table.Pending.Count > 0 ? SqlWindowWords.NewRowNotAdded(refused.Why) : refused.Why);
             grid.InvalidateVisual();
         }
     }
@@ -646,22 +640,22 @@ public sealed class SqlServerView : DockPanel
             return;
         }
         List<int> gone = [.. write.Rows.Where(r => !table.IsNewRow(r))];
-        if (gone.Count == 0 || !await new ConfirmDialog($"Delete {Plural.Noun(gone.Count, "Row")}?",
-            $"{Numbers.Said(gone.Count)} {Plural.Noun(gone.Count, "row")} of {at.Opened.Shown} will be deleted on the server. This cannot be undone.", "Delete").ShowDialog<bool>(owner))
+        if (gone.Count == 0 || !await new ConfirmDialog(SqlWindowWords.DeleteRowsTitle(gone.Count),
+            SqlWindowWords.DeleteRowsText(gone.Count, at.Opened.Shown), SqlWindowWords.Delete).ShowDialog<bool>(owner))
         {
             return;
         }
         try
         {
             // One change of every row, each told by its own key's parameters.
-            List<string> statements = [.. gone.Select((_, i) => SqlScripts.DeleteRow(design).Replace("@k", $"@d{i}k", StringComparison.Ordinal))];
-            List<KeyValuePair<string, object>> keys = [.. gone.SelectMany((row, i) => table.KeyOf(row).Select(k => new KeyValuePair<string, object>(k.Key.Replace("@k", $"@d{i}k", StringComparison.Ordinal), k.Value)))];
+            List<string> statements = [.. gone.Select((_, i) => SqlScripts.DeleteRow(design).Replace("@k", string.Create(CultureInfo.InvariantCulture, $"@d{i}k"), StringComparison.Ordinal))];
+            List<KeyValuePair<string, object>> keys = [.. gone.SelectMany((row, i) => table.KeyOf(row).Select(k => new KeyValuePair<string, object>(k.Key.Replace("@k", string.Create(CultureInfo.InvariantCulture, $"@d{i}k"), StringComparison.Ordinal), k.Value)))];
             await BackgroundWork.Run(() => server.ChangeAsync(at.Target.Database!, statements, keys, rows: gone.Count));
             await ReopenAsync();
         }
         catch (SqlFailure refused)
         {
-            say(refused.Message);
+            say(refused.Why);
         }
     }
 
@@ -677,7 +671,7 @@ public sealed class SqlServerView : DockPanel
             if (!isNew && node.Of is { Kind: SqlObjectKind.View } view)
             {
                 string? definition = await BackgroundWork.Run(() => server.DefinitionAsync(database, view));
-                Script = definition is null ? $"-- {view.Shown} shows no script of its own" : SqlScripts.AlterView(definition);
+                Script = definition is null ? SqlWindowWords.NoScriptOfItsOwn(view.Shown).Shown : SqlScripts.AlterView(definition);
                 tree.SelectedItem = node;
                 script.Focus();
                 return;
@@ -692,7 +686,7 @@ public sealed class SqlServerView : DockPanel
                 }
                 catch (SqlFailure refused)
                 {
-                    return refused.Message;
+                    return refused.Why;
                 }
             });
             DesignAsked?.Invoke(this, dialog);
@@ -703,7 +697,7 @@ public sealed class SqlServerView : DockPanel
         }
         catch (SqlFailure refused)
         {
-            say(refused.Message);
+            say(refused.Why);
         }
     }
 
@@ -727,8 +721,8 @@ public sealed class SqlServerView : DockPanel
         {
             return;
         }
-        string kind = of.Kind == SqlObjectKind.View ? "view" : "table";
-        ConfirmDialog dialog = new($"Drop {of.Shown}?", $"The {kind} {of.Shown} of {database} will be dropped on the server{(of.Kind == SqlObjectKind.Table ? ", with every row in it" : string.Empty)}. This cannot be undone.", "Drop");
+        ConfirmDialog dialog = new(SqlWindowWords.DropTitle(of.Shown),
+            of.Kind == SqlObjectKind.View ? SqlWindowWords.DropView(of.Shown, database) : SqlWindowWords.DropTable(of.Shown, database), SqlWindowWords.DropButton);
         DropAsked?.Invoke(this, dialog);
         if (!await dialog.ShowDialog<bool>(owner))
         {
@@ -741,7 +735,7 @@ public sealed class SqlServerView : DockPanel
         }
         catch (SqlFailure refused)
         {
-            say(refused.Message);
+            say(refused.Why);
         }
     }
 
@@ -754,13 +748,15 @@ public sealed class SqlServerView : DockPanel
         RowExpander toggle = RowExpander.Of<SqlNode>(node => IdeErrors.Observe(ToggleAsync(node)));
         RowIcon icon = new() { Margin = new Thickness(0, 0, Gaps.Small, 0), VerticalAlignment = VerticalAlignment.Center };
         TextBlock title = new() { VerticalAlignment = VerticalAlignment.Center };
-        TextBlock detail = MutedText.Of(string.Empty);
+        TextBlock detail = MutedText.Of(Words.Verbatim(string.Empty));
         detail.Margin = new Thickness(Gaps.Normal, 0, Gaps.Small, 0);
         detail.Classes.Add(StyleClasses.Caption);
-        StackPanel line = new() { Orientation = Orientation.Horizontal, Height = ListRow.Height, Children = { toggle, icon, title, detail } };
+        ShrinkingRow line = new() { Height = ListRow.Height, Children = { toggle, icon, title, detail } };
+        ShrinkingRow.SetKeepsWidth(toggle, true);
+        ShrinkingRow.SetKeepsWidth(icon, true);
         return line.Showing<SqlNode>(node =>
         {
-            line.Margin = new Thickness(node.Depth * Gaps.Indent, 0, 0, 0);
+            line.Margin = ListRow.Indent(node.Depth);
             toggle.Expands = node.Expands;
             toggle.IsOpen = node.IsExpanded;
             icon.DataKey = node.Kind switch
@@ -772,7 +768,7 @@ public sealed class SqlServerView : DockPanel
                 _ => IconKeys.Variable,
             };
             title.Text = node.Title;
-            detail.Text = node.Detail;
+            ShownWords.SetText(detail, node.Detail);
         });
     }
 }

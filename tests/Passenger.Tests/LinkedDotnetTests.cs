@@ -50,13 +50,15 @@ public sealed class LinkedDotnetTests(LinkedDotnetTests.Linked linked) : McpRig,
         await using McpClient client = await Start(["--mcp", folder], environment: linked.Environment, languageServer: false);
         await Call(client, McpTools.IdeAction, new() { ["action"] = AppActions.ViewBreakpoints });
         await Call(client, McpTools.AppClick, new() { ["app"] = "ide", ["control"] = "BreakpointsWindow/Button.tool[1]" });
+        // The + offers the kinds of breakpoint it adds.
+        await Call(client, McpTools.AppClick, new() { ["app"] = "ide", ["control"] = $"MenuItem \"{Passenger.App.Debugging.BreakpointsWindow.AddExceptions.English}\"" });
         await Call(client, McpTools.AppType, new() { ["app"] = "ide", ["control"] = "BreakpointsWindow/TextBox.search", ["text"] = "ArgumentNull" });
         Dictionary<string, object?> offered = new() { ["app"] = "ide", ["filter"] = "BreakpointsWindow/ListBoxItem/\"ArgumentNullException\"" };
         string found = string.Empty;
         await Waiting.UntilAsync(async () => (found = Text(await Call(client, McpTools.AppTree, offered))).StartsWith("TextBlock", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30), Cancel, TimeSpan.FromMilliseconds(200));
         Assert.True(found.StartsWith("TextBlock", StringComparison.Ordinal),
-            $"With dotnet a link on the PATH, Add CLR Exception Breakpoints offers none of the runtime's exception types for \"ArgumentNull\": {found}");
+            $"With dotnet a link on the PATH, Add .NET Exception Breakpoints offers none of the runtime's exception types for \"ArgumentNull\": {found}");
     }
 
     [Fact]

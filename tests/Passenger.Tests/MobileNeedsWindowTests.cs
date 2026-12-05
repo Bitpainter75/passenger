@@ -3,20 +3,21 @@ using Avalonia.VisualTree;
 using Passenger.App;
 using Passenger.App.Mobile;
 using Passenger.App.Templates;
+using Passenger.App.Workspace;
 using Passenger.Core;
 
 namespace Passenger.Tests;
 
 /// <summary>What a mobile project needs, said over the window as it opens and got from there: a project whose workload
-/// the .NET lacks (tvOS on a Mac, Android elsewhere) says so, and Install Workloads asks, runs the install (a stand-in
-/// of dotnet's), a workload set first where the .NET has none, saying a download out of room plainly, and loads the
-/// project again, into the user's own .dotnet where the .NET installs for each user, whose template packs are heard; an
-/// Android project lacking its SDK's platform and a JDK (stand-ins of its targets) offers the workload's installer, run
-/// once the person accepted the licences Google's repository (a stand-in) gives; the JDK it installs is found after with
-/// no JAVA_HOME, one where the workload finds no JDK said and never given to it; on a Mac an iOS project lacking its
-/// simulator runtime says how Xcode installs one, one whose Xcode the workload refuses offers Get Xcode; New Project
-/// offers each mobile template a missing workload brings. It sets process-wide stand-ins (the .NET's too) and the
-/// environment (ANDROID_HOME, DEVELOPER_DIR, HOME, JAVA_HOME, TMPDIR): it runs alone.</summary>
+/// the .NET lacks (tvOS on a Mac, Android elsewhere) says so, and Install Workloads asks, runs the install (a stand-in of
+/// dotnet's), a workload set first where the .NET has none, saying a download out of room plainly, and loads the project
+/// again, into the user's own .dotnet where the .NET installs for each user, whose template packs are heard; an Android
+/// project lacking its SDK's platform and a JDK (stand-ins of its targets) offers the workload's installer, run once the
+/// person accepted the licences Google's repository (a stand-in) gives; the JDK it installs is found after with no
+/// JAVA_HOME, one where the workload finds no JDK said and never given to it; on a Mac an iOS project lacking its simulator
+/// runtime says how Xcode installs one, one whose Xcode the workload refuses offers Get Xcode, and its needs are asked with
+/// nothing of the window waiting, once for every window; New Project offers each mobile template a missing workload brings.
+/// It sets process-wide stand-ins (the .NET's too) and ANDROID_HOME, DEVELOPER_DIR, HOME, JAVA_HOME, TMPDIR: it runs alone.</summary>
 [Collection(Alone.Name)]
 [AboutMacOS]
 public sealed class MobileNeedsWindowTests : IDisposable
@@ -76,12 +77,15 @@ public sealed class MobileNeedsWindowTests : IDisposable
     }
 
     /// <summary>An iOS project whose Xcode the workload refuses, or which has no simulator runtime of its SDK, says so
-    /// with how to get one. On a Mac only.</summary>
+    /// with how to get one; what it needs is asked with nothing of the window waiting, and once for every window on it. On
+    /// a Mac only.</summary>
     [AvaloniaFact]
     public void An_iOS_projects_Xcode_refused_or_lacking_a_simulator_runtime_is_said_with_how_to_get_one()
     {
         Flow.StepApart<MobileNeedsWindowTests>("an iOS project whose Xcode the workload refuses says why, and Get Xcode opens where Xcode comes from", t => t.An_iOS_project_whose_Xcode_the_workload_refuses_says_why_and_Get_Xcode_opens_where_Xcode_comes_from());
         Flow.StepApart<MobileNeedsWindowTests>("an iOS project whose Xcode has no simulator runtime of its SDK says so, with how Xcode installs one", t => t.An_iOS_project_whose_Xcode_has_no_simulator_runtime_of_its_SDK_says_so_with_how_Xcode_installs_one());
+        Flow.StepApart<MobileNeedsWindowTests>("what an iOS project needs is asked with nothing of the window waiting, Install Workloads waiting for it saying so, and a second window on it asks MSBuild nothing, the banner hidden in the first hidden there",
+            t => t.What_an_iOS_project_needs_is_asked_with_nothing_of_the_window_waiting_Install_Workloads_waiting_for_it_saying_so_and_a_second_window_on_it_asks_MSBuild_nothing_the_banner_hidden_in_the_first_hidden_there());
     }
 
     private void A_project_whose_workload_is_missing_says_so_and_Install_Workloads_asks_installs_and_loads_it_again()
@@ -278,26 +282,26 @@ public sealed class MobileNeedsWindowTests : IDisposable
             if (Unbuilt() is { } host)
             {
                 Assert.False(dialog.InstallButton.IsEffectivelyVisible, $"{host}, which builds no Android app, was offered the Android workload's install");
-                Assert.StartsWith($"{android.Name} builds for Android only on {AndroidHosts.Builders}: {AndroidHosts.Why(host)}\n", dialog.Offer, StringComparison.Ordinal);
+                Assert.StartsWith($"{android.Name} builds for Android only on {AndroidHosts.Builders.English}: {AndroidHosts.Why(host).English}\n", dialog.Offer, StringComparison.Ordinal);
                 dialog.Cancel();
                 window.Close();
                 return;
             }
-            string into = WorkloadInstalls.Into(new WorkloadFolders(unwritable, null));
+            string into = WorkloadInstalls.Into(new WorkloadFolders(unwritable, null)).English;
             Ui.WaitFor(() => dialog.Offer?.Contains($"which installs it from NuGet {into}.", StringComparison.Ordinal) == true,
                 () => $"the offer to say where Install puts the workload, {into}: {dialog.Offer}");
 
             Ui.Click(dialog.InstallButton);
             Ui.WaitFor(() => !dialog.IsInstalling, () => $"the install to end: {window.Status}", Slow);
             string toRun = WorkloadInstalls.AsAdministrator(unwritable, ["android"]);
-            string refused = Refusals.WorkloadsNeedAdministrator(unwritable, toRun);
+            string refused = Refusals.WorkloadsNeedAdministrator(unwritable, toRun).Shown;
             Assert.Empty(asked);
             Assert.Equal(refused, dialog.Problem);
             Assert.Equal(refused, window.Status);
             Assert.True(dialog.CopyCommandButton.IsEffectivelyVisible, "The refusal asks the person to run a command, but offers no Copy Command beside it");
             Ui.Click(dialog.CopyCommandButton);
             Ui.WaitFor(() => Ui.Clipboard(dialog) == toRun, () => $"Copy Command to put {toRun} on the clipboard, which holds {Ui.Clipboard(dialog)}");
-            Assert.Equal("Copied", dialog.CopyCommandButton.Content);
+            Assert.Equal("Copied", Ui.WordsOf(dialog.CopyCommandButton));
 
             MainWindow.WorkloadStandIn = MainWindow.WorkloadStandIn with { Root = templates };
             int rounds = window.Session.Models.Rounds;
@@ -350,12 +354,12 @@ public sealed class MobileNeedsWindowTests : IDisposable
     /// <summary>Skips a test of the Android SDK's install where this machine builds no Android app, which offers none.</summary>
     private void SkipWhereAndroidIsNotBuilt()
     {
-        string? host = Unbuilt();
+        Words? host = Unbuilt();
         Assert.SkipWhen(host is not null, $"{host} builds no Android app, so nothing of the Android SDK is offered there");
     }
 
     /// <summary>This machine as a person names it where it builds no Android app, asked of the folder's .NET; null where it does.</summary>
-    private string? Unbuilt() => Ui.Await(AndroidHosts.UnbuiltAsync(folder), "whether this machine builds Android apps");
+    private Words? Unbuilt() => Ui.Await(AndroidHosts.UnbuiltAsync(folder), "whether this machine builds Android apps");
 
     /// <summary>A window on a project of a platform whose workload this .NET lacks, as it is said; skipped where it has it.
     /// tvOS on a Mac, which neither this Mac nor CI's runners have, else Android, which builds there (on Linux on Arm, it
@@ -381,7 +385,7 @@ public sealed class MobileNeedsWindowTests : IDisposable
         }
         Assert.Equal([platform], window.MobileWant.Workloads);
         string said = Unbuilt() is { } host && platform == FrameworkNames.Android
-            ? $"{name} builds for Android only on {AndroidHosts.Builders}: .NET's Android build tools are x64 programs, which {host} does not run"
+            ? $"{name} builds for Android only on {AndroidHosts.Builders.English}: .NET's Android build tools are x64 programs, which {host.English} does not run"
             : $"{name} needs the .NET workload {platform}";
         Assert.Equal(said, window.MobileSaid);
         return (window, name, platform, said);
@@ -419,8 +423,8 @@ public sealed class MobileNeedsWindowTests : IDisposable
         Ui.WaitFor(() => window.Projects.Any(p => p.IsEvaluated), "the project to evaluate", Slow);
         Ui.Await(window.MobileAsked(), "what the project needs to be asked", Slow);
         Assert.Equal("Droid needs a JDK (Java 21.0.8) and the Android SDK's platforms;android-37.0", window.MobileSaid);
-        Assert.Null(window.Actions.WhyNot(AppActions.InstallAndroidDependencies, window.Actions.Context()));
-        Assert.Equal(Refusals.AgentInstallsMobile, window.Actions.WhyNot(AppActions.InstallAndroidDependencies, window.Actions.Context().ForAgent()));
+        Assert.Null(window.Actions.WhyNot(AppActions.InstallAndroidDependencies, window.Actions.Context())?.Shown);
+        Assert.Equal(Refusals.AgentInstallsMobile.Shown, window.Actions.WhyNot(AppActions.InstallAndroidDependencies, window.Actions.Context().ForAgent())?.Shown);
 
         List<string> questions = [];
         bool accept = false;
@@ -432,11 +436,11 @@ public sealed class MobileNeedsWindowTests : IDisposable
         Ui.ClickButton(window, "Install Android SDK and Java…");
         Ui.WaitFor(() => window.Actions.Work.Of(AppActions.InstallAndroidDependencies) is null, () => $"the install to end: {window.Status}", Slow);
         string question = Assert.Single(questions);
-        Assert.Contains("Accept the Android SDK's Licences?", question, StringComparison.Ordinal);
+        Assert.Contains("Accept the Android SDK's Licenses?", question, StringComparison.Ordinal);
         Assert.Contains("you accept android-sdk-license", question, StringComparison.Ordinal);
         Assert.Contains("This is the Android Software Development Kit License Agreement", question, StringComparison.Ordinal);
         Assert.Contains("platforms;android-37.0 and Microsoft's build of OpenJDK 21.0.8", question, StringComparison.Ordinal);
-        Assert.Equal("The Android SDK's licences were not accepted, so nothing was installed", window.Status);
+        Assert.Equal("The Android SDK's licenses were not accepted, so nothing was installed", window.Status);
         Assert.False(File.Exists(Path.Combine(sdk, "installed.txt")), "The installer ran though the licences were declined");
 
         accept = true;
@@ -544,14 +548,14 @@ public sealed class MobileNeedsWindowTests : IDisposable
             Assert.Skip("Xcode and its simulator runtimes are asked of only on a Mac; elsewhere an iOS app is said to build only on one");
         }
         // Xcode's own simctl, standing in, lists an older iOS runtime only.
-        string developer = Directory.CreateDirectory(Path.Combine(folder, "Xcode.app", "Contents", "Developer")).FullName;
+        string developer = StandInXcode();
         StandInSimctl(developer, """{ "runtimes" : [ { "platform" : "iOS", "version" : "18.0", "isAvailable" : true, "name" : "iOS 18.0" } ] }""");
         File.WriteAllText(Path.Combine(folder, "Ios.csproj"), StandInIos(developer, error: null));
         MainWindow window = Ui.OpenFolder(folder, languageServer: false);
         Ui.WaitFor(() => window.Projects.Any(p => p.IsEvaluated), "the project to evaluate", Slow);
         Ui.Await(window.MobileAsked(), "what the project needs to be asked", Slow);
 
-        Assert.Equal("Ios needs the iOS 27.0 simulator runtime, which Xcode installs (Xcode › Settings › Components, or xcodebuild -downloadPlatform iOS)",
+        Assert.Equal("Ios needs the iOS 27.0 simulator runtime, which Xcode installs (Xcode | Settings | Components, or xcodebuild -downloadPlatform iOS)",
             window.MobileSaid);
         Assert.Null(window.MobileWant.Xcode);
         Assert.DoesNotContain(ShownButtons(window), b => b == "Get Xcode");
@@ -564,7 +568,7 @@ public sealed class MobileNeedsWindowTests : IDisposable
         {
             Assert.Skip("Xcode is asked of only on a Mac; elsewhere an iOS app is said to build only on one");
         }
-        string developer = Directory.CreateDirectory(Path.Combine(folder, "Xcode.app", "Contents", "Developer")).FullName;
+        string developer = StandInXcode();
         const string refused = "This version of .NET for iOS (27.2.11039) requires Xcode 27.2. The current version of Xcode is 27.0.";
         File.WriteAllText(Path.Combine(folder, "Ios.csproj"), StandInIos(developer, refused));
         MainWindow window = Ui.OpenFolder(folder, languageServer: false);
@@ -577,13 +581,74 @@ public sealed class MobileNeedsWindowTests : IDisposable
         window.Close();
     }
 
+    /// <summary>The window settles while MSBuild is still asked (held by the stand-in's target until the test lets it
+    /// answer), as MSBuild's questions take minutes on a loaded machine; an action needing the answer waits for it, saying
+    /// so; and a second window on the project takes what the first was answered, asking MSBuild nothing.</summary>
+    private void What_an_iOS_project_needs_is_asked_with_nothing_of_the_window_waiting_Install_Workloads_waiting_for_it_saying_so_and_a_second_window_on_it_asks_MSBuild_nothing_the_banner_hidden_in_the_first_hidden_there()
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            Assert.Skip("Xcode and its simulator runtimes are asked of only on a Mac; elsewhere an iOS app is said to build only on one");
+        }
+        string developer = StandInXcode();
+        StandInSimctl(developer, """{ "runtimes" : [ { "platform" : "iOS", "version" : "18.0", "isAvailable" : true, "name" : "iOS 18.0" } ] }""");
+        string answer = Path.Combine(folder, "answer");
+        File.WriteAllText(Path.Combine(folder, "Ios.csproj"), StandInIos(developer, error: null, heldUntil: answer));
+        // Each a person's window, keeping what they hide, on a store of the test's own.
+        string kept = TestFolders.Create("mobile-state-");
+        MainWindow Kept()
+        {
+            MainWindow opened = new() { Width = 1200, Height = 800, StartsLanguageServer = false, StateFolder = kept };
+            opened.Show();
+            opened.KeepLayout();
+            opened.OpenFolder(folder);
+            Ui.Settle();
+            return opened;
+        }
+        MainWindow window = Kept();
+        Ui.WaitFor(() => window.Projects.Any(p => p.IsEvaluated), "the project to evaluate", Slow);
+        Assert.True(window.MobileAsking, "The window was quiet only once MSBuild answered what the project needs, which takes minutes on a loaded machine");
+        Assert.True(window.Perform(AppActions.InstallWorkloads), $"Install Workloads was refused while the project was still asked of: {window.Status}");
+        Assert.Equal("Asking what the mobile projects need", window.Actions.Work.Of(AppActions.InstallWorkloads)?.Stage.English);
+        File.WriteAllText(answer, string.Empty);
+        Ui.Await(window.MobileAsked(), "what the project needs to be asked", Slow);
+        Ui.WaitFor(() => window.Actions.Work.Of(AppActions.InstallWorkloads) is null, () => $"Install Workloads to end once the project was asked of: {window.Status}");
+        Assert.Equal(Refusals.NoWorkloadLacking.Shown, window.Status);
+        string? said = window.MobileSaid;
+        Assert.StartsWith("Ios needs the iOS 27.0 simulator runtime", said, StringComparison.Ordinal);
+        Ui.Click(window.MobileHide);
+        Assert.True(window.MobileSaid is null, $"Hide left the mobile banner saying: {window.MobileSaid}");
+        window.Close();
+
+        int asked = MSBuildQuestions.Asked;
+        MainWindow again = Kept();
+        Ui.WaitFor(() => again.Projects.Any(p => p.IsEvaluated), "the project to evaluate", Slow);
+        Ui.Await(again.MobileAsked(), "what the project needs to be asked", Slow);
+        Assert.Equal(said, again.MobileWant.Said?.English);
+        Assert.True(again.MobileSaid is null, $"The mobile banner hidden in the first window says again in the second, as if never hidden: {again.MobileSaid}");
+        Assert.True(MSBuildQuestions.Asked == asked,
+            $"A second window on the project asked MSBuild {MSBuildQuestions.Asked - asked} questions the first was answered, each minutes long on a loaded machine: "
+            + string.Join("; ", MSBuildQuestions.AskedSince(asked)));
+        again.Close();
+        TestFolders.Delete(kept);
+    }
+
+    /// <summary>A stand-in Xcode's developer folder in the test's folder, which DEVELOPER_DIR chooses as the system's: the
+    /// tools what the projects need is kept by, apart from this Mac's own.</summary>
+    private string StandInXcode()
+    {
+        string developer = Directory.CreateDirectory(Path.Combine(folder, "Xcode.app", "Contents", "Developer")).FullName;
+        Environment.SetEnvironmentVariable("DEVELOPER_DIR", developer);
+        return developer;
+    }
+
     private void New_Project_offers_each_mobile_template_a_missing_workload_brings_naming_the_workload_that_installs_it()
     {
         List<ProjectTemplate> offered = [.. TemplatePacks.Offered([], androidHost: null)];
         string id = OperatingSystem.IsLinux() ? "maui-android" : "maui";
         ProjectTemplate maui = offered.Single(t => t.ShortNames.Contains("maui"));
         Assert.True(maui.Pack is { IsWorkload: true } pack && pack.Id == id, $"The MAUI app is offered with {maui.Pack?.Id}");
-        Assert.Equal($"the .NET {id} workload", maui.Pack!.Named);
+        Assert.Equal($"the .NET {id} workload", maui.Pack!.Named.English);
         Assert.Equal($"dotnet workload install {id}", maui.Pack.Command);
         Assert.Equal("android", offered.Single(t => t.ShortNames.Contains("android")).Pack!.Id);
         Assert.Equal(!OperatingSystem.IsLinux(), offered.Any(t => t.ShortNames.Contains("ios") && t.Pack!.Id == "ios"));
@@ -632,8 +697,10 @@ public sealed class MobileNeedsWindowTests : IDisposable
 
     /// <summary>An iOS project whose workload's check of Xcode is a stand-in after the SDK's (whose own check of the Xcode's
     /// version is passed over): it lacks no workload, and finds the Xcode in <paramref name="developer"/> with the iOS 27.0
-    /// SDK, or refuses it with <paramref name="error"/>.</summary>
-    private static string StandInIos(string developer, string? error) => $"""
+    /// SDK, or refuses it with <paramref name="error"/>; its check of the workloads answers only once
+    /// <paramref name="heldUntil"/> is there, or a minute on. Its app manifest's check is a stand-in too, so its head is
+    /// answered alike on a machine with no iOS workload, whose targets it would lack.</summary>
+    private static string StandInIos(string developer, string? error, string? heldUntil = null) => $"""
         <Project>
           <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
           <PropertyGroup>
@@ -642,7 +709,9 @@ public sealed class MobileNeedsWindowTests : IDisposable
             <ValidateXcodeVersion>false</ValidateXcodeVersion>
           </PropertyGroup>
           <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
-          <Target Name="_GetRequiredWorkloads" />
+          <Target Name="_GetRequiredWorkloads">
+            {(heldUntil is null ? string.Empty : $"<Exec Command=\"i=0; while [ ! -f '{heldUntil}' ] &amp;&amp; [ %24i -lt 600 ]; do sleep 0.1; i=%24((i + 1)); done\" />")}
+          </Target>
           <Target Name="_DetectSdkLocations">
             <PropertyGroup>
               <_SdkDevPath>{developer}</_SdkDevPath>
@@ -650,6 +719,7 @@ public sealed class MobileNeedsWindowTests : IDisposable
             </PropertyGroup>
             {(error is null ? string.Empty : $"<Error Text=\"{error}\" />")}
           </Target>
+          <Target Name="_DetectAppManifest" />
         </Project>
         """;
 

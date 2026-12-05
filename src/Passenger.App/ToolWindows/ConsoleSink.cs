@@ -28,6 +28,10 @@ public readonly record struct ConsoleRun(int Start, int Length, ConsoleStream St
 /// wrote, in the order they came: a line one stream began may end after another stream's text.</summary>
 public sealed record ConsoleWritten(string Text, IReadOnlyList<ConsoleRun> Runs);
 
+/// <summary>A line of the IDE's own words in a batch a console takes (<see cref="ConsoleSink.Say"/>): where it starts in the
+/// batch, its words, and its text as shown.</summary>
+public sealed record ConsoleSaid(int Start, Words Said, string Shown);
+
 /// <summary>What one read of a program's stream brought, as it came: the reader's own buffer, which its next read
 /// writes over.</summary>
 public delegate void ConsoleRead(ReadOnlySpan<char> text);
@@ -76,6 +80,10 @@ public sealed class ConsoleSink
     private bool watching;
     private Pending waiting = new();
     private List<ConsoleRun> runs = [];
+
+    /// <summary>The lines of the IDE's own words in what waits (<see cref="Say"/>): where each starts in it, its words and
+    /// its text as shown.</summary>
+    private List<ConsoleSaid> said = [];
     private int limit;
     private bool queued;
     private long lastTaken;
@@ -116,6 +124,9 @@ public sealed class ConsoleSink
     /// <summary>Adds what a stream wrote; from any thread.</summary>
     public void Write(ReadOnlySpan<char> text, ConsoleStream stream = ConsoleStream.Output) => Write(text, stream, streams[(int)stream]);
 
+    /// <summary>Adds what a stream wrote, read through its codes, unless let go of. Kept apart from the Writes of text read
+    /// already and of a merged log's lines, which add theirs under the gate alike: every chunk a program writes comes this
+    /// way as a span, which no reader a delegate holds could take.</summary>
     private void Write(ReadOnlySpan<char> text, ConsoleStream stream, ControlCodes codes, CancellationToken letGo = default)
     {
         bool post;
@@ -136,7 +147,8 @@ public sealed class ConsoleSink
         }
     }
 
-    /// <summary>Text read already, with its runs (a masked stream's), added as it is.</summary>
+    /// <summary>Text read already, with its runs (a masked stream's), added as it is. Kept apart from the span's Write, whose
+    /// text no reader a delegate holds could take.</summary>
     private void Write(Styled text, ConsoleStream stream, CancellationToken letGo)
     {
         bool post;
@@ -157,7 +169,8 @@ public sealed class ConsoleSink
     }
 
     /// <summary>A merged log's whole lines (<see cref="Prefixed"/>), each under its source's name in plain text, read
-    /// through the source's own state, so one source's colours never reach another's lines or a name.</summary>
+    /// through the source's own state, so one source's colours never reach another's lines or a name. Kept apart from the
+    /// span's Write, whose text no reader a delegate holds could take.</summary>
     private void Write(Prefixed lines, ConsoleStream stream, ControlCodes codes, CancellationToken letGo)
     {
         bool post;
@@ -179,6 +192,61 @@ public sealed class ConsoleSink
 
     /// <inheritdoc cref="Write(ReadOnlySpan{char}, ConsoleStream)"/>
     public void Write(string text, ConsoleStream stream = ConsoleStream.Output) => Write(text.AsSpan(), stream);
+
+    /// <summary>Adds a line of the IDE's own words after what was written before it, from any thread, as the console's own
+    /// Say adds one: in the person's language, an agent reading it in English (<see cref="OutputView.ForAgents"/>); in the
+    /// error colour when it says what went wrong.</summary>
+    public void Say(Words line, bool error = false)
+    {
+        string shown = line.Shown;
+        bool post;
+        lock (gate)
+        {
+            int before = waiting.Length;
+            LetOutUnended(TimeSpan.Zero);
+            if (!line.IsVerbatim && shown.Length > 0)
+            {
+                said.Add(new ConsoleSaid(waiting.Length, line, shown));
+            }
+            Add($"{shown}\n", error ? ConsoleStream.Error : ConsoleStream.System, CellStyle.Plain);
+            post = Added(before);
+        }
+        if (post)
+        {
+            Post();
+        }
+    }
+
+    /// <summary>Adds a breakpoint's logged line (a tracepoint's), the debugger's among the program's own, from any thread:
+    /// faint and in italics, so it is never read as the program's output, the breakpoint's place after it where it is known
+    /// ("moved 30: true · Program.cs:21"). Its last line as the console shows it, which a link to the breakpoint is claimed on.</summary>
+    public string Logged(string text, string? place = null)
+    {
+        string said = text.EndsWith('\n') ? text[..^1] : text;
+        if (place is not null)
+        {
+            said = $"{said}{PlaceApart}{place}";
+        }
+        bool post;
+        lock (gate)
+        {
+            int before = waiting.Length;
+            LetOutUnended(TimeSpan.Zero);
+            Add($"{said}\n", ConsoleStream.System, LoggedStyle);
+            post = Added(before);
+        }
+        if (post)
+        {
+            Post();
+        }
+        return said[(said.LastIndexOfAny(['\r', '\n']) + 1)..];
+    }
+
+    /// <summary>What stands between a logged line and its breakpoint's place.</summary>
+    public const string PlaceApart = " · ";
+
+    /// <summary>How a breakpoint's logged line is drawn (<see cref="Logged"/>).</summary>
+    private static readonly CellStyle LoggedStyle = new(CellStyle.Default, CellStyle.Default, CellFlags.Dim | CellFlags.Italic);
 
     /// <summary>A stream has ended (its program has): a '\r' it held back, in case a '\n' came next, is let go, and an
     /// unfinished control sequence and the colours in force are dropped, so the next program's text starts clean.</summary>
@@ -476,7 +544,7 @@ public sealed class ConsoleSink
     /// <summary>The waiting text and the streams it came from, taken for the console, with the lines still unended where
     /// <paramref name="unended"/> (before the IDE's own words, which come after all a program wrote); null when nothing
     /// waits. UI thread.</summary>
-    internal (string Text, List<ConsoleRun> Runs)? Take(bool unended = false)
+    internal (string Text, List<ConsoleRun> Runs, List<ConsoleSaid> Said)? Take(bool unended = false)
     {
         lock (gate)
         {
@@ -492,6 +560,7 @@ public sealed class ConsoleSink
             }
             string text = waiting.ToString();
             List<ConsoleRun> taken = runs;
+            List<ConsoleSaid> told = said;
             waiting.Clear();
             // Its room kept for the next batch while batches fill it; past a flood, a small batch lets the rest go.
             if (text.Length < KeptRoom / 4)
@@ -499,7 +568,8 @@ public sealed class ConsoleSink
                 waiting.LetGoPast(KeptRoom);
             }
             runs = [];
-            return (text, taken);
+            said = [];
+            return (text, taken, told);
         }
     }
 
@@ -510,6 +580,7 @@ public sealed class ConsoleSink
         {
             waiting.Clear();
             runs.Clear();
+            said.Clear();
             unended[0].Clear();
             unended[1].Clear();
         }
@@ -670,6 +741,7 @@ public sealed class ConsoleSink
             }
         }
         runs = kept;
+        said = [.. said.Where(s => s.Start >= length).Select(s => s with { Start = s.Start - length })];
     }
 
     /// <summary>Has the console take the batch on the UI thread a frame after it took the last, below input and drawing.

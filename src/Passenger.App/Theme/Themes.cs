@@ -1,8 +1,11 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
+using Passenger.App.Theme;
+using Passenger.Core;
 
 namespace Passenger.App;
 
@@ -10,7 +13,7 @@ namespace Passenger.App;
 public sealed record NamedTheme(SourcedTheme? Theme);
 
 /// <summary>Puts a theme and a code colour scheme in force for the process, each named by its source and name: Passenger's
-/// own theme is Tokens.axaml (App.axaml's), under every other; another's tokens, made from its file as kept
+/// own theme is Tokens.axaml (App.axaml's), under every other; another's tokens and icons, made from its file as kept
 /// (<see cref="KeptThemes"/>, or the built-in source's), laid over it in the application's resources, then the scheme's over
 /// either, so the last laid wins. One named but not kept yet is fetched from its source, Passenger's own drawn meanwhile and
 /// said so (<see cref="Said"/>), and laid once kept; one that cannot be fetched is said, never dropped from the settings.
@@ -21,7 +24,7 @@ public static class Themes
 {
     private static readonly List<IResourceProvider> laid = [];
     private static readonly Dictionary<(bool Code, SourcedTheme Theme), Task> fetching = [];
-    private static readonly Dictionary<(bool Code, SourcedTheme Theme), string> unfetched = [];
+    private static readonly Dictionary<(bool Code, SourcedTheme Theme), Words> unfetched = [];
     private static readonly Dictionary<(bool Code, SourcedTheme Theme), ThemeFile> read = [];
     private static Application? applying;
     private static bool applied;
@@ -38,7 +41,7 @@ public static class Themes
     public static SourcedTheme? Scheme { get; private set; }
 
     /// <summary>What the window says of the themes: one being fetched, or one that could not be and why; null for nothing.</summary>
-    public static string? Said { get; private set; }
+    public static Words? Said { get; private set; }
 
     /// <summary>Whether <see cref="Said"/> is a problem rather than work under way.</summary>
     public static bool SaidProblem { get; private set; }
@@ -56,7 +59,7 @@ public static class Themes
     public static ThemeShows Shows => shows;
 
     /// <summary>Puts the dark or light the setting chooses in force, unless the theme in force shows in one alone or the
-    /// system's high contrast is in force, whose own dark or light stands.</summary>
+    /// system's high contrast is in force, whose own dark or light stands where it says one.</summary>
     public static void UseVariant(Application app, ThemeVariant chosen)
     {
         chosenVariant = chosen;
@@ -65,7 +68,7 @@ public static class Themes
             {
                 true => ThemeVariant.Dark,
                 false => ThemeVariant.Light,
-                null => ThemeVariant.Default,
+                null => chosen,
             }
             : shows switch
             {
@@ -151,7 +154,7 @@ public static class Themes
     /// it names again.</summary>
     public static void Wear(Application app, ThemeFile? theme, ThemeFile? scheme)
     {
-        Lay(app, theme, scheme, _ => null);
+        Lay(app, theme, scheme, _ => null, _ => null, theme);
         applied = false;
     }
 
@@ -165,7 +168,7 @@ public static class Themes
         }
         if (theme.From is not { } source)
         {
-            unfetched[(code, theme)] = $"{theme.Name} comes from {theme.Source}, which names no folder, repository or address";
+            unfetched[(code, theme)] = ThemeWords.ComesFromNowhere(theme.Name, theme.Source);
             return null;
         }
         byte[]? bytes = source == ThemeSource.BuiltIn ? BuiltInThemes.Bytes(code, theme.Name) : KeptThemes.Bytes(source, code, theme.Name);
@@ -177,24 +180,57 @@ public static class Themes
         ThemeRead<ThemeFile> got = code ? ThemeFiles.ReadCodeColours(file, bytes, ThemeResources.Kinds) : ThemeFiles.ReadTheme(file, bytes, ThemeResources.Kinds);
         if (got.Read is not { } whole || whole.Name != theme.Name)
         {
-            unfetched[(code, theme)] = got.Refused ?? $"{file} holds {got.Read?.Name}, not {theme.Name}";
+            unfetched[(code, theme)] = got.Refused ?? ThemeWords.HoldsOther(file, got.Read?.Name ?? string.Empty, theme.Name);
             return null;
         }
+        (ThemeFile? carried, Words? uncarried) = BuiltInThemes.Under(whole, code);
+        if (carried is null)
+        {
+            unfetched[(code, theme)] = ThemeWords.ThemeRefused(theme.Name, uncarried ?? Words.Verbatim(string.Empty));
+            return null;
+        }
+        whole = carried;
         if (whole.Base is { } wanted)
         {
             // A base not kept beside the theme is fetched in its place.
-            if (VsCodeBases.Kept(source, code, theme.Name, wanted, out string? why) is not { } under)
+            if (VsCodeBases.Kept(source, code, theme.Name, wanted, out Words? why) is not { } under)
             {
                 if (why is not null)
                 {
-                    unfetched[(code, theme)] = $"{theme.Name}'s VS Code theme {wanted.File ?? $"{wanted.Theme} ({wanted.Id})"} is refused: {why}";
+                    unfetched[(code, theme)] = ThemeWords.BaseOfRefused(theme.Name, ExtensionThemeNamed(wanted), why);
                 }
                 return null;
             }
             whole = ThemeFiles.Over(code ? VsCodeColours.ToScheme(under) : VsCodeColours.ToTheme(under), whole);
         }
+        // An icon theme not kept beside the theme is fetched in its place, as a base is.
+        Func<string, byte[]?> beside = BesideOf(theme, whole);
+        foreach (VsCodeBase icons in whole.IconThemes)
+        {
+            if (VsCodeIconSets.Kept(icons, beside, out Words? why) is null)
+            {
+                if (why is not null)
+                {
+                    unfetched[(code, theme)] = ThemeWords.IconThemeOfRefused(theme.Name, ExtensionThemeNamed(icons), why);
+                }
+                return null;
+            }
+        }
         read[(code, theme)] = whole;
         return whole;
+    }
+
+    /// <summary>A VS Code theme a theme names: its file beside it, else its label and its extension's id.</summary>
+    private static Words ExtensionThemeNamed(VsCodeBase named) => named.File is { } file ? Words.Verbatim(file) : ThemeWords.LabelOfExtension(named.Theme ?? string.Empty, named.Id ?? string.Empty);
+
+    /// <summary>What reads a file kept beside a theme's, by its path there, or null for none: the theme's own, else the carried
+    /// theme's it is laid over, whose pictures and icons it takes.</summary>
+    private static Func<string, byte[]?> BesideOf(SourcedTheme? shown, ThemeFile? theme)
+    {
+        Func<string, byte[]?> own = theme is null || shown is not { From: { } from } named ? _ => null
+            : from == ThemeSource.BuiltIn ? file => BuiltInThemes.Beside(named.Name, file)
+            : file => KeptThemes.Beside(from, false, named.Name, file);
+        return theme?.BuiltInBase is { } under ? file => own(file) ?? BuiltInThemes.Beside(under, file) : own;
     }
 
     private static void LayWanted()
@@ -206,10 +242,14 @@ public static class Themes
         SourcedTheme? wanted = InHighContrast ? SourcedTheme.BuiltIn(ThemeSource.HighContrast) : Look;
         ThemeFile? theme = wanted is { } look ? Kept(false, look) ?? Fetched(false, look) : null;
         ThemeFile? scheme = !InHighContrast && Scheme is { } colours ? Kept(true, colours) ?? Fetched(true, colours) : null;
-        Func<string, byte[]?> images = theme is null || wanted is not { From: { } source } shown ? _ => null
+        Func<string, byte[]?> own = theme is null || wanted is not { From: { } source } shown ? _ => null
             : source == ThemeSource.BuiltIn ? image => BuiltInThemes.Image(false, shown.Name, image)
             : image => KeptThemes.Image(source, false, shown.Name, image);
-        Lay(app, theme, scheme, images);
+        // A picture or icon the theme takes from the carried theme it is laid over is the base's own.
+        Func<string, byte[]?> images = theme?.BuiltInBase is { } carried ? image => own(image) ?? BuiltInThemes.Image(false, carried, image) : own;
+        // High contrast changes the colours alone: the chosen theme's layout and fonts stand.
+        ThemeFile? arranged = InHighContrast ? Look is { } chosen ? Kept(false, chosen) ?? Fetched(false, chosen) : null : theme;
+        Lay(app, theme, scheme, images, BesideOf(wanted, theme), arranged);
         Say();
     }
 
@@ -233,15 +273,17 @@ public static class Themes
     {
         IReadOnlyDictionary<string, ThemeTokenKind> kinds = ThemeResources.Kinds;
         ThemeSource source = theme.From!;
-        string? why;
+        Words? why;
         try
         {
             byte[]? kept = source == ThemeSource.BuiltIn ? BuiltInThemes.Bytes(code, theme.Name) : KeptThemes.Bytes(source, code, theme.Name);
             ThemeFile? file = kept is null ? null : (code ? ThemeFiles.ReadCodeColours(theme.Name, kept, kinds) : ThemeFiles.ReadTheme(theme.Name, kept, kinds)).Read;
-            why = file?.Base is { Id: not null }
-                ? await Passenger.Core.BackgroundWork.Run(() => VsCodeBases.KeepAsync(source, code, theme.Name, file, CancellationToken.None))
+            why = file?.Base is { Id: not null } || file?.IconThemes.Any(i => i.Id is not null) == true
+                ? await Passenger.Core.BackgroundWork.Run(async () => await VsCodeBases.KeepAsync(source, code, theme.Name, file, CancellationToken.None)
+                    ?? await VsCodeIconSets.KeepAsync(source, code, theme.Name, file, CancellationToken.None))
                 : source.Kind is ThemeSourceKind.BuiltIn or ThemeSourceKind.Added or ThemeSourceKind.OpenVsx
-                ? $"{theme.Name} is no longer kept: {(source.Kind == ThemeSourceKind.OpenVsx ? "choose it again from VS Code themes" : "add its file again")} in {Settings.SettingsDialog.PlaceOfPage(Settings.SettingsDialog.Appearance)}"
+                ? source.Kind == ThemeSourceKind.OpenVsx ? ThemeWords.NoLongerKeptChoose(theme.Name, Settings.SettingsDialog.PlaceOf(Settings.SettingsDialog.Appearance))
+                    : ThemeWords.NoLongerKeptAdd(theme.Name, Settings.SettingsDialog.PlaceOf(Settings.SettingsDialog.Appearance))
                 : await Passenger.Core.BackgroundWork.Run(() => FetchOnceAsync(source, code, theme.Name, kinds));
         }
         finally
@@ -251,7 +293,7 @@ public static class Themes
         if (why is not null)
         {
             unfetched[(code, theme)] = why;
-            IdeErrors.Write($"Themes: {why}");
+            IdeErrors.Write($"Themes: {why.English}");
         }
         if (theme == (code ? Scheme : Look))
         {
@@ -260,26 +302,26 @@ public static class Themes
     }
 
     /// <summary>A theme of a name fetched from its source and kept; why not where it cannot be. Off the UI thread.</summary>
-    public static async Task<string?> FetchOnceAsync(ThemeSource source, bool code, string name, IReadOnlyDictionary<string, ThemeTokenKind> kinds)
+    public static async Task<Words?> FetchOnceAsync(ThemeSource source, bool code, string name, IReadOnlyDictionary<string, ThemeTokenKind> kinds)
     {
         ThemeSource reached;
         try
         {
             reached = source.Reached;
         }
-        catch (FormatException error)
+        catch (ThemeRefusedException error)
         {
-            return error.Message;
+            return error.Why;
         }
-        (byte[]? bytes, string? why) = await ThemeSourceReads.BytesAsync(reached, ThemeFiles.IndexFile, ThemeFiles.MostBytes, CancellationToken.None);
+        (byte[]? bytes, Words? why) = await ThemeSourceReads.BytesAsync(reached, ThemeFiles.IndexFile, ThemeFiles.MostBytes, CancellationToken.None);
         if (bytes is null)
         {
-            return $"{name} could not be fetched from {source.Shown}: {why}";
+            return ThemeWords.NotFetched(name, source.Shown, why ?? Words.Verbatim(string.Empty));
         }
-        ThemeRead<ThemeIndex> index = ThemeFiles.ReadIndex($"{source.Shown}'s {ThemeFiles.IndexFile}", bytes);
+        ThemeRead<ThemeIndex> index = ThemeFiles.ReadIndex(ThemeWords.FileOf(source.Shown, ThemeFiles.IndexFile), bytes);
         if (index.Read is not { } listed)
         {
-            return $"{name} could not be fetched from {source.Shown}: {index.Refused}";
+            return ThemeWords.NotFetched(name, source.Shown, index.Refused ?? Words.Verbatim(string.Empty));
         }
         // The file named as the theme is tried first, as a source's files usually are.
         IReadOnlyList<string> paths = code ? listed.CodeColours : listed.Themes;
@@ -288,16 +330,17 @@ public static class Themes
             ListedTheme file = await ThemeSourceReads.FileAsync(source, reached, path, code, kinds, CancellationToken.None);
             if (file.Read.Read is { } theme && theme.Name == name && file.Bytes is { } whole)
             {
-                (Dictionary<string, byte[]> images, string? unseen) = await ThemeSourceReads.ImagesAsync(file, reached, CancellationToken.None);
-                return unseen ?? await VsCodeBases.KeepAsync(source, code, name, theme, CancellationToken.None) ?? KeptThemes.Keep(source, code, name, whole, images);
+                (Dictionary<string, byte[]> images, Words? unseen) = await ThemeSourceReads.ImagesAsync(file, reached, CancellationToken.None);
+                return unseen ?? await VsCodeBases.KeepAsync(source, code, name, theme, CancellationToken.None) ?? await VsCodeIconSets.KeepAsync(source, code, name, theme, CancellationToken.None)
+                    ?? KeptThemes.Keep(source, code, name, whole, images);
             }
         }
-        return $"{source.Shown} lists no {(code ? "code colour scheme" : "theme")} named {name} that reads whole";
+        return ThemeWords.SourceListsNoneWhole(source.Shown, code ? "scheme" : "theme", name);
     }
 
     private static void Say()
     {
-        string? said = null;
+        Words? said = null;
         bool problem = false;
         foreach ((bool code, SourcedTheme? theme) in ((bool, SourcedTheme?)[])[(false, Look), (true, Scheme)])
         {
@@ -305,15 +348,15 @@ public static class Themes
             {
                 continue;
             }
-            string own = code ? "the theme's own colours for the code" : "Passenger's own theme";
-            if (unfetched.TryGetValue((code, theme), out string? why))
+            string own = code ? "scheme" : "theme";
+            if (unfetched.TryGetValue((code, theme), out Words? why))
             {
-                said = $"{why}. {own} shows in its place until it can be";
+                said = ThemeWords.OwnShowsMeanwhile(why, own);
                 problem = true;
             }
             else if (fetching.ContainsKey((code, theme)))
             {
-                said ??= $"{theme.Name} is being fetched from {theme.From?.Shown ?? theme.Source}, chosen before; {own} shows until it comes";
+                said ??= ThemeWords.OwnShowsWhileFetched(theme.Name, theme.From?.Shown ?? Words.Verbatim(theme.Source), own);
             }
         }
         if (said == Said && problem == SaidProblem)
@@ -325,10 +368,12 @@ public static class Themes
         SaidChanged?.Invoke(null, EventArgs.Empty);
     }
 
-    private static void Lay(Application app, ThemeFile? theme, ThemeFile? scheme, Func<string, byte[]?> images)
+    /// <param name="arranged">The theme whose layout and fonts stand: the one laid, or under high contrast the one chosen.</param>
+    private static void Lay(Application app, ThemeFile? theme, ThemeFile? scheme, Func<string, byte[]?> images, Func<string, byte[]?> beside, ThemeFile? arranged)
     {
-        // Made before those in force go; the scheme after the theme, so it wins.
-        ResourceDictionary[] next = [.. ((ThemeFile?[])[theme, scheme]).OfType<ThemeFile>().Select(ThemeResources.Dictionary)];
+        // Made before those in force go; the scheme after the theme, so it wins; the theme's icons with them.
+        ResourceDictionary[] next = [.. ((ThemeFile?[])[theme, scheme]).OfType<ThemeFile>().Select(ThemeResources.Dictionary),
+            .. ((ResourceDictionary?[])[theme is null ? null : ThemeIcons.Dictionary(theme, beside)]).OfType<ResourceDictionary>()];
         IList<IResourceProvider> merged = app.Resources.MergedDictionaries;
         foreach (IResourceProvider was in laid)
         {
@@ -353,18 +398,18 @@ public static class Themes
         }
         // Depths cycle through as many brace colours as the theme and the scheme give, from three to six.
         Passenger.Languages.CSharp.BraceLevels.InForce = Passenger.Languages.CSharp.BraceLevels.Given(level =>
-            ((ThemeFile?[])[theme, scheme]).Any(file => file is not null && Gives(file, $"Syntax.Brace{level}")));
+            ((ThemeFile?[])[theme, scheme]).Any(file => file is not null && Gives(file, string.Create(CultureInfo.InvariantCulture, $"Syntax.Brace{level}"))));
         ThemeLanguages.Use(theme, scheme);
         ThemeBackdrops.Use(theme, images);
-        ThemeFonts fonts = theme?.Fonts ?? ThemeFonts.None;
+        ThemeFonts fonts = arranged?.Fonts ?? ThemeFonts.None;
         if (fonts != Fonts)
         {
             Fonts = fonts;
             FontsChanged?.Invoke(null, EventArgs.Empty);
         }
-        if (!ReferenceEquals(theme?.Layout, Layout))
+        if (!ReferenceEquals(arranged?.Layout, Layout))
         {
-            Layout = theme?.Layout;
+            Layout = arranged?.Layout;
             LayoutChanged?.Invoke(null, EventArgs.Empty);
         }
     }

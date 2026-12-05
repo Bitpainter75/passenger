@@ -4,6 +4,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Text;
 using Passenger.Core;
+using Passenger.Dap;
 using Passenger.Debugger.ExpressionEvaluator.Compiler;
 using Passenger.Debugger.Interop;
 
@@ -12,36 +13,49 @@ namespace Passenger.Debugger.ExpressionEvaluator.Cil;
 /// <summary>An expression's value in the program, or a string the evaluation made that the program could not be given
 /// (<see cref="Text"/>: it runs no code where it is stopped), with no value in the program, or none at all where it is a
 /// call that returns nothing (<see cref="Void"/>).</summary>
-internal readonly record struct CilInterpretationResult(ICorDebugValue? Value, ICorDebugHandleValue? OwnedResultHandle, string? Text = null, bool Void = false);
+internal readonly record struct CilInterpretationResult(ICorDebugValue? Value, ICorDebugHandleValue? OwnedResultHandle, string? Text = null, bool Void = false, ulong? Address = null);
 
 internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPrimitiveTypeClasses primitiveTypes)
 {
-    /// <summary>What an expression stopped before it finished says.</summary>
-    internal const string TookTooLong = "The expression took too long to evaluate";
-
-    public async Task<CilInterpretationResult> InterpretAsync(CompiledEvaluationMethod compiled, CompiledExpressionEvaluationContext context, Lazy<DelegateMaterializerAssembly> delegateMaterializer)
+    public async Task<CilInterpretationResult> InterpretAsync(CompiledEvaluationMethod compiled, CompiledExpressionEvaluationContext context, Lazy<DelegateMaterializerAssembly> delegateMaterializer,
+        bool addressOnly = false)
     {
         using EvaluationHandleScope handles = new EvaluationHandleScope();
         MethodDefinition method = compiled.MetadataReader.GetMethodDefinition(compiled.EntryMethod);
         MethodBodyBlock body = compiled.PeReader.GetMethodBody(method.RelativeVirtualAddress);
         DecodedMethod decoded = compiled.GetDecodedMethod(compiled.EntryMethod);
+        if (addressOnly && !decoded.Instructions.All(i => ReadsAddress(i.Code)))
+        {
+            throw new DebuggerException(DebuggerWords.AddressRunsCode);
+        }
         ICorDebugILFrame? frame = context.RootValue is null ? debugger.GetIlFrameForThreadIdAndStackDepth(context.ThreadId, context.StackDepth) : null;
         Func<ICorDebugILFrame> refind = () => debugger.GetIlFrameForThreadIdAndStackDepth(context.ThreadId, context.StackDepth);
         EvaluationMetadataResolver resolver = CreateResolver(compiled, context, frame);
         ICilLocation[] arguments = CreateArguments(frame, context, refind);
-        ICilLocation[] locals = CreateLocals(compiled, resolver, frame, body.LocalSignature, context.RootValue is not null, refind);
+        ICilLocation[] locals = CreateLocals(compiled, resolver, frame, body.LocalSignature, context.RootValue is not null, refind, debugger.LocalCountOf, debugger.LocalOf);
         ExpressionTime time = new ExpressionTime(Deadline.In(Extensions.EvaluationTimeout));
         await using DebuggeeDelegateAssemblyLoader delegateAssemblyLoader = new DebuggeeDelegateAssemblyLoader(debugger, compiled, resolver, context, handles, delegateMaterializer, time);
-        Interpretation run = new Interpretation(compiled, resolver, context, handles, delegateAssemblyLoader, time, Stopwatch.GetTimestamp(), debugger.EvalStatus.Leaving);
+        Interpretation run = new Interpretation(compiled, resolver, context, handles, delegateAssemblyLoader, time, Stopwatch.GetTimestamp(), debugger.EvalStatus.Leaving, addressOnly);
         debugger.EvalStatus.Expression = time;
         try
         {
-            if (resolver.NamesTypesOfItsOwn())
+            if (!addressOnly && resolver.NamesTypesOfItsOwn())
             {
                 await delegateAssemblyLoader.LoadOwnTypesAsync();
             }
             CilValue result = await InterpretAsync(run, decoded, arguments, locals);
-            if (resolver.ResolveMethodReturnType(compiled.EntryMethod).Primitive is PrimitiveTypeCode.Void)
+            ResolvedCilType returned = resolver.ResolveMethodReturnType(compiled.EntryMethod);
+            if (addressOnly)
+            {
+                ulong? address = ManagedDebugger.ReferencedMemoryAddress(result.CorValue);
+                if (address is null && (returned.IsPointer || returned.Primitive is PrimitiveTypeCode.IntPtr or PrimitiveTypeCode.UIntPtr))
+                {
+                    address = AddressOperand(result).AsUInt64();
+                }
+                return new CilInterpretationResult(null, null, Address: address
+                    ?? throw new DebuggerException(DebuggerWords.AddressNotReferenced));
+            }
+            if (returned.Primitive is PrimitiveTypeCode.Void)
             {
                 return new CilInterpretationResult(null, null, Void: true);
             }
@@ -50,7 +64,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
             {
                 value = result.Value is EvaluationDelegate
                     ? await MaterializeDelegateAsync(result, compiled, resolver, delegateAssemblyLoader, context, handles)
-                    : await MaterializeAsync(result, context, handles, resolver.ResolveMethodReturnType(compiled.EntryMethod), resolver);
+                    : await MaterializeAsync(result, context, handles, returned, resolver);
             }
             catch (ManagedDebugger.EvalRefusedException) when (result is { Value: string, CorValue: null })
             {
@@ -64,6 +78,38 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         }
     }
 
+    /// <summary>Only instructions that read existing values or compute an address may run for Memory.</summary>
+    private static bool ReadsAddress(ILOpCode code) => code is ILOpCode.Nop or ILOpCode.Ret
+        or >= ILOpCode.Ldarg_0 and <= ILOpCode.Ldloc_3
+        or ILOpCode.Ldarg or ILOpCode.Ldarg_s or ILOpCode.Ldarga or ILOpCode.Ldarga_s
+        or ILOpCode.Ldloc or ILOpCode.Ldloc_s or ILOpCode.Ldloca or ILOpCode.Ldloca_s
+        or >= ILOpCode.Ldc_i4_m1 and <= ILOpCode.Ldc_i8
+        or ILOpCode.Ldfld or ILOpCode.Ldflda or ILOpCode.Sizeof
+        or ILOpCode.Add or ILOpCode.Sub or ILOpCode.Mul or ILOpCode.Neg
+        or ILOpCode.Conv_i or ILOpCode.Conv_u or ILOpCode.Conv_i4 or ILOpCode.Conv_u4 or ILOpCode.Conv_i8 or ILOpCode.Conv_u8;
+
+    private static CilValue AddressOperand(CilValue value)
+    {
+        ulong address;
+        if (value.CorValue is ICorDebugReferenceValue { Type: CorElementType.PTR } pointer)
+        {
+            address = pointer.Value.Value;
+        }
+        else if (value.Location is { } location)
+        {
+            if (location is not IDebuggeeLocation storage || storage.Value.TryGetAddress(out CORDB_ADDRESS at) != Cor.S_OK || at.Value == 0)
+            {
+                throw new DebuggerException(DebuggerWords.NoAddress);
+            }
+            address = at.Value;
+        }
+        else
+        {
+            return value;
+        }
+        return CilValue.FromPrimitive(CilValue.PointerSize == 4 ? (object)(uint)address : address);
+    }
+
     /// <summary>One expression's interpretation, shared by the evaluation methods it calls: what it has made, and when it
     /// is given up (its <see cref="ExpressionTime.Due"/>, or a request that leaves the stop), so a loop it runs never holds
     /// the engine's lock for good. <paramref name="Began"/> is a <see cref="Stopwatch"/> timestamp.</summary>
@@ -75,7 +121,8 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         DebuggeeDelegateAssemblyLoader Delegates,
         ExpressionTime Time,
         long Began,
-        CancellationToken Leaving)
+        CancellationToken Leaving,
+        bool AddressOnly)
     {
         public Dictionary<string, ICilLocation> SyntheticVariables { get; } = new(StringComparer.Ordinal);
         public Dictionary<FieldDefinitionHandle, ICilLocation> StaticFields { get; } = [];
@@ -106,23 +153,24 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
             return [new CorDebugLocation(context.RootValue)];
         }
 
-        ICorDebugILFrame ilFrame = frame ?? throw new InvalidOperationException("Arguments need a frame");
-        return [.. Enumerable.Range(0, ilFrame.Arguments.Length).Select(i => (ICilLocation)new FrameSlotLocation(ilFrame, i, argument: true, refind))];
+        ICorDebugILFrame ilFrame = frame ?? throw new UnreachableException("Arguments need a frame");
+        return [.. Enumerable.Range(0, ilFrame.Arguments.Length).Select(i => (ICilLocation)new FrameSlotLocation(ilFrame, i, (at, slot) => at.GetArgument(slot), refind))];
     }
 
-    private static ICilLocation[] CreateLocals(CompiledEvaluationMethod compiled, EvaluationMetadataResolver resolver, ICorDebugILFrame? frame, StandaloneSignatureHandle localSignature, bool isTypeContext, Func<ICorDebugILFrame> refind)
+    private static ICilLocation[] CreateLocals(CompiledEvaluationMethod compiled, EvaluationMetadataResolver resolver, ICorDebugILFrame? frame, StandaloneSignatureHandle localSignature, bool isTypeContext, Func<ICorDebugILFrame> refind,
+        Func<ICorDebugILFrame, int> frameLocalCount, Func<ICorDebugILFrame, int, ICorDebugValue> frameLocal)
     {
         int localCount = localSignature.IsNil
             ? 0
             : compiled.MetadataReader.GetStandaloneSignature(localSignature)
                 .DecodeLocalSignature(LocalCountSignatureProvider.Instance, genericContext: null).Length;
-        ICorDebugValue[]? frameLocals = frame?.LocalVariables;
+        int frameLocals = localCount == 0 || isTypeContext || frame is null ? 0 : frameLocalCount(frame);
         ICilLocation[] result = new ICilLocation[localCount];
         for (int i = 0; i < result.Length; i++)
         {
             int local = i;
-            result[i] = !isTypeContext && i < frameLocals!.Length
-                ? new FrameSlotLocation(frame!, i, argument: false, refind)
+            result[i] = !isTypeContext && i < frameLocals
+                ? new FrameSlotLocation(frame!, i, frameLocal, refind)
                 : new TemporaryLocation(CilValue.Null(), () => resolver.ResolveEvaluationLocalType(localSignature, local));
         }
         return result;
@@ -200,7 +248,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
                 // A ret runs nothing more, so stopping there would save no time and only lose the answer already made.
                 if (instructions[index].Code is not ILOpCode.Ret)
                 {
-                    throw new ManagedDebugger.EvalException($"{TookTooLong}: it was stopped after {Durations.Said(Extensions.EvaluationTimeout)}");
+                    throw new ManagedDebugger.EvalException(DebuggerWords.ExpressionTookTooLong(Durations.Words(Extensions.EvaluationTimeout)));
                 }
             }
             steppedAt = now;
@@ -298,7 +346,9 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
                         or ILOpCode.Add_ovf or ILOpCode.Add_ovf_un or ILOpCode.Sub_ovf or ILOpCode.Sub_ovf_un or ILOpCode.Mul_ovf or ILOpCode.Mul_ovf_un:
                     {
                         CilValue right = stack.Pop();
-                        stack.Push(CilNumerics.Binary(instruction.Code, stack.Pop(), right));
+                        CilValue left = stack.Pop();
+                        stack.Push(run.AddressOnly ? CilNumerics.Binary(instruction.Code, AddressOperand(left), AddressOperand(right))
+                            : CilNumerics.Binary(instruction.Code, left, right));
                         break;
                     }
                     case ILOpCode.Ceq or ILOpCode.Cgt or ILOpCode.Cgt_un or ILOpCode.Clt or ILOpCode.Clt_un:
@@ -310,8 +360,11 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
                     case >= ILOpCode.Conv_i1 and <= ILOpCode.Conv_u8 or ILOpCode.Conv_r_un or >= ILOpCode.Conv_ovf_i1_un and <= ILOpCode.Conv_ovf_u_un
                         or >= ILOpCode.Conv_ovf_i1 and <= ILOpCode.Conv_ovf_u8 or ILOpCode.Conv_u2 or ILOpCode.Conv_u1 or ILOpCode.Conv_i
                         or ILOpCode.Conv_ovf_i or ILOpCode.Conv_ovf_u or ILOpCode.Conv_u:
-                        stack.Push(CilNumerics.Convert(instruction.Code, stack.Pop()));
+                    {
+                        CilValue value = stack.Pop();
+                        stack.Push(CilNumerics.Convert(instruction.Code, run.AddressOnly ? AddressOperand(value) : value));
                         break;
+                    }
                     case ILOpCode.Br or ILOpCode.Br_s:
                         index = offsets[instruction.Target];
                         break;
@@ -352,21 +405,21 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
                         CilValue address = stack.Pop();
                         ICilLocation target = address.Target ?? throw (address.IsNull
                             ? ThrownAsInTheProgram(new NullReferenceException())
-                            : (Exception)new InvalidOperationException("stind requires a managed location or a pointer"));
+                            : (Exception)new UnreachableException("stind requires a managed location or a pointer"));
                         await StoreAsync(target, value, context, handles);
                         break;
                     }
                     case ILOpCode.Cpobj:
                     {
                         CilValue source = stack.Pop().Dereference();
-                        ICilLocation destination = stack.Pop().Location ?? throw new InvalidOperationException("cpobj requires a managed location");
+                        ICilLocation destination = stack.Pop().Location ?? throw new UnreachableException("cpobj requires a managed location");
                         await StoreAsync(destination, source, context, handles);
                         break;
                     }
                     case ILOpCode.Initobj:
                     {
                         ResolvedCilType type = resolver.ResolveTypeToken(instruction.Token);
-                        ICilLocation location = stack.Pop().Location ?? throw new InvalidOperationException("initobj requires a managed location");
+                        ICilLocation location = stack.Pop().Location ?? throw new UnreachableException("initobj requires a managed location");
                         location.Write(await CreateDefaultValueAsync(type, resolver, context, handles));
                         break;
                     }
@@ -446,20 +499,21 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
                     case ILOpCode.Ret:
                         return stack.Count == 0 ? CilValue.Null() : stack.Pop();
                     default:
-                        throw new NotSupportedException($"CIL opcode '{instruction.OpCode.Name}' at IL_{instruction.Offset:X4} is not supported yet");
+                        throw new UnsupportedException(DebuggerWords.InstructionUnsupported(OpName(instruction), instruction.Offset.ToString("X4", CultureInfo.InvariantCulture)));
                 }
             }
             catch (ArithmeticException thrown)
             {
                 throw ThrownAsInTheProgram(thrown);
             }
-            catch (Exception ex) when (ex is not NotSupportedException and not ManagedDebugger.EvalException)
+            // A refusal of the debugger's own says itself, never as a failure of the instruction it came at.
+            catch (Exception ex) when (ex is not NotSupportedException and not ManagedDebugger.EvalException and not IWordedFailure)
             {
-                throw new InvalidOperationException($"CIL execution failed at IL_{instruction.Offset:X4} ({instruction.OpCode.Name}): {ex.GetType().Name}: {ex.Message}", ex);
+                throw new DebuggerException(DebuggerWords.InstructionFailed(instruction.Offset.ToString("X4", CultureInfo.InvariantCulture), OpName(instruction), ex.GetType().Name, SystemFailures.Of(ex)), ex);
             }
         }
 
-        throw new InvalidOperationException("Generated evaluation method ended without ret");
+        throw new UnreachableException("Generated evaluation method ended without ret");
 
         void Load(ICilLocation location) => stack.Push(handles.Root(location.Read()).WithSourceLocation(location));
     }
@@ -469,14 +523,14 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
     private void TellPastItsTime(Interpretation run, CilInstruction next, CilInstruction? stepped, TimeSpan took)
     {
         string last = stepped is { } step ? $", {step.OpCode.Name} at IL_{step.Offset:X4} having taken {Durations.Said(took)}" : "";
-        debugger.Log($"The expression on thread {run.Context.ThreadId.Value} is past its {Durations.Said(Extensions.EvaluationTimeout)} before {next.OpCode.Name} at IL_{next.Offset:X4}{last}: "
+        debugger.Log(string.Create(CultureInfo.InvariantCulture, $"The expression on thread {run.Context.ThreadId.Value} is past its {Durations.Said(Extensions.EvaluationTimeout)} before {next.OpCode.Name} at IL_{next.Offset:X4}{last}: ")
             + run.Time.Spent(Stopwatch.GetElapsedTime(run.Began)));
         debugger.EvalStatus.TellThreads?.Invoke(run.Context.Thread);
     }
 
     /// <summary>What the program would throw running an instruction itself, told as code run in the program throws.</summary>
     private static ManagedDebugger.EvalException ThrownAsInTheProgram(Exception thrown) =>
-        new ManagedDebugger.EvalException($"Evaluation threw {thrown.GetType().FullName}: {thrown.Message}");
+        new ManagedDebugger.EvalException(DebuggerWords.EvaluationThrew(thrown.GetType().FullName ?? thrown.GetType().Name, SystemFailures.Of(thrown)));
 
     /// <summary>The position an index names in a vector, an int's or a native integer's: outside the vector, ldelem, stelem
     /// and ldelema throw the IndexOutOfRangeException the program's would.</summary>
@@ -498,7 +552,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         }
         return instruction.Code is ILOpCode.Isinst
             ? CilValue.Null()
-            : throw new InvalidCastException($"InvalidCastException: Cannot cast the debuggee value to '{targetType.RuntimeType?.ToString() ?? "the requested type"}'");
+            : throw new CastRefusedException(targetType.RuntimeType?.ToString() is { } type ? DebuggerWords.CastRefusedTo(type) : DebuggerWords.CastRefused);
     }
 
     /// <summary>What unbox.any gives from a box: its value, as the enum it names where the box holds another type
@@ -527,10 +581,10 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
             throw ThrownAsInTheProgram(new NullReferenceException());
         }
         ICorDebugBoxValue boxed = (source.CorValue is ICorDebugReferenceValue reference ? reference.Dereference() as ICorDebugBoxValue : source.CorValue as ICorDebugBoxValue)
-            ?? throw new InvalidCastException("The CIL value is not boxed");
+            ?? throw new UnreachableException("The CIL value is not boxed");
         if (!IsUnboxCompatible(boxed.Object, targetType, resolver))
         {
-            throw new InvalidCastException($"InvalidCastException: Cannot unbox the debuggee value to '{targetType.RuntimeType?.ToString() ?? "the requested type"}'");
+            throw new CastRefusedException(targetType.RuntimeType?.ToString() is { } type ? DebuggerWords.UnboxRefusedTo(type) : DebuggerWords.UnboxRefused);
         }
         return boxed;
     }
@@ -619,7 +673,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
             MethodSignature<string> signature = resolver.ResolveEvaluationMethodSignature(constructorHandle);
             if (signature.ParameterTypes.Length != 0)
             {
-                throw new NotSupportedException("Generated evaluation constructors with parameters are not supported");
+                throw new UnreachableException("Generated evaluation constructors with parameters are not supported");
             }
 
             EvaluationClosure evaluationClosure = new EvaluationClosure(resolver.GetEvaluationMethodDeclaringType(constructorHandle), constructorHandle);
@@ -716,7 +770,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
     /// only through one, and refuses to make one as an object.</summary>
     private static ResolvedRuntimeMethod StringMaker(ResolvedRuntimeMethod constructor)
     {
-        string refused = $"Not evaluated: the program's runtime makes a string only through a String.Ctor, and has none taking ({string.Join(", ", constructor.Signature.ParameterTypes)})";
+        Words refused = DebuggerWords.NoStringMaker(string.Join(", ", constructor.Signature.ParameterTypes));
         ResolvedRuntimeMethod maker;
         try
         {
@@ -782,7 +836,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         if (resolver.GetRuntimeTypeName(method.DeclaringType) == "System.Type" && method.Name == "GetTypeFromHandle")
         {
             ResolvedCilType tokenType = argumentValues[0].Value as ResolvedCilType
-                ?? throw new InvalidOperationException("GetTypeFromHandle requires a type token");
+                ?? throw new UnreachableException("GetTypeFromHandle requires a type token");
             ICorDebugValue? typeValue = await GetSystemTypeAsync(tokenType, resolver, context, handles);
             // A typeof may be the expression's answer, which a weak handle kept for the session would not hold.
             typeValue = typeValue is ICorDebugHandleValue held && debugger.SystemTypes.Holds(held) ? handles.CreateOwnedHandle(held) : typeValue;
@@ -805,7 +859,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         }
         if (receiverValue?.Value is StringBuilder || receiverValue?.Location?.Read().Value is StringBuilder || argumentValues.Any(a => a.Value is StringBuilder))
         {
-            throw new InvalidOperationException($"Unhandled interpolated-string call '{resolver.GetRuntimeTypeName(method.DeclaringType)}.{method.Name}'");
+            throw new DebuggerException(DebuggerWords.InterpolationCallUnhandled($"{resolver.GetRuntimeTypeName(method.DeclaringType)}.{method.Name}"));
         }
 
         ICorDebugValue[] callArguments = new ICorDebugValue[method.Signature.ParameterTypes.Length + (method.IsStatic ? 0 : 1)];
@@ -926,8 +980,8 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
                 // The custom type's payload and its id, which the debugger's variables need not.
                 stack.Pop();
                 stack.Pop();
-                string name = stack.Pop().Value as string ?? throw new InvalidOperationException("Synthetic variable name is unavailable");
-                ResolvedCilType type = stack.Pop().Value as ResolvedCilType ?? throw new InvalidOperationException("Synthetic variable type is unavailable");
+                string name = stack.Pop().Value as string ?? throw new UnreachableException("Synthetic variable name is unavailable");
+                ResolvedCilType type = stack.Pop().Value as ResolvedCilType ?? throw new UnreachableException("Synthetic variable type is unavailable");
                 run.SyntheticVariables[name] = await CreateSyntheticVariableLocationAsync(type, run.Resolver, run.Context, run.Handles);
                 break;
             }
@@ -935,12 +989,18 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
                 stack.Push(CilValue.FromLocation(SyntheticVariable(stack.Pop())));
                 break;
             case "GetObjectByAlias":
-                stack.Push(run.Handles.Root(SyntheticVariable(stack.Pop()).Read()));
+            {
+                // A marked object ($1) through a handle of the evaluation's own, which it lets go of; else its own variable.
+                CilValue named = stack.Pop();
+                stack.Push(named.Value is string label && label.StartsWith('$') && debugger.Marked(label) is { } marked
+                    ? CilValue.FromCorValue(run.Handles.CreateOwnedHandle(marked))
+                    : run.Handles.Root(SyntheticVariable(named).Read()));
                 break;
+            }
             case "GetException":
             {
                 ICorDebugValue exception = debugger.GetCurrentException(run.Context.ThreadId)
-                    ?? throw new InvalidOperationException("No current exception is available");
+                    ?? throw new DebuggerException(DebuggerWords.NoCurrentException);
                 stack.Push(run.Handles.Root(CilValue.FromCorValue(exception)));
                 break;
             }
@@ -950,22 +1010,22 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
                 (bool found, ICorDebugHandleValue? returned) = await debugger.ReturnedValueAsync(run.Context.ThreadId, index);
                 if (!found)
                 {
-                    throw new InvalidOperationException("No call has returned a value since the last step");
+                    throw new DebuggerException(DebuggerWords.NoReturnedValue);
                 }
                 // As an object, as the compiler takes it: a value type's box, which the code it compiled unboxes.
                 stack.Push(returned is null ? CilValue.Null() : CilValue.FromDebuggeeValue(returned));
                 break;
             }
             default:
-                throw new NotSupportedException($"Debugger intrinsic '{intrinsic}' is not supported");
+                throw new UnreachableException($"Debugger intrinsic '{intrinsic}' is not supported");
         }
 
         ICilLocation SyntheticVariable(CilValue nameValue)
         {
-            string name = nameValue.Value as string ?? throw new InvalidOperationException("Synthetic variable name is unavailable");
+            string name = nameValue.Value as string ?? throw new UnreachableException("Synthetic variable name is unavailable");
             return run.SyntheticVariables.TryGetValue(name, out ICilLocation? location)
                 ? location
-                : throw new InvalidOperationException($"Synthetic variable '{name}' is unavailable");
+                : throw new DebuggerException(DebuggerWords.SyntheticUnavailable(name));
         }
     }
 
@@ -979,7 +1039,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
             value = value.Dereference();
         }
 
-        return value.Value as EvaluationClosure ?? throw new InvalidOperationException("Generated evaluation field requires an evaluation object");
+        return value.Value as EvaluationClosure ?? throw new UnreachableException("Generated evaluation field requires an evaluation object");
     }
 
     private static void SynchronizeEvaluationClosures(IEnumerable<CilValue> values, EvaluationHandleScope handles)
@@ -1086,14 +1146,14 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
                 runtimeType.Class,
                 0,
                 null,
-                throwOnException: true)) ?? throw new InvalidOperationException("Failed to create evaluation result value type");
+                throwOnException: true)) ?? throw new DebuggerException(DebuggerWords.ResultNotMade);
             // What the new box holds is written: a write to the reference itself would replace it.
             new CorDebugLocation(typedResult.UnwrapDebugValue()).Write(value);
             return typedResult;
         }
 
         CorElementType elementType = expectedElementType ?? GetPrimitiveElementType(PrimitiveOf(value.Value))
-            ?? throw new NotSupportedException($"Cannot materialize CIL value '{value.Value.GetType().Name}'");
+            ?? throw new UnsupportedException(DebuggerWords.ValueNotMaterialized(value.Value.GetType().Name));
         ICorDebugGenericValue generic = await CreatePrimitiveAsync(eval, elementType, resolver, handles);
         object materializedValue = elementType == CorElementType.BOOLEAN ? value.IsTrue() : value.Value;
         generic.SetValue(CilValueEncoding.GetBytes(materializedValue, elementType));
@@ -1108,7 +1168,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         {
             return (ICorDebugGenericValue)eval.CreateValue(elementType, null);
         }
-        EvaluationMetadataResolver types = resolver ?? throw new NotSupportedException($"Cannot make a {elementType} value here");
+        EvaluationMetadataResolver types = resolver ?? throw new UnsupportedException(DebuggerWords.CannotMakeHere(Words.Named(elementType)));
         ResolvedRuntimeMethod conversion = elementType is CorElementType.I
             ? types.ResolveRuntimeMethod("System", "IntPtr", "op_Explicit", MetadataTypeNames.Of(PrimitiveTypeCode.Int64))
             : types.ResolveRuntimeMethod("System", "UIntPtr", "op_Explicit", MetadataTypeNames.Of(PrimitiveTypeCode.UInt64));
@@ -1121,8 +1181,8 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
             null,
             1,
             [zero],
-            throwOnException: true)) ?? throw new InvalidOperationException($"The program made no {elementType} value");
-        return made.UnwrapDebugValue() as ICorDebugGenericValue ?? throw new InvalidOperationException($"The program's {elementType} value cannot be written");
+            throwOnException: true)) ?? throw new DebuggerException(DebuggerWords.ProgramMadeNoValue(Words.Named(elementType)));
+        return made.UnwrapDebugValue() as ICorDebugGenericValue ?? throw new DebuggerException(DebuggerWords.ValueNotWritable(Words.Named(elementType)));
     }
 
     /// <summary>A primitive value type's element type, null for any other type.</summary>
@@ -1134,6 +1194,19 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         ICorDebugType type = resolver.GetCorDebugType(field.DeclaringType);
         return await debugger.GetStaticFieldValueAsync(type, field.Token, context.ThreadId, context.StackDepth);
     }
+
+    /// <summary>An object of a class with its type arguments made in the program with no constructor run, held for the
+    /// evaluation; the words why where the program makes none.</summary>
+    private async Task<ICorDebugValue> UnconstructedAsync(ICorDebugThread thread, EvaluationHandleScope handles, ICorDebugClass type, ICorDebugType[] typeArguments,
+        Words notMade) =>
+        handles.Track(await thread.CreateEval().NewParameterizedObjectNoConstructorAsync(
+            debugger.ProcessRuntimeEventsUntilEvalEvent,
+            debugger.EvalStatus,
+            type,
+            typeArguments.Length,
+            typeArguments.Length == 0 ? null : typeArguments,
+            throwOnException: true))
+            ?? throw new DebuggerException(notMade);
 
     private async Task<CilValue> CreateDefaultValueAsync(ResolvedCilType type, EvaluationMetadataResolver resolver, CompiledExpressionEvaluationContext context, EvaluationHandleScope handles)
     {
@@ -1158,19 +1231,11 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         {
             return CilValue.PointerSize == 8 ? CilValue.FromPrimitive(0UL) : CilValue.FromPrimitive(0U);
         }
-        ResolvedRuntimeType runtimeType = type.RuntimeType ?? throw new NotSupportedException("Initializing this CIL type is not supported");
+        ResolvedRuntimeType runtimeType = type.RuntimeType ?? throw new UnsupportedException(DebuggerWords.InitializingUnsupported);
         ICorDebugType[] typeArguments = runtimeType.TypeArguments.IsDefaultOrEmpty
             ? []
             : runtimeType.TypeArguments.Select(resolver.GetCorDebugType).ToArray();
-        ICorDebugEval eval = context.Thread.CreateEval();
-        ICorDebugValue value = handles.Track(await eval.NewParameterizedObjectNoConstructorAsync(
-            debugger.ProcessRuntimeEventsUntilEvalEvent,
-            debugger.EvalStatus,
-            runtimeType.Class,
-            typeArguments.Length,
-            typeArguments.Length == 0 ? null : typeArguments,
-            throwOnException: true))
-            ?? throw new InvalidOperationException("Failed to create a default value type");
+        ICorDebugValue value = await UnconstructedAsync(context.Thread, handles, runtimeType.Class, typeArguments, DebuggerWords.DefaultValueNotMade);
         return CilValue.InBox(value);
     }
 
@@ -1192,10 +1257,10 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
     private async Task<ICilLocation> CreateSyntheticVariableLocationAsync(ResolvedCilType type, EvaluationMetadataResolver resolver, CompiledExpressionEvaluationContext context, EvaluationHandleScope handles)
     {
         ICorDebugValue arrayReference = await CreateArrayAsync(type, resolver.GetCorDebugType(type), 1, resolver, context, handles)
-            ?? throw new InvalidOperationException("Failed to allocate synthetic variable storage");
+            ?? throw new DebuggerException(DebuggerWords.SyntheticStorageNotMade);
         if (arrayReference.UnwrapDebugValue() is not ICorDebugArrayValue)
         {
-            throw new InvalidOperationException("Failed to allocate synthetic variable storage");
+            throw new DebuggerException(DebuggerWords.SyntheticStorageNotMade);
         }
 
         return new SyntheticVariableLocation(arrayReference);
@@ -1216,7 +1281,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         }
 
         // NewArray makes only primitive and reference arrays; others come from Array.CreateInstance.
-        ICorDebugValue arrayType = await GetSystemTypeAsync(elementCilType, resolver, context, handles) ?? throw new InvalidOperationException("Failed to resolve the element type for array allocation");
+        ICorDebugValue arrayType = await GetSystemTypeAsync(elementCilType, resolver, context, handles) ?? throw new DebuggerException(DebuggerWords.ArrayElementTypeUnresolved);
         ResolvedRuntimeMethod createInstance = resolver.ResolveRuntimeMethod("System", "Array", "CreateInstance", "System.Type", MetadataTypeNames.Of(PrimitiveTypeCode.Int32));
         ICorDebugValue lengthValue = await MaterializeAsync(CilValue.FromPrimitive(checked((int)length)), context, handles);
         return handles.Track(await eval.CallParameterizedFunctionAsync(
@@ -1238,7 +1303,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         bool bounded = arguments.Length == 2 * rank;
         if (!bounded && arguments.Length != rank)
         {
-            throw new NotSupportedException($"An array constructor of {arguments.Length} parameters for rank {rank} is not supported");
+            throw new UnsupportedException(DebuggerWords.ArrayConstructorUnsupported(arguments.Length, rank));
         }
         int[] lowerBounds = new int[rank];
         int[] lengths = new int[rank];
@@ -1249,7 +1314,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         }
         EvaluationMetadataResolver resolver = run.Resolver;
         ICorDebugValue elementType = await GetSystemTypeAsync(arrayType.ElementType!, resolver, run.Context, run.Handles)
-            ?? throw new InvalidOperationException("Failed to resolve the element type for array allocation");
+            ?? throw new DebuggerException(DebuggerWords.ArrayElementTypeUnresolved);
         string integer = MetadataTypeNames.Of(PrimitiveTypeCode.Int32);
         string integers = integer + "[]";
         List<string> parameters = ["System.Type"];
@@ -1291,7 +1356,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
     {
         ResolvedCilType int32 = new ResolvedCilType(PrimitiveTypeCode.Int32, null);
         ICorDebugValue array = await CreateArrayAsync(int32, run.Resolver.GetCorDebugType(int32), (uint)values.Length, run.Resolver, run.Context, run.Handles)
-            ?? throw new InvalidOperationException("The program made no array for a call's integers");
+            ?? throw new DebuggerException(DebuggerWords.NoArrayForIntegers);
         ICorDebugArrayValue elements = (ICorDebugArrayValue)array.UnwrapDebugValue();
         for (int position = 0; position < values.Length; position++)
         {
@@ -1345,9 +1410,9 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
     private async Task<bool> IsInstanceOfTypeAsync(CilValue value, ResolvedCilType targetType, EvaluationMetadataResolver resolver, CompiledExpressionEvaluationContext context, EvaluationHandleScope handles)
     {
         ICorDebugValue typeValue = await GetSystemTypeAsync(targetType, resolver, context, handles)
-            ?? throw new InvalidOperationException("Failed to resolve the target System.Type");
+            ?? throw new DebuggerException(DebuggerWords.TargetTypeUnresolved);
         ResolvedRuntimeMethod method = resolver.ResolveRuntimeMethod("System", "Type", "IsInstanceOfType", MetadataTypeNames.Of(PrimitiveTypeCode.Object));
-        ICorDebugValue sourceValue = value.CorValue ?? throw new NotSupportedException("Runtime type checks require a debuggee value");
+        ICorDebugValue sourceValue = value.CorValue ?? throw new UnsupportedException(DebuggerWords.TypeCheckNeedsValue);
         ICorDebugEval eval = context.Thread.CreateEval();
         ICorDebugValue? result = handles.Track(await eval.CallParameterizedFunctionAsync(
             debugger.ProcessRuntimeEventsUntilEvalEvent,
@@ -1412,7 +1477,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
     private static ICorDebugArrayValue GetArrayValue(CilValue value) =>
         value.IsNull
             ? throw ThrownAsInTheProgram(new NullReferenceException())
-            : value.CorValue?.UnwrapDebugValue() as ICorDebugArrayValue ?? throw new InvalidOperationException("The CIL value is not an array");
+            : value.CorValue?.UnwrapDebugValue() as ICorDebugArrayValue ?? throw new UnreachableException("The CIL value is not an array");
 
     /// <summary>A multi-dimensional array's Get, Set or Address, on the element its indices name, as ldelem, stelem and
     /// ldelema are on a vector's; an index outside its dimension throws as the program would.</summary>
@@ -1458,7 +1523,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         {
             throw ThrownAsInTheProgram(new NullReferenceException());
         }
-        return corValue?.UnwrapDebugValueToObject() ?? throw new InvalidOperationException("The field's receiver is not an object of the program's");
+        return corValue?.UnwrapDebugValueToObject() ?? throw new DebuggerException(DebuggerWords.FieldReceiverNotObject);
     }
 
     private async Task<CilValue> BoxAsync(CilValue value, ICorDebugType targetType, CompiledExpressionEvaluationContext context, EvaluationHandleScope handles)
@@ -1472,17 +1537,9 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
             ? sourceGeneric.GetValueAsBytes()
             : value.Value is { } primitive
                 ? CilValueEncoding.GetBytes(primitive, GetPrimitiveElementType(primitive))
-                : throw new InvalidOperationException("Cannot box a null value");
+                : throw new UnreachableException("Cannot box a null value");
         ICorDebugType[] typeArguments = targetType.TypeParameters;
-        ICorDebugEval eval = context.Thread.CreateEval();
-        ICorDebugValue boxed = handles.Track(await eval.NewParameterizedObjectNoConstructorAsync(
-            debugger.ProcessRuntimeEventsUntilEvalEvent,
-            debugger.EvalStatus,
-            targetType.Class,
-            typeArguments.Length,
-            typeArguments.Length == 0 ? null : typeArguments,
-            throwOnException: true))
-            ?? throw new InvalidOperationException("Failed to box CIL value");
+        ICorDebugValue boxed = await UnconstructedAsync(context.Thread, handles, targetType.Class, typeArguments, DebuggerWords.ValueNotBoxed);
         ((ICorDebugGenericValue)boxed.UnwrapDebugValue()).SetValue(sourceBytes);
         return CilValue.FromCorValue(boxed);
     }
@@ -1531,7 +1588,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         CompiledExpressionEvaluationContext context,
         EvaluationHandleScope handles)
     {
-        EvaluationDelegate delegateValue = value.Value as EvaluationDelegate ?? throw new InvalidOperationException("CIL value is not an evaluation delegate");
+        EvaluationDelegate delegateValue = value.Value as EvaluationDelegate ?? throw new UnreachableException("CIL value is not an evaluation delegate");
         return await delegateAssemblyLoader.MadeAsync(() => MakeDelegateAsync(delegateValue, compiled, resolver, delegateAssemblyLoader, context, handles));
     }
 
@@ -1574,7 +1631,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
             null,
             6,
             [sessionIdArgument, methodModule, methodToken, delegateType, contextModule, target],
-            throwOnException: true) ?? throw new InvalidOperationException("Delegate materializer returned no value");
+            throwOnException: true) ?? throw new DebuggerException(DebuggerWords.DelegateNotMade);
         return handles.Root(CilValue.FromCorValue(result)).CorValue!;
     }
 
@@ -1610,7 +1667,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
             null,
             2,
             [sessionIdArgument, constructorToken],
-            throwOnException: true) ?? throw new InvalidOperationException("Failed to materialize generated closure object");
+            throwOnException: true) ?? throw new DebuggerException(DebuggerWords.ClosureNotMade);
         ICorDebugValue value = handles.Root(CilValue.FromCorValue(created)).CorValue!;
         evaluationClosure.MaterializedValue = value;
         ICorDebugFunction setField = await delegateAssemblyLoader.GetMaterializerFunctionAsync("SetField");
@@ -1669,7 +1726,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
                 debugger.EvalStatus,
                 text,
                 throwOnException: true));
-            return CilValue.FromDebuggeeValue(materialized ?? throw new InvalidOperationException($"The debuggee made no string for \"{text}\""));
+            return CilValue.FromDebuggeeValue(materialized ?? throw new DebuggerException(DebuggerWords.StringNotMade(text)));
         }
         return value;
     }
@@ -1706,7 +1763,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
 
         if (value.Location is null)
         {
-            throw new InvalidOperationException("A by-reference argument requires a managed location");
+            throw new UnreachableException("A by-reference argument requires a managed location");
         }
 
         ResolvedCilType? declared = (value.Location as TemporaryLocation)?.DeclaredType;
@@ -1724,7 +1781,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         {
             // Lent from an array of one, whose element the runtime writes the call's change back to.
             SyntheticVariableLocation home = new(await CreateArrayAsync(type, resolver.GetCorDebugType(type), 1, resolver, context, handles)
-                ?? throw new InvalidOperationException("The program made no array for a by-ref argument"));
+                ?? throw new DebuggerException(DebuggerWords.NoArrayForByRef));
             home.Write(await MaterializeForStoreAsync(held, context, handles));
             temporaryArguments.Add((value.Location, home));
             return home.StorageValue;
@@ -1739,7 +1796,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
     private async Task<CilValue> PinnedArrayAsync(ResolvedCilType elementType, int length, Action<ICorDebugArrayValue> fill, Interpretation run)
     {
         ICorDebugValue array = await CreateArrayAsync(elementType, run.Resolver.GetCorDebugType(elementType), checked((uint)length), run.Resolver, run.Context, run.Handles)
-            ?? throw new InvalidOperationException("The program made no array for a span's values");
+            ?? throw new DebuggerException(DebuggerWords.NoArrayForSpan);
         ICorDebugValue held = array.UnwrapDebugValue();
         fill((ICorDebugArrayValue)held);
         run.Handles.Track(((ICorDebugHeapValue2)held).CreateHandle(CorDebugHandleType.HANDLE_PINNED));
@@ -1777,7 +1834,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
                 break;
             }
             default:
-                throw new NotSupportedException($"{name} over the expression's own constants is not supported");
+                throw new UnsupportedException(DebuggerWords.ConstantsUnsupported(name));
         }
     }
 
@@ -1788,11 +1845,11 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         for (int position = 0; position < array.Count; position++)
         {
             ICorDebugGenericValue element = array.GetElementAtPosition(position) as ICorDebugGenericValue
-                ?? throw new InvalidOperationException("The array's elements are not values constants can fill");
+                ?? throw new UnreachableException("The array's elements are not values constants can fill");
             int size = element.Size;
             if (offset + size > data.Length)
             {
-                throw new InvalidOperationException($"The expression's constants fill {Numbers.Said(data.Length)} bytes, fewer than the array's {Numbers.Said(array.Count)} elements hold");
+                throw new UnreachableException($"The expression's constants fill {Numbers.Said(data.Length)} bytes, fewer than the array's {Numbers.Said(array.Count)} elements hold");
             }
             element.SetValue(data.AsSpan(offset, size));
             offset += size;
@@ -1809,8 +1866,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
             if (method.Signature.ParameterTypes[parameter].EndsWith('&') && IsLentACopy(arguments[first + parameter]))
             {
                 string name = $"{resolver.GetRuntimeTypeName(method.DeclaringType)}.{method.Name}";
-                throw new ManagedDebugger.EvalException(
-                    $"Not evaluated: {name} may keep a reference to its argument {parameter + 1}, which the debugger can lend it only until it returns");
+                throw new ManagedDebugger.EvalException(DebuggerWords.LentCopyRefused(name, parameter + 1));
             }
         }
     }
@@ -1869,15 +1925,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         {
             ICorDebugType exactType = value.CorValue.ExactType;
             ICorDebugType[] typeArguments = exactType.TypeParameters;
-            ICorDebugEval constrainedEval = thread.CreateEval();
-            ICorDebugValue constrainedBox = handles.Track(await constrainedEval.NewParameterizedObjectNoConstructorAsync(
-                debugger.ProcessRuntimeEventsUntilEvalEvent,
-                debugger.EvalStatus,
-                exactType.Class,
-                typeArguments.Length,
-                typeArguments.Length == 0 ? null : typeArguments,
-                throwOnException: true))
-                ?? throw new InvalidOperationException("Failed to box constrained CIL receiver");
+            ICorDebugValue constrainedBox = await UnconstructedAsync(thread, handles, exactType.Class, typeArguments, DebuggerWords.ConstrainedReceiverNotBoxed);
             ((ICorDebugGenericValue)constrainedBox.UnwrapDebugValue()).SetValue(sourceGeneric.GetValueAsBytes());
             return constrainedBox;
         }
@@ -1906,14 +1954,14 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
             boxedClass,
             0,
             null,
-            throwOnException: true)) ?? throw new InvalidOperationException("Failed to box CIL receiver");
+            throwOnException: true)) ?? throw new DebuggerException(DebuggerWords.ReceiverNotBoxed);
         ((ICorDebugGenericValue)boxed.UnwrapDebugValue()).SetValue(data);
         return boxed;
     }
 
     /// <summary>The element type of a primitive value the interpreter holds itself.</summary>
     private static CorElementType GetPrimitiveElementType(object value) =>
-        GetPrimitiveElementType(PrimitiveOf(value)) ?? throw new NotSupportedException($"Value '{value.GetType().Name}' is not a primitive CIL value");
+        GetPrimitiveElementType(PrimitiveOf(value)) ?? throw new UnreachableException($"Value '{value.GetType().Name}' is not a primitive CIL value");
 
     // The calls run here rather than in the program, which cannot run them: those of DefaultInterpolatedStringHandler
     // that interpolated strings are lowered to, and Unsafe.AsRef and Nullable.GetValueRefOrDefaultRef of a reference,
@@ -1954,7 +2002,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         }
         StringBuilder builder = receiverLocation?.Read().Value as StringBuilder
             ?? receiver?.Value as StringBuilder
-            ?? throw new InvalidOperationException("Interpolated string handler receiver is unavailable");
+            ?? throw new UnreachableException("Interpolated string handler receiver is unavailable");
         if (method.Name == "AppendLiteral")
         {
             builder.Append(arguments[0].Value as string);
@@ -2031,7 +2079,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         }
         catch (ManagedDebugger.EvalRefusedException refused)
         {
-            throw new ManagedDebugger.EvalException($"Only the program's own ToString writes {TypeNameOf(value)}, and it runs no code where it is stopped: {refused.Message}");
+            throw new ManagedDebugger.EvalException(DebuggerWords.ToStringNeedsProgram(TypeNameOf(value), DebuggerException.Of(refused)));
         }
     }
 
@@ -2051,7 +2099,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         }
         else
         {
-            receiver = value.CorValue ?? throw new InvalidOperationException("Interpolated value is unavailable");
+            receiver = value.CorValue ?? throw new UnreachableException("Interpolated value is unavailable");
             if (receiver.ExactType.Type == CorElementType.VALUETYPE)
             {
                 receiver = (await BoxAsync(value, receiver.ExactType, context, handles)).CorValue!;
@@ -2078,15 +2126,15 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
     }
 
     /// <summary>A value's type as the debugger names it (System.Version), or "this value" where it cannot be read.</summary>
-    private static string TypeNameOf(CilValue value)
+    private static Words TypeNameOf(CilValue value)
     {
         try
         {
-            return value.CorValue?.UnwrapDebugValue().ExactType is { } type ? ManagedDebugger.GetCorDebugTypeFriendlyName(type) : "this value";
+            return value.CorValue?.UnwrapDebugValue().ExactType is { } type ? Words.Verbatim(ManagedDebugger.GetCorDebugTypeFriendlyName(type)) : DebuggerWords.ThisValue;
         }
         catch (Exception error) when (Failures.OfRuntime(error))
         {
-            return "this value";
+            return DebuggerWords.ThisValue;
         }
     }
 
@@ -2102,4 +2150,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
         long number => format is null && number >= 0,
         _ => false,
     };
+
+    /// <summary>An instruction's name as IL writes it (ldloc.s), else as its opcode is named.</summary>
+    private static Words OpName(CilInstruction instruction) => instruction.OpCode.Name is { } name ? Words.Verbatim(name) : Words.Named(instruction.Code);
 }

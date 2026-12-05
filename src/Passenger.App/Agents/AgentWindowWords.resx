@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Prompt" xml:space="preserve">
+    <value>Prompt</value>
+    <comment>The accessible name of the Agent window's box the person writes to the agent in.</comment>
+  </data>
+  <data name="AskAgent" xml:space="preserve">
+    <value>Ask {agent}</value>
+    <comment>The Agent window's box, empty; {agent} is Claude Code or Codex.</comment>
+  </data>
+  <data name="AskAgentModel" xml:space="preserve">
+    <value>Ask {agent} ({model})</value>
+    <comment>The Agent window's box, empty; {agent} is Claude Code or Codex, {model} the model it runs (a name it gives).</comment>
+  </data>
+  <data name="AskAbout" xml:space="preserve">
+    <value>Ask {agent} about this folder, or to change it: it works here as it does in a terminal, signed in as you signed it in</value>
+    <comment>What the Agent window says before a conversation; {agent} is Claude Code or Codex.</comment>
+  </data>
+  <data name="Output" xml:space="preserve">
+    <value>Output</value>
+    <comment>The link opening what a tool the agent ran wrote.</comment>
+  </data>
+  <data name="AgentAsks" xml:space="preserve">
+    <value>{agent} asks: {title}</value>
+    <comment>A question the agent waits on the person for; {title} is the agent's own words of what it wants leave for.</comment>
+  </data>
+  <data name="Allowed" xml:space="preserve">
+    <value>Allowed</value>
+    <comment>How the person answered an agent's question.</comment>
+  </data>
+  <data name="AllowedAlways" xml:space="preserve">
+    <value>Allowed, and not asked again</value>
+    <comment>How the person answered an agent's question.</comment>
+  </data>
+  <data name="NotAllowed" xml:space="preserve">
+    <value>Not allowed</value>
+    <comment>How the person answered an agent's question.</comment>
+  </data>
+  <data name="NotAnswered" xml:space="preserve">
+    <value>Not answered</value>
+    <comment>An agent's question that ended without an answer.</comment>
+  </data>
+  <data name="Allow" xml:space="preserve">
+    <value>Allow</value>
+    <comment>A button answering an agent's question: let it do what it asked.</comment>
+  </data>
+  <data name="AllowAlways" xml:space="preserve">
+    <value>Allow, Don't Ask Again</value>
+    <comment>A button answering an agent's question: let it do this now and later without asking.</comment>
+  </data>
+  <data name="DontAllow" xml:space="preserve">
+    <value>Don't Allow</value>
+    <comment>A button answering an agent's question: refuse what it asked.</comment>
+  </data>
+  <data name="Agent" xml:space="preserve">
+    <value>Agent</value>
+    <comment>The Agent window's title, and the group of its actions.</comment>
+  </data>
+  <data name="AgentNamed" xml:space="preserve">
+    <value>Agent: {agent}</value>
+    <comment>The action showing the Agent window's conversation with an agent; {agent} is Claude Code or Codex.</comment>
+  </data>
+  <data name="SendToAgent" xml:space="preserve">
+    <value>Send to Agent</value>
+    <comment>The action sending the Agent window's box to the agent chosen.</comment>
+  </data>
+  <data name="StopAgent" xml:space="preserve">
+    <value>Stop Agent</value>
+    <comment>The action ending the agent's turn under way.</comment>
+  </data>
+  <data name="NewAgentConversation" xml:space="preserve">
+    <value>New Agent Conversation</value>
+    <comment>The action beginning a new conversation with the agent chosen.</comment>
+  </data>
+</root>

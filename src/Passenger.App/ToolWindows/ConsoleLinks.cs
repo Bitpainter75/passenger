@@ -19,10 +19,15 @@ public sealed record FileLink(string Path, TextPosition Position) : LinkTarget
     public bool CompiledLines { get; init; }
 }
 
-/// <summary>A folder a click shows in the person's file manager, such as where a publish landed.</summary>
+/// <summary>A folder a click shows in the person's file manager, such as where a publish landed, or a file it shows chosen
+/// in its folder, such as the assembly a build made.</summary>
 public sealed record FolderLink(string Path) : LinkTarget;
 
 public sealed record WebLink(Uri Address) : LinkTarget;
+
+/// <summary>A breakpoint a line of the debugger's names (a tracepoint's logged line, by its place): a click shows it in the
+/// Breakpoints window.</summary>
+public sealed record BreakpointLink(Debugging.Breakpoint Breakpoint) : LinkTarget;
 
 /// <summary>A path on this machine a program linked in the terminal (OSC 8), as it named it: its file opens in the editor,
 /// or its folder in the file manager, whichever the disk has once it is clicked.</summary>
@@ -32,16 +37,40 @@ public sealed record ProgramFileLink(string Path) : LinkTarget;
 /// terminal's file paths) is drawn as plain text until Cmd or Ctrl is held over it.</summary>
 public readonly record struct FoundLink(int Start, int Length, LinkTarget Target, bool Hidden = false);
 
+/// <summary>A line a console shows otherwise than it was written (<see cref="ConsoleLinks.Shown"/>): its text as shown, the
+/// line as written, and each stretch of that shown otherwise, in order: where it starts, how long it was, how long it is.</summary>
+public sealed record ShownLine(string Text, string Written, IReadOnlyList<(int At, int Was, int Is)> Parts)
+{
+    /// <summary>Where a place in the line as written stands in the line as shown: moved by as much as the stretches before it
+    /// changed, one inside a stretch kept inside it.</summary>
+    public int Map(int at)
+    {
+        int moved = 0;
+        foreach ((int start, int was, int now) in Parts)
+        {
+            if (at >= start + was)
+            {
+                moved += now - was;
+            }
+            else
+            {
+                return at > start ? start + moved + Math.Min(at - start, now) : at + moved;
+            }
+        }
+        return at + moved;
+    }
+}
+
 /// <summary>The links in a console's lines: web addresses (one a container's program names as its own where its container
-/// publishes it here, <see cref="Reaching"/>), a .NET stack frame's file and line ("at X in /path/File.cs:line 12"), and a
-/// compiler's message ("File.cs(12,5): error ..."). The terminal's (<see cref="FilePaths"/>) add any path to a file, with a
-/// line and column after it or not. A path is a link only to a file there is, a relative one found under the folders given
-/// (the project's first); the disk, and where a container's address is reached, asked off the window's thread, the line's
-/// links coming with the answer; a stack frame's <c>/_/</c>, a deterministic build's name for the source root, is relative
-/// too. A stretch of the IDE's own words is a link too (<see cref="Claim"/>), as the folder a publish landed in. A line's
-/// links are kept while its text is the same, found again by its characters, and the editor's for a line while it starts
-/// where it did, so drawing it again and the pointer moving over it copy and make nothing. As a highlighter it colours
-/// them, for a view with no colours of its own.</summary>
+/// publishes it here, <see cref="Reaching"/>), a .NET stack frame's file and line ("at X in /path/File.cs:line 12"), a
+/// compiler's message ("File.cs(12,5): error ..."), what a build made and the project a restore restored. The terminal's
+/// (<see cref="FilePaths"/>) add any path to a file, with a line and column after it or not. A path is a link only to a
+/// file there is, a relative one found under the folders given (the project's first); the disk, and where a container's
+/// address is reached, asked off the window's thread, the line's links coming with the answer; a stack frame's <c>/_/</c>,
+/// a deterministic build's name for the source root, is relative too. A stretch of the IDE's own words is a link too
+/// (<see cref="Claim"/>), as the folder a publish landed in. A line's links are kept while its text is the same, found
+/// again by its characters, and the editor's for a line while it starts where it did, so drawing it again and the pointer
+/// moving over it copy and make nothing. As a highlighter it colours them, for a view with no colours of its own.</summary>
 public sealed partial class ConsoleLinks : IHighlighter
 {
     /// <summary>Lines longer than this have no links: output written without line breaks costs nothing more to draw.</summary>
@@ -55,6 +84,13 @@ public sealed partial class ConsoleLinks : IHighlighter
     /// <summary>The links the IDE itself wrote, by the line's text, which no scan of the line's words would find again:
     /// kept until the console's text goes (<see cref="Forget"/>), where a line found by its own words is forgotten sooner.</summary>
     private readonly Dictionary<string, FoundLink[]> claimed = [];
+
+    /// <summary>The lines claimed, oldest first, so past <see cref="MostClaimed"/> the oldest claim goes.</summary>
+    private readonly Queue<string> claimOrder = new();
+
+    /// <summary>The most lines the IDE's own links are kept for: a tracepoint in a loop claims a line at each hit, and a
+    /// console keeps far fewer lines than this.</summary>
+    private const int MostClaimed = 4 * Kept;
 
     private readonly Dictionary<string, string?> files = new(PathNames.Comparer);
 
@@ -130,6 +166,106 @@ public sealed partial class ConsoleLinks : IHighlighter
     /// <summary>Whether any path to a file is a link (hidden); a console links only frames and compiler messages.</summary>
     public bool FilePaths { get; init; }
 
+    /// <summary>The open folder, from which a console names the files its compiler messages and stack frames name
+    /// (<see cref="Shown"/>); null where they are shown as written.</summary>
+    public Func<string?> NamedFrom { get; set; } = () => null;
+
+    /// <summary>Has a console of a program's output find and name the paths it shows as every such console does, from the
+    /// folder <paramref name="session"/> has open as it is read: a relative path looked for in the folder of the project the
+    /// output came from (<paramref name="project"/>), then the open folder and its projects'
+    /// (<see cref="ProjectSession.ConsoleFolders"/>), and a file under the open folder named from it (<see cref="Shown"/>).</summary>
+    public void Follow(Func<ProjectSession> session, Func<string?> project)
+    {
+        Folders = () => session().ConsoleFolders(project());
+        NamedFrom = () => session().Folder;
+    }
+
+    /// <summary>The lines shown otherwise than written (<see cref="Shown"/>), by their text as shown: kept until the console's
+    /// text goes (<see cref="Forget"/>), the oldest let go past <see cref="MostClaimed"/>, its line then linked by what it
+    /// shows, its relative path looked for under <see cref="Folders"/>.</summary>
+    private readonly Dictionary<string, ShownLine> shown = [];
+
+    /// <summary>The lines in <see cref="shown"/>, oldest first.</summary>
+    private readonly Queue<string> shownOrder = new();
+
+    /// <summary>Whether a text may hold a line shown otherwise than written (<see cref="Shown"/>): it names the open folder,
+    /// so a console's text that cannot is passed over with no line of it made a string.</summary>
+    public bool MayShow(ReadOnlySpan<char> text) =>
+        NamedFrom() is { Length: > 0 } folder && text.Contains(Path.TrimEndingDirectorySeparator(folder.AsSpan()), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A line as a console shows it: the file a compiler's message or a .NET stack frame names, the project MSBuild
+    /// names at a message's end, what a build made and the project a restore restored, named from the open folder where they
+    /// lie under it (<see cref="PathNames.Shown"/>), as every stack trace's frames are (<see cref="ShownStack"/>), so the line
+    /// reads whole; null for a line shown as written. A line so shown links as the line written does, its links moved to
+    /// where they stand in it, so each opens the file whole wherever it was looked for.</summary>
+    public ShownLine? Shown(string line)
+    {
+        if (line.Length > LongestLine || !MayShow(line) || NamedFrom() is not { } folder)
+        {
+            return null;
+        }
+        List<(int At, int Was, int Is)> parts = [];
+        List<string> named = [];
+        void Name(Group path)
+        {
+            if (Path.IsPathFullyQualified(path.Value) && PathNames.Shown(path.Value, folder) is { } relative && relative != path.Value)
+            {
+                parts.Add((path.Index, path.Length, relative.Length));
+                named.Add(relative);
+            }
+        }
+        Match prefix = ResourcePrefix().Match(line);
+        int skip = prefix.Success ? prefix.Length : 0;
+        Group? message = null;
+        if (Frame().Match(line, skip, line.Length - skip) is { Success: true } frame)
+        {
+            Name(frame.Groups["path"]);
+        }
+        else if (Compiler().Match(line, skip, line.Length - skip) is { Success: true } placed)
+        {
+            message = placed.Groups["path"];
+        }
+        else if (CompilerFile().Match(line, skip, line.Length - skip) is { Success: true } placeless)
+        {
+            message = placeless.Groups["path"];
+        }
+        else if (BuiltFile(line, skip) is ({ } built, _))
+        {
+            Name(built);
+        }
+        if (message is not null)
+        {
+            Name(message);
+            if (Project().Match(line) is { Success: true } project && project.Groups["project"].Index >= message.Index + message.Length)
+            {
+                Name(project.Groups["project"]);
+            }
+        }
+        if (parts.Count == 0)
+        {
+            return null;
+        }
+        System.Text.StringBuilder text = new(line.Length);
+        int done = 0;
+        for (int i = 0; i < parts.Count; i++)
+        {
+            text.Append(line, done, parts[i].At - done).Append(named[i]);
+            done = parts[i].At + parts[i].Was;
+        }
+        ShownLine said = new(text.Append(line, done, line.Length - done).ToString(), line, parts);
+        if (shown.TryAdd(said.Text, said))
+        {
+            shownOrder.Enqueue(said.Text);
+            if (shownOrder.Count > MostClaimed)
+            {
+                string oldest = shownOrder.Dequeue();
+                shown.Remove(oldest);
+                lines.Remove(oldest);
+            }
+        }
+        return said;
+    }
+
     /// <summary>For output of programs in containers, where an address one names as its own (where it says it listens, <see
     /// cref="WebAddress.OnItsOwnMachine"/>) is reached from here, given the container its line's log prefix names (Compose's
     /// <c>web-1</c>) or null: null where it is published nowhere, then no link. Asked off the window's thread once for each
@@ -149,11 +285,15 @@ public sealed partial class ConsoleLinks : IHighlighter
     }
 
     /// <summary>Forgets what was found, for output from another program (another project's relative paths, where it ran, its
-    /// containers' paths and addresses) or a file made or deleted since, and the IDE's own claims with it; the program's
-    /// containers kept where it is <paramref name="sameProgram"/>, whose console was emptied while it runs on.</summary>
+    /// containers' paths and addresses) or a file made or deleted since, the IDE's own claims and the lines shown otherwise
+    /// than written with it; the program's containers kept where it is <paramref name="sameProgram"/>, whose console was
+    /// emptied while it runs on.</summary>
     public void Forget(bool sameProgram = false)
     {
         claimed.Clear();
+        claimOrder.Clear();
+        shown.Clear();
+        shownOrder.Clear();
         files.Clear();
         if (!sameProgram)
         {
@@ -178,9 +318,10 @@ public sealed partial class ConsoleLinks : IHighlighter
     }
 
     /// <summary>Makes a stretch of a line the IDE itself wrote a link, found with the line's others as it is drawn: the
-    /// folder a publish landed in, whose words no console's pattern would know. A line's text is its key, so the same line
-    /// said again is linked the same. The claim is kept until the console's text goes (<see cref="Forget"/>), where a line
-    /// found by its own words is forgotten sooner; a line longer than a console links is not linked.</summary>
+    /// folder a publish landed in, a tracepoint's breakpoint, whose words no console's pattern would know. A line's text is
+    /// its key, so the same line said again is linked the same. The claim is kept until the console's text goes
+    /// (<see cref="Forget"/>) or <see cref="MostClaimed"/> newer lines are claimed, where a line found by its own words is
+    /// forgotten sooner; a line longer than a console links is not linked.</summary>
     public void Claim(string line, int start, int length, LinkTarget target)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(start);
@@ -199,6 +340,16 @@ public sealed partial class ConsoleLinks : IHighlighter
         }
         FoundLink[] found = [.. before, link];
         Array.Sort(found, static (one, other) => one.Start.CompareTo(other.Start));
+        if (before.Length == 0)
+        {
+            claimOrder.Enqueue(line);
+            if (claimOrder.Count > MostClaimed)
+            {
+                string oldest = claimOrder.Dequeue();
+                claimed.Remove(oldest);
+                lines.Remove(oldest);
+            }
+        }
         claimed[line] = found;
         if (lines.TryGetValue(line, out FoundLink[]? cached))
         {
@@ -298,7 +449,8 @@ public sealed partial class ConsoleLinks : IHighlighter
         return In(line.ToString());
     }
 
-    /// <summary>The links in one line of text, in order and apart.</summary>
+    /// <summary>The links in one line of text, in order and apart: a line shown otherwise than written (<see cref="Shown"/>)
+    /// those of the line written.</summary>
     public FoundLink[] In(string line)
     {
         if (line.Length == 0 || line.Length > LongestLine)
@@ -310,6 +462,41 @@ public sealed partial class ConsoleLinks : IHighlighter
             return kept;
         }
         waited = false;
+        FoundLink[] found = shown.TryGetValue(line, out ShownLine? written) ? Moved(Found(written.Written), written) : Found(line);
+        FoundLink[] links = claimed.TryGetValue(line, out FoundLink[]? said) ? Merged(said, found) : found;
+        if (lines.Count >= Kept)
+        {
+            lines.Clear();
+            waiting.Clear();
+        }
+        lines[line] = links;
+        if (waited)
+        {
+            waiting.Add(line);
+        }
+        return links;
+    }
+
+    /// <summary>The links a line as written names, where they stand in it as shown.</summary>
+    private static FoundLink[] Moved(FoundLink[] found, ShownLine line)
+    {
+        if (found.Length == 0)
+        {
+            return found;
+        }
+        FoundLink[] moved = new FoundLink[found.Length];
+        for (int i = 0; i < found.Length; i++)
+        {
+            int start = line.Map(found[i].Start);
+            moved[i] = found[i] with { Start = start, Length = line.Map(found[i].Start + found[i].Length) - start };
+        }
+        return moved;
+    }
+
+    /// <summary>The links a line's own words name, in order and apart, the line waiting where a path it names is being
+    /// asked of the disk (<see cref="waited"/>).</summary>
+    private FoundLink[] Found(string line)
+    {
         List<FoundLink> found = [];
         // Merged logs name the resource before the program's own text: "web-1 | " or "[apiservice] ".
         Match prefix = ResourcePrefix().Match(line);
@@ -369,19 +556,13 @@ public sealed partial class ConsoleLinks : IHighlighter
             Group path = placeless.Groups["path"];
             Claim(found, new FoundLink(path.Index, path.Length, new FileLink(whole, default)));
         }
+        else if (BuiltFile(line, skip) is ({ } built, bool restored) && Path.IsPathFullyQualified(built.Value) && Exists(built.Value) is { } there)
+        {
+            // A project restored opens in the editor; what a build made shows in the file manager.
+            Claim(found, new FoundLink(built.Index, built.Length, restored ? new FileLink(there, default) : new FolderLink(there)));
+        }
         found.Sort((a, b) => a.Start.CompareTo(b.Start));
-        FoundLink[] links = claimed.TryGetValue(line, out FoundLink[]? said) ? Merged(said, found) : [.. found];
-        if (lines.Count >= Kept)
-        {
-            lines.Clear();
-            waiting.Clear();
-        }
-        lines[line] = links;
-        if (waited)
-        {
-            waiting.Add(line);
-        }
-        return links;
+        return [.. found];
     }
 
     /// <summary>The file a path in the terminal names: one that looks like a path (a folder or an extension in it), there.</summary>
@@ -617,18 +798,26 @@ public sealed partial class ConsoleLinks : IHighlighter
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>The file's canonical path as the disk has it, or null when no file is there.</summary>
+    /// <summary>The file's canonical path as the disk has it, or null when no file is there; for a path ending in a separator
+    /// (the folder a publish wrote, as MSBuild names it), the folder's.</summary>
     private static string? Lookup(string path)
     {
         try
         {
-            return File.Exists(path) ? PathNames.Canonical(path) : null;
+            return path.Length > 0 && Path.EndsInDirectorySeparator(path)
+                ? Directory.Exists(path) ? PathNames.Canonical(path) : null
+                : File.Exists(path) ? PathNames.Canonical(path) : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             return null;
         }
     }
+
+    /// <summary>Where a .NET stack frame's line names its file (<see cref="Frame"/>): the path's start and length in the
+    /// line; null for any other line.</summary>
+    public static (int Start, int Length)? FramePath(string line) =>
+        line.Length <= LongestLine && Frame().Match(line) is { Success: true } frame ? (frame.Groups["path"].Index, frame.Groups["path"].Length) : null;
 
     /// <summary>A .NET stack frame, a line beginning "at": "at Type.Method(args) in /path/File.cs:line 12", the path after
     /// the method's closing parenthesis, so one with spaces (or " in ") is whole.</summary>
@@ -662,6 +851,23 @@ public sealed partial class ConsoleLinks : IHighlighter
     /// ("Avalonia error AVLN2000:", "error MC3000:").</summary>
     [GeneratedRegex(@"\G\s*(?:[A-Za-z][\w.]*\s+)?(?:error|warning)\s+[A-Za-z]+\d+\s*:")]
     private static partial Regex Diagnostic();
+
+    /// <summary>The path a line of a build's names whole: what MSBuild says a project made ("  Hello -> /…/Hello.dll", the
+    /// folder a publish wrote), or the project NuGet says it restored ("  Restored /…/Hello.csproj (in 98 ms).", Restored
+    /// true); null for any other line.</summary>
+    private static (Group Path, bool Restored)? BuiltFile(string line, int skip) =>
+        Output().Match(line, skip, line.Length - skip) is { Success: true } output ? (output.Groups["path"], false)
+            : Restore().Match(line, skip, line.Length - skip) is { Success: true } restored ? (restored.Groups["path"], true)
+            : null;
+
+    /// <summary>MSBuild's word that a project made its assembly, or a publish its folder: "  Hello -> /path/Hello.dll", the
+    /// path from a root.</summary>
+    [GeneratedRegex(@"^\s*(?:\d+>)?[^\s>][^\r\n]*? -> (?<path>(?:[A-Za-z]:[\\/]|[\\/])[^\r\n]*?)\s*$")]
+    private static partial Regex Output();
+
+    /// <summary>NuGet's word that it restored a project: "  Restored /path/Hello.csproj (in 98 ms).", the path from a root.</summary>
+    [GeneratedRegex(@"^\s*(?:\d+>)?Restored (?<path>(?:[A-Za-z]:[\\/]|[\\/])[^\r\n]*?\.\w*proj)(?: \([^()\r\n]*\))?\.?\s*$")]
+    private static partial Regex Restore();
 
     /// <summary>The project MSBuild names at the end of a message.</summary>
     [GeneratedRegex(@"\[(?<project>[^\[\]]+\.\w*proj)\]\s*$")]

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.Core;
 using Passenger.Roslyn.Extension;
 using Passenger.Workspace;
@@ -23,8 +24,11 @@ internal static class GodotChecks
 {
     /// <summary>One finding: where it is in the file (the server's places), whether it is an error, its words, and what it
     /// offers to mend it.</summary>
-    public sealed record Finding(Place At, Place End, bool Error, string Message)
+    public sealed record Finding(Place At, Place End, bool Error, Words Said)
     {
+        /// <summary>Its words in English, as an agent's diagnostics and the log read them.</summary>
+        public string Message => Said.English;
+
         public GodotOffer? Offer { get; init; }
     }
 
@@ -128,8 +132,11 @@ internal static class GodotChecks
 
     /// <summary>One finding in a scene's own text: where (offsets of the file), whether it is an error, its words, and what
     /// it offers to mend it.</summary>
-    public sealed record SceneFinding(int Start, int End, bool Error, string Message)
+    public sealed record SceneFinding(int Start, int End, bool Error, Words Said)
     {
+        /// <summary>Its words in English, as an agent's diagnostics and the log read them.</summary>
+        public string Message => Said.English;
+
         public GodotOffer? Offer { get; init; }
     }
 
@@ -151,12 +158,12 @@ internal static class GodotChecks
             if (external.Path is { } path && scenes.FileOf(path) is { } named && !exists(named) && external.Section.Attribute("path")?.Value is { } value)
             {
                 // Godot loads an external resource by its uid where one names a file, by its path only where none does.
-                findings.Add(byUid is null ? new SceneFinding(value.TextStart, value.TextEnd, true, $"No file {path} is in the Godot project")
-                    : new SceneFinding(value.TextStart, value.TextEnd, false, $"No file {path} is in the Godot project: Godot loads {external.Uid}, {byUid}, by its uid"));
+                findings.Add(byUid is null ? new SceneFinding(value.TextStart, value.TextEnd, true, GodotWording.NoFile(path))
+                    : new SceneFinding(value.TextStart, value.TextEnd, false, GodotWording.NoFileLoadsUid(path, external.Uid!, byUid)));
             }
             else if (byUid is not null && external.Path is { } written && written != byUid && external.Section.Attribute("uid")?.Value is { } uidValue)
             {
-                findings.Add(new SceneFinding(uidValue.TextStart, uidValue.TextEnd, false, $"{external.Uid} is {byUid}, which Godot loads in place of {written}"));
+                findings.Add(new SceneFinding(uidValue.TextStart, uidValue.TextEnd, false, GodotWording.UidLoadedInstead(external.Uid!, byUid, written)));
             }
         }
         HashSet<string> subResources = [.. file.Sections.Where(s => s.Tag == "sub_resource").Select(s => s.Text("id")).OfType<string>()];
@@ -166,11 +173,11 @@ internal static class GodotChecks
             {
                 if (entry.Value is { Call: "ExtResource", Text: { } id } value && file.External(id) is null && section.Tag != "ext_resource")
                 {
-                    findings.Add(new SceneFinding(value.TextStart, value.TextEnd, true, $"No ext_resource of this file has the id \"{id}\""));
+                    findings.Add(new SceneFinding(value.TextStart, value.TextEnd, true, GodotWording.NoExtResource(id)));
                 }
                 foreach ((string sub, int start, int end) in file.CallsIn(entry.Value, "SubResource").Where(c => !subResources.Contains(c.Argument)))
                 {
-                    findings.Add(new SceneFinding(start, end, true, $"No sub_resource of this file has the id \"{sub}\""));
+                    findings.Add(new SceneFinding(start, end, true, GodotWording.NoSubResource(sub)));
                 }
             }
         }
@@ -182,7 +189,7 @@ internal static class GodotChecks
         {
             if (node.Parent is { } parent && GodotScenes.Resolve(root, parent) is { Found: null, Unknown: false } && node.Section.Attribute("parent")?.Value is { } value)
             {
-                findings.Add(new SceneFinding(value.TextStart, value.TextEnd, true, $"No node '{parent}' is in the scene, so Godot leaves {node.Name} out"));
+                findings.Add(new SceneFinding(value.TextStart, value.TextEnd, true, GodotWording.NoParent(parent, node.Name)));
             }
         }
         foreach (Connected connected in Connections(scenes, scene))
@@ -192,7 +199,7 @@ internal static class GodotChecks
             {
                 if (end is null && !GodotScenes.Resolve(root, path).Unknown && connection.Section.Attribute(key)?.Value is { } value)
                 {
-                    findings.Add(new SceneFinding(value.TextStart, value.TextEnd, true, $"No node '{path}' is in the scene"));
+                    findings.Add(new SceneFinding(value.TextStart, value.TextEnd, true, GodotWording.NoNodeInScene(path)));
                 }
             }
             int methodAt = Known(connected.To) ? IndexOf(asked.Methods, MethodAsked(connected)) : -1;
@@ -203,7 +210,7 @@ internal static class GodotChecks
             GodotSignature? signal = signalKnown ? found.Signals[signalAt] : null;
             if (methodKnown && method is null && connection.Section.Attribute("method")?.Value is { } named)
             {
-                findings.Add(new SceneFinding(named.TextStart, named.TextEnd, true, $"{connected.To!.Name}, {Article(Shown(connected.To))}, has no method {connection.Method}")
+                findings.Add(new SceneFinding(named.TextStart, named.TextEnd, true, GodotWording.NoMethodOn(connected.To!.Name, Article(Shown(connected.To)), connection.Method))
                 {
                     Offer = HandlerOffer(scenes, connected, signal, file),
                 });
@@ -211,7 +218,7 @@ internal static class GodotChecks
             else if (!methodKnown && connected.To is { } receiver && Lacks(scenes, receiver, GodotScriptKind.Function, connection.Method, EngineHas(asked.Methods, found.Methods, MethodAsked(connected)))
                 is { } methods && connection.Section.Attribute("method")?.Value is { } scripted)
             {
-                findings.Add(new SceneFinding(scripted.TextStart, scripted.TextEnd, true, $"{receiver.Name}, {Article(Shown(receiver))}, has no method {connection.Method}")
+                findings.Add(new SceneFinding(scripted.TextStart, scripted.TextEnd, true, GodotWording.NoMethodOn(receiver.Name, Article(Shown(receiver)), connection.Method))
                 {
                     Offer = new GodotOffer
                     {
@@ -227,17 +234,17 @@ internal static class GodotChecks
                 if (!function.Takes(passed))
                 {
                     findings.Add(new SceneFinding(handled.TextStart, handled.TextEnd, true,
-                        $"{connection.Signal} {Gives(passed, carried.Select(p => p.Type.Length == 0 ? "Variant" : p.Type).Concat(Enumerable.Repeat("bound", Math.Max(0, connection.Bound))))}, but {connection.Method} {Takes(function)}"));
+                        GodotWording.GivesButTakes(connection.Signal, Gives(passed, carried.Select(p => p.Type.Length == 0 ? "Variant" : p.Type).Concat(Enumerable.Repeat("bound", Math.Max(0, connection.Bound)))), connection.Method, Takes(function))));
                 }
             }
             if (signalKnown && signal is null && connection.Section.Attribute("signal")?.Value is { } emitted)
             {
-                findings.Add(new SceneFinding(emitted.TextStart, emitted.TextEnd, true, $"{connected.From!.Name}, {Article(Shown(connected.From))}, has no signal {connection.Signal}"));
+                findings.Add(new SceneFinding(emitted.TextStart, emitted.TextEnd, true, GodotWording.NoSignalOn(connected.From!.Name, Article(Shown(connected.From)), connection.Signal)));
             }
             else if (!signalKnown && connected.From is { } sender && Lacks(scenes, sender, GodotScriptKind.Signal, connection.Signal, EngineHas(asked.Signals, found.Signals, SignalAsked(connected)))
                 is { } signals && connection.Section.Attribute("signal")?.Value is { } declaring)
             {
-                findings.Add(new SceneFinding(declaring.TextStart, declaring.TextEnd, true, $"{sender.Name}, {Article(Shown(sender))}, has no signal {connection.Signal}")
+                findings.Add(new SceneFinding(declaring.TextStart, declaring.TextEnd, true, GodotWording.NoSignalOn(sender.Name, Article(Shown(sender)), connection.Signal))
                 {
                     Offer = new GodotOffer { Near = Core.Spelling.Near(connection.Signal, signals) },
                 });
@@ -246,7 +253,7 @@ internal static class GodotChecks
             if (method is not null && signal is not null && (given < method.Required || given > method.Parameters.Count) && connection.Section.Attribute("method")?.Value is { } called)
             {
                 findings.Add(new SceneFinding(called.TextStart, called.TextEnd, true,
-                    $"{connection.Signal} {Gives(given, signal.Parameters.Concat(Enumerable.Repeat("bound", Math.Max(0, connection.Bound))))}, but {connection.Method} {Takes(method.Parameters)}"));
+                    GodotWording.GivesButTakes(connection.Signal, Gives(given, signal.Parameters.Concat(Enumerable.Repeat("bound", Math.Max(0, connection.Bound)))), connection.Method, Takes(method.Parameters))));
             }
         }
         foreach (GodotTreeNode node in root.Below())
@@ -257,7 +264,7 @@ internal static class GodotChecks
                 if (at >= 0 && at < found.Properties.Count && found.Properties[at] is null)
                 {
                     findings.Add(new SceneFinding(property.KeyStart, property.KeyStart + property.Key.Length, true,
-                        $"{node.Name}, {Article(Shown(node))}, has no property {property.Key}, so Godot drops its value")
+                        GodotWording.NoPropertyDropped(node.Name, Article(Shown(node)), property.Key))
                     {
                         Offer = ExportOffer(scenes, node, file, property),
                     });
@@ -318,19 +325,19 @@ internal static class GodotChecks
         foreach (Connected connected in all.Where(OfIt))
         {
             int line = scenes.Files[connected.Scene].Text[..connected.Connection.Section.Start].Count(c => c == '\n') + 1;
-            GDScriptPlace at = new($"{Path.GetFileName(scenes.FileOf(connected.Scene) ?? connected.Scene)}:{line}", 0, 0, "a scene's connection names it");
+            GDScriptPlace at = new(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(scenes.FileOf(connected.Scene) ?? connected.Scene)}:{line}"), 0, 0, GodotWording.SceneConnectionNamesIt);
             string method = connected.Connection.Method;
             if (connected.Connection.Bound > 0 || connected.Connection.Unbinds > 0)
             {
-                unfollowed.Add(at with { What = "a scene's connection binds values to its handler" });
+                unfollowed.Add(at with { What = GodotWording.ConnectionBindsValues });
             }
             else if (connected.To?.Script is not { } handlerScript || !GodotFileKinds.IsScript(handlerScript))
             {
-                unfollowed.Add(at with { What = $"a scene's connection calls {method} on a node no GDScript runs" });
+                unfollowed.Add(at with { What = GodotWording.ConnectionCallsUnscripted(Words.Verbatim(method)) });
             }
             else if (all.Any(other => other.Connection.Method == method && other.To?.Script == handlerScript && !OfIt(other)))
             {
-                unfollowed.Add(at with { What = $"its handler {method} is connected to another signal too" });
+                unfollowed.Add(at with { What = GodotWording.HandlerConnectedElsewhere(Words.Verbatim(method)) });
             }
             else
             {
@@ -374,10 +381,10 @@ internal static class GodotChecks
             string name = path[start..end];
             string under = resolved.Reached?.Name ?? node.Name;
             return new SceneFinding(value.TextStart, value.TextEnd, true,
-                $"{node.Name}'s {property.Key} names no node: {under} has no {(name.StartsWith('%') ? $"unique node {name[1..]}" : $"child {name}")}");
+                GodotWording.PropertyNamesNoNode(node.Name, property.Key, under, Child(name)));
         }
         return Fits(wanted, target, found) == false
-            ? new SceneFinding(value.TextStart, value.TextEnd, true, $"{node.Name}'s {property.Key} takes {Article(wanted.Shown)}: '{path}' is {Article(Shown(target))}")
+            ? new SceneFinding(value.TextStart, value.TextEnd, true, GodotWording.PropertyTakes(node.Name, property.Key, Article(wanted.Shown), path, Article(Shown(target))))
             : null;
     }
 
@@ -423,14 +430,14 @@ internal static class GodotChecks
                 // A uid none of the project's files has is known to name none only once Godot's editor has kept their cache.
                 if (scenes.ResOfUid(named) is { } res ? scenes.FileOf(res) is { } loaded && !exists(loaded) : scenes.KeepsUids)
                 {
-                    findings.Add(new Finding(read.At, read.End, true, scenes.ResOfUid(named) is { } gone ? $"{named} is {gone}, which is not in the Godot project"
-                        : $"No file of the Godot project has {named}"));
+                    findings.Add(new Finding(read.At, read.End, true, scenes.ResOfUid(named) is { } gone ? GodotWording.UidGone(named, gone)
+                        : GodotWording.NoFileHasUid(named)));
                 }
                 continue;
             }
             if ((read.Path.EndsWith('/') || last.Contains('.')) && scenes.FileOf(named) is { } file && !exists(file))
             {
-                findings.Add(new Finding(read.At, read.End, true, $"No {(named.EndsWith('/') ? "folder" : "file")} {named} is in the Godot project"));
+                findings.Add(new Finding(read.At, read.End, true, named.EndsWith('/') ? GodotWording.NoFolder(named) : GodotWording.NoFile(named)));
             }
         }
         foreach (GodotStringRead read in found.Strings)
@@ -451,7 +458,8 @@ internal static class GodotChecks
             if (named.Whole && !named.Names.Any(n => n.Name == read.Name) && !named.Others.Contains(read.Name))
             {
                 bool later = named.Later.TryGetValue(read.Name, out Version? from);
-                findings.Add(new Finding(read.At, read.End, !later, $"No {What(read.Kind)} '{read.Name}' is {named.Where}{(later ? $": the project is of Godot {named.Godot}, and Godot {from} added it" : string.Empty)}")
+                findings.Add(new Finding(read.At, read.End, !later, later ? GodotWording.NoNamedLater(What(read.Kind), read.Name, named.Where, Words.Verbatim(named.Godot?.ToString() ?? string.Empty), Words.Verbatim(from!.ToString()))
+                    : GodotWording.NoNamed(What(read.Kind), read.Name, named.Where))
                 {
                     Offer = new GodotOffer { Near = Core.Spelling.Near(read.Name, named.Names.Select(n => n.Name)), Defines = Defines(scenes, read, ScriptsOf(found, read.Class)) },
                 });
@@ -518,9 +526,9 @@ internal static class GodotChecks
             (int start, int end) = resolved.Missing!.Value;
             string name = call.Path[start..end];
             string under = resolved.Reached?.Name ?? node.Name;
-            string lacking = start == 0 && end == call.Path.Split(':')[0].Length ? string.Empty
-                : $": {under} has no {(name.StartsWith('%') ? $"unique node {name[1..]}" : $"child {name}")}";
-            return new Finding(call.At, call.End, true, $"{Place(scenes, scene, node)} has no node '{call.Path}' under {node.Name}{lacking}")
+            Words missing = start == 0 && end == call.Path.Split(':')[0].Length ? GodotWording.NoNodeUnder(Place(scenes, scene, node), call.Path, node.Name)
+                : GodotWording.NoNodeUnderLacking(Place(scenes, scene, node), call.Path, node.Name, under, Child(name));
+            return new Finding(call.At, call.End, true, missing)
             {
                 Offer = call.Exact ? new GodotOffer { Near = NearPaths(found, call, [.. said.Select(s => s.Node)]) } : null,
             };
@@ -534,8 +542,8 @@ internal static class GodotChecks
             GodotTreeNode target = resolved.Found!;
             if (Fits(wanted, target, found) == false)
             {
-                string shown = $"'{call.Path}' is {Article(Shown(target))} in {Place(scenes, target.Declared.Scene, target)}, not {Article(wanted.Shown)}";
-                return new Finding(call.At, call.End, !call.OrNull, call.OrNull ? $"GetNodeOrNull<{wanted.Shown}> gives null: {shown}" : shown)
+                Words shown = GodotWording.NodeIsNot(call.Path, Article(Shown(target)), Place(scenes, target.Declared.Scene, target), Article(wanted.Shown));
+                return new Finding(call.At, call.End, !call.OrNull, call.OrNull ? GodotWording.GetNodeOrNullGivesNull(wanted.Shown, shown) : shown)
                 {
                     Offer = TypeOffer(asked, found, call, said.Where(s => s.Resolved.Found is not null).Select(s => s.Resolved.Found!)),
                 };
@@ -550,7 +558,7 @@ internal static class GodotChecks
     private static Finding? Connection(GodotScenes scenes, GodotCodeRequest asked, GodotCodeFound found, GodotClassFound type, Connected connected)
     {
         GodotConnection connection = connected.Connection;
-        string where = $"{System.IO.Path.GetFileName(connected.Scene)}:{connection.Section.Line + 1}";
+        string where = string.Create(CultureInfo.InvariantCulture, $"{System.IO.Path.GetFileName(connected.Scene)}:{connection.Section.Line + 1}");
         string from = connection.From == "." ? connected.From?.Name ?? connection.From : connection.From;
         int methodAt = IndexOf(asked.Methods, MethodAsked(connected));
         int signalAt = IndexOf(asked.Signals, SignalAsked(connected));
@@ -562,7 +570,7 @@ internal static class GodotChecks
         }
         if (method is null)
         {
-            return new Finding(type.At, type.End, true, $"{where} connects {from}'s {connection.Signal} to {connection.Method}, which {type.Name} has no method of")
+            return new Finding(type.At, type.End, true, GodotWording.ConnectsToMissing(where, from, connection.Signal, connection.Method, type.Name))
             {
                 Offer = scenes.Files.TryGetValue(connected.Scene, out GodotFile? file) ? HandlerOffer(scenes, connected, signal, file) : null,
             };
@@ -571,7 +579,7 @@ internal static class GodotChecks
         {
             bool known = connected.From is { } sender && (sender.Script is null || IsCSharp(sender.Script)) && sender.Type is not null;
             return known && signalAt >= 0 && signalAt < found.Signals.Count
-                ? new Finding(type.At, type.End, true, $"{where} connects {from}'s {connection.Signal}, a signal {from} ({Shown(connected.From!)}) has none of, to {connection.Method}")
+                ? new Finding(type.At, type.End, true, GodotWording.ConnectsMissingSignal(where, from, connection.Signal, Shown(connected.From!), connection.Method))
                 : null;
         }
         int given = signal.Parameters.Count + connection.Bound - connection.Unbinds;
@@ -580,9 +588,9 @@ internal static class GodotChecks
             return null;
         }
         bool here = method.At is not null && method.Path is not null && Core.PathNames.SameFile(method.Path, asked.Path);
-        string takes = Takes(method.Parameters);
-        string gives = Gives(given, signal.Parameters.Concat(Enumerable.Repeat("bound", Math.Max(0, connection.Bound))));
-        return new Finding(here ? method.At! : type.At, here ? method.End! : type.End, true, $"{where} connects {from}'s {connection.Signal}, which {gives}, to {connection.Method}, which {takes}");
+        Words takes = Takes(method.Parameters);
+        Words gives = Gives(given, signal.Parameters.Concat(Enumerable.Repeat("bound", Math.Max(0, connection.Bound))));
+        return new Finding(here ? method.At! : type.At, here ? method.End! : type.End, true, GodotWording.ConnectsMiscounted(where, from, connection.Signal, gives, connection.Method, takes));
     }
 
     /// <summary>Each scene's value of an exported member that names a node by its path (a NodePath, a node's type) that no
@@ -604,18 +612,18 @@ internal static class GodotChecks
                     {
                         continue;
                     }
-                    string where = $"{System.IO.Path.GetFileName(written)}:{file.LineOf(property.KeyStart) + 1}";
-                    string? message = null;
+                    string where = string.Create(CultureInfo.InvariantCulture, $"{System.IO.Path.GetFileName(written)}:{file.LineOf(property.KeyStart) + 1}");
+                    Words? message = null;
                     if (resolved.Found is not { } target)
                     {
                         (int start, int end) = resolved.Missing!.Value;
                         string name = path[start..end];
                         string under = resolved.Reached?.Name ?? node.Name;
-                        message = $"{where} sets {export.Name} to '{path}', which names no node: {under} has no {(name.StartsWith('%') ? $"unique node {name[1..]}" : $"child {name}")}";
+                        message = GodotWording.SetsToNoNode(where, export.Name, path, under, Child(name));
                     }
                     else if (Fits(export.Node!, target, found) == false)
                     {
-                        message = $"{where} sets {export.Name} to '{path}', {Article(Shown(target))}, not {Article(export.Node!.Shown)}";
+                        message = GodotWording.SetsToOther(where, export.Name, path, Article(Shown(target)), Article(export.Node!.Shown));
                     }
                     if (message is not null && said.Add((written, property.KeyStart)))
                     {
@@ -634,29 +642,34 @@ internal static class GodotChecks
     {
         if (read.Found is not { } member)
         {
-            string what = read.Kind switch { GodotNameKind.Signal => "signal", GodotNameKind.Method => "method", _ => "property" };
-            return read.Script ? new Finding(read.At, read.End, true, $"{read.On} has no {what} '{read.Name}'") : null;
+            return read.Script ? new Finding(read.At, read.End, true, GodotWording.NoMember(read.On, MemberOf(read.Kind), read.Name)) : null;
         }
         if (read is { Kind: GodotNameKind.Signal, Given: { } given } && (given < member.Required || given > member.Parameters.Count))
         {
-            return new Finding(read.At, read.End, true, $"'{read.Name}' {Takes(member.Parameters)}, but this EmitSignal gives it {(given == 0 ? "none" : given.ToString(System.Globalization.CultureInfo.InvariantCulture))}");
+            return new Finding(read.At, read.End, true, GodotWording.EmitGives(read.Name, Takes(member.Parameters), given));
         }
         if (read.Signal is { } index && index < found.Strings.Count && found.Strings[index].Found is { } signal
             && (signal.Parameters.Count < member.Required || signal.Parameters.Count > member.Parameters.Count))
         {
-            return new Finding(read.At, read.End, true, $"'{found.Strings[index].Name}', which {Gives(signal.Parameters.Count, signal.Parameters)}, is connected to '{read.Name}', which {Takes(member.Parameters)}");
+            return new Finding(read.At, read.End, true, GodotWording.ConnectedTakes(found.Strings[index].Name, Gives(signal.Parameters.Count, signal.Parameters), read.Name, Takes(member.Parameters)));
         }
         return null;
     }
 
-    private static string Gives(int given, IEnumerable<string> types) => given == 0 ? "gives no arguments" : $"gives {Numbers.Said(given)} ({string.Join(", ", types.Take(given))})";
+    private static Words Gives(int given, IEnumerable<string> types) => GodotWording.Gives(given, string.Join(", ", types.Take(given)));
 
-    private static string Takes(IReadOnlyList<string> parameters) => parameters.Count == 0 ? "takes none" : $"takes {Numbers.Said(parameters.Count)} ({string.Join(", ", parameters)})";
+    private static Words Takes(IReadOnlyList<string> parameters) => GodotWording.Takes(parameters.Count, string.Join(", ", parameters));
 
     /// <summary>What a GDScript function takes in words: its count, at least its required one past a rest parameter.</summary>
-    private static string Takes(GodotScriptDeclared function) => function.Most is null
-        ? $"takes at least {Numbers.Said(function.Required)} ({string.Join(", ", function.Parameters ?? [])})"
+    private static Words Takes(GodotScriptDeclared function) => function.Most is null
+        ? GodotWording.TakesAtLeast(function.Required, string.Join(", ", function.Parameters ?? []))
         : Takes(function.Parameters ?? []);
+
+    /// <summary>What a node lacks, as a path's step names it: a unique node (%Name) or a child.</summary>
+    private static Words Child(string name) => name.StartsWith('%') ? GodotWording.UniqueNode(name[1..]) : GodotWording.ChildNode(name);
+
+    /// <summary>A member's kind as the words' select names it.</summary>
+    private static string MemberOf(GodotNameKind kind) => kind switch { GodotNameKind.Signal => "signal", GodotNameKind.Method => "method", _ => "property" };
 
     private static int IndexOf(IReadOnlyList<GodotMemberAsked> asked, GodotMemberAsked one)
     {
@@ -673,7 +686,7 @@ internal static class GodotChecks
     /// <summary>What a string of a kind may name, as Godot looks for it: the names defined, the words saying where Godot looks
     /// (after "No input action 'jump' is"), and whether those are all it may name, so a name none of them is is known
     /// missing (not where the object the call is made on is not told, or what defines its names is not all read).</summary>
-    public sealed record Candidates(IReadOnlyList<GodotDefined> Names, string Where, bool Whole)
+    public sealed record Candidates(IReadOnlyList<GodotDefined> Names, Words Where, bool Whole)
     {
         /// <summary>The names it may name beside those offered, so none is marked missing: a theme item of a class deriving
         /// from the one the code knows the node as, or one the project's themes or scenes give another type.</summary>
@@ -688,24 +701,10 @@ internal static class GodotChecks
     }
 
     /// <summary>A kind as its words name it.</summary>
-    public static string What(GodotStringKind kind) => kind switch
-    {
-        GodotStringKind.Action => "input action",
-        GodotStringKind.Group => "group",
-        GodotStringKind.Animation => "animation",
-        GodotStringKind.Autoload => "autoload",
-        GodotStringKind.ShaderParameter => "shader parameter",
-        GodotStringKind.Layer => "layer",
-        GodotStringKind.TreeParameter => "AnimationTree parameter",
-        GodotStringKind.ShaderGlobal => "global shader uniform",
-        GodotStringKind.ThemeColor => "theme color",
-        GodotStringKind.ThemeConstant => "theme constant",
-        GodotStringKind.ThemeFont => "theme font",
-        GodotStringKind.ThemeFontSize => "theme font size",
-        GodotStringKind.ThemeIcon => "theme icon",
-        GodotStringKind.ThemeStyle => "theme stylebox",
-        _ => "translation",
-    };
+    public static Words What(GodotStringKind kind) => GodotWording.Kind(kind.ToString());
+
+    /// <summary>A kind of layers (<see cref="GodotDefinitions.LayerKinds"/>) as its words name it: 2D physics, 3D render, avoidance.</summary>
+    public static Words LayersOf(string kind) => GodotWording.LayerKind(char.IsAsciiDigit(kind[0]) ? "d" + kind : kind);
 
     /// <summary>Whether a kind is a theme item's.</summary>
     public static bool IsTheme(GodotStringKind kind) => kind is >= GodotStringKind.ThemeColor and <= GodotStringKind.ThemeStyle;
@@ -751,7 +750,7 @@ internal static class GodotChecks
         return joined.Count == 0 ? read : read with
         {
             Names = [.. read.Names, .. joined.Select(e => new GodotDefined(e, kind == GodotStringKind.Action && e.StartsWith("ui_", StringComparison.Ordinal)
-                ? "Godot's own input action" : $"{What(kind)} the open Godot editor holds", []))],
+                ? GodotWording.OwnInputAction : GodotWording.EditorHolds(What(kind)), []))],
         };
     }
 
@@ -766,28 +765,28 @@ internal static class GodotChecks
         switch (kind)
         {
             case GodotStringKind.Layer:
-                return member is null ? new Candidates([], "among Godot's layers", false)
-                    : new Candidates(defined.Layers(member), $"among Godot's {GodotDefinitions.LayersShown(member)} layers, numbered 1 to {GodotDefinitions.LayerCount(member)}", true);
+                return member is null ? new Candidates([], GodotWording.AmongLayers, false)
+                    : new Candidates(defined.Layers(member), GodotWording.AmongLayersOf(LayersOf(member), GodotDefinitions.LayerCount(member)), true);
             case GodotStringKind.ShaderGlobal:
-                return new Candidates(defined.ShaderGlobals, "in project.godot's [shader_globals]", project);
+                return new Candidates(defined.ShaderGlobals, GodotWording.InShaderGlobals, project);
             case GodotStringKind.Action:
-                return new Candidates([.. defined.Actions, .. GodotDefinitions.BuiltInActions.Where(b => !defined.Actions.Any(a => a.Name == b)).Select(b => new GodotDefined(b, "Godot's own input action", []))],
-                    "in project.godot's [input], nor among Godot's own ui_ actions", project);
+                return new Candidates([.. defined.Actions, .. GodotDefinitions.BuiltInActions.Where(b => !defined.Actions.Any(a => a.Name == b)).Select(b => new GodotDefined(b, GodotWording.OwnInputAction, []))],
+                    GodotWording.InInputActions, project);
             case GodotStringKind.Group:
-                return new Candidates(defined.Groups, "given to a node by the project's scenes, nor added by its code", true);
+                return new Candidates(defined.Groups, GodotWording.InGroups, true);
             case GodotStringKind.Autoload:
-                return new Candidates(defined.Autoloads, "in project.godot's [autoload]", project);
+                return new Candidates(defined.Autoloads, GodotWording.InAutoloads, project);
             case GodotStringKind.Translation:
-                return new Candidates(defined.Translations, $"in the translations project.godot lists ({Core.Plural.Listed([.. defined.TranslationFiles.Select(f => f.Split('/')[^1])])})",
+                return new Candidates(defined.Translations, GodotWording.InTranslations(Core.Plural.Listed(Words.Names(defined.TranslationFiles.Select(f => f.Split('/')[^1])))),
                     defined.TranslationFiles.Count > 0 && defined.TranslationsWhole);
         }
         (IReadOnlyList<GodotTreeNode> told, bool whole) = Told(scenes, scripts, node, export);
-        string listed = Core.Plural.Listed([.. told.Select(p => $"{p.Name} ({Place(scenes, p.Declared.Scene, p)})").Distinct()]);
+        Words listed = Core.Plural.Listed(Words.Names(told.Select(p => $"{p.Name} ({Place(scenes, p.Declared.Scene, p)})").Distinct()));
         if (kind == GodotStringKind.Animation)
         {
             if (!whole)
             {
-                return new Candidates(defined.Animations, "in any animation library of the project's scenes", false);
+                return new Candidates(defined.Animations, GodotWording.InAnyAnimationLibrary, false);
             }
             List<GodotDefined> names = [];
             foreach (GodotTreeNode player in told)
@@ -797,7 +796,7 @@ internal static class GodotChecks
                 names.AddRange(own);
             }
             bool sprites = told.All(t => t.Written.Any(w => w.Node.Section.Property("sprite_frames") is not null));
-            return new Candidates(Merged(names), $"in the {(sprites ? "SpriteFrames" : "animation libraries")} of {listed}", whole);
+            return new Candidates(Merged(names), sprites ? GodotWording.InSpriteFrames(listed) : GodotWording.InAnimationLibraries(listed), whole);
         }
         if (kind == GodotStringKind.TreeParameter)
         {
@@ -809,12 +808,12 @@ internal static class GodotChecks
                 whole &= read && tree.Type == "AnimationTree";
                 parameters.AddRange(own);
             }
-            return new Candidates(Merged(parameters), whole ? $"made by the tree of {listed}" : "made by any AnimationTree of the project's scenes", whole);
+            return new Candidates(Merged(parameters), whole ? GodotWording.MadeByTree(listed) : GodotWording.MadeByAnyTree, whole);
         }
         List<string?> each = [.. whole && member is not null ? told.Select(t => defined.ShaderOf(t, member)) : []];
         if (!whole || member is null || each.Contains(null))
         {
-            return new Candidates(Merged([.. defined.Shaders.SelectMany(s => defined.Uniforms(s).Names)]), "a uniform of any shader of the project", false);
+            return new Candidates(Merged([.. defined.Shaders.SelectMany(s => defined.Uniforms(s).Names)]), GodotWording.UniformOfAny, false);
         }
         List<string> shaders = [.. each.OfType<string>().Distinct(StringComparer.Ordinal)];
         List<GodotDefined> uniforms = [];
@@ -824,7 +823,7 @@ internal static class GodotChecks
             whole &= read;
             uniforms.AddRange(own);
         }
-        return new Candidates(Merged(uniforms), $"a uniform of {Core.Plural.Listed([.. shaders.Select(GodotDefinitions.Shown)])}, the shader of {Core.Plural.Listed([.. told.Select(t => $"{t.Name}'s {member}")])}", whole);
+        return new Candidates(Merged(uniforms), GodotWording.UniformOf(Core.Plural.Listed(Words.Names(shaders.Select(GodotDefinitions.Shown))), Core.Plural.Listed([.. told.Select(t => GodotWording.Possessed(t.Name, member))])), whole);
     }
 
     /// <summary>The theme types a theme item's call looks its name up in, each with the types Godot looks in for it
@@ -892,10 +891,10 @@ internal static class GodotChecks
     /// only for types the carried table or a theme knows, of a Godot the carried table tells.</summary>
     private static Candidates ThemeNamed(GodotDefinitions defined, GodotStringKind kind, IReadOnlyList<(string Type, IReadOnlyList<string> Chain)> types)
     {
-        string what = What(kind);
+        Words what = What(kind);
         if (types.Count == 0)
         {
-            return new Candidates([], $"among a control's {what}s", false);
+            return new Candidates([], GodotWording.AmongControls(GodotWording.Kinds(kind.ToString())), false);
         }
         GodotThemeTable table = defined.Theme;
         string items = ThemeKind(kind);
@@ -903,11 +902,11 @@ internal static class GodotChecks
         List<GodotDefined> names = [];
         foreach (GodotThemeItem item in defined.ThemeItems.Where(i => i.Kind == items && chain.Contains(i.Type)))
         {
-            names.Add(new GodotDefined(item.Name, $"{item.Type}'s {what}", [item.Place]));
+            names.Add(new GodotDefined(item.Name, GodotWording.ThemeItemOf(Words.Code(item.Type), what), [item.Place]));
         }
         foreach (string at in chain)
         {
-            names.AddRange(table.Items(at, items).Select(n => new GodotDefined(n, $"{at}'s {what} in Godot's default theme", [])));
+            names.AddRange(table.Items(at, items).Select(n => new GodotDefined(n, GodotWording.DefaultThemeItemOf(Words.Code(at), what), [])));
         }
         List<string> below = [.. types.SelectMany(t => table.Below(t.Type))];
         HashSet<string> others = [.. below.SelectMany(b => table.Items(b, items)), .. chain.Concat(below).SelectMany(t => table.Removed(t, items)),
@@ -917,10 +916,9 @@ internal static class GodotChecks
         {
             later.TryAdd(name, from);
         }
-        string themes = defined.ThemeItems.Count > 0 ? "Godot's default theme or the project's themes" : "Godot's default theme";
-        string named = Core.Plural.Listed([.. types.Select(t => $"{t.Type}'s")]).Replace(" and ", " or ", StringComparison.Ordinal);
+        Words named = Core.Plural.Either([.. types.Select(t => GodotWording.Possessive(t.Type))]);
         bool whole = table.IsWhole && types.All(t => table.Knows(t.Type) || defined.ThemeVariations.ContainsKey(t.Type));
-        return new Candidates(Merged(names), $"among {named} {what}{(what.EndsWith('x') ? "es" : "s")} in {themes}", whole) { Others = others, Later = later, Godot = table.Godot };
+        return new Candidates(Merged(names), GodotWording.AmongTheme(named, GodotWording.Kinds(kind.ToString()), defined.ThemeItems.Count > 0 ? "project" : "default"), whole) { Others = others, Later = later, Godot = table.Godot };
     }
 
     /// <summary>The nodes an object a string's call is made on is, as the code tells it (by a node's path from the node its
@@ -949,10 +947,10 @@ internal static class GodotChecks
     }
 
     /// <summary>What a string naming a member of a kind may name on an engine class's object the code tells a node of
-    /// (<see cref="Told"/>), as the GDScript each such node runs declares (<see cref="GodotScriptChain"/>): its names of the
-    /// kind (a property's its variables and constants), each where its script declares it, the nodes in words, and whether
-    /// those are all it may name: each node told in every scene, each of GDScript or of no script, its scripts all read, and
-    /// its engine class known to lack it (<paramref name="engine"/>: true where it has it, null where not known).</summary>
+    /// (<see cref="Told"/>), as each such node's GDScript declares (<see cref="GodotScriptChain"/>): its names of the kind (a
+    /// property's its variables and constants), each by its GDScript keyword and where declared, the nodes in words, and
+    /// whether those are all: each node told in every scene, of GDScript or none, its scripts all read, its engine class known
+    /// to lack it (<paramref name="engine"/>: true where it has it, null where not known).</summary>
     public static Candidates Members(GodotScenes scenes, GodotNameKind kind, IReadOnlyList<string> scripts, string? node, string? export, Func<string?, bool?> engine)
     {
         (IReadOnlyList<GodotTreeNode> told, bool whole) = Told(scenes, scripts, node, export);
@@ -978,19 +976,19 @@ internal static class GodotChecks
                 foreach (GodotScriptDeclared member in declared.Members.Where(m => kinds.Contains(m.Kind)))
                 {
                     int line = lines is null ? 1 : lines.GetLineFromOffset(member.Start) + 1;
-                    names.Add(new GodotDefined(member.Name, $"{Word(member.Kind)} of {shown}", [new GodotPlace(script, member.Start, member.Start + member.Name.Length, true, $"{shown}:{line}")]));
+                    names.Add(new GodotDefined(member.Name, Words.Code(Keyword(member.Kind)), [new GodotPlace(script, member.Start, member.Start + member.Name.Length, true, string.Create(CultureInfo.InvariantCulture, $"{shown}:{line}"))]));
                 }
             }
         }
-        string where = Core.Plural.Either([.. told.Select(t => $"{t.Name}, {Article(Shown(t))}")]);
+        Words where = Core.Plural.Either([.. told.Select(t => GodotWording.NodeAndKind(t.Name, Article(Shown(t))))]);
         return new Candidates(Merged(names), where, whole && told.Count > 0);
 
-        static string Word(GodotScriptKind kind) => kind switch
+        static string Keyword(GodotScriptKind kind) => kind switch
         {
-            GodotScriptKind.Function => "function",
+            GodotScriptKind.Function => "func",
             GodotScriptKind.Signal => "signal",
-            GodotScriptKind.Variable => "variable",
-            _ => "constant",
+            GodotScriptKind.Variable => "var",
+            _ => "const",
         };
     }
 
@@ -1020,8 +1018,7 @@ internal static class GodotChecks
         {
             return null;
         }
-        string what = read.Kind switch { GodotNameKind.Signal => "signal", GodotNameKind.Method => "method", _ => "property" };
-        return new Finding(read.At, read.End, true, $"{members.Where}, has no {what} '{read.Name}'")
+        return new Finding(read.At, read.End, true, GodotWording.MembersHaveNo(members.Where, MemberOf(read.Kind), read.Name))
         {
             Offer = read.Exact ? new GodotOffer { Near = Core.Spelling.Near(read.Name, members.Names.Select(n => n.Name)) } : null,
         };
@@ -1037,7 +1034,7 @@ internal static class GodotChecks
             return null;
         }
         return new Finding(read.At, read.End, true,
-            $"'{read.Name}' {Takes(functions[0])}, but this call gives it {(given == 0 ? "none" : given.ToString(System.Globalization.CultureInfo.InvariantCulture))}");
+            GodotWording.CallGives(read.Name, Takes(functions[0]), given));
     }
 
     /// <summary>A C# Connect of a C# signal to a GDScript function a Callable names by its string, where no script declaring
@@ -1049,7 +1046,7 @@ internal static class GodotChecks
         {
             return null;
         }
-        return new Finding(read.At, read.End, true, $"'{signal.Name}', which {Gives(signal.Parameters.Count, signal.Parameters)}, is connected to '{read.Name}', which {Takes(functions[0])}");
+        return new Finding(read.At, read.End, true, GodotWording.ConnectedTakes(signal.Name, Gives(signal.Parameters.Count, signal.Parameters), read.Name, Takes(functions[0])));
     }
 
     /// <summary>A C# Connect of a GDScript signal, by its string on a node of GDScript, to a C# method that takes other
@@ -1063,7 +1060,7 @@ internal static class GodotChecks
             return null;
         }
         IReadOnlyList<string> gives = signals[0].Parameters!;
-        return new Finding(read.At, read.End, true, $"'{read.Name}', which {Gives(gives.Count, gives)}, is connected to '{handler.Name}', which {Takes(handler.Parameters)}");
+        return new Finding(read.At, read.End, true, GodotWording.ConnectedTakes(read.Name, Gives(gives.Count, gives), handler.Name, Takes(handler.Parameters)));
     }
 
     /// <summary>Every declaration of a kind and name the project's GDScripts hold.</summary>
@@ -1102,7 +1099,7 @@ internal static class GodotChecks
         {
             bool aRoot = scenes.Files.Where(f => f.Value.Header?.Tag == "gd_scene").Any(f => scenes.Tree(f.Key)?.Name == name);
             int start = AutoloadIn(call.Path)!.Value.Start;
-            return aRoot || call.OrNull ? null : new Finding(call.At, call.End, true, $"No autoload '{name}' is in project.godot's [autoload], nor is a scene's root node so named")
+            return aRoot || call.OrNull ? null : new Finding(call.At, call.End, true, GodotWording.NoAutoload(name))
             {
                 Offer = call.Exact ? new GodotOffer
                 {
@@ -1117,18 +1114,18 @@ internal static class GodotChecks
             GodotResolved resolved = GodotScenes.Resolve(tree, rest);
             if (resolved is { Found: null, Unknown: false, Missing: ({ } start, { } stop) })
             {
-                return call.OrNull ? null : new Finding(call.At, call.End, true, $"{Place(scenes, loaded, tree)} has no node '{rest}' under {tree.Name}, the autoload {name}: {resolved.Reached?.Name ?? tree.Name} has no child {rest[start..stop]}");
+                return call.OrNull ? null : new Finding(call.At, call.End, true, GodotWording.AutoloadNoNode(Place(scenes, loaded, tree), rest, tree.Name, name, resolved.Reached?.Name ?? tree.Name, rest[start..stop]));
             }
             if (resolved.Found is { } target && call.Type is { } wanted && Fits(wanted, target, found) == false)
             {
-                return new Finding(call.At, call.End, !call.OrNull, $"'{call.Path}' is {Article(Shown(target))} in {Place(scenes, target.Declared.Scene, target)}, not {Article(wanted.Shown)}");
+                return new Finding(call.At, call.End, !call.OrNull, GodotWording.NodeIsNot(call.Path, Article(Shown(target)), Place(scenes, target.Declared.Scene, target), Article(wanted.Shown)));
             }
             return null;
         }
         if (rest.Split(':')[0].Length == 0 && call.Type is { Engine: false } type && IsCSharp(loaded) && found.Scripts.FirstOrDefault(s => s?.Name == loaded) is { } script
             && !script.Chain.Contains(type.Name))
         {
-            return new Finding(call.At, call.End, !call.OrNull, $"The autoload {name} is {Article(script.Shown)} ({loaded.Split('/')[^1]}), not {Article(type.Shown)}");
+            return new Finding(call.At, call.End, !call.OrNull, GodotWording.AutoloadIsNot(name, Article(script.Shown), loaded.Split('/')[^1], Article(type.Shown)));
         }
         return null;
     }
@@ -1151,7 +1148,7 @@ internal static class GodotChecks
                         continue;
                     }
                     yield return new Finding(type.At, type.End, true,
-                        $"{System.IO.Path.GetFileName(written)}:{file.LineOf(property.KeyStart) + 1} sets {property.Key} on {node.Name}, which {type.Name} has no property of")
+                        GodotWording.SetsMissingProperty(string.Create(CultureInfo.InvariantCulture, $"{System.IO.Path.GetFileName(written)}:{file.LineOf(property.KeyStart) + 1}"), property.Key, node.Name, type.Name))
                     {
                         Offer = ExportOffer(scenes, node, file, property),
                     };
@@ -1170,7 +1167,7 @@ internal static class GodotChecks
         }
         int at = IndexOf(asked.Signals, SignalAsked(connected));
         return at >= 0 && at < found.Signals.Count && found.Signals[at] is { } signal
-            ? [.. signal.Parameters.Select((type, i) => (i < signal.Names.Count ? Snake(signal.Names[i]) : $"arg{i}", ScriptType(type)))]
+            ? [.. signal.Parameters.Select((type, i) => (i < signal.Names.Count ? Snake(signal.Names[i]) : string.Create(CultureInfo.InvariantCulture, $"arg{i}"), ScriptType(type)))]
             : null;
     }
 
@@ -1187,7 +1184,7 @@ internal static class GodotChecks
         IReadOnlyList<string> binds = connection.Section.Attribute("binds")?.Value is { } bound ? [.. Items(file.Written(bound)).Select(v => TypeOfValue(v) ?? string.Empty)] : [];
         IEnumerable<(string Name, string Type)> given = signal is null ? [] : signal.Take(Math.Max(0, signal.Count - connection.Unbinds));
         IEnumerable<(string Name, string Type)> source = connection.AppendsSource ? [("source", connected.From?.Type ?? string.Empty)] : [];
-        IEnumerable<(string Name, string Type)> extra = source.Concat(binds.Select((type, i) => ($"extra_arg_{i}", type)));
+        IEnumerable<(string Name, string Type)> extra = source.Concat(binds.Select((type, i) => (string.Create(CultureInfo.InvariantCulture, $"extra_arg_{i}"), type)));
         return new GodotScriptFunction(script, connection.Method, [.. given.Concat(extra).Select(p => p.Type.Length == 0 ? p.Name : $"{p.Name}: {p.Type}")]);
     }
 
@@ -1496,16 +1493,21 @@ internal static class GodotChecks
     }
 
     /// <summary>A node as its words name it: its engine class, with its script's file beside it.</summary>
-    public static string Shown(GodotTreeNode node) =>
-        node.Script is { } script ? $"{node.Type ?? "node"} ({script.Split('/')[^1]})" : node.Type ?? "node";
+    public static Words Shown(GodotTreeNode node)
+    {
+        Words type = node.Type is { } known ? Words.Verbatim(known) : GodotWording.Node;
+        return node.Script is { } script ? GodotWording.NodeScripted(type, script.Split('/')[^1]) : type;
+    }
 
-    private static string Article(string name) => (name.Length > 0 && "AEIOU".Contains(char.ToUpperInvariant(name[0])) ? "an " : "a ") + name;
+    /// <summary>A type or node's kind with English's indefinite article, chosen by its English's first letter.</summary>
+    internal static Words Article(Words name) =>
+        GodotWording.Indefinite(name.English.Length > 0 && "AEIOU".Contains(char.ToUpperInvariant(name.English[0])) ? "true" : "false", name);
 
     /// <summary>Where a node is written in a scene, as its words name it: the scene's file and the line its section starts on.</summary>
     public static string Place(GodotScenes scenes, string scene, GodotTreeNode node)
     {
         (string declaring, Passenger.Workspace.GodotNode declared) = node.Written.LastOrDefault(w => w.Scene == scene) is { Node: not null } own ? own : node.Declared;
-        return $"{System.IO.Path.GetFileName(declaring)}:{declared.Section.Line + 1}";
+        return string.Create(CultureInfo.InvariantCulture, $"{System.IO.Path.GetFileName(declaring)}:{declared.Section.Line + 1}");
     }
 
     /// <summary>Whether a scene's own sections give a node its script, rather than an instance bringing it in.</summary>

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -25,30 +24,6 @@ public static class HostReply
     public static ReadOnlySpan<byte> Result => "result"u8;
 
     public static ReadOnlySpan<byte> Error => "error"u8;
-}
-
-/// <summary>A JSON value carried whole as its UTF-8 bytes: written into a message as the value it is, and read out of one
-/// as its bytes, never as a string inside the message.</summary>
-[JsonConverter(typeof(RawJsonConverter))]
-public sealed class RawJson(byte[] utf8)
-{
-    public static RawJson EmptyArray { get; } = new("[]"u8.ToArray());
-
-    public ReadOnlyMemory<byte> Utf8 { get; } = utf8;
-
-    public override string ToString() => Encoding.UTF8.GetString(Utf8.Span);
-}
-
-public sealed class RawJsonConverter : JsonConverter<RawJson>
-{
-    /// <summary>The value's bytes copied out of the message, its document's room pooled and given back.</summary>
-    public override RawJson Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        using JsonDocument value = JsonDocument.ParseValue(ref reader);
-        return new RawJson(JsonMarshal.GetRawUtf8Value(value.RootElement).ToArray());
-    }
-
-    public override void Write(Utf8JsonWriter writer, RawJson value, JsonSerializerOptions options) => writer.WriteRawValue(value.Utf8.Span, skipInputValidation: true);
 }
 
 public static class HostMethods
@@ -165,6 +140,10 @@ public sealed record EvaluatedProject
 
     /// <summary>IsTestProject as evaluated (a test SDK's props set it).</summary>
     public bool IsTestProject { get; init; }
+
+    /// <summary>Whether it is a project Unity generated (its capability Unity) for a test assembly, its assembly definition
+    /// naming NUnit or, in Unity's MSBuild mode, the project saying so itself, whose tests Unity's editor runs.</summary>
+    public bool UnityTests { get; init; }
 
     /// <summary>Whether the evaluated project uses Aspire's AppHost SDK.</summary>
     public bool IsAspireHost { get; init; }
@@ -294,6 +273,19 @@ public static class CarriedProperties
     /// files set true unless the project says false; none for a project without Avalonia.</summary>
     public const string EnableAvaloniaXamlCompilation = "EnableAvaloniaXamlCompilation";
 
+    /// <summary>The project's nullable context (enable, annotations, warnings, disable), which a Windows Forms handler the
+    /// designer writes follows.</summary>
+    public const string Nullable = "Nullable";
+
+    /// <summary>Whether WPF's markup compiler records each element's place in the BAML it makes ("true" in a Debug build),
+    /// which WPF tells a debugger of as the app reads it.</summary>
+    public const string XamlDebuggingInformation = "XamlDebuggingInformation";
+
+    /// <summary>The platforms a project of Unity's MSBuild mode says its assembly definition includes ("Editor" for an assembly
+    /// of the editor's alone), written in the project itself: the editor's own symbols come only from what Unity generates
+    /// beside it, which a project read as Unity writes may not import yet.</summary>
+    public const string UnityPlatformInclude = "UnityPlatformInclude";
+
     public static readonly IReadOnlyList<string> Names =
     [
         EnableSdkContainerSupport, ContainerRepository, ContainerImageName, ContainerBaseImage, DockerfileFile, DockerfileContext,
@@ -301,6 +293,7 @@ public static class CarriedProperties
         NuGetPackageRoot, NuGetPackageFolders, TargetPath, NuGetLockFilePath, RootNamespace, PublishProfileRootFolder, ManagePackageVersionsCentrally,
         DirectoryPackagesPropsPath, GodotProjectDir, GodotProjectDirBase64, UsingGodotNETSdk, StaticWebAssetBasePath, PackageId, AspireHostingSDKVersion,
         AndroidApplication, Configurations, Platforms, AzureFunctionsVersion, EnableAvaloniaXamlCompilation, MSBuildNames.UseMaui,
+        MSBuildNames.EnableMsixTooling, MSBuildNames.WindowsPackageType, Nullable, XamlDebuggingInformation, UnityPlatformInclude,
     ];
 }
 
@@ -319,7 +312,16 @@ public sealed record FrameworkDependencies(string? Framework, IReadOnlyList<Pack
 
     /// <summary>The reference pack of each shared framework it references, as the SDK names it for this framework.</summary>
     public IReadOnlyList<TargetingPack> TargetingPacks { get; init; } = [];
+
+    /// <summary>The assemblies it references by themselves (its own Reference items, none the SDK, a package or a
+    /// workload adds), each once.</summary>
+    public IReadOnlyList<AssemblyDependency> Assemblies { get; init; } = [];
 }
+
+/// <summary>An assembly a project references by itself: its name as the Reference names it (a strong name's version and
+/// key aside), and the file its HintPath names, or the item itself where it names a file; null where it names none, an
+/// assembly the build finds by its name alone.</summary>
+public sealed record AssemblyDependency(string Name, string? Path);
 
 /// <summary>A shared framework's reference pack as the SDK's KnownFrameworkReference names it for a target framework: its
 /// name (<c>Microsoft.NETCore.App.Ref</c>, a workload's <c>Microsoft.Android.Ref.37</c>), and its version, null where a
@@ -337,8 +339,9 @@ public sealed record PackageDependency(string Name, string? Version, bool Implic
 /// <summary>A file of the project: its item type, full path, its Link (where it shows when it lives elsewhere), the file
 /// it depends on, relative to its own folder, as MSBuild's DependentUpon is, the shared project's items file
 /// (<see cref="SharedItemsExtension"/>) that names it, for a file a shared project brings in, and whether a NuGet
-/// package's own build file names it from a package folder (AndroidX's ProGuard rules): every project's copy of the
-/// package, where the SDK gives it a Link as it gives any file from elsewhere.</summary>
+/// package's own build file names it from a package folder (AndroidX's ProGuard rules, a source package's code): every
+/// project's copy of the package, its Link only one the package wrote, never the one the SDK gives any file from
+/// elsewhere by its name.</summary>
 public sealed record EvaluatedItem([IdentifierOf(typeof(MSBuildNames))] [property: IdentifierOf(typeof(MSBuildNames))] string Type, string Path, string? Link = null, string? DependentUpon = null, string? Shared = null, bool Packaged = false)
 {
     /// <summary>A shared project's items file (.projitems), which each project sharing its files imports.</summary>
@@ -366,6 +369,7 @@ public sealed record BuiltProject(string Path, RawJson Infos, IReadOnlyList<Stam
 {
     /// <summary>A reply's build read in place, its infos copied out of it as their bytes (from a string too, as a host
     /// before these wrote them) and the rest read by the serializer.</summary>
+    [VerbatimWords("the project host's wire read wrongly, which only a bug reaches and the log names")]
     public static BuiltProject Read(ReadOnlySpan<byte> json)
     {
         Utf8JsonReader reader = new(json);

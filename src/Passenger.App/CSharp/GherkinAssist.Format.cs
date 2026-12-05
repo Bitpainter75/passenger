@@ -8,11 +8,20 @@ namespace Passenger.App.CSharp;
 internal sealed partial class GherkinAssist
 {
     /// <summary>Reformat Code of a .feature file (<see cref="GherkinFormatter"/>) by its .editorconfig's <c>gherkin_*</c> keys
-    /// and its indentation, only the lines <paramref name="within"/> touches when given, as one undoable edit.</summary>
-    public override Task<CodeActions.Reformatted?> FormatAsync(OpenDocument document, TextRange? within) =>
-        IsFeature(document) ? ReformatAsync(document, within, "Reformat Code") : Task.FromResult<CodeActions.Reformatted?>(null);
+    /// and its indentation as they stand (<see cref="OpenDocument.ReadConventions"/>), only the lines <paramref name="within"/>
+    /// touches when given, as one undoable edit.</summary>
+    public override Task<CodeActions.Reformatted?> FormatAsync(OpenDocument document, TextRange? within)
+    {
+        if (!IsFeature(document))
+        {
+            return Task.FromResult<CodeActions.Reformatted?>(null);
+        }
+        document.ReadConventions();
+        return ReformatAsync(document, within, ActionTitles.Reformat);
+    }
 
-    private async Task<CodeActions.Reformatted?> ReformatAsync(OpenDocument document, TextRange? within, string what)
+    /// <summary>A .feature file, or the lines <paramref name="within"/> touches, laid out by its conventions as last read.</summary>
+    private async Task<CodeActions.Reformatted?> ReformatAsync(OpenDocument document, TextRange? within, Words what)
     {
         if (CodeActions.Reformatted.ReadOnly(document, what) is { } refused)
         {
@@ -21,12 +30,11 @@ internal sealed partial class GherkinAssist
         using ChangeTracker asked = new(document.Text);
         TextSnapshot snapshot = asked.Snapshot;
         IndentOptions indent = document.Indentation.Options;
-        string path = document.Path;
+        EditorConfig config = document.Conventions;
         string language = Bdd?.Checks.Of(document)?.Reading.Dialect.Language ?? GherkinDialects.English;
         string eol = document.LineEnding;
         List<TextEdit> edits = await BackgroundWork.Run(() =>
         {
-            EditorConfig config = EditorConfig.For(path);
             GherkinFormatOptions options = GherkinFormatOptions.Of(key => config[key], indent.UseTabs ? "\t" : new string(' ', indent.Size));
             return LineEdits(snapshot, GherkinFormatter.Format(snapshot.ToString(), options, language), within, eol);
         });
@@ -106,7 +114,7 @@ internal sealed partial class GherkinAssist
             bottom++;
         }
         TextRange table = new(text.GetLineStart(top), text.GetLine(bottom).End - text.GetLineStart(top));
-        IdeErrors.Observe(keepCaret ? AlignedAsync(document, table) : ReformatAsync(document, table, "Aligning the table"));
+        IdeErrors.Observe(keepCaret ? AlignedAsync(document, table) : ReformatAsync(document, table, AssistWords.AligningTable));
     }
 
     private async Task AlignedAsync(OpenDocument document, TextRange table)
@@ -115,7 +123,7 @@ internal sealed partial class GherkinAssist
         TextSnapshot before = document.Text.Snapshot;
         int line = before.GetLineFromOffset(caret);
         int bars = before.GetText(before.GetLineStart(line), caret - before.GetLineStart(line)).Count(c => c == '|');
-        await ReformatAsync(document, table, "Aligning the table");
+        await ReformatAsync(document, table, AssistWords.AligningTable);
         // The caret stays after the bar it was after, wherever the bars moved.
         if (context.Editors.Active == document)
         {

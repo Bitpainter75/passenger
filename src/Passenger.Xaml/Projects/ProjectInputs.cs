@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis.CSharp;
@@ -78,9 +79,38 @@ public sealed record ProjectInputs(
     /// (<c>Microsoft.NETCore.App</c>, <c>Microsoft.WindowsDesktop.App.WPF</c>).</summary>
     public IReadOnlyList<string> FrameworkReferences { get; init; } = [];
 
+    /// <summary>The project a library's own XAML is read for (<see cref="Library"/>), whose restore resolved the library;
+    /// null for a project's own XAML.</summary>
+    public string? ReadFor { get; init; }
+
+    /// <summary>A library's own XAML (<paramref name="assembly"/>'s, its files kept in <paramref name="folder"/>: a theme's,
+    /// from its Source Link), read as this project references it: against this project's assemblies, the library's among
+    /// them, with no project file, C# or projects of its own; null where this project references no assembly of that name.</summary>
+    public ProjectInputs? Library(string assembly, string folder) => References.Any(r => Names(r, assembly))
+        ? this with
+        {
+            ProjectPath = Path.Combine(folder, assembly + ".csproj"),
+            AssemblyName = assembly,
+            ProjectReferences = [],
+            SourceFiles = [],
+            ImplicitUsings = [],
+            TargetPath = null,
+            Parsing = null,
+            ReadFor = ProjectPath,
+        }
+        : null;
+
+    /// <summary>The library's own assembly among the references a library's XAML is read against (<see cref="Library"/>);
+    /// null for a project's own XAML.</summary>
+    public string? LibraryAssembly => ReadFor is null ? null : References.FirstOrDefault(r => Names(r, AssemblyName));
+
+    /// <summary>Whether a reference is an assembly of a name, by its file's.</summary>
+    private static bool Names(string reference, string assembly) => string.Equals(Path.GetFileNameWithoutExtension(reference), assembly, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>A property as the project sets it: its own file's, else the nearest Directory.Build.props' above it in the
-    /// person's folders (<see cref="FoldersUp"/>); null when neither sets it plainly (without other properties in it).</summary>
-    public string? PropertyValue([IdentifierOf(typeof(MSBuildNames))] string name) => PropertyIn(ProjectPath, Load(ProjectPath), name);
+    /// person's folders (<see cref="FoldersUp"/>); null when neither sets it plainly (without other properties in it), and
+    /// for a library's own XAML, which has no project file here.</summary>
+    public string? PropertyValue([IdentifierOf(typeof(MSBuildNames))] string name) => ReadFor is not null ? null : PropertyIn(ProjectPath, Load(ProjectPath), name);
 
     /// <summary>Reads a project's inputs; <paramref name="dotnet"/> is where the .NET that builds it keeps its packs, whose
     /// <c>packs/</c> hold the framework's reference assemblies, its own folder's and, where it installs workloads for each
@@ -97,24 +127,26 @@ public sealed record ProjectInputs(
         List<string> packages = [];
         string? framework = null;
         string? chosen = evaluation?.TargetFramework;
-        Assets? read = assets is null ? null : ReadAssets(assets, chosen);
+        PackagePlaces places = new();
+        Assets? read = assets is null ? null : ReadAssets(assets, chosen, places);
         if (read is not null)
         {
             framework = read.Framework;
             references.AddRange(read.Compile);
-            projectReferences.AddRange(read.Projects.Select(p => PathNames.Canonical(Path.Combine(folder, p))).Distinct(PathNames.Comparer));
+            projectReferences.AddRange(read.Projects.Select(p => Path.Combine(folder, p)).Where(FoundPaths.Askable).Select(PathNames.Canonical).Distinct(PathNames.Comparer));
             packages.AddRange(read.Packages);
             foreach (string shared in read.FrameworkReferences)
             {
                 // The SDK's own name for the framework's pack where the evaluation gives it, a workload's (Microsoft.Android.Ref.37) included.
                 ReferencePack? named = evaluation?.Packs.FirstOrDefault(p => string.Equals(p.Framework, shared, StringComparison.OrdinalIgnoreCase));
-                references.AddRange(FrameworkAssemblies(dotnet, read, named?.Name ?? PackOf(shared), named?.Version));
+                string pack = named?.Name ?? PackOf(shared, read);
+                references.AddRange(FrameworkAssemblies(dotnet, read, pack, named?.Version, ProfileOf(shared, pack), places));
             }
         }
         // The project file's own references, should the project not be restored yet.
         foreach (XElement reference in Elements(project, MSBuildNames.ProjectReference))
         {
-            if (reference.Attribute("Include")?.Value is { Length: > 0 } include && ProjectItems.PathOf(folder, include) is { Glob: false } named
+            if (reference.Attribute("Include")?.Value is { Length: > 0 } include && ProjectItems.PathOf(folder, include) is { Glob: false } named && FoundPaths.Askable(named.Path)
                 && PathNames.Canonical(named.Path) is var full && !projectReferences.Contains(full, PathNames.Comparer))
             {
                 projectReferences.Add(full);
@@ -145,7 +177,7 @@ public sealed record ProjectInputs(
             versions.TryAdd(id, version);
         }
         Dictionary<string, string> folders = read is null ? new(StringComparer.OrdinalIgnoreCase) : new(read.Folders, StringComparer.OrdinalIgnoreCase);
-        FindInCache(folders, versions, [evaluation?.PackageRoot, .. read?.PackageFolders ?? []], folder);
+        FindInCache(folders, versions, [evaluation?.PackageRoot, .. read?.PackageFolders ?? []], folder, places);
         bool visualBasic = PathNames.HasExtension(projectPath, [VisualBasicProject]);
         // Two profiles of one framework (WPF's and Windows Forms') share its pack.
         return new ProjectInputs(projectPath, assemblyName, framework, [.. references.Distinct(StringComparer.Ordinal)], projectReferences,
@@ -163,10 +195,12 @@ public sealed record ProjectInputs(
 
     /// <summary>The folder of each package the restore's assets did not place, at the version the project takes, from the
     /// first package folder that holds it, the package cache the project's folder restores into last: what a project with
-    /// no assets to read, or assets Passenger could not find, has.</summary>
-    private static void FindInCache(Dictionary<string, string> folders, IReadOnlyDictionary<string, string> versions, IEnumerable<string?> roots, string folder)
+    /// no assets to read, or assets Passenger could not find, has; each asked of the disk only where <paramref name="places"/>
+    /// lets it.</summary>
+    private static void FindInCache(Dictionary<string, string> folders, IReadOnlyDictionary<string, string> versions, IEnumerable<string?> roots, string folder,
+        PackagePlaces places)
     {
-        List<string> places = [.. roots.OfType<string>().Where(r => r.Length > 0).Distinct(PathNames.Comparer)];
+        List<string> looked = [.. roots.OfType<string>().Where(r => r.Length > 0 && places.Askable(r)).Distinct(PathNames.Comparer)];
         bool cached = false;
         foreach ((string id, string version) in versions)
         {
@@ -179,12 +213,12 @@ public sealed record ProjectInputs(
             if (!cached)
             {
                 cached = true;
-                if (NuGetSettings.PackageCache(folder) is { Length: > 0 } cache && !places.Contains(cache, PathNames.Comparer))
+                if (NuGetSettings.PackageCache(folder) is { Length: > 0 } cache && places.Askable(cache) && !looked.Contains(cache, PathNames.Comparer))
                 {
-                    places.Add(cache);
+                    looked.Add(cache);
                 }
             }
-            if (places.Select(p => Path.Combine(p, id.ToLowerInvariant(), version.ToLowerInvariant())).FirstOrDefault(Directory.Exists) is { } found)
+            if (looked.Select(p => Path.Combine(p, id.ToLowerInvariant(), version.ToLowerInvariant())).Where(places.Askable).FirstOrDefault(Directory.Exists) is { } found)
             {
                 folders[id] = found;
             }
@@ -221,7 +255,9 @@ public sealed record ProjectInputs(
     private static IEnumerable<ItemPath> Named(string? value) => ItemPaths.Parts(value).Select(p => ItemPaths.Read(p.Replace('\\', '/'))).OfType<ItemPath>();
 
     /// <summary>A path from the project's folder made canonical, as a walk names the files it finds.</summary>
-    private ItemPath Canonical(ItemPath written) => written with { Path = PathNames.Canonical(Path.Combine(Folder, written.Path)) };
+    private ItemPath Canonical(ItemPath written) => Path.Combine(Folder, written.Path) is var full && FoundPaths.Askable(full)
+        ? written with { Path = PathNames.Canonical(full) }
+        : written with { Path = full };
 
     /// <summary>The files a path from the project's folder names (<c>Assets/**</c>, <c>Assets/*.png</c>) as MSBuild names
     /// them, each with its canonical path: a plain name as written, a glob's folder as written and what its wildcards found
@@ -229,6 +265,10 @@ public sealed record ProjectInputs(
     private IEnumerable<(string Name, string Path)> Found(ItemPath written)
     {
         ItemPath whole = Canonical(written);
+        if (!FoundPaths.Askable(whole.Path))
+        {
+            yield break;
+        }
         if (!written.Glob)
         {
             if (File.Exists(whole.Path))
@@ -299,7 +339,7 @@ public sealed record ProjectInputs(
 
     /// <summary>The restore's assets for one target: the framework chosen (<paramref name="chosen"/>, as the project names it)
     /// where the restore has it, else its first target without a runtime, which is what the project compiles against.</summary>
-    private static Assets? ReadAssets(string path, string? chosen)
+    private static Assets? ReadAssets(string path, string? chosen, PackagePlaces places)
     {
         try
         {
@@ -328,7 +368,8 @@ public sealed record ProjectInputs(
             int entry = index < 0 ? 0 : place >= 0 ? place : frameworks.Count == bare.Length ? index : 0;
             JsonElement? framed = entry < frameworks.Count ? frameworks[entry].Value : null;
             string framework = FrameworkNames.Short(target.Name);
-            string[] packageFolders = [.. JsonMembers.Properties(root, "packageFolders").Select(f => f.Name)];
+            // Each place it names is asked of the disk only where it may be (PackagePlaces), as the file may be another machine's.
+            string[] packageFolders = [.. JsonMembers.Properties(root, "packageFolders").Select(f => f.Name).Where(places.Askable)];
             List<string> compile = [];
             List<string> projects = [];
             List<string> packages = [];
@@ -356,7 +397,7 @@ public sealed record ProjectInputs(
                 {
                     versions[idAndVersion[0]] = idAndVersion[1];
                 }
-                if (packageFolders.Select(f => Path.Combine(f, relative)).FirstOrDefault(Directory.Exists) is { } inCache)
+                if (packageFolders.Select(f => Path.Combine(f, relative)).Where(places.Askable).FirstOrDefault(Directory.Exists) is { } inCache)
                 {
                     found[idAndVersion[0]] = inCache;
                 }
@@ -369,7 +410,7 @@ public sealed record ProjectInputs(
                     foreach (string packageFolder in packageFolders)
                     {
                         string full = Path.Combine(packageFolder, relative, asset.Name);
-                        if (File.Exists(full))
+                        if (places.Askable(full) && File.Exists(full))
                         {
                             compile.Add(full);
                             break;
@@ -409,25 +450,44 @@ public sealed record ProjectInputs(
         return -1;
     }
 
-    /// <summary>The reference pack of a shared framework by its name, where no evaluation names it: a profile shares its
-    /// framework's (<c>Microsoft.WindowsDesktop.App.WPF</c>'s is <c>Microsoft.WindowsDesktop.App.Ref</c>).</summary>
-    private static string PackOf(string framework) => (FrameworkNames.IsWindowsDesktop(framework) ? FrameworkNames.WindowsDesktop : framework) + ".Ref";
+    /// <summary>The reference pack of a shared framework by its name, where no evaluation names it: a pack the restore
+    /// downloaded that the name is a profile of (<c>Microsoft.Windows.SDK.NET.Ref.Windows</c>'s is
+    /// <c>Microsoft.Windows.SDK.NET.Ref</c>); a profile shares its framework's (<c>Microsoft.WindowsDesktop.App.WPF</c>'s is
+    /// <c>Microsoft.WindowsDesktop.App.Ref</c>).</summary>
+    private static string PackOf(string framework, Assets read) =>
+        read.Downloads.Select(d => d.Id).FirstOrDefault(id => ProfileOf(framework, id) is not null)
+        ?? (FrameworkNames.IsWindowsDesktop(framework) ? FrameworkNames.WindowsDesktop : framework) + ".Ref";
 
-    /// <summary>A reference pack's assemblies: the pack the restore downloaded into a package folder, else the SDK's own
-    /// (<c>packs/Microsoft.NETCore.App.Ref/10.0.x/ref/net10.0/</c>, in any of <paramref name="dotnet"/>'s folders, the
-    /// user's own first), at the version the SDK names, else the newest of the target's major version, else the newest of
-    /// any. A target's platform is not part of the pack's folder.</summary>
-    private static IEnumerable<string> FrameworkAssemblies(WorkloadFolders? dotnet, Assets read, string pack, string? version)
+    /// <summary>The profile of its pack a shared framework is, as its name goes on from the pack's (<c>Windows</c> of
+    /// <c>Microsoft.Windows.SDK.NET.Ref.Windows</c>); null for a framework the pack serves whole.</summary>
+    private static string? ProfileOf(string framework, string pack) =>
+        framework.Length > pack.Length + 1 && framework.StartsWith(pack, StringComparison.OrdinalIgnoreCase) && framework[pack.Length] == '.' ? framework[(pack.Length + 1)..] : null;
+
+    /// <summary>A reference pack's assemblies: the pack the restore downloaded (its <c>ref/&lt;target&gt;/</c>, else what its
+    /// <c>data/FrameworkList.xml</c> lists for <paramref name="profile"/>, as the Windows SDK's projection is laid out), else
+    /// the SDK's own (<c>packs/Microsoft.NETCore.App.Ref/10.0.x/ref/net10.0/</c>, in any of <paramref name="dotnet"/>'s
+    /// folders, the user's own first), at the version the SDK names, else the newest of the target's major version, else
+    /// the newest of any. A target's platform is not part of the pack's folder.</summary>
+    private static IEnumerable<string> FrameworkAssemblies(WorkloadFolders? dotnet, Assets read, string pack, string? version, string? profile, PackagePlaces places)
     {
-        string target = FrameworkNames.VersionOf(read.Framework) is { Major: >= 5 } net ? $"net{net.Major}.{net.Minor}" : read.Framework;
+        string target = FrameworkNames.VersionOf(read.Framework) is { Major: >= 5 } net ? string.Create(CultureInfo.InvariantCulture, $"net{net.Major}.{net.Minor}") : read.Framework;
         foreach ((string id, string downloaded) in read.Downloads.Where(d => string.Equals(d.Id, pack, StringComparison.OrdinalIgnoreCase)))
         {
             foreach (string folder in read.PackageFolders)
             {
-                string reference = Path.Combine(folder, id.ToLowerInvariant(), downloaded.ToLowerInvariant(), "ref", target);
+                string root = Path.Combine(folder, id.ToLowerInvariant(), downloaded.ToLowerInvariant());
+                if (!places.Askable(root))
+                {
+                    continue;
+                }
+                string reference = Path.Combine(root, "ref", target);
                 if (Directory.Exists(reference))
                 {
                     return Directory.EnumerateFiles(reference, "*.dll");
+                }
+                if (Listed(root, profile) is { Count: > 0 } listed)
+                {
+                    return listed;
                 }
             }
         }
@@ -455,6 +515,47 @@ public sealed record ProjectInputs(
             }
         }
         return [];
+    }
+
+    /// <summary>The managed assemblies a pack's <c>data/FrameworkList.xml</c> lists, of a profile where one is named, that are
+    /// in the pack; none for a pack that lists none.</summary>
+    private static IReadOnlyList<string> Listed(string pack, string? profile)
+    {
+        XDocument? list = Load(Path.Combine(pack, "data", "FrameworkList.xml"));
+        return list is null ? [] : [.. Elements(list, "File")
+            .Where(f => f.Attribute("Type")?.Value == "Managed" && (profile is null || (f.Attribute("Profile")?.Value ?? string.Empty).Split(';').Contains(profile, StringComparer.OrdinalIgnoreCase)))
+            .Select(f => f.Attribute("Path")?.Value).OfType<string>()
+            .Select(p => Path.Combine(pack, p.Replace('/', Path.DirectorySeparatorChar))).Where(File.Exists)];
+    }
+
+    /// <summary>The project's builds of the chosen framework, newest first: in the evaluated output path, its own bin/ or an
+    /// artifacts folder above it, each with its dependencies file beside it, none a reference assembly.</summary>
+    public IReadOnlyList<string> Builds()
+    {
+        string name = AssemblyName + ".dll";
+        string? chosen = ChosenFramework;
+        List<string> found = [];
+        if (TargetPath is { } evaluated && File.Exists(evaluated))
+        {
+            found.Add(evaluated);
+        }
+        string bin = Path.Combine(Folder, "bin");
+        if (Directory.Exists(bin))
+        {
+            found.AddRange(Directory.EnumerateFiles(bin, name, SearchOption.AllDirectories).Where(f => chosen is null || InFolderOf(f, chosen, bin)));
+        }
+        string project = Path.GetFileNameWithoutExtension(ProjectPath);
+        foreach (string at in FoldersUp.From(Folder))
+        {
+            if (FoldersUp.Found(at, Path.Combine("artifacts", "bin", project)) is { } artifacts && Directory.Exists(artifacts))
+            {
+                found.AddRange(Directory.EnumerateFiles(artifacts, name, SearchOption.AllDirectories).Where(f => chosen is null || InFolderOf(f, chosen, artifacts)));
+                break;
+            }
+        }
+        return [.. found.Where(f => File.Exists(Path.ChangeExtension(f, ".deps.json"))
+                && !f.Contains($"{Path.DirectorySeparatorChar}ref{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .OrderByDescending(File.GetLastWriteTimeUtc)];
     }
 
     /// <summary>Whether a file is one of the project's own code, as <see cref="SourceFiles"/> reads them (C#, or a Visual

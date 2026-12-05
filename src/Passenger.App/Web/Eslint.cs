@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Passenger.App.CSharp;
@@ -116,7 +117,7 @@ public sealed partial class FolderTools
                 configMissing = true;
                 return;
             }
-            IdeErrors.Write($"ESLint language server (process {server.ProcessId}) {(message.Type == MessageType.Error ? "error" : "warning")}: {said}");
+            IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"ESLint language server (process {server.ProcessId}) {(message.Type == MessageType.Error ? "error" : "warning")}: {said}"));
         };
         server.Said += (_, message) =>
         {
@@ -162,16 +163,16 @@ public sealed partial class FolderTools
                 Browse?.Invoke(this, page);
                 break;
             case "eslint/noConfig" when said.Add(message.Method + Document()):
-                Message?.Invoke(this, $"ESLint: no configuration found for {Document() ?? "the file"}, so it is not checked");
+                Message?.Invoke(this, WebWords.EslintNoConfig(Document() is { } file ? Words.Verbatim(file) : WebWords.TheFile));
                 break;
             case "eslint/status" when unconfigured && Text("uri") is { } uri && Path.GetFileName(DocumentUris.ToPath(uri)) is { } name && said.Add("eslint/noConfig" + name):
-                Message?.Invoke(this, $"ESLint: no configuration found for {name}, so it is not checked");
+                Message?.Invoke(this, WebWords.EslintNoConfig(name));
                 break;
             case "eslint/noLibrary" when said.Add(message.Method + Document()):
-                Message?.Invoke(this, $"ESLint: the eslint package could not be loaded for {Document() ?? "the file"}");
+                Message?.Invoke(this, WebWords.EslintNotLoaded(Document() is { } unloaded ? Words.Verbatim(unloaded) : WebWords.TheFile));
                 break;
             case "eslint/exitCalled":
-                IdeErrors.Write($"ESLint language server (process {from.Server.ProcessId}): a plugin called process.exit: {body}");
+                IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"ESLint language server (process {from.Server.ProcessId}): a plugin called process.exit: {body}"));
                 break;
         }
     }

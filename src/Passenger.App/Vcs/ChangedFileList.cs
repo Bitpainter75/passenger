@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Passenger.App.ToolWindows;
+using Passenger.Editor;
 using Passenger.Vcs;
 
 namespace Passenger.App.Vcs;
@@ -43,11 +44,11 @@ public sealed class ChangedFileList
         });
         ListMenus.Attach(List, () => Chosen is not { } change ? [] :
         [
-            ListMenus.Open("Show Diff", () => DiffRequested?.Invoke(this, change)),
+            ListMenus.Open(ActionTitles.ShowDiff, () => DiffRequested?.Invoke(this, change)),
             .. beside?.Invoke(change) ?? [],
             ListMenus.Source(() => OpenRequested?.Invoke(this, change.Path), change.Kind is ChangeKind.Deleted ? Refusals.FileDeleted : null),
             new Separator(),
-            ListMenus.Item("Copy Path", () => IdeErrors.Observe(ListMenus.CopyAsync(List, change.Path))),
+            ListMenus.Item(SharedWords.CopyPath, () => IdeErrors.Observe(ClipboardText.CopyAsync(List, change.Path))),
         ]);
     }
 

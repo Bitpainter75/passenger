@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.Core;
 using System.ComponentModel;
 using System.Text.Json;
@@ -124,7 +125,7 @@ public sealed partial class PassengerTools
         ProjectSession current = Session;
         AspireAppRun app = current.Aspire.OwnedApp(target.AppHostPath);
         string name = target.Resource.Name;
-        AgentCall.Say($"Waiting up to {Math.Max(0, waitSeconds)} s for {name} to be up");
+        AgentCall.Say(string.Create(CultureInfo.InvariantCulture, $"Waiting up to {Math.Max(0, waitSeconds)} s for {name} to be up"));
         IReadOnlyList<AspireResource> resources;
         try
         {
@@ -133,21 +134,20 @@ public sealed partial class PassengerTools
         }
         catch (TimeoutException)
         {
-            resources = await (app.Interactions ?? throw new InvalidOperationException(Refusals.AppHostStarting)).GetResourcesAsync(cancel);
+            resources = await (app.Interactions ?? throw new RefusedException(Refusals.AppHostStarting)).GetResourcesAsync(cancel);
         }
         if (Session != current || current.IsEnded || current.Aspire.FindApp(target.AppHostPath) != app)
         {
-            throw new InvalidOperationException(Refusals.AppHostChanged);
+            throw new RefusedException(Refusals.AppHostChanged);
         }
         AspireResource? resource = resources.FirstOrDefault(resource => resource.Name == name);
         AspireResourceRun? service = app.Services.Where(run => ((IRunService)run).Name == name).MaxBy(run => run.Sequence);
-        service?.Console.Flush();
-        string output = service is null ? string.Empty : Tail(service.Console.Document.Snapshot, 200);
+        string output = service is null ? string.Empty : Tail(service.Console.ForAgents(), 200);
         bool unstarted = resource is not null && app.IsLeftUnstarted(resource);
         RunResult answer = ResourceAnswer(name, app.Name, "Resources", resource is null ? null : StandingOf(app, resource),
             [.. resources.Where(shown => !shown.IsHidden)
-                .Select(shown => StandingOf(app, shown))], app.Notes, output, waitSeconds,
-            unstarted ? $"{AspireAppRun.NotStarted}. {AspireAppRun.NotStartedWhy}" : null);
+                .Select(shown => StandingOf(app, shown))], [.. app.Notes.Select(n => n.English)], output, waitSeconds,
+            unstarted ? AspireWords.NotStartedTip(AspireAppRun.NotStartedWhy).English : null);
         if (AspireStates.IsFailed(resource?.State) && !unstarted)
         {
             throw new InvalidOperationException($"{answer.Status}\n{output}".TrimEnd());
@@ -194,7 +194,7 @@ public sealed partial class PassengerTools
             }
             if (Session != current || current.IsEnded || current.Aspire.FindApp(app.Configuration.Project) != app || app.Stopping)
             {
-                throw new InvalidOperationException(Refusals.AppHostChanged);
+                throw new RefusedException(Refusals.AppHostChanged);
             }
             apps.Add(new AspireOwnedAppInfo(app.Configuration.Project, app.ProcessId ?? 0, state, app.Group,
                 [.. resources.Select(resource => ResourceInfoOf(app, resource))]) { How = Words(app.How) });

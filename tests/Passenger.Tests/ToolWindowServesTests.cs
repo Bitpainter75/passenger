@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
@@ -5,11 +6,12 @@ using Avalonia.VisualTree;
 using Passenger.App;
 using Passenger.App.Docking;
 using Passenger.App.Settings;
+using Passenger.Core;
 
 namespace Passenger.Tests;
 
 /// <summary>A tool window serving one kind of project shows only while the open folder holds one: a plain console solution
-/// shows none of them, on a stripe or in a place a layout opens them in, each greyed in View › Tool Windows saying why, as
+/// shows none of them, on a stripe or in a place a layout opens them in, each greyed in View | Tool Windows saying why, as
 /// the actions working in it are, its place in the layout kept; a Godot project come brings the Game window and gone takes it away; and every tool window
 /// declares what it serves.</summary>
 public sealed class ToolWindowServesTests
@@ -19,6 +21,7 @@ public sealed class ToolWindowServesTests
     {
         [ToolWindowIds.Explorer] = ToolWindowServes.EveryFolder,
         [ToolWindowIds.Structure] = ToolWindowServes.EveryFolder,
+        [ToolWindowIds.SyntaxTree] = ToolWindowServes.EveryFolder,
         [ToolWindowIds.Bookmarks] = ToolWindowServes.EveryFolder,
         [ToolWindowIds.Commit] = ToolWindowServes.EveryFolder,
         [ToolWindowIds.Run] = ToolWindowServes.EveryFolder,
@@ -34,6 +37,13 @@ public sealed class ToolWindowServesTests
         [ToolWindowIds.Containers] = ToolWindowServes.EveryFolder,
         [ToolWindowIds.Profiler] = ToolWindowServes.EveryFolder,
         [ToolWindowIds.Hierarchy] = ToolWindowServes.EveryFolder,
+        [ToolWindowIds.Coverage] = ToolWindowServes.EveryFolder,
+        [ToolWindowIds.Modules] = ToolWindowServes.EveryFolder,
+        [ToolWindowIds.IlViewer] = ToolWindowServes.EveryFolder,
+        [ToolWindowIds.DependencyMap] = ToolWindowServes.EveryFolder,
+        [ToolWindowIds.Database] = ToolWindowServes.EveryFolder,
+        [ToolWindowIds.Clones] = ToolWindowServes.EveryFolder,
+        [ToolWindowIds.CodeMetrics] = ToolWindowServes.EveryFolder,
         [ToolWindowIds.Endpoints] = ToolWindowServes.WebRequests,
         [ToolWindowIds.Requests] = ToolWindowServes.WebApps,
         [ToolWindowIds.LiveTree] = ToolWindowServes.InspectedApps,
@@ -41,18 +51,22 @@ public sealed class ToolWindowServesTests
         [ToolWindowIds.Aspire] = ToolWindowServes.AppHosts,
         [ToolWindowIds.Migrations] = ToolWindowServes.EfCore,
         [ToolWindowIds.StepLibrary] = ToolWindowServes.StepDefinitions,
+        [ToolWindowIds.Toolbox] = ToolWindowServes.FormsProjects,
+        [ToolWindowIds.Properties] = ToolWindowServes.Designs,
     };
 
     /// <summary>The windows of one kind of project, each with why a plain console solution has none of it.</summary>
     private static readonly (string Id, string Why)[] OfAKind =
     [
-        (ToolWindowIds.Game, Refusals.NoGodotProject),
-        (ToolWindowIds.Aspire, Refusals.NoAppHost),
-        (ToolWindowIds.StepLibrary, Refusals.NoStepDefinitions),
-        (ToolWindowIds.Endpoints, Refusals.NoWebRequests),
-        (ToolWindowIds.Requests, Refusals.NoWebApp),
-        (ToolWindowIds.Migrations, Refusals.NoEfCore),
-        (ToolWindowIds.LiveTree, Refusals.NoInspectedApp),
+        (ToolWindowIds.Game, Refusals.NoGodotProject.Shown),
+        (ToolWindowIds.Aspire, Refusals.NoAppHost.Shown),
+        (ToolWindowIds.StepLibrary, Refusals.NoStepDefinitions.Shown),
+        (ToolWindowIds.Endpoints, Refusals.NoWebRequests.Shown),
+        (ToolWindowIds.Requests, Refusals.NoWebApp.Shown),
+        (ToolWindowIds.Migrations, Refusals.NoEfCore.Shown),
+        (ToolWindowIds.LiveTree, Refusals.NoInspectedApp.Shown),
+        (ToolWindowIds.Toolbox, Refusals.NoFormsProject.Shown),
+        (ToolWindowIds.Properties, Refusals.NoDesigns.Shown),
     ];
 
     /// <summary>Each tool window declares what it serves, a console solution shows none it lacks and View greys each
@@ -64,7 +78,8 @@ public sealed class ToolWindowServesTests
         Flow.StepApart<ToolWindowServesTests>("every tool window declares what it serves as the sweep decided", t => t.Every_tool_window_declares_what_it_serves_as_the_sweep_decided());
         Flow.StepApart<ToolWindowServesTests>("a plain console solution shows no window of a kind of project it lacks and View greys each saying why", t => t.A_plain_console_solution_shows_no_window_of_a_kind_of_project_it_lacks_and_View_greys_each_saying_why());
         Flow.StepApart<ToolWindowServesTests>("a Godot project come brings the Game window and gone takes it away", t => t.A_Godot_project_come_brings_the_Game_window_and_gone_takes_it_away());
-        Flow.StepApart<ToolWindowServesTests>("Under titled tabs a console solution names no Game window and a Godot project come brings its tab", t => t.Under_titled_tabs_a_console_solution_names_no_Game_window_and_a_Godot_project_come_brings_its_tab());
+        Flow.StepApart<ToolWindowServesTests>("Under titled tabs a console solution names no Game window and a Godot project come lists it among its side's closed windows, its tab coming as it is chosen there",
+            t => t.Under_titled_tabs_a_console_solution_names_no_Game_window_and_a_Godot_project_come_lists_it_among_its_sides_closed_windows_its_tab_coming_as_it_is_chosen_there());
         Flow.StepApart<ToolWindowServesTests>("a theme chosen over an arranged layout leaves a window serving nothing where it stood", t => t.A_theme_chosen_over_an_arranged_layout_leaves_a_window_serving_nothing_where_it_stood());
     }
 
@@ -83,7 +98,8 @@ public sealed class ToolWindowServesTests
                     $"The {each.Title} window serves {each.Serves.Kinds}, where the sweep decided it serves {Sweep[each.Id].Kinds}: decide it here");
             }
             // A window of a kind of project says why in Refusals' words wherever it greys.
-            HashSet<string> words = [.. typeof(Refusals).GetFields().Where(f => f.IsLiteral).Select(f => (string)f.GetRawConstantValue()!)];
+            Words[] words = [.. typeof(Refusals).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+                .Where(p => p.PropertyType == typeof(Words)).Select(p => (Words)p.GetValue(null)!)];
             foreach (ToolWindowServes rule in Sweep.Values.Distinct().Where(r => r != ToolWindowServes.EveryFolder))
             {
                 Assert.True(rule.WhyNot(FolderHolds.None) is { } why && words.Contains(why), $"A window serving {rule.Kinds} greys without Refusals' words");
@@ -119,22 +135,22 @@ public sealed class ToolWindowServesTests
                 Assert.True(StripeButton(window, id) is null, $"{shown.Title}'s icon is on a stripe in a plain console solution");
                 Assert.False(dock.IsShown(id), $"{shown.Title} shows in a plain console solution");
                 Assert.False(shown.IsBuilt && dock.GetVisualDescendants().Contains(shown.Content), $"{shown.Title}'s view is in its place in a plain console solution");
-                NativeMenuItem item = tools.Items.OfType<NativeMenuItem>().Single(i => i.Header == shown.Title);
-                Assert.False(item.IsEnabled, $"View › Tool Windows offers {shown.Title} in a plain console solution");
+                NativeMenuItem item = tools.Items.OfType<NativeMenuItem>().Single(i => i.Header == shown.Title.English);
+                Assert.False(item.IsEnabled, $"View | Tool Windows offers {shown.Title} in a plain console solution");
                 Assert.Equal(why, item.ToolTip);
-                Assert.Equal(why, window.Actions.WhyNot(shown.Action!, window.Actions.Context()));
+                Assert.Equal(why, window.Actions.WhyNot(shown.Action!, window.Actions.Context())?.Shown);
                 Assert.True(!opened.Contains(id) || dock.Capture().Windows[id].Shown, $"{shown.Title}'s place, open in the layout, was not kept for when it serves");
             }
             Assert.All(dock.Windows.Where(w => !OfAKind.Any(k => k.Id == w.Id)), w =>
-                Assert.True(tools.Items.OfType<NativeMenuItem>().Single(i => i.Header == w.Title).IsEnabled, $"View › Tool Windows greys {w.Title} in a plain console solution"));
+                Assert.True(tools.Items.OfType<NativeMenuItem>().Single(i => i.Header == w.Title.English).IsEnabled, $"View | Tool Windows greys {w.Title} in a plain console solution"));
             // What works in such a window greys as the window does, saying the same: Find Action and an agent's ide_actions read it.
-            IdeAction[] within = [.. window.Actions.All.Where(a => a.Group == "Aspire" || a.Id == AppActions.EndpointsRefresh)];
+            IdeAction[] within = [.. window.Actions.All.Where(a => a.Group.English == "Aspire" || a.Id == AppActions.EndpointsRefresh)];
             Assert.True(within.Length > 10, $"Only {within.Length} actions work in the Aspire and Endpoints windows");
             foreach (IdeAction action in within)
             {
-                string why = action.Group == "Aspire" ? Refusals.NoAppHost : Refusals.NoWebRequests;
-                Assert.True(window.Actions.WhyNot(action.Id, window.Actions.Context()) == why,
-                    $"{action.Title} says \"{window.Actions.WhyNot(action.Id, window.Actions.Context())}\" in a plain console solution, not \"{why}\" as its window does");
+                string why = action.Group.English == "Aspire" ? Refusals.NoAppHost.Shown : Refusals.NoWebRequests.Shown;
+                Assert.True(window.Actions.WhyNot(action.Id, window.Actions.Context())?.Shown == why,
+                    $"{action.Title} says \"{window.Actions.WhyNot(action.Id, window.Actions.Context())?.Shown}\" in a plain console solution, not \"{why}\" as its window does");
             }
             Assert.True(StripeButton(window, ToolWindowIds.Run) is not null, "Run, every folder's, left its stripe");
         }
@@ -163,7 +179,7 @@ public sealed class ToolWindowServesTests
             project = Path.Combine(game, Path.GetFileName(project));
             Came(window, "its folder moved in whole");
             NativeMenu tools = Ui.Submenu(Ui.Submenu(window.MenuBar, "View"), MainMenu.ToolWindows);
-            Assert.True(tools.Items.OfType<NativeMenuItem>().Single(i => i.Header == "Game").IsEnabled, "View › Tool Windows greys Game with a Godot project in the folder");
+            Assert.True(tools.Items.OfType<NativeMenuItem>().Single(i => i.Header == "Game").IsEnabled, "View | Tool Windows greys Game with a Godot project in the folder");
             dock.Show(ToolWindowIds.Game);
             Ui.Settle();
             Assert.True(dock.IsShown(ToolWindowIds.Game), "The Game window did not show with a Godot project in the folder");
@@ -186,8 +202,9 @@ public sealed class ToolWindowServesTests
     }
 
     /// <summary>Under titled tabs, as Cubicle names the tool windows, a console solution names no window of a kind of project
-    /// it lacks by a tab along an edge or at a place's foot, and a Godot project come brings the Game window's tab.</summary>
-    private void Under_titled_tabs_a_console_solution_names_no_Game_window_and_a_Godot_project_come_brings_its_tab()
+    /// it lacks by a tab along an edge or at a place's foot; a Godot project come has the Game window, which Cubicle leaves
+    /// closed, listed by a right click beside its place's tabs among its side's closed windows, its tab coming as it is chosen.</summary>
+    private void Under_titled_tabs_a_console_solution_names_no_Game_window_and_a_Godot_project_come_lists_it_among_its_sides_closed_windows_its_tab_coming_as_it_is_chosen_there()
     {
         string folder = ConsoleSolution();
         MainWindow window = Ui.OpenFolder(folder, languageServer: false);
@@ -201,8 +218,17 @@ public sealed class ToolWindowServesTests
             Assert.True(tabbed.Length == 0, $"A plain console solution names {string.Join(", ", tabbed)} by a tab under titled tabs");
 
             TestFolders.Write(folder, "game/project.godot", ProjectGodot);
-            Ui.WaitFor(() => Tab(window, ToolWindowIds.Game) is not null,
-                () => $"the Game window's tab once a Godot project came, where it says {window.DockHost[ToolWindowIds.Game].Unserved}");
+            DockHost dock = window.DockHost;
+            Ui.WaitFor(() => dock[ToolWindowIds.Game].Unserved is null, () => $"the Game window to serve once a Godot project came, where it says {dock[ToolWindowIds.Game].Unserved}");
+            ToolWindow shown = dock.Windows.Single(w => w is { IsShown: true, Mode: ToolMode.Docked } && w.Anchor == dock[ToolWindowIds.Game].Anchor);
+            Border strip = shown.Content.GetVisualAncestors().OfType<DockPanel>().First(p => p.Classes.Contains(StyleClasses.ToolPane))
+                .GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains(StyleClasses.ToolTabStrip));
+            Ui.RightClick(strip, new Point(strip.Bounds.Width - 4, strip.Bounds.Height / 2));
+            MenuItem[] listed = [.. dock.ClosedMenu?.Items.OfType<MenuItem>() ?? []];
+            MenuItem? game = listed.FirstOrDefault(i => i.Header as string == dock[ToolWindowIds.Game].Title.English);
+            Assert.True(game is not null, $"A right click beside {shown.Title.English}'s tabs listed {string.Join(", ", listed.Select(i => i.Header))}, not the Game window a Godot project came for");
+            Ui.Click(game);
+            Ui.WaitFor(() => Tab(window, ToolWindowIds.Game) is not null, "the Game window's tab once it was chosen from its side's closed windows");
         }
         finally
         {

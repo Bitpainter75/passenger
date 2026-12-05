@@ -64,6 +64,14 @@ public sealed class SolutionFoldersTests : IDisposable
 
     public void Dispose() => TestFolders.Delete(folder);
 
+    /// <summary>The icon a key draws, as a row finds it in the application's resources.</summary>
+    private static object Found(string key)
+    {
+        Application app = Application.Current!;
+        return app.TryFindResource(key, app.ActualThemeVariant, out object? icon) && icon is not null ? icon
+            : throw new InvalidOperationException($"No icon is found for {key}");
+    }
+
     /// <summary>A solution folder is listed with its own icon and files, and a folder or project added, renamed or
     /// removed changes only its own lines of an .sln or .slnx, every other byte kept, its references following and Undo
     /// taking it all, as one flow, each step the check one test made in an instance of its own.</summary>
@@ -83,25 +91,38 @@ public sealed class SolutionFoldersTests : IDisposable
     private void A_solution_folder_has_its_own_icon_lists_its_files_and_sorts_before_the_projects_by_name(string format)
     {
         string solution = WriteSolution(format);
+        // A folder named to lead the list, declared last (#2396).
+        File.WriteAllBytes(solution, new UTF8Encoding(false).GetBytes(File.ReadAllText(solution).Replace("</Solution>", "  <Folder Name=\"/_shared/\" />\n</Solution>", StringComparison.Ordinal)));
         MainWindow window = Open();
         ExplorerTree tree = window.ExplorerView.Tree;
         ExplorerNode items = Row(window, NodeKind.SolutionFolder, "Solution Items");
-        Assert.True(ReferenceEquals(Resource(IconKeys.SolutionFolder), items.Icon), "A closed solution folder is drawn as a folder on disk is, so it passes for one");
-        Assert.NotEqual(TokenKeys.File_Folder, items.IconTint);
-        Assert.Equal(TokenKeys.File_SolutionFolder, items.IconTint);
+        Assert.True(ReferenceEquals(Found(items.IconKey), Found(IconKeys.SolutionFolder)), "A closed solution folder is drawn as a folder on disk is, so it passes for one");
+        Assert.Equal(TokenKeys.File_SolutionFolder, items.IconBrushKey);
 
         Ui.ClickRow(window, items);
         Ui.Press(window, "RIGHT");
         Ui.ClickRow(window, Row(window, NodeKind.SolutionFolder, "src"));
         Ui.Press(window, "RIGHT");
-        Assert.True(ReferenceEquals(Resource(IconKeys.SolutionFolderOpen), items.Icon), "An open solution folder still shows the closed one's icon");
-        // The solution declares the project first and README.md before .editorconfig: the view sorts by kind, then name.
+        Assert.True(ReferenceEquals(Found(items.IconKey), Found(IconKeys.SolutionFolderOpen)), "An open solution folder still shows the closed one's icon");
+        try
+        {
+            window.ApplySettings(window.Settings with { FilledFolderIcons = true });
+            Ui.Settle();
+            Assert.True(ReferenceEquals(Found(items.IconKey), Found(IconKeys.FolderOpen)),
+                "With plain folders' icons filled, an open solution folder is still drawn filled, so it passes for a folder on disk");
+        }
+        finally
+        {
+            window.ApplySettings(window.Settings with { FilledFolderIcons = false });
+        }
+        // Declared project first, README.md before .editorconfig, _shared last: sorted by kind, then name, punctuation first.
+        List<ExplorerNode> own = [.. tree.Rows.Where(r => r.Kind is NodeKind.Solution or NodeKind.SolutionFolder or NodeKind.Project || r.IsSolutionItem)];
         Assert.Equal(
-            ["Shop", "  Solution Items", "    .editorconfig", "    README.md", "  src", "    Shop.Core", "  Shop.Web"],
-            tree.Rows.Select(r => new string(' ', r.Depth * 2) + r.Name));
+            ["Shop", "  _shared", "  Solution Items", "    .editorconfig", "    README.md", "  src", "    Shop.Core", "  Shop.Web"],
+            own.Select(r => new string(' ', r.Depth * 2) + r.Name));
         Assert.Equal(
-            [NodeKind.Solution, NodeKind.SolutionFolder, NodeKind.File, NodeKind.File, NodeKind.SolutionFolder, NodeKind.Project, NodeKind.Project],
-            tree.Rows.Select(r => r.Kind));
+            [NodeKind.Solution, NodeKind.SolutionFolder, NodeKind.SolutionFolder, NodeKind.File, NodeKind.File, NodeKind.SolutionFolder, NodeKind.Project, NodeKind.Project],
+            own.Select(r => r.Kind));
 
         Ui.DoubleClick(Ui.Row(window.ExplorerView, Row(window, NodeKind.File, "README.md")));
         Assert.Equal(PathNames.Canonical(Path.Combine(folder, "README.md")), window.EditorArea.Active?.Path);
@@ -192,8 +213,9 @@ public sealed class SolutionFoldersTests : IDisposable
         Assert.Equal(PathNames.Canonical(Path.Combine(folder, "docs", "notes.md")), window.ExplorerView.Selected?.Path);
         Ui.ChooseFromRowMenu(window, Utilities(), "Add", "New Solution Folder…");
         Edit(() => Name(window, "Scripts"));
+        // The project added stands open to what it holds, as a first look at a solution this small opens each project.
         Assert.Equal(
-            ["  Utilities", "    Scripts", "    Importer", "    notes.md"],
+            ["  Utilities", "    Scripts", "    Importer", "      Dependencies", "      Program.cs", "    notes.md"],
             tree.Rows.SkipWhile(r => r.Name != "Utilities").TakeWhile((r, i) => i == 0 || r.Depth > 1).Select(r => new string(' ', r.Depth * 2) + r.Name));
         text = Read(solution, "a file and a folder added to the solution folder");
         if (slnx)
@@ -461,12 +483,6 @@ public sealed class SolutionFoldersTests : IDisposable
     private static ExplorerNode Row(MainWindow window, NodeKind kind, string name) =>
         window.ExplorerView.Tree.Rows.FirstOrDefault(r => r.Kind == kind && r.Name == name)
         ?? throw new InvalidOperationException($"The Explorer shows no {kind} {name}: [{string.Join(", ", window.ExplorerView.Tree.Rows.Select(r => r.Name))}]");
-
-    private static object Resource(string key)
-    {
-        Application app = Application.Current!;
-        return app.TryFindResource(key, app.ActualThemeVariant, out object? value) && value is not null ? value : throw new InvalidOperationException($"The theme has no {key}");
-    }
 
     /// <summary>Agrees to every question the window asks, keeping their titles in order.</summary>
     private static List<string> Answer(MainWindow window)

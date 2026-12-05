@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="EditorProgram" xml:space="preserve">
+    <value>{project} (Unity Editor)</value>
+    <comment>A Unity editor running, as Attach to Process lists it and the debugger names its session: {project} the name of the project it has open.</comment>
+  </data>
+  <data name="PlayerProgram" xml:space="preserve">
+    <value>{player} (Unity Player)</value>
+    <comment>A Unity player (a built game) running, as Attach to Process lists it and the debugger names its session: {player} the player's name.</comment>
+  </data>
+  <data name="EditorOptimized" xml:space="preserve">
+    <value>Switch the Unity Editor's code optimization to Debug (the bug icon at the right of its status bar): Unity then compiles the project's code again for debugging.</value>
+    <comment>The debugger's advice where it attached to a Unity editor whose project code Unity compiled for release, so steps and locals are lost.</comment>
+  </data>
+  <data name="PlayerOptimized" xml:space="preserve">
+    <value>Build the player with Development Build and Script Debugging on, then attach to it again.</value>
+    <comment>The debugger's advice where it attached to a Unity player built for release, so steps and locals are lost; Development Build and Script Debugging are Unity's build options.</comment>
+  </data>
+  <data name="ReleaseCodeOptimization" xml:space="preserve">
+    <value>started with Release code optimization: switch it to Debug to step through the project's code</value>
+    <comment>What Attach to Process notes of a Unity editor whose command line starts it compiling code for release.</comment>
+  </data>
+  <data name="FindingEditor" xml:space="preserve">
+    <value>Finding the Unity Editor on {project}</value>
+    <comment>What a Unity action does first, as its work and the status bar say it: {project} the Unity project's name.</comment>
+  </data>
+  <data name="Plays" xml:space="preserve">
+    <value>The Unity Editor on {project} enters Play mode</value>
+    <comment>What Play in Unity Editor came to: {project} the Unity project's name.</comment>
+  </data>
+  <data name="Stops" xml:space="preserve">
+    <value>The Unity Editor on {project} leaves Play mode</value>
+    <comment>What Stop in Unity Editor came to: {project} the Unity project's name.</comment>
+  </data>
+  <data name="Refreshes" xml:space="preserve">
+    <value>The Unity Editor on {project} refreshes its assets, compiling scripts that changed</value>
+    <comment>What Refresh Unity Assets came to: {project} the Unity project's name.</comment>
+  </data>
+  <data name="OpenAlready" xml:space="preserve">
+    <value>A Unity Editor has {project} open already</value>
+    <comment>What Open in Unity Editor came to where an editor has the project open: {project} the Unity project's name.</comment>
+  </data>
+  <data name="Opening" xml:space="preserve">
+    <value>Unity {version} opens {project}</value>
+    <comment>What Open in Unity Editor came to: {version} the editor's version (7000.0.0a22), {project} the Unity project's name.</comment>
+  </data>
+  <data name="AskedBeforeHello" xml:space="preserve">
+    <value>The Unity Editor asked {method} before hello</value>
+    <comment>Why Passenger ended its link with the Unity Editor; {method} is the request's name, hello the first request's.</comment>
+  </data>
+  <data name="NamedAnotherProject" xml:space="preserve">
+    <value>The Unity Editor named another project</value>
+    <comment>Why Passenger ended its link with the Unity Editor.</comment>
+  </data>
+  <data name="TakesNoRequest" xml:space="preserve">
+    <value>Passenger takes no {method} from the Unity Editor</value>
+    <comment>Passenger's answer to a request of the Unity Editor it does not know, shown in the Unity Editor's console; {method} is the request's name.</comment>
+  </data>
+  <data name="WindowOpenOnNone" xml:space="preserve">
+    <value>this Passenger window is open on no Unity project</value>
+    <comment>Passenger's answer to the Unity Editor linking while no Unity project is open.</comment>
+  </data>
+  <data name="WindowOpenOn" xml:space="preserve">
+    <value>this Passenger window is open on {projects}</value>
+    <comment>Passenger's answer to the Unity Editor linking for another project; {projects} is a list of folders.</comment>
+  </data>
+  <data name="EditorUnanswered" xml:space="preserve">
+    <value>The Unity Editor went, or gave no answer within {limit}</value>
+    <comment>Why the Unity Editor did not do what Passenger asked; {limit} is a while (10 seconds).</comment>
+  </data>
+  <data name="EditorRefusedUnsaid" xml:space="preserve">
+    <value>The Unity Editor refused, saying nothing of why</value>
+    <comment>Why the Unity Editor did not do what Passenger asked, where it gave no reason.</comment>
+  </data>
+  <data name="Linked" xml:space="preserve">
+    <value>The Unity Editor on {projects} is linked: Play, Pause and Stop drive it here, its console shows in the Run window, and its scripts open here</value>
+    <comment>Said in the status bar once Passenger's package in the Unity Editor linked to this window; {projects} the Unity projects' names.</comment>
+  </data>
+  <data name="LinkLetGo" xml:space="preserve">
+    <value>The Unity Editor let go of this window</value>
+    <comment>Said in the status bar once the Unity Editor linked to this window went (it quit, or reloads its scripts and links again).</comment>
+  </data>
+  <data name="ReadingPackages" xml:space="preserve">
+    <value>Reading the project's packages</value>
+    <comment>Install Passenger's Unity Package's first stage.</comment>
+  </data>
+  <data name="NewerPackage" xml:space="preserve">
+    <value>{folder} holds a newer Passenger's package (version {version}), left as it is</value>
+    <comment>What Install Passenger's Unity Package came to where the project has a newer one: {folder} its folder, {version} its version.</comment>
+  </data>
+  <data name="PackageInstalled" xml:space="preserve">
+    <value>Passenger's package is installed in {folder}</value>
+    <comment>What Install Passenger's Unity Package came to where the project has it as this Passenger carries it: {folder} its folder.</comment>
+  </data>
+  <data name="AskingToInstallPackage" xml:space="preserve">
+    <value>Asking to install Passenger's package</value>
+    <comment>Install Passenger's Unity Package's stage while it asks the person.</comment>
+  </data>
+  <data name="InstallPackageAsked" xml:space="preserve">
+    <value>Install Passenger's Unity Package?</value>
+    <comment>The title of the question before Passenger writes its package into a Unity project.</comment>
+  </data>
+  <data name="InstallPackageQuestion" xml:space="preserve">
+    <value>{does} Passenger writes these into the project's Packages folder, where the Unity Editor takes them as a package of the project and compiles them as it next looks.</value>
+    <comment>The question before Passenger writes its package into a Unity project: {does} what the package gives, then the files listed below it.</comment>
+  </data>
+  <data name="InstallPackageYes" xml:space="preserve">
+    <value>{updated, select, true {Update Package} other {Install Package}}</value>
+    <comment>The question's button that writes Passenger's package: {updated} true where an earlier copy is updated.</comment>
+  </data>
+  <data name="PackageNotInstalled" xml:space="preserve">
+    <value>Passenger's package was not installed</value>
+    <comment>What Install Passenger's Unity Package came to where the person said no.</comment>
+  </data>
+  <data name="InstallPackageCommand" xml:space="preserve">
+    <value>{updated, select, true {Update Passenger's Unity Package} other {Install Passenger's Unity Package}}</value>
+    <comment>The name of the step of Undo that writes Passenger's package: {updated} true where an earlier copy is updated.</comment>
+  </data>
+  <data name="PackageUnwritten" xml:space="preserve">
+    <value>Passenger's package could not be written: {why}</value>
+    <comment>What Install Passenger's Unity Package came to where its files could not be written: {why} the reason.</comment>
+  </data>
+  <data name="PackageWritten" xml:space="preserve">
+    <value>Passenger's package is {updated, select, true {updated} other {installed}} in {folder}: once the Unity Editor compiles it, the editor links to this window, whichever External Script Editor it has; choose Passenger as that (Preferences, External Tools) for its scripts to open here</value>
+    <comment>What Install Passenger's Unity Package came to: {updated} true where an earlier copy was updated, {folder} its folder; Preferences, External Tools and External Script Editor are the Unity Editor's own words.</comment>
+  </data>
+  <data name="PackageDoes" xml:space="preserve">
+    <value>With Passenger's package in {project}, the Unity Editor links to this window: Play, Pause and Stop here drive it, the Live Visual Tree shows its Play mode, its console shows in the Run window, it builds the project's player for Run and Debug here, and it runs the project's tests for the Tests window; with Passenger as its External Script Editor, it also opens its scripts here at their line. Its projects stay those the Visual Studio Editor package writes. With Passenger closed, the Unity Editor works as it always did.</value>
+    <comment>What Passenger's Unity package gives, said before it is written: {project} the Unity project's name.</comment>
+  </data>
+  <data name="ConsoleFollows" xml:space="preserve">
+    <value>The Unity Editor on {project} plays; its console follows</value>
+    <comment>The Run window's first line once Passenger played the Unity Editor, whose console messages follow it: {project} the Unity project's name.</comment>
+  </data>
+  <data name="SwitchingToDebugCode" xml:space="preserve">
+    <value>The Unity Editor on {project} compiles its code for release: switching it to Debug, which compiles the code again</value>
+    <comment>What Debug in Unity Editor does first where Unity compiled the project's code for release, as its work and the status bar say it: {project} the Unity project's name; Debug and release are Unity's code optimization modes.</comment>
+  </data>
+  <data name="NotRelinked" xml:space="preserve">
+    <value>The Unity Editor on {project} did not link to this window again after compiling its code for debugging: look at its console for compile errors</value>
+    <comment>Why Debug in Unity Editor stopped after switching the editor to Debug code optimization: {project} the Unity project's name.</comment>
+  </data>
+  <data name="ConsoleShown" xml:space="preserve">
+    <value>The Unity Editor on {project}: its console follows</value>
+    <comment>The Run window's first line, and what Show Unity Editor Console came to, as the editor's console messages follow: {project} the Unity project's name.</comment>
+  </data>
+  <data name="LogFollows" xml:space="preserve">
+    <value>No Unity Editor on {project} is linked to this window through Passenger's package: the editor's log {log} follows</value>
+    <comment>The Run window's first line, and what Show Unity Editor Console came to, where the editor's log file is followed: {project} the Unity project's name, {log} the log file's path.</comment>
+  </data>
+  <data name="SceneMisread" xml:space="preserve">
+    <value>{app}'s scenes could not be read: {why}</value>
+    <comment>Why the Live Visual Tree or an agent could not read the scenes a Unity Editor plays: {app} the Unity Editor configuration's name, {why} what was wrong with the package's answer, in English.</comment>
+  </data>
+  <data name="SceneHasNoProperties" xml:space="preserve">
+    <value>A scene has no properties: choose one of its GameObjects</value>
+    <comment>The Live Visual Tree's details, or an agent's app_details, of a scene of a Unity Editor's Play mode rather than one of its GameObjects.</comment>
+  </data>
+  <data name="NoProjectScript" xml:space="preserve">
+    <value>A GameObject with no script of the project's</value>
+    <comment>The Live Visual Tree's details of a GameObject in a Unity Editor's Play mode with no script of the project's.</comment>
+  </data>
+  <data name="Reloading" xml:space="preserve">
+    <value>Saving the edits and asking the Unity Editor on {project} to compile and load its code again</value>
+    <comment>What Apply Hot Reload Changes says it does for a Unity Editor Passenger debugs or played: {project} the Unity project's name.</comment>
+  </data>
+  <data name="Reloaded" xml:space="preserve">
+    <value>The Unity Editor on {project} compiled its code and loaded it again: breakpoints bind in it as it runs</value>
+    <comment>What Apply Hot Reload Changes came to once the Unity Editor reloaded the project's code: {project} the Unity project's name.</comment>
+  </data>
+  <data name="ReloadFailed" xml:space="preserve">
+    <value>The Unity Editor on {project} could not compile its code ({count, plural, one {# error} other {# errors}}), so it runs the code it had: {error}</value>
+    <comment>What Apply Hot Reload Changes came to where Unity's compilation failed: {project} the Unity project's name, {count} how many errors, {error} the first, as file(line,column): message.</comment>
+  </data>
+  <data name="NothingToReload" xml:space="preserve">
+    <value>The Unity Editor on {project} found nothing changed to compile</value>
+    <comment>What Apply Hot Reload Changes came to where the Unity Editor began no compilation after its refresh: {project} the Unity project's name.</comment>
+  </data>
+  <data name="CompilesOncePlayEnds" xml:space="preserve">
+    <value>The Unity Editor on {project} compiles the edits once it stops playing, as its preferences say</value>
+    <comment>What Apply Hot Reload Changes came to where the Unity Editor, in Play mode, began no compilation after its refresh: {project} the Unity project's name.</comment>
+  </data>
+  <data name="NotReloaded" xml:space="preserve">
+    <value>The Unity Editor on {project} did not load its code again in time: look at its console</value>
+    <comment>What Apply Hot Reload Changes came to where the Unity Editor compiled but did not link again within the limit: {project} the Unity project's name.</comment>
+  </data>
+  <data name="NotSetFromHere" xml:space="preserve">
+    <value>{property} is a {type}, which is not set from here</value>
+    <comment>Why a property of a GameObject in a Unity Editor's Play mode cannot be set from the Live Visual Tree or by an agent: {property} its name as Unity's Inspector shows it, {type} Unity's type of it (Quaternion, PPtr&lt;Material&gt;).</comment>
+  </data>
+  <data name="PickInGameView" xml:space="preserve">
+    <value>Select Element: click a GameObject in {game}'s Game view, which picks the one drawn there: a UI element of a canvas over the screen first, else what a camera's ray hits or draws</value>
+    <comment>The Live Visual Tree window: Select Element turned on in a Unity Editor's Play mode; {game} its run configuration's name.</comment>
+  </data>
+  <data name="PickInBatch" xml:space="preserve">
+    <value>Select Element: {game} runs in batch mode, with no Game view to click in: a click an agent gives at a point (app_click) picks the GameObject drawn there, a UI element of a canvas over the screen first, else what a camera's ray hits or draws</value>
+    <comment>The Live Visual Tree window: Select Element turned on in a Unity Editor in batch mode, which shows no window; {game} its run configuration's name; app_click is an agent's tool.</comment>
+  </data>
+  <data name="NoCameraThere" xml:space="preserve">
+    <value>no camera of the game draws to the Game view at that point</value>
+    <comment>Why Select Element's click in a Unity Editor's Game view picked nothing: no camera draws there.</comment>
+  </data>
+  <data name="NoGameObjectPicked" xml:space="preserve">
+    <value>Select Element: {game} draws no GameObject there</value>
+    <comment>The Live Visual Tree window: a click in a Unity Editor's Game view picked nothing; {game} its run configuration's name.</comment>
+  </data>
+</root>

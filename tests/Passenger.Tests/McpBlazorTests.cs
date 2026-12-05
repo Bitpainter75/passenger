@@ -151,7 +151,7 @@ public sealed class McpBlazorTests : McpRig, IAsyncLifetime
         JsonElement doubled = (await Call(client, McpTools.BreakpointSet, new() { ["path"] = "Pages/Counter.razor", ["line"] = paused, ["logMessage"] = "{{i}}" }))
             .EnumerateArray().Single(b => b.GetProperty("line").GetInt32() == paused);
         string? refused = doubled.TryGetProperty("message", out JsonElement message) ? message.GetString() : null;
-        Assert.True(refused == DisplayFormat.Misread("{{i}}"), $"The tracepoint writing a brace as {{{{ was taken, to log what it was not meant to, or refused saying something else: {doubled}");
+        Assert.True(refused == DisplayFormat.Misread("{{i}}")?.English, $"The tracepoint writing a brace as {{{{ was taken, to log what it was not meant to, or refused saying something else: {doubled}");
         await Call(client, McpTools.BreakpointSet, new() { ["path"] = "Pages/Counter.razor", ["line"] = paused, ["remove"] = true });
         await Call(client, McpTools.DebugContinue, new() { ["waitSeconds"] = 60 });
         string location = (await Call(client, McpTools.DebugState)).GetProperty("location").GetString()!;
@@ -162,7 +162,8 @@ public sealed class McpBlazorTests : McpRig, IAsyncLifetime
         string said = string.Empty;
         await Until(async () => (said = Text(await Call(client, McpTools.Output, new() { ["of"] = "debug" }))).Contains("Breakpoint reached", StringComparison.Ordinal),
             "the breakpoint that neither stops nor logs to be reached");
-        Assert.True(said.Contains("second {14} \"Ada\" Ada 0x0000000e\n", StringComparison.Ordinal) && !said.Contains("first 1", StringComparison.Ordinal)
+        // The logged line is said with its tracepoint's place after it, as every debugger's is.
+        Assert.True(said.Contains("second {14} \"Ada\" Ada 0x0000000e" + Passenger.App.ToolWindows.ConsoleSink.PlaceApart + $"Counter.razor:{counted}\n", StringComparison.Ordinal) && !said.Contains("first 1", StringComparison.Ordinal)
             && said.Contains($"Breakpoint reached at Counter.razor:{done}", StringComparison.Ordinal),
             $"The page's console did not say the edited message at the stop, then where the breakpoint that neither stops nor logs was reached: {said}");
         await Call(client, McpTools.Stop);

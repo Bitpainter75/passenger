@@ -44,7 +44,7 @@ public sealed class McpIosSimulatorTests : McpRig
             Assert.True(chosen is not null && chosen != head, $"The folder opened on {chosen} chosen");
 
             CallToolResult refused = await Result(client, McpTools.Run, new() { ["configuration"] = head });
-            Assert.True(refused.IsError == true && Text(refused).Contains($"{Refusals.NoRunTarget(head)} ({McpTools.IdeAction} {AppActions.ChooseRunTarget} with input \"{head}:\"",
+            Assert.True(refused.IsError == true && Text(refused).Contains($"{Refusals.NoRunTarget(head).English} ({McpTools.IdeAction} {AppActions.ChooseRunTarget} with input \"{head}:\"",
                 StringComparison.Ordinal), $"run of the head with no simulator chosen did not say how an agent chooses one: {Text(refused)}");
             Assert.Equal(chosen, await ChosenAsync());
 
@@ -95,7 +95,7 @@ public sealed class McpIosSimulatorTests : McpRig
     {
         if (!OperatingSystem.IsMacOS())
         {
-            Assert.Skip(Refusals.IosOnMacAlone);
+            Assert.Skip(Refusals.IosOnMacAlone.English);
         }
         string folder = PathNames.Canonical(TestFolders.Create(name));
         DeleteAtEnd(folder);
@@ -104,11 +104,11 @@ public sealed class McpIosSimulatorTests : McpRig
         {
             Assert.Skip(unrestored);
         }
-        (IReadOnlyList<DeviceTarget> targets, AppleTools? tools, string? problem) =
+        (IReadOnlyList<DeviceTarget> targets, AppleTools? tools, Words? problem) =
             await AppleSimulators.ListAsync(project, MauiApp.Ios, new Dictionary<string, string>(), Cancel);
         if (tools is null)
         {
-            Assert.Skip($"There is nothing to run on: {problem}");
+            Assert.Skip($"There is nothing to run on: {problem?.English}");
         }
         DeviceTarget? target = targets.Where(t => t is { Platform: TargetPlatform.Ios, Kind: TargetKind.Simulator } && t.Name.StartsWith("iPhone", StringComparison.Ordinal))
             .Where(t => !shutDown || !t.Running).OrderBy(t => t.Running ? 0 : 1).FirstOrDefault();

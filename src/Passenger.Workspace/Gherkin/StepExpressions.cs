@@ -91,7 +91,7 @@ public static partial class StepExpressions
 
     /// <summary>What a Cucumber Expression's parameter type takes, in words, where it refuses a text as its argument; null
     /// where it takes it. A parameter type's regex past its time limit throws a <see cref="RegexMatchTimeoutException"/>.</summary>
-    public static string? ParameterRefusal(IParameterType type, string value)
+    public static Words? ParameterRefusal(IParameterType type, string value)
     {
         bool quoted = type.Name == ParameterTypeConstants.StringParameterName;
         string[] regexes = quoted ? ParameterTypeConstants.StringParameterRegexps : type.RegexStrings;
@@ -101,11 +101,11 @@ public static partial class StepExpressions
         }
         return regexes switch
         {
-            _ when quoted => "text in double or single quotes",
-            [ParameterTypeConstants.IntParameterRegex] => "a whole number in digits",
-            [ParameterTypeConstants.WordParameterRegex] => "one word, with no spaces",
-            [{ } only] when only == ParameterTypeConstants.FloatParameterRegex => "a number in digits",
-            _ => $"text matching {Plural.Either(regexes)}",
+            _ when quoted => StepWords.QuotedText,
+            [ParameterTypeConstants.IntParameterRegex] => StepWords.DigitsWholeNumber,
+            [ParameterTypeConstants.WordParameterRegex] => StepWords.OneWord,
+            [{ } only] when only == ParameterTypeConstants.FloatParameterRegex => StepWords.DigitsNumber,
+            _ => StepWords.TextMatching(Plural.Either(Words.Names(regexes))),
         };
     }
 
@@ -136,7 +136,7 @@ public static partial class StepExpressions
         StringBuilder regex = new("^(?i)");
         int done = 0;
         IEnumerable<(int Position, int Length, int Index)> places = binding.Parameters
-            .Select((p, i) => Regex.Match(name, $"_?{Regex.Escape(p.Name.ToUpperInvariant())}_?|_?P{i}_?") is { Success: true } found ? (found.Index, found.Length, i) : (-1, 0, i))
+            .Select((p, i) => Regex.Match(name, string.Create(CultureInfo.InvariantCulture, $"_?{Regex.Escape(p.Name.ToUpperInvariant())}_?|_?P{i}_?")) is { Success: true } found ? (found.Index, found.Length, i) : (-1, 0, i))
             .Where(p => p.Item1 >= 0)
             .OrderBy(p => p.Item1);
         foreach ((int position, int length, int index) in places)
@@ -270,6 +270,7 @@ public sealed class ReqnrollParameterTypes : IParameterTypeRegistry
     /// <summary>The names a Cucumber Expression may name, for completion.</summary>
     public IEnumerable<string> Names => byName.Keys.Where(n => n.Length > 0);
 
+    [VerbatimWords("Reqnroll's own message, ported, said as Reqnroll writes it")]
     public IParameterType? LookupByTypeName(string name)
     {
         if (byName.TryGetValue(name, out IParameterType? type))

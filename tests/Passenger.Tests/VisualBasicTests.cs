@@ -78,8 +78,8 @@ public sealed class VisualBasicTests : IClassFixture<VisualBasicTests.Project>
             OpenDocument document = window.EditorArea.Active!;
             Ui.WaitFor(() => document.FoldsFound, "the Visual Basic file's regions");
             // An auto-property and an interface's members open nothing; a lambda over several lines folds to its own End.
-            (int, string)[] regions = [(0, "..."), (2, "..."), (5, "...End Namespace"), (6, "..."), (9, "...End Class"), (12, "..."), (13, "...End Function"),
-                (14, "...End Function"), (23, "...End Property"), (24, "...End Get"), (27, "...End Set"), (33, "...End Interface")];
+            (int, string)[] regions = [(0, "…"), (2, "…"), (5, "…End Namespace"), (6, "…"), (9, "…End Class"), (12, "…"), (13, "…End Function"),
+                (14, "…End Function"), (23, "…End Property"), (24, "…End Get"), (27, "…End Set"), (33, "…End Interface")];
             Assert.Equal(regions, Regions(editor));
             Assert.All(editor.FoldRegions, r => Assert.Equal(editor.Document.Snapshot.GetLine(editor.Document.Snapshot.GetLineFromOffset(r.Start)).End, r.Start));
             FoldKind[] kinds = [.. editor.FoldRegions.Select(r => r.Kind)];
@@ -91,13 +91,13 @@ public sealed class VisualBasicTests : IClassFixture<VisualBasicTests.Project>
             int foldedAtFirst = editor.FoldRegions.Count(r => r.Folded);
             editor.GoTo(new TextPosition(25, 16));
             Ui.Press(window, "control M , control S");
-            Assert.Equal("...End Get", Assert.Single(editor.FoldRegions, r => r.Folded && r.Kind == FoldKind.Body).Placeholder);
+            Assert.Equal("…End Get", Assert.Single(editor.FoldRegions, r => r.Folded && r.Kind == FoldKind.Body).Placeholder);
             editor.GoTo(new TextPosition(35, editor.Document.Snapshot.GetLine(35).Length));
             Ui.Press(window, "ENTER");
             window.KeyTextInput("Sub Scale()");
             Ui.Settle();
             Assert.Equal(regions, Regions(editor));
-            Assert.Equal("...End Get", Assert.Single(editor.FoldRegions, r => r.Folded && r.Kind == FoldKind.Body).Placeholder);
+            Assert.Equal("…End Get", Assert.Single(editor.FoldRegions, r => r.Folded && r.Kind == FoldKind.Body).Placeholder);
             Assert.Equal(foldedAtFirst + 1, editor.FoldRegions.Count(r => r.Folded));
             window.Close();
         }
@@ -218,11 +218,11 @@ public sealed class VisualBasicTests : IClassFixture<VisualBasicTests.Project>
             Assert.Null(window.CreateType(project.Folder, "Basket", "Module"));
             Assert.Equal("Public Module Basket\n\nEnd Module\n", File.ReadAllText(made));
             Assert.Equal(made, window.EditorArea.Active?.Path);
-            Assert.Equal("1 is not a Visual Basic name", window.CreateType(project.Folder, "1", "Class"));
+            Assert.Equal("1 is not a Visual Basic name", window.CreateType(project.Folder, "1", "Class")?.English);
             Assert.Equal(["Class", "Module", "Interface", "Structure", "Enum"],
                 Passenger.App.Templates.OwnTemplates.All.Where(t => t.Variants.Any(v => v.Language == "VB")).Select(t => t.Name));
             Assert.All(Passenger.App.Templates.OwnTemplates.All.Where(t => t.Variants.Any(v => v.Language == "VB")),
-                t => Assert.True(t.Own is { Extension: ".vb", Namespaced: false }, $"{t.Name} is no Visual Basic file of its project's root namespace"));
+                t => Assert.True(t.Own is { Extension: ".vb", DeclaresType: false, VisualBasic: true }, $"{t.Name} is no Visual Basic file of its project's root namespace"));
         }
         finally
         {

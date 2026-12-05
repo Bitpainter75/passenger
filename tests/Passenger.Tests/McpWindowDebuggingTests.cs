@@ -30,9 +30,9 @@ public sealed class McpWindowDebuggingTests : McpRig, IClassFixture<RestoredFold
         : base(folders) => restored = folders;
 
     /// <summary>An attached agent's debugging as one flow, each step one test's check in an instance of its own: a
-    /// project file's diagnostics from its own checks while a build runs, the person asked once before the agent first
-    /// runs, sets a breakpoint, evaluates or types into a program in the terminal, and the window taking keys while the
-    /// agent finds ten thousand usages.</summary>
+    /// project file's diagnostics from its own checks while a build runs (whose console's end the agent reads in English),
+    /// the person asked once before the agent first runs, sets a breakpoint, evaluates or types into a program in the
+    /// terminal, and the window taking keys while the agent finds ten thousand usages.</summary>
     [AvaloniaFact]
     public void An_attached_agents_debugging_asks_the_person_once_and_its_work_leaves_the_window_its_keys()
     {
@@ -71,6 +71,7 @@ public sealed class McpWindowDebuggingTests : McpRig, IClassFixture<RestoredFold
             Assert.Contains("Missing.props", missing.GetProperty("message").GetString(), StringComparison.Ordinal);
             // The build's step sleeps two minutes, so an answer that waited for the build comes after it.
             Assert.True(window.IsBuilding, "The build ended before the agent's diagnostics were answered: they waited for it");
+            ConsoleEndInEachReadersLanguage(window, client, step);
         }
         finally
         {
@@ -82,14 +83,39 @@ public sealed class McpWindowDebuggingTests : McpRig, IClassFixture<RestoredFold
         }
     }
 
+    /// <summary>In the pseudo-locale the Build console says the stopped build's end in the person's language, while the
+    /// agent's output of the build reads that line in English.</summary>
+    private void ConsoleEndInEachReadersLanguage(MainWindow window, McpClient client, OwnProcess step)
+    {
+        UiLanguage.Put(UiLanguage.Of(UiLanguage.PseudoTag, LanguageSetting.Carried)!);
+        try
+        {
+            window.Perform(AppActions.Stop);
+            step.Kill();
+            Ui.PumpUntil(() => !window.IsBuilding, "the build to stop", TimeSpan.FromMinutes(1));
+            string ended = LaunchWords.ProcessFinished(Words.Verbatim("\0")).Shown;
+            string shown = ended[..ended.IndexOf('\0', StringComparison.Ordinal)];
+            Assert.True(window.BottomPanel.Build.Document.Snapshot.ToString().Contains(shown, StringComparison.Ordinal),
+                $"The Build console did not say the build's end in the person's language ({shown}): {window.BottomPanel.Build.Document.Snapshot}");
+            string read = Unasked(window, client, McpTools.Output, new() { ["of"] = "build" }).GetString()!;
+            Assert.True(read.Contains("Process finished with ", StringComparison.Ordinal) && !read.Contains(shown, StringComparison.Ordinal),
+                $"The agent read the Build console's own line otherwise than in English: {read}");
+        }
+        finally
+        {
+            UiLanguage.Put(UiLanguage.English);
+        }
+    }
+
     /// <summary>On the person's window an agent is asked once, the first time, before it runs a configuration, sets a
     /// breakpoint, debugs, evaluates code in the paused program (setting a value there unasked after) or types into its
     /// input; saving and stopping are never asked about. The configuration uses the terminal: run answers with what the
     /// program's tab shows, debug_start stops at a breakpoint on Main's first line, debug_input types into its tab, and
-    /// output reads the tab, the program's end in it.</summary>
+    /// output reads the tab, the program's end in it in English where the tab says it in the person's language.</summary>
     private void An_agent_is_asked_once_before_it_first_runs_sets_a_breakpoint_evaluates_or_types_into_a_program_in_the_terminal()
     {
-        Write("Program.cs", File.ReadAllText(Debugging.Helpers.Debuggees.Source("TerminalConsoleApp", "Program.cs")));
+        // A class at the end, whose comment's line has no code to stop at.
+        Write("Program.cs", File.ReadAllText(Debugging.Helpers.Debuggees.Source("TerminalConsoleApp", "Program.cs")) + "\nstatic class Notes\n{\n    // Nothing runs here.\n}\n");
         MainWindow window = AgentsWindow(Folder, languageServer: false);
         window.SetConfigurations([new global::Passenger.App.Run.RunConfiguration
         {
@@ -119,24 +145,69 @@ public sealed class McpWindowDebuggingTests : McpRig, IClassFixture<RestoredFold
             Assert.Contains("forty", set, StringComparison.Ordinal);
             set = Unasked(window, client, McpTools.DebugEvaluate, new() { ["expression"] = "line", ["value"] = "\"again\"" }).GetProperty("value").GetString()!;
             Assert.Contains("again", set, StringComparison.Ordinal);
+            DebuggersWordsInEachReadersLanguage(window, client);
 
             Await(Waiting.Apart(() => Call(client, McpTools.BreakpointSet, new() { ["path"] = "Program.cs", ["line"] = 1, ["remove"] = true })), "the breakpoint's removal");
             Await(Waiting.Apart(() => Call(client, McpTools.BreakpointSet, new() { ["path"] = "Program.cs", ["line"] = 24, ["remove"] = true })), "the other breakpoint's removal");
             Await(Waiting.Apart(() => Call(client, McpTools.DebugContinue, new() { ["waitSeconds"] = 1 })), "the program let go");
             WaitFor(() => window.Debugger.Session?.Terminal?.Session.Screen.Lines.Any(l => l.Text() == "key?") == true, "the program to ask for a key in its tab");
             Asked(window, client, McpTools.DebugInput, "type into the program's console", new() { ["text"] = "q", ["newline"] = false });
-            Unasked(window, client, McpTools.DebugInput, new() { ["text"] = "hello" });
-            WaitFor(() => !window.Debugger.IsDebugging && window.Debugger.Session?.Terminal?.Ended.IsCompleted == true, "the program's end");
-            string shown = Await(Waiting.Apart(() => Call(client, McpTools.Output, new() { ["of"] = "debug" })), "the program's output").GetString()!;
-            // A key typed before ReadKey takes the terminal is echoed by the terminal's own line discipline, as anywhere.
-            Assert.True((shown.Contains("key? key q", StringComparison.Ordinal) || shown.Contains("key? qkey q", StringComparison.Ordinal)) && shown.Contains("line hello", StringComparison.Ordinal)
-                && shown.Contains("Process finished with exit code 3.", StringComparison.Ordinal), $"output read, of the program's tab:\n{shown}");
+            // The program ends in the pseudo-locale: its tab says so in the person's language, an agent's output in English.
+            UiLanguage.Put(UiLanguage.Of(UiLanguage.PseudoTag, LanguageSetting.Carried)!);
+            try
+            {
+                Unasked(window, client, McpTools.DebugInput, new() { ["text"] = "hello" });
+                WaitFor(() => !window.Debugger.IsDebugging && window.Debugger.Session?.Terminal?.Ended.IsCompleted == true, "the program's end");
+                string shown = Await(Waiting.Apart(() => Call(client, McpTools.Output, new() { ["of"] = "debug" })), "the program's output").GetString()!;
+                // A key typed before ReadKey takes the terminal is echoed by the terminal's own line discipline, as anywhere.
+                Assert.True((shown.Contains("key? key q", StringComparison.Ordinal) || shown.Contains("key? qkey q", StringComparison.Ordinal)) && shown.Contains("line hello", StringComparison.Ordinal)
+                    && shown.Contains("Process finished with exit code 3.", StringComparison.Ordinal), $"output read, of the program's tab:\n{shown}");
+                global::Passenger.Terminal.TerminalScreen screen = window.Debugger.Session!.Terminal!.Session.Screen;
+                string finished = LaunchWords.ProcessFinished(ExitCodes.Words(3)).Shown;
+                Assert.True(screen.Scrollback.Concat(screen.Lines).Any(l => l.Text() == finished),
+                    $"The program's tab did not say its end in the person's language ({finished}):\n{string.Join('\n', screen.Lines.Select(l => l.Text()))}");
+            }
+            finally
+            {
+                UiLanguage.Put(UiLanguage.English);
+            }
         }
         finally
         {
             Gone(client);
             window.Close();
         }
+    }
+
+    /// <summary>In the pseudo-locale the window says the debugger's words of a breakpoint it would not bind and of an evaluation
+    /// it refused in the person's language, while the agent reads both in English.</summary>
+    private void DebuggersWordsInEachReadersLanguage(MainWindow window, McpClient client)
+    {
+        string program = Path.Combine(window.Folder!, "Program.cs");
+        UiLanguage.Put(UiLanguage.Of(UiLanguage.PseudoTag, LanguageSetting.Carried)!);
+        try
+        {
+            Unasked(window, client, McpTools.BreakpointSet, new() { ["path"] = "Program.cs", ["line"] = 29 });
+            WaitFor(() => window.Debugger.Breakpoints.In(program).Any(b => b.Line == 28 && b.Status == BreakpointStatus.Invalid), "the breakpoint on the comment refused");
+            JsonElement listed = Unasked(window, client, McpTools.DebugState, new() { ["of"] = "breakpoints" });
+            string? message = listed.EnumerateArray().FirstOrDefault(b => b.TryGetProperty("line", out JsonElement at) && at.ValueKind == JsonValueKind.Number && at.GetInt32() == 29)
+                is { ValueKind: JsonValueKind.Object } refused && refused.TryGetProperty("message", out JsonElement said) ? said.GetString() : null;
+            Assert.True(message?.StartsWith("Its line has no code to stop at", StringComparison.Ordinal) == true,
+                $"The agent read the debugger's words of a breakpoint it would not bind otherwise than in English: {listed}");
+            string hover = string.Join("\n", window.Debugger.GutterWords(program, 28) ?? []);
+            Assert.True(hover.Contains("Îţš ļîñé ĥåš ñö çöđé ţö šţöþ åţ", StringComparison.Ordinal),
+                $"The window did not say the debugger's words of the breakpoint in the person's language: {hover}");
+
+            string deep = string.Concat(Enumerable.Repeat("$\"{", 5_000)) + "0" + string.Concat(Enumerable.Repeat("}\"", 5_000));
+            string evaluated = Unasked(window, client, McpTools.DebugEvaluate, new() { ["expression"] = deep }).GetProperty("value").GetString()!;
+            Assert.True(evaluated == "error: The expression nests deeper than the debugger reads",
+                $"The agent read the debugger's refusal of an evaluation otherwise than in English: {evaluated}");
+        }
+        finally
+        {
+            UiLanguage.Put(UiLanguage.English);
+        }
+        Await(Waiting.Apart(() => Call(client, McpTools.BreakpointSet, new() { ["path"] = "Program.cs", ["line"] = 29, ["remove"] = true })), "the refused breakpoint's removal");
     }
 
     /// <summary>While an attached agent's ten thousand usages are found, each with its line read from its closed file, the

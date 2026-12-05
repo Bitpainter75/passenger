@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -27,11 +28,11 @@ public sealed class GodotResourcePicker : Border
         Classes.Add(StyleClasses.Popup);
         Width = PopupFrame.Narrow;
         Padding = PopupFrame.Inset;
-        filter = SearchBox.InPopup("Choose a Resource", classes.Count > 0 ? $"Filter {string.Join(", ", classes)}" : "Filter resources");
+        filter = SearchBox.InPopup(GodotWording.ChooseResource, classes.Count > 0 ? GodotWording.FilterClasses(string.Join(", ", classes)) : GodotWording.FilterResources);
         list = new ListBox { Classes = { StyleClasses.Tree }, Height = ListRow.Height * 12 };
         ReusedRows.Use(list, Row);
-        empty = new EmptyState { Text = "Looking for the project's resources…" };
-        filter.TextChanged += (_, _) => Show();
+        empty = new EmptyState(GodotWording.LookingForResources);
+        TypedText.Hear(filter, Show);
         filter.KeyDown += (_, e) =>
         {
             if (ListKeys.Move(list, e))
@@ -46,7 +47,7 @@ public sealed class GodotResourcePicker : Border
             Spacing = Gaps.Small,
             Children =
             {
-                new TextBlock { Classes = { StyleClasses.PaneTitle }, Text = "Choose a Resource" },
+                new TextBlock { Classes = { StyleClasses.PaneTitle }, [ShownWords.TextProperty] = GodotWording.ChooseResource },
                 filter,
                 new Panel { Children = { list, empty } },
             },
@@ -86,7 +87,7 @@ public sealed class GodotResourcePicker : Border
     {
         string typed = filter.Text?.Trim() ?? string.Empty;
         list.ItemsSource = typed.Length == 0 ? all : all.Where(p => p.Contains(typed, StringComparison.OrdinalIgnoreCase)).ToList();
-        empty.Text = all.Count == 0 ? "The project has no resource it may take" : "No resource's path has those letters";
+        empty.Say(all.Count == 0 ? GodotWording.NoResourceToTake : GodotWording.NoResourceMatches);
         empty.IsVisible = Listed.Count == 0;
     }
 
@@ -112,13 +113,14 @@ public sealed class GodotResourcePicker : Border
         }
     }
 
-    /// <summary>A resource's row: its thumbnail, its file's name, and its folder muted after it.</summary>
+    /// <summary>A resource's row: its thumbnail, its file's name, and its folder muted after it, which narrowed ends in an
+    /// ellipsis first, then the name.</summary>
     private Control Row()
     {
         Image thumbnail = new() { Width = 18, Height = 18, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, Gaps.Small, 0) };
         TextBlock name = new() { VerticalAlignment = VerticalAlignment.Center };
-        TextBlock where = new() { Classes = { StyleClasses.Muted, StyleClasses.Caption }, Margin = new Thickness(Gaps.Small, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        StackPanel line = new() { Orientation = Orientation.Horizontal, Height = ListRow.Height, Margin = ListRow.Inset, Children = { thumbnail, name, where } };
+        TextBlock where = ListRow.BesideText();
+        ShrinkingRow line = new() { Height = ListRow.Height, Margin = ListRow.Inset, Children = { thumbnail, name, where } };
         return line.Showing<string>(path =>
         {
             name.Text = path.Split('/')[^1];
@@ -144,17 +146,18 @@ public sealed class GodotResourcePicker : Border
 /// through (none for a line added) and as it will read. Keep (or Enter) writes them, Cancel or Escape leaves them.</summary>
 public sealed class GodotKeepPreview : Border
 {
-    public GodotKeepPreview(string title, IReadOnlyList<GodotKept> kept, IReadOnlyList<string> refused)
+    public GodotKeepPreview(Words title, IReadOnlyList<GodotKept> kept, IReadOnlyList<Words> refused)
     {
         Classes.Add(StyleClasses.Popup);
         Width = PopupFrame.Medium;
         Padding = PopupFrame.Inset;
         StackPanel page = new() { Spacing = Gaps.Normal };
-        page.Children.Add(new TextBlock { Classes = { StyleClasses.PaneTitle }, Text = title });
+        page.Children.Add(new TextBlock { Classes = { StyleClasses.PaneTitle }, [ShownWords.TextProperty] = title });
         foreach (GodotKept one in kept)
         {
             StackPanel block = new() { Spacing = Gaps.Hair };
-            block.Children.Add(new TextBlock { Classes = { StyleClasses.Muted, StyleClasses.Caption }, Text = $"{Path.GetFileName(one.File)}:{one.Line + 1}{(one.Before is null ? ", a line added" : string.Empty)}" });
+            string at = string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(one.File)}:{one.Line + 1}");
+            block.Children.Add(new TextBlock { Classes = { StyleClasses.Muted, StyleClasses.Caption }, [ShownWords.TextProperty] = one.Before is null ? GodotWording.LineAdded(at) : Words.Verbatim(at) });
             if (one.Before is { } before)
             {
                 block.Children.Add(Line("− ", before, struck: true));
@@ -162,11 +165,11 @@ public sealed class GodotKeepPreview : Border
             block.Children.Add(Line("+ ", one.After, struck: false));
             page.Children.Add(block);
         }
-        foreach (string why in refused)
+        foreach (Words why in refused)
         {
-            page.Children.Add(new TextBlock { Classes = { StyleClasses.Muted, StyleClasses.Caption }, TextWrapping = TextWrapping.Wrap, Text = why });
+            page.Children.Add(new WrappingWords { Classes = { StyleClasses.Muted, StyleClasses.Caption }, [ShownWords.TextProperty] = why });
         }
-        KeepButton = new Button { Content = "Keep", Classes = { StyleClasses.Primary }, IsEnabled = kept.Count > 0 };
+        KeepButton = new Button { [ShownWords.ContentProperty] = GodotWording.Keep, Classes = { StyleClasses.Primary }, IsEnabled = kept.Count > 0 };
         KeepButton.Click += (_, _) => Done?.Invoke(this, true);
         StackPanel answers = DialogFooter.Popup(KeepButton, () => Done?.Invoke(this, false));
         answers.HorizontalAlignment = HorizontalAlignment.Right;
@@ -217,14 +220,14 @@ public sealed class GodotUnkeptPanel : DockPanel
 
     public GodotUnkeptPanel(string game, GodotTuning of, Action<GodotTuned, Control> keep, Action<Control> keepAll, Action discard)
     {
-        said = new TextBlock { Classes = { StyleClasses.Caption }, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(Gaps.Wide, Gaps.Normal, Gaps.Wide, Gaps.Tight) };
+        said = new WrappingWords { Classes = { StyleClasses.Caption }, Margin = new Thickness(Gaps.Wide, Gaps.Normal, Gaps.Wide, Gaps.Tight) };
         SetDock(said, Dock.Top);
         list = new ListBox { Classes = { StyleClasses.Tree } };
         ReusedRows.Use(list, () => Row(keep));
-        Button all = new() { Content = "Keep All…", Classes = { StyleClasses.Primary } };
+        Button all = new() { [ShownWords.ContentProperty] = GodotWording.KeepAllLink, Classes = { StyleClasses.Primary } };
         all.Click += (_, _) => keepAll(all);
-        Button drop = new() { Content = "Discard" };
-        ToolTip.SetTip(drop, "Let go of these values, writing none of them");
+        Button drop = new() { [ShownWords.ContentProperty] = GodotWording.Discard };
+        drop[ShownWords.TipProperty] = GodotWording.DiscardTip;
         drop.Click += (_, _) => discard();
         StackPanel answers = DialogFooter.Listed(drop, all);
         answers.Margin = new Thickness(Gaps.Wide, Gaps.Small);
@@ -253,8 +256,8 @@ public sealed class GodotUnkeptPanel : DockPanel
     /// <summary>Lists its game's values, saying which other games' values come once these are kept or discarded.</summary>
     public void Show(IReadOnlyList<GodotTuned> values, IReadOnlyList<string> waiting)
     {
-        string next = waiting.Count == 0 ? string.Empty : $" {Plural.Listed([.. waiting.Select(w => $"{w}'s")])} come next.";
-        said.Text = $"{Game} ended with {Plural.Of(values.Count, "value")} changed and not kept. Keep one where it comes from, or all of them:{next}";
+        ShownWords.Set(said, TextBlock.TextProperty, waiting.Count == 0 ? GodotWording.EndedUnkept(Game, values.Count)
+            : GodotWording.EndedUnkeptNext(Game, values.Count, Plural.Listed([.. waiting.Select(w => GodotWording.Possessive(w))])));
         list.ItemsSource = values;
     }
 
@@ -262,7 +265,7 @@ public sealed class GodotUnkeptPanel : DockPanel
     {
         TextBlock name = new() { VerticalAlignment = VerticalAlignment.Center };
         TextBlock values = new TextBlock { Classes = { StyleClasses.Muted, StyleClasses.Code }, Margin = new Thickness(Gaps.Normal, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        Button link = new() { Classes = { StyleClasses.Link, StyleClasses.Caption }, Content = "Keep…", VerticalAlignment = VerticalAlignment.Center };
+        Button link = new() { Classes = { StyleClasses.Link, StyleClasses.Caption }, [ShownWords.ContentProperty] = GodotWording.KeepLink, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(link, Dock.Right);
         DockPanel.SetDock(name, Dock.Left);
         DockPanel line = new() { Height = ListRow.Height, Margin = ListRow.Inset, Children = { link, name, values } };
@@ -277,7 +280,7 @@ public sealed class GodotUnkeptPanel : DockPanel
         {
             name.Text = $"{tuned.NodeName}.{tuned.Name}";
             values.Text = $"{GodotValueCell.Written(tuned.Original)} → {GodotValueCell.Written(tuned.Value)}";
-            ToolTip.SetTip(name, tuned.Place.Path);
+            ShownWords.Set(name, ToolTip.TipProperty, Words.Verbatim(tuned.Place.Path));
         });
     }
 }

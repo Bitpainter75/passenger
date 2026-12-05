@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia.Threading;
 using Passenger.App.CSharp;
 using Passenger.App.Editors;
@@ -16,7 +17,7 @@ public sealed record NavigatorParts(
     Func<ProjectSession> Session,
     PopupHost Popups,
     StatusBar Status,
-    Func<string, string?> OpenFile,
+    Func<string, Words?> OpenFile,
     Func<string, TextSnapshot?> TextOf)
 {
     /// <summary>Go to Declaration from the active editor's caret.</summary>
@@ -35,9 +36,6 @@ public sealed class Navigator
 
     /// <summary>The lines Recent Locations shows either side of a place.</summary>
     private const int LinesAround = 2;
-
-    private const string NoEditBefore = "No earlier edit location";
-    private const string NoEditAfter = "No later edit location";
 
     private readonly NavigatorParts parts;
     private OpenDocument? shownLast;
@@ -58,7 +56,7 @@ public sealed class Navigator
         this.parts = parts;
         Editors.ActiveChanged += (_, _) =>
         {
-            if (shownLast is { } left && left != Editors.Active)
+            if (shownLast is { } left && left != Editors.Active && IsPlace(left))
             {
                 HistoryPlace place = PlaceOf(left, left.Selections.Primary.Caret);
                 if (navigating || Editors.Active is null || !Editors.HasTab(left))
@@ -82,7 +80,8 @@ public sealed class Navigator
     /// <summary>The open folder's places: those left, those edited, and where Back and Forward are.</summary>
     private NavigationHistory Places => Session.Navigation;
 
-    /// <summary>Goes to a file and position (go to definition, a usage), remembering where it came from for Back.</summary>
+    /// <summary>Goes to a file and position (go to definition, a usage, a debugger's stop), remembering where it came from
+    /// for Back, the view scrolled only as far as the position needs (<see cref="CodeEditor.GoTo"/>).</summary>
     public void NavigateTo(string path, TextPosition position)
     {
         HistoryPlace? from = Here();
@@ -102,7 +101,7 @@ public sealed class Navigator
     /// Back where the jump changed the line.</summary>
     public void Jumped(int from)
     {
-        if (Editors.Active is { } active && Here() is { } to && active.Diff is null)
+        if (Editors.ActiveFile is { } active && Here() is { } to)
         {
             HistoryPlace left = PlaceOf(active, from);
             if (left.Line != to.Line)
@@ -113,7 +112,11 @@ public sealed class Navigator
     }
 
     /// <summary>The caret's place in the file shown, as the navigation history keeps it: a diff's tab's in its file's side.</summary>
-    private HistoryPlace? Here() => Editors.Active is { } active ? PlaceOf(active, Editors.CodeEditor.Selections.Primary.Caret) : null;
+    private HistoryPlace? Here() => Editors.Active is { } active && IsPlace(active) ? PlaceOf(active, Editors.CodeEditor.Selections.Primary.Caret) : null;
+
+    /// <summary>Whether a tab is a place the history keeps: a file's, or a diff's in its file's side; another tab of no file
+    /// (a tool window's, a table's) is none.</summary>
+    private static bool IsPlace(OpenDocument tab) => tab.Diff is not null || !tab.OfNoFile;
 
     /// <summary>A tab's place: a file's at a caret, a diff's at its file's side's caret, in that side's text.</summary>
     private static HistoryPlace PlaceOf(OpenDocument tab, int caret)
@@ -166,6 +169,9 @@ public sealed class Navigator
         }
     }
 
+    /// <summary>Why Back (a step of -1) or Forward (1) cannot go now: no place that way.</summary>
+    public Words? WhyNotStepHistory(int step) => Places.CanStep(step, Here(), Reachable) ? null : step < 0 ? Refusals.NoPlaceBefore : Refusals.NoPlaceAfter;
+
     /// <summary>Back or Forward to a diff's tab: shown again, or opened afresh where it has closed, its file's side's caret
     /// put back where it was.</summary>
     private void ShowDiff(Vcs.DiffContent diff, int offset)
@@ -186,7 +192,7 @@ public sealed class Navigator
     }
 
     /// <summary>Why Last Edit Location (a step of -1) or Next Edit Location (1) cannot go now: no edit that way.</summary>
-    public string? WhyNotStepEdits(int step) => Places.CanStepEdits(step) ? null : step < 0 ? NoEditBefore : NoEditAfter;
+    public Words? WhyNotStepEdits(int step) => Places.CanStepEdits(step) ? null : step < 0 ? Refusals.NoEditBefore : Refusals.NoEditAfter;
 
     /// <summary>An edit to the file shown keeps the caret's place once the edit has put it there. A reload from disk,
     /// or what a save does to the text, leaves the file saved and keeps none.</summary>
@@ -213,7 +219,7 @@ public sealed class Navigator
     {
         if (Places.StepEdits(step, Here(), Reachable) is not { } place)
         {
-            parts.Status.Text = step < 0 ? NoEditBefore : NoEditAfter;
+            parts.Status.Text = (step < 0 ? Refusals.NoEditBefore : Refusals.NoEditAfter);
             return;
         }
         GoToPlace(place);
@@ -241,7 +247,7 @@ public sealed class Navigator
         List<IDisposable> made = [];
         HistoryPlace? here = Here();
         NavigationHistory places = Places;
-        RecentLocationsPopup popup = new(editedOnly => [.. places.Recent(editedOnly, here).Select(place => Location(place, files, made)).OfType<RecentLocation>().Take(RecentLocationsShown)],
+        RecentLocationsPopup popup = new(editedOnly => ToldApart([.. places.Recent(editedOnly, here).Select(place => Location(place, files, made)).OfType<RecentLocation>().Take(RecentLocationsShown)]),
             recentEditedOnly);
         popup.Forgot += (_, place) => places.Forget(place);
         popup.DetachedFromVisualTree += (_, _) =>
@@ -261,6 +267,14 @@ public sealed class Navigator
             }
         });
         return popup;
+    }
+
+    /// <summary>The places Recent Locations shows, each file told apart from another of its name among them, as every list of
+    /// files tells one (<see cref="NamesApart"/>).</summary>
+    private IReadOnlyList<RecentLocation> ToldApart(IReadOnlyList<RecentLocation> shown)
+    {
+        IReadOnlyDictionary<string, string> apart = NamesApart.OfEach(shown.Select(p => p.Place.Path), Session.ProjectNameOf);
+        return apart.Count == 0 ? shown : [.. shown.Select(p => apart.TryGetValue(p.Place.Path, out string? told) ? p with { Told = told } : p)];
     }
 
     /// <summary>A place as Recent Locations shows it: its line and those either side, coloured as the file is (an open
@@ -311,7 +325,7 @@ public sealed class Navigator
         {
             return;
         }
-        GoToFilePopup popup = new(session.Index, session.RecentFiles.Skip(Editors.Active is null ? 0 : 1).ToList());
+        GoToFilePopup popup = new(session.Index, session.RecentFiles.Skip(Editors.Active is null ? 0 : 1).ToList(), HeldBeside(session));
         parts.Popups.Show(popup, hit =>
         {
             if (hit is not null && popup.At is { } at)
@@ -325,13 +339,21 @@ public sealed class Navigator
         });
     }
 
+    /// <summary>The files the session's projects hold that the folder's walk passes over (<see cref="Passenger.Workspace.FolderWalk.HeldBeside"/>),
+    /// as <see cref="PathNames.Shown"/> gives them from the folder, which Go to File offers beside the folder's own.</summary>
+    private static IReadOnlyList<string> HeldBeside(ProjectSession session)
+    {
+        string root = session.Index.Root ?? session.Folder ?? string.Empty;
+        return [.. Passenger.Workspace.FolderWalk.HeldBeside(session.Projects, root).Select(file => PathNames.Shown(file, root))];
+    }
+
     /// <summary>Go to Symbol: the solution's types and members by name or CamelHumps, as the language server finds them.</summary>
-    public void ShowGoToSymbol() => ShowSymbols("Go to Symbol", "A type or member, by name or CamelHumps", SearchSymbols);
+    public void ShowGoToSymbol() => ShowSymbols(NavigationWords.GoToSymbol, NavigationWords.SymbolPlaceholder, SearchSymbols);
 
-    /// <summary>Search Everywhere: types first, then files, then members.</summary>
-    public void ShowGoToEverything() => ShowSymbols("Go to Everything", "A type, member or file", SearchEverything);
+    /// <summary>Go to Everything: the solution's symbols and the folder's files, ranked as one list.</summary>
+    public void ShowGoToEverything() => ShowSymbols(NavigationWords.GoToEverything, NavigationWords.EverythingPlaceholder, SearchEverything);
 
-    private void ShowSymbols(string title, string placeholder, Func<string, CancellationToken, Task<IReadOnlyList<SymbolRow>>> search)
+    private void ShowSymbols(Words title, Words placeholder, Func<string, CancellationToken, Task<IReadOnlyList<SymbolRow>>> search)
     {
         if (Session.Folder is null)
         {
@@ -365,7 +387,7 @@ public sealed class Navigator
         Lsp.LspLocation place = (await csharp.Generated.CopiedAsync(await server.WrittenAsync([asked])))[0];
         if (Lsp.DocumentUris.GeneratedName(place.Uri) is { } name)
         {
-            parts.Status.Text = $"{name} could not be read from the C# language server";
+            parts.Status.Text = NavigationWords.NotReadFromServer(name);
             return;
         }
         string path = Lsp.DocumentUris.ToPath(place.Uri);
@@ -380,35 +402,42 @@ public sealed class Navigator
             return null;
         }
         Selection primary = Editors.CodeEditor.Selections.Primary;
-        string selected = primary.IsEmpty ? string.Empty : Editors.CodeEditor.Document.Snapshot.GetText(primary.Start, primary.Length);
-        return selected.Length is > 0 and < 80 && selected.All(c => char.IsLetterOrDigit(c) || c == '_') ? selected : null;
+        TextSnapshot text = Editors.CodeEditor.Document.Snapshot;
+        return primary.Length is > 0 and < 80 && Enumerable.Range(primary.Start, primary.Length).All(at => WordCharacters.IsWordAt(text, at))
+            ? text.GetText(primary.Start, primary.Length) : null;
     }
 
-    private async Task<IReadOnlyList<SymbolRow>> SearchSymbols(string query, CancellationToken cancel)
+    private async Task<IReadOnlyList<SymbolRow>> SearchSymbols(string query, CancellationToken cancel) =>
+        [.. (await RankedSymbols(query, cancel)).Select(found => found.Row)];
+
+    /// <summary>The solution's symbols a query names, best first as every Go to list ranks (<see cref="GoToRank"/>), each with
+    /// its rank: what a source generator declares of one the solution's own files declare too left out
+    /// (<see cref="Lsp.WorkspaceSymbols.Kept"/>), what only a generator declares placed as it is gone to.</summary>
+    private async Task<IReadOnlyList<(SymbolRow Row, GoToRank? Rank)>> RankedSymbols(string query, CancellationToken cancel)
     {
-        if (query.Trim().Length == 0)
+        string asked = query.Trim();
+        if (asked.Length == 0)
         {
             return [];
         }
         CSharpService? csharp = Session.CSharp;
         if (csharp?.Session is not { IsLoaded: true } server)
         {
-            throw new Lsp.LanguageServerFailed(csharp is null ? Refusals.NoCSharp : $"the C# language server is not ready: {csharp.State}");
+            throw new Lsp.LanguageServerFailed(csharp is null ? Refusals.NoCSharp : NavigationWords.ServerNotReady(csharp.State));
         }
-        IReadOnlyList<Lsp.SymbolInformation> found = await server.SymbolsAsync(query.Trim(), cancel);
+        IReadOnlyList<Lsp.SymbolInformation> found = await server.SymbolsAsync(asked, cancel);
         string? root = Session.Folder;
-        Dictionary<string, TextSnapshot> open = new(StringComparer.Ordinal);
-        foreach (OpenDocument document in Editors.Documents)
-        {
-            open.TryAdd(document.Path, document.Text.Snapshot);
-        }
+        Passenger.App.Editors.OpenTexts open = Editors.Texts();
         System.Collections.Concurrent.ConcurrentDictionary<string, Lsp.ServerLines?> files = symbolFiles;
-        // What only a source generator declares after the solution's own files' symbols, its place read as it is gone to.
-        return await BackgroundWork.Run(() => (IReadOnlyList<SymbolRow>)[.. Lsp.WorkspaceSymbols.Kept(found).OrderBy(Lsp.WorkspaceSymbols.Generated).Take(200).Select(symbol =>
+        return await BackgroundWork.Run(() => (IReadOnlyList<(SymbolRow, GoToRank?)>)[.. GoToRank.Ordered(
+            Lsp.WorkspaceSymbols.Kept(found).Select(symbol => (Symbol: symbol, Rank: GoToRank.OfName(asked, symbol.Name, GoToOrigins.Of(symbol, root)))), s => s.Rank)
+            .Take(200).Select(s => (RowOf(s.Symbol), s.Rank))], cancel);
+
+        SymbolRow RowOf(Lsp.SymbolInformation symbol)
         {
             if (Lsp.DocumentUris.GeneratedName(symbol.Location.Uri) is { } made)
             {
-                return new SymbolRow(symbol.Name, Container(symbol.ContainerName), $"{made} (generated):{symbol.Location.Range.Start.Line + 1}", symbol.Kind, made,
+                return new SymbolRow(symbol.Name, Container(symbol.ContainerName), NavigationWords.GeneratedPlace(made, string.Create(CultureInfo.InvariantCulture, $"{symbol.Location.Range.Start.Line + 1}")), symbol.Kind, made,
                     new TextPosition(symbol.Location.Range.Start.Line, symbol.Location.Range.Start.Character))
                 {
                     ServerPosition = symbol.Location.Range.Start,
@@ -416,15 +445,16 @@ public sealed class Navigator
                 };
             }
             string path = Lsp.DocumentUris.ToPath(symbol.Location.Uri);
-            Lsp.ServerLines? lines = open.TryGetValue(path, out TextSnapshot? text)
+            Lsp.ServerLines? lines = open.Open(path) is { } text
                 ? ServerPlaces.Differing(text)
                 : files.GetOrAdd(path, at => ServerPlaces.Differing(ServerPlaces.Read(at)));
             return SymbolRowOf(symbol, path, root, ServerPlaces.PositionOf(lines, symbol.Location.Range.Start));
-        })], cancel);
+        }
     }
 
-    /// <summary>Go to Everything: types first, then files, then members; the recent files before anything is
-    /// typed.</summary>
+    /// <summary>Go to Everything: the solution's symbols and the folder's files in one list ranked as every Go to list ranks
+    /// (<see cref="GoToRank"/>), among those ranked alike types first, then files, then members; the recent files before
+    /// anything is typed.</summary>
     private async Task<IReadOnlyList<SymbolRow>> SearchEverything(string query, CancellationToken cancel)
     {
         ProjectSession session = Session;
@@ -434,18 +464,19 @@ public sealed class Navigator
             return [.. session.RecentFiles.Skip(Editors.Active is null ? 0 : 1).Select(path => FileRow(PathNames.Shown(path, root)))];
         }
         (string named, TextPosition? at) = GoToFilePopup.PlaceIn(query);
-        IReadOnlyList<SymbolRow> symbols = [];
+        IReadOnlyList<(SymbolRow Row, GoToRank? Rank)> symbols = [];
         try
         {
-            symbols = session.CSharp?.Session is { IsLoaded: true } ? await SearchSymbols(named, cancel) : [];
+            symbols = session.CSharp?.Session is { IsLoaded: true } ? await RankedSymbols(named, cancel) : [];
         }
         catch (Lsp.LanguageServerFailed)
         {
             // The files still match without the server.
         }
-        IEnumerable<SymbolRow> files = session.Index.Search(named).Take(20).Select(relative => FileRow(relative, at));
-        static bool IsType(Lsp.SymbolKind kind) => kind is Lsp.SymbolKind.Class or Lsp.SymbolKind.Enum or Lsp.SymbolKind.Interface or Lsp.SymbolKind.Struct;
-        return [.. symbols.Where(r => IsType(r.Kind)), .. files, .. symbols.Where(r => !IsType(r.Kind))];
+        IEnumerable<(SymbolRow Row, GoToRank? Rank)> files = session.Index.Ranked(named, 20, HeldBeside(session)).Select(found => (FileRow(found.Path, at), (GoToRank?)found.Rank));
+        static int KindOrder(SymbolRow row) => row.Kind is Lsp.SymbolKind.Class or Lsp.SymbolKind.Enum or Lsp.SymbolKind.Interface or Lsp.SymbolKind.Struct ? 0
+            : row.Kind == SymbolRow.FileKind ? 1 : 2;
+        return [.. GoToRank.Ordered(symbols.Concat(files), found => found.Rank).ThenBy(found => KindOrder(found.Row)).Select(found => found.Row)];
 
         SymbolRow FileRow(string relative, TextPosition? place = null) =>
             new(Path.GetFileName(relative), null, Path.GetDirectoryName(relative), SymbolRow.FileKind, Path.Combine(root, relative), place ?? new TextPosition(0, 0));
@@ -455,7 +486,7 @@ public sealed class Navigator
     private static SymbolRow SymbolRowOf(Lsp.SymbolInformation symbol, string path, string? root, TextPosition at)
     {
         string where = PathNames.Shown(path, root);
-        return new SymbolRow(symbol.Name, Container(symbol.ContainerName), $"{where}:{at.Line + 1}", symbol.Kind, path, at)
+        return new SymbolRow(symbol.Name, Container(symbol.ContainerName), string.Create(CultureInfo.InvariantCulture, $"{where}:{at.Line + 1}"), symbol.Kind, path, at)
         {
             ServerPosition = symbol.Location.Range.Start,
         };
@@ -484,12 +515,12 @@ public sealed class Navigator
     {
         if (Editors.Active is not { } active || Session.OutlineOf(active) is null)
         {
-            parts.Status.Text = Editors.Active is { } file ? Refusals.NoOutline(file.Name) : Refusals.NoFile;
+            parts.Status.Text = (Editors.Active is { } file ? Refusals.NoOutline(file.Name) : Refusals.NoFile);
             return;
         }
         Outline<SymbolRow>? outline = null;
         int caretLine = Editors.CodeEditor.CaretPosition.Line;
-        SymbolPopup popup = new($"File Structure: {active.Name}", "Filter by name, CamelHumps too", async (query, cancel) =>
+        SymbolPopup popup = new(NavigationWords.FileStructure(active.Name), NavigationWords.OutlineFilter, async (query, cancel) =>
         {
             // Where the outline comes from now: a server started again while the popup is open has a new document.
             FileOutline source = Session.OutlineOf(active) ?? throw new Lsp.LanguageServerFailed(Refusals.NoOutline(active.Name));
@@ -518,14 +549,18 @@ public sealed class Navigator
         }
     }
 
-    /// <summary>An outline's rows whose names hold a query or match it by CamelHumps, each with the rows it is under, as File
-    /// Structure and the navigation bar's lists narrow as typed.</summary>
+    /// <summary>An outline's rows whose names hold a query or match it by CamelHumps, or whose kind its first word names
+    /// (<see cref="SymbolRow.KindNamed"/>: <c>ctor</c>, <c>prop</c>), alone or before a name (<c>prop Na</c>), each with the rows
+    /// it is under, as File Structure and the navigation bar's lists narrow as typed.</summary>
     internal static IReadOnlyList<SymbolRow> FilterOutline(IReadOnlyList<SymbolRow> outline, string query)
     {
         if (query.Length == 0)
         {
             return outline;
         }
+        int space = query.IndexOf(' ', StringComparison.Ordinal);
+        string kind = space < 0 ? query : query[..space];
+        string named = space < 0 ? string.Empty : query[(space + 1)..].Trim();
         List<SymbolRow> shown = [];
         List<SymbolRow> path = [];
         // How many of the containers, from the top, are shown already: a match shows all of them.
@@ -537,7 +572,7 @@ public sealed class Navigator
                 path.RemoveAt(path.Count - 1);
             }
             pathShown = Math.Min(pathShown, path.Count);
-            bool matches = row.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || FuzzyMatch.Score(query, row.Name) is not null;
+            bool matches = Names(row, query) || SymbolRow.KindNamed(row.Kind, kind) && (named.Length == 0 || Names(row, named));
             if (matches)
             {
                 // The containers of a match stay, so it reads in its place.
@@ -551,6 +586,8 @@ public sealed class Navigator
             }
         }
         return shown;
+
+        static bool Names(SymbolRow row, string typed) => row.Name.Contains(typed, StringComparison.OrdinalIgnoreCase) || FuzzyMatch.Score(typed, row.Name) is not null;
     }
 
     /// <summary>Go to Line:Column in the file shown.</summary>

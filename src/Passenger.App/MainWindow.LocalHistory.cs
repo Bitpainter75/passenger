@@ -35,31 +35,35 @@ public partial class MainWindow
 
     private void AddLocalHistory()
     {
-        Dock.Add(new Docking.ToolWindow(ToolWindowIds.LocalHistory, "Local History", IconKeys.History, () => localHistoryView = new LocalHistoryView(),
-            Docking.ToolAnchor.BottomLeft)
+        Dock.Add(new Docking.ToolWindow(ToolWindowIds.LocalHistory, ToolWindowTitles.LocalHistory, IconKeys.History, () =>
+        {
+            localHistoryView = new LocalHistoryView();
+            localHistoryView.ActionRequested += (_, action) => Request(action);
+            return localHistoryView;
+        }, Docking.ToolAnchor.BottomLeft)
         {
             Serves = ToolWindowServes.EveryFolder,
             Tools = () => localHistoryView?.Tabs,
         });
         // The menus' names, and Find Action's (Show Local History...) beside the Git window's Show History.
-        actions!.Add(new IdeAction(AppActions.ShowLocalHistory, "Show Local History…", "Local History", context => ShowLocalHistory(Target(context, fileOnly: false)!))
+        actions!.Add(new IdeAction(AppActions.ShowLocalHistory, ActionTitles.ShowLocalHistory, ActionGroups.LocalHistory, context => ShowLocalHistory(Target(context, fileOnly: false)!))
         {
-            TitleIn = _ => "Show History…",
+            TitleIn = _ => ActionTitles.ShowLocalHistoryInMenu,
             WhyNot = context => NeedsFolder(context) ?? WhyNoTarget(context, fileOnly: false),
             Menus = [new MenuPlace(LocalHistoryMenu, 0, 0)],
         });
-        actions.Add(new IdeAction(AppActions.ShowProjectHistory, "Show Local History for Project…", "Local History", _ => ShowLocalHistory(Folder!))
+        actions.Add(new IdeAction(AppActions.ShowProjectHistory, ActionTitles.ShowProjectHistory, ActionGroups.LocalHistory, _ => ShowLocalHistory(Folder!))
         {
-            TitleIn = _ => "Show Project History…",
+            TitleIn = _ => ActionTitles.ShowProjectHistoryInMenu,
             WhyNot = NeedsFolder,
             Menus = [new MenuPlace(LocalHistoryMenu, 1, 0)],
         });
-        actions.Add(new IdeAction(AppActions.RecentChanges, "Recent Changes", "Local History", context => IdeErrors.Observe(ShowRecentChangesAsync()))
+        actions.Add(new IdeAction(AppActions.RecentChanges, ActionTitles.RecentChanges, ActionGroups.LocalHistory, context => IdeErrors.Observe(ShowRecentChangesAsync()))
         {
             WhyNot = NeedsFolder,
             Menus = [new MenuPlace(LocalHistoryMenu, 1, 1)],
         });
-        actions.Add(new IdeAction(AppActions.PutLabel, "Put Label…", "Local History", _ => ShowPutLabel())
+        actions.Add(new IdeAction(AppActions.PutLabel, ActionTitles.PutLabel, ActionGroups.LocalHistory, _ => ShowPutLabel())
         {
             WhyNot = NeedsFolder,
             Menus = [new MenuPlace(LocalHistoryMenu, 1, 2)],
@@ -68,7 +72,7 @@ public partial class MainWindow
         // What an agent's Passenger on the same state kept while the person was away is listed as they come back.
         Activated += (_, _) => session.LocalHistory?.LookAgain();
         // A refactoring's activity; another action since (a quick fix) is not the refactoring.
-        actions.Running += (_, running) => refactoring = running.Action.Menus.Any(m => m.Path == "Refactor") ? running.Action.Title.TrimEnd('…') : null;
+        actions.Running += (_, running) => refactoring = running.Action.Menus.Any(m => m.Path == "Refactor") ? running.Action.Title.Shown.TrimEnd('…') : null;
         // What a refactoring writes to files not open is one change set under its name; a quick fix's is not named.
         Editors.Recording = () =>
         {
@@ -120,13 +124,13 @@ public partial class MainWindow
     {
         if (session.LocalHistory is not { } history || Folder is not { } folder)
         {
-            status.Text = Refusals.NoFolder;
+            Refuse(Refusals.NoFolder);
             return null;
         }
         string full = PathNames.Canonical(path);
         if (!PathNames.Within(full, folder))
         {
-            status.Text = $"{Path.GetFileName(full)} is not in the open folder";
+            status.Text = WindowWords.NotInOpenFolder(Path.GetFileName(full));
             return null;
         }
         bool isFolder = Directory.Exists(full);
@@ -141,18 +145,18 @@ public partial class MainWindow
     {
         if (session.LocalHistory is not { } history || Folder is not { } open)
         {
-            status.Text = Refusals.NoFolder;
+            Refuse(Refusals.NoFolder);
             return null;
         }
-        using Working? reading = BeginWork(AppActions.RecentChanges, "Reading the recent changes…");
+        using Working? reading = BeginWork(AppActions.RecentChanges, History.HistoryWords.ReadingRecentChanges);
         if (reading is null)
         {
             return null;
         }
         IReadOnlyList<HistoryEvent> events = history.Snapshot().Events;
         IReadOnlyList<HistoryRow> rows = await BackgroundWork.Run(() => HistoryRows.OfFolder(events, open));
-        ChoicePopup popup = new("Recent Changes", "Search by name",
-            [.. rows.Select(r => new Choice(r.Title, ToolWindows.GitLogView.When(r.Time), r))], "There are no changes");
+        ChoicePopup popup = new(History.HistoryWords.RecentChanges, History.HistoryWords.SearchByName,
+            [.. rows.Select(r => new Choice(r.Title, Moments.Words(r.Time, MomentParts.Recent), r))], History.HistoryWords.NoRecentChanges);
         popups.Show(popup, chosen =>
         {
             if (chosen?.Value is HistoryRow row)
@@ -168,19 +172,19 @@ public partial class MainWindow
     {
         if (session.LocalHistory is not { } history)
         {
-            status.Text = Refusals.NoFolder;
+            Refuse(Refusals.NoFolder);
             return null;
         }
-        NamePopup popup = new("Put Label", string.Empty, name =>
+        NamePopup popup = new(History.HistoryWords.PutLabelTitle, string.Empty, name =>
         {
             string label = name.Trim();
             if (label.Length == 0)
             {
-                return Task.FromResult<string?>("A label needs a name");
+                return Task.FromResult<Words?>(History.HistoryWords.LabelNeedsName);
             }
             history.Label(label);
-            status.Text = $"Label {label} created";
-            return Task.FromResult<string?>(null);
+            status.Text = History.HistoryWords.LabelCreated(label);
+            return Task.FromResult<Words?>(null);
         });
         popups.Show(popup, _ => { });
         return popup;
@@ -188,7 +192,7 @@ public partial class MainWindow
 
     /// <summary>Revert Selected and Later Changes on a file or folder of the open folder, as its history's tab does with the
     /// row of a change set chosen: what it was before that set put back. Null once written, else why not.</summary>
-    public async Task<string?> RevertLocalHistoryAsync(string path, long set)
+    public async Task<Words?> RevertLocalHistoryAsync(string path, long set)
     {
         if (session.LocalHistory is not { } history || Folder is not { } folder)
         {
@@ -200,7 +204,7 @@ public partial class MainWindow
         IReadOnlyList<HistoryRow> rows = await BackgroundWork.Run(() => isFolder ? HistoryRows.OfFolder(events, full) : HistoryRows.OfFile(events, known, full));
         if (rows.FirstOrDefault(r => r.Set == set) is not { } row)
         {
-            return $"No change set {set} is in the history of {PathNames.Shown(full, folder)}";
+            return WindowWords.NoChangeSetThere(set.ToString(System.Globalization.CultureInfo.InvariantCulture), PathNames.Shown(full, folder));
         }
         IReadOnlyList<(string Path, string? Version)> files = isFolder
             ? [.. (await BackgroundWork.Run(() => HistoryRows.Since(events, known, set, full))).Select(f => (f.Path, f.Then))]
@@ -213,17 +217,17 @@ public partial class MainWindow
     /// (<see cref="OpenDocument.Revert"/>), saved; a closed one's bytes written as they were, off the window's thread in
     /// turn with every other write of closed files (one made anew taken away by its Undo); one that did not exist then
     /// moved to the Trash, which its Undo brings it back from, and kept in the history. Null once all are written, else why not.</summary>
-    private async Task<string?> RevertAsync(IReadOnlyList<(string Path, string? Version)> files, string activity)
+    private async Task<Words?> RevertAsync(IReadOnlyList<(string Path, string? Version)> files, Words activity)
     {
         if (session.LocalHistory is not { } history)
         {
             return Refusals.NoFolder;
         }
-        List<string> refused = [];
+        List<Words> refused = [];
         // A file deleted then is followed as its delete goes; one written may come back, with the folders it was in.
         List<string> written = [.. files.Where(f => f.Version is not null).Select(f => f.Path)];
         Dictionary<string, bool> stood = Standing(written);
-        using LocalHistory.Activity named = history.During(activity);
+        using LocalHistory.Activity named = history.During(activity.Shown);
         using (CommandHistory.Recording recording = Editors.Commands.RecordWrites(activity))
         {
             if (await recording.ClearAsync([.. files.Select(f => f.Path)]) is { } held)
@@ -238,7 +242,7 @@ public partial class MainWindow
                 {
                     if ((File.Exists(path) || Directory.Exists(path)) && !await DeleteAsync(path, asked: true, within: recording))
                     {
-                        refused.Add(Path.GetFileName(path));
+                        refused.Add(Words.Verbatim(Path.GetFileName(path)));
                     }
                     continue;
                 }
@@ -251,7 +255,7 @@ public partial class MainWindow
                 byte[]? bytes = await BackgroundWork.Run(() => history.Content(version));
                 if (bytes is null)
                 {
-                    refused.Add($"{Path.GetFileName(path)} (its content is no longer kept)");
+                    refused.Add(WindowWords.RevertContentGone(Path.GetFileName(path)));
                     continue;
                 }
                 recording.Watch(path);
@@ -261,12 +265,12 @@ public partial class MainWindow
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
-                    refused.Add($"{Path.GetFileName(path)} ({error.Message})");
+                    refused.Add(WindowWords.FileWithWhy(Path.GetFileName(path), RefusedException.Of(error)));
                     continue;
                 }
                 if (open.IsModified && !Editors.Save(open))
                 {
-                    refused.Add(open.Name);
+                    refused.Add(Words.Verbatim(open.Name));
                 }
             }
             recording.TakeOpen();
@@ -297,10 +301,10 @@ public partial class MainWindow
                     FollowDisk(tab);
                 }
             }
-            refused.AddRange((await recording.LandedAsync(waiting => status.Text = waiting)).Select(u => $"{Path.GetFileName(u.Path)} ({u.Refused.Message})"));
+            refused.AddRange((await recording.LandedAsync(waiting => status.Text = waiting)).Select(u => WindowWords.FileWithWhy(Path.GetFileName(u.Path), RefusedException.Of(u.Refused))));
         }
         Followed(stood, [], written);
-        string? problem = refused.Count == 0 ? null : $"Cannot revert because {string.Join(", ", refused)} could not be written";
+        Words? problem = refused.Count == 0 ? null : WindowWords.RevertNotWritten(refused.Aggregate(Clauses.Beside));
         status.Text = problem ?? activity;
         return problem;
     }
@@ -312,7 +316,7 @@ public partial class MainWindow
         string name = Path.GetFileName(path);
         if (history.Content(version) is not { } bytes)
         {
-            return new Restored(path, null, null, false, $"{name} (its content is no longer kept)");
+            return new Restored(path, null, null, false, WindowWords.RevertContentGone(name));
         }
         try
         {
@@ -325,12 +329,12 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return new Restored(path, null, null, false, $"{name} ({error.Message})");
+            return new Restored(path, null, null, false, WindowWords.FileWithWhy(name, RefusedException.Of(error)));
         }
     }
 
     /// <summary>A closed file a revert wrote: its texts before and after, whether it made it, or why it could not.</summary>
-    private sealed record Restored(string Path, TextSnapshot? Before, TextSnapshot? After, bool Made, string? Refused);
+    private sealed record Restored(string Path, TextSnapshot? Before, TextSnapshot? After, bool Made, Words? Refused);
 }
 
 /// <summary>The change set of an agent's call (<see cref="MainWindow.NameAgentsChange"/>): begun by the first change the call

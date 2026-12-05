@@ -5,6 +5,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Passenger.App;
 using Passenger.App.CSharp;
+using Passenger.App.Workspace;
 using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Text;
@@ -13,7 +14,8 @@ namespace Passenger.Tests;
 
 /// <summary>The refactorings that ask their options in a dialog, each through its own keys and its dialog's controls on a
 /// real project, computed by Passenger's extension in the real language server: Change Signature, Extract Interface,
-/// Move to Another File, Move to Namespace, Pull Members Up and Push Members Down; Undo takes each back whole.</summary>
+/// Move to Another File, Move to Namespace, Pull Members Up and Push Members Down; and the code clones the extension finds,
+/// compared side by side and made to share one method; Undo takes each back whole.</summary>
 public sealed class RefactoringDialogsTests
 {
     private const string Calc = "namespace Shop;\n\npublic static class Calc\n{\n    public static int Scale(int value, int factor, int unused) => value * factor;\n\n"
@@ -43,10 +45,51 @@ public sealed class RefactoringDialogsTests
     private const string Purse = "using System;\n\nnamespace Shop;\n\npublic static class Purse\n{\n    public static int Fill()\n    {\n        Func<int, string, Coin> mint = Coin.Mint;\n"
         + "        return Coin.Mint(1).Value + mint(2, \"silver\").Value;\n    }\n}\n";
 
+    /// <summary>Code clones: Total and Sum the same but for names and a literal, Header and Footer the same, Stamp and Mark
+    /// the same but for the date's method, which no one method can take.</summary>
+    private const string Ledger = "using System;\nusing System.Collections.Generic;\n\nnamespace Shop;\n\npublic static class Ledger\n{\n"
+        + "    public static int Total(int[] prices)\n    {\n        int total = 0;\n        foreach (int price in prices)\n        {\n            if (price > 100)\n"
+        + "            {\n                total += price * 9 / 10;\n            }\n            else\n            {\n                total += price;\n            }\n        }\n"
+        + "        Console.WriteLine($\"Total of {prices.Length}: {total}\");\n        return total;\n    }\n\n"
+        + "    public static void Header(List<string> lines)\n    {\n" + Notice + "    }\n\n"
+        + "    public static string Stamp(DateTime when)\n    {\n        string day = when.ToShortDateString();\n        string time = when.ToShortTimeString();\n"
+        + "        string zone = TimeZoneInfo.Local.StandardName;\n        int week = when.DayOfYear / 7 + 1;\n        return $\"{day} {time} ({zone}, week {week})\";\n    }\n}\n";
+
+    private const string Tally = "using System;\nusing System.Collections.Generic;\n\nnamespace Shop;\n\npublic static class Tally\n{\n"
+        + "    public static int Sum(int[] amounts)\n    {\n        int sum = 0;\n        foreach (int amount in amounts)\n        {\n            if (amount > 250)\n"
+        + "            {\n                sum += amount * 9 / 10;\n            }\n            else\n            {\n                sum += amount;\n            }\n        }\n"
+        + "        Console.WriteLine($\"Total of {amounts.Length}: {sum}\");\n        return sum;\n    }\n\n"
+        + "    public static void Footer(List<string> lines)\n    {\n" + Notice + "    }\n\n"
+        + "    public static string Mark(DateTime at)\n    {\n        string day = at.ToLongDateString();\n        string time = at.ToShortTimeString();\n"
+        + "        string zone = TimeZoneInfo.Local.StandardName;\n        int week = at.DayOfYear / 7 + 1;\n        return $\"{day} {time} ({zone}, week {week})\";\n    }\n}\n";
+
+    private const string Notice = "        lines.Add(\"Shop report\");\n        lines.Add(\"===========\");\n        lines.Add(DateTime.Today.ToShortDateString());\n"
+        + "        lines.Add(\"Thank you for your custom\");\n        lines.Add(\"Please pay within thirty days\");\n        lines.Add(\"Goods sold are not returned\");\n"
+        + "        lines.Add(\"Prices include tax\");\n";
+
+    /// <summary>Clones alike but for names, where Once's one variable stands for Twice's two and is set between their uses.</summary>
+    private const string Aliases = "namespace Shop;\n\npublic static class Aliases\n{\n    public static void Twice(int x, int y)\n    {\n"
+        + "        System.Console.WriteLine(x);\n        x = 3;\n        System.Console.WriteLine(y);\n    }\n\n    public static void Once(int a)\n    {\n"
+        + "        System.Console.WriteLine(a);\n        a = 3;\n        System.Console.WriteLine(a);\n    }\n}\n";
+
     private const string Pets = "namespace Shop;\n\npublic interface IPet\n{\n    string Name { get; }\n}\n\npublic class Fish : IPet\n{\n    public string Name => \"Nemo\";\n\n"
         + "    public int Fins => 2;\n}\n";
 
+    /// <summary>How many groups of clones <see cref="Many"/> writes: with Ledger's and Tally's three, more than the Clones
+    /// window lists.</summary>
+    private const int ManyGroups = 1000;
+
     private string folder = string.Empty;
+
+    /// <summary>Two classes of methods written alike, each method's one statement of over 50 tokens written with operators of
+    /// its own: a group of clones each.</summary>
+    private static string Many()
+    {
+        string[] operators = ["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>"];
+        string Method(int m) => $"    static int M{m:000}(int a) {{ return a{operators[m % 10]}a{operators[m / 10 % 10]}a{operators[m / 100]}a{string.Concat(Enumerable.Repeat("+a", 23))}; }}\n";
+        string Class(string name) => $"static class {name}\n{{\n{string.Concat(Enumerable.Range(0, ManyGroups).Select(Method))}}}\n";
+        return $"namespace Shop;\n\n{Class("ManyA")}\n{Class("ManyB")}";
+    }
 
     /// <summary>Every dialog's refactoring made in one window on one project, each through its own keys or menu item and
     /// its dialog's controls, and each taken back whole by Undo before the next: the project and its language server are
@@ -58,7 +101,8 @@ public sealed class RefactoringDialogsTests
         folder = PathNames.Canonical(TestFolders.Create("refactorings-"));
         File.WriteAllText(PathOf("Shop.csproj"), TestProjects.Library("<Nullable>enable</Nullable>"));
         (string Name, string Text)[] files = [("Calc.cs", Calc), ("Till.cs", Till), ("Order.cs", Order), ("OrderBook.cs", OrderBook),
-            ("Report.cs", Report), ("Shapes.cs", Shapes), ("Animal.cs", Animal), ("Dog.cs", Dog), ("Cat.cs", Cat), ("Coins.cs", Coins), ("Purse.cs", Purse), ("Pets.cs", Pets)];
+            ("Report.cs", Report), ("Shapes.cs", Shapes), ("Animal.cs", Animal), ("Dog.cs", Dog), ("Cat.cs", Cat), ("Coins.cs", Coins), ("Purse.cs", Purse),
+            ("Ledger.cs", Ledger), ("Tally.cs", Tally), ("Pets.cs", Pets), ("Aliases.cs", Aliases)];
         foreach ((string name, string text) in files)
         {
             File.WriteAllText(PathOf(name), text);
@@ -76,7 +120,128 @@ public sealed class RefactoringDialogsTests
         PushMembersDown(window, asked);
         PullMembersUp(window, asked);
         PullIntoAnInterfaceFromContextActions(window, asked);
+        CodeClones(window, asked);
         window.Close();
+    }
+
+    /// <summary>Find Code Clones lists each group of the solution's clones, how alike and where; two compare side by side;
+    /// Extract Method from Clones makes them one method, the literal they differ in its parameter, as one command Undo takes
+    /// back whole, refused for clones calling different methods or one variable standing for two set between their uses;
+    /// Find Clones of Selection finds the statements chosen elsewhere; a file just written outside the editor is waited for;
+    /// and a search finding more groups than the window lists says which it lists and how to find the rest, as on a file.</summary>
+    private void CodeClones(MainWindow window, List<(string Title, string Text)> asked)
+    {
+        asked.Clear();
+        window.OpenFile(PathOf("Ledger.cs"));
+        Assert.True(window.Perform(AppActions.FindClones), Ui.Said(window));
+        Ui.Settle();
+        Ui.WaitFor(() => window.ClonesWindow.Found is not null, () => $"the clones to be found, where the status bar says {window.Status}");
+        Assert.StartsWith("3 groups of code clones in the solution (", window.Status, StringComparison.Ordinal);
+        IReadOnlyList<CloneSet> sets = window.ClonesWindow.Found!.Sets;
+        Assert.Equal("Renamed, 79% alike: Ledger.cs:10–23 Ledger.Total, Tally.cs:10–23 Tally.Sum\nRenamed, 93% alike: Ledger.cs:39–43 Ledger.Stamp, Tally.cs:39–43 Tally.Mark\n"
+            + "Exact: Ledger.cs:28–34 Ledger.Header, Tally.cs:28–34 Tally.Footer",
+            string.Join("\n", sets.Select(s => $"{s.Kind.English}: {string.Join(", ", s.Clones.Select(c => $"{c.Shown(folder)} {c.Member}"))}")));
+        Assert.Equal(["Renamed, 79% alike", "Ledger.cs:10–23", "Tally.cs:10–23", "Renamed, 93% alike", "Exact"],
+            window.ClonesWindow.Rows.Select(r => r.Clone?.Shown(folder) ?? r.Set.Kind.English));
+
+        window.ClonesWindow.Choose(sets[0], sets[0].Clones[1]);
+        Assert.True(window.Perform(AppActions.CompareClones), Ui.Said(window));
+        Ui.Settle();
+        Passenger.App.Vcs.DiffView compared = OpenDiffs.ViewOf(OpenDiffs.Landed(window, "the clones side by side"));
+        Assert.StartsWith("        int total = 0;\n", compared.Left.Document.Snapshot.ToString(), StringComparison.Ordinal);
+        Assert.StartsWith("        int sum = 0;\n", compared.Right.Document.Snapshot.ToString(), StringComparison.Ordinal);
+
+        window.ClonesWindow.Choose(sets[1]);
+        Ui.Settle();
+        Assert.Equal("The clones name different things: ToShortDateString at Ledger.cs:39, ToLongDateString at Tally.cs:39; one method can't take both",
+            window.Actions.WhyNot(AppActions.ExtractClones, window.Actions.Context())?.Shown);
+
+        window.ClonesWindow.Choose(sets[0]);
+        Ui.Settle();
+        OpenDocument ledger = window.EditorArea.Documents.First(d => d.Name == "Ledger.cs");
+        int version = ledger.Text.Version;
+        Assert.True(window.Perform(AppActions.ExtractClones), Ui.Said(window));
+        Ui.Settle();
+        Ui.WaitFor(() => ledger.Text.Version != version, () => $"the clones to be extracted, where the status bar says {window.Status}");
+        Ui.Settle();
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        Assert.Same(ledger.Text, editor.Document);
+        Assert.Equal("NewMethod", window.Assist.Renaming);
+        Ui.Press(window, "ESCAPE");
+        string body = "        int total = 0;\n        foreach (int price in prices)\n        {\n            if (price > 100)\n            {\n                total += price * 9 / 10;\n"
+            + "            }\n            else\n            {\n                total += price;\n            }\n        }\n        Console.WriteLine($\"Total of {prices.Length}: {total}\");\n"
+            + "        return total;\n";
+        Assert.Equal(Ledger.Replace(body, "        return NewMethod(prices, 100);\n    }\n\n    internal static int NewMethod(int[] prices, int value)\n    {\n"
+            + body.Replace("price > 100", "price > value", StringComparison.Ordinal), StringComparison.Ordinal), editor.Document.Snapshot.ToString());
+        int sumFrom = Tally.IndexOf("        int sum = 0;", StringComparison.Ordinal);
+        int sumTo = Tally.IndexOf("        return sum;\n", StringComparison.Ordinal) + "        return sum;\n".Length;
+        Assert.Equal(Tally[..sumFrom] + "        return Ledger.NewMethod(amounts, 250);\n" + Tally[sumTo..], File.ReadAllText(PathOf("Tally.cs")));
+        Assert.StartsWith("Extracted a method from 2 clones in 2 files", window.Status, StringComparison.Ordinal);
+        Assert.Equal(["Renamed, 93% alike", "Exact"], window.ClonesWindow.Rows.Where(r => r.Clone is null).Select(r => r.Set.Kind.English));
+
+        editor.Focus();
+        Ui.Run(window, EditorActions.Undo);
+        Assert.Equal([("Undo", "Undo Extract Method from Clones? It changes Ledger.cs and Tally.cs.")], asked);
+        Assert.Equal(Ledger, editor.Document.Snapshot.ToString());
+        Assert.Equal(Tally, File.ReadAllText(PathOf("Tally.cs")));
+
+        window.OpenFile(PathOf("Tally.cs"));
+        Ui.Settle();
+        string tally = window.EditorArea.CodeEditor.Document.Snapshot.ToString();
+        int from = tally.IndexOf("        lines.Add(\"Shop", StringComparison.Ordinal);
+        window.EditorArea.CodeEditor.Selections = SelectionSet.Single(new Selection(from, from + Notice.Length));
+        Assert.True(window.Perform(AppActions.FindClonesOfSelection), Ui.Said(window));
+        Ui.Settle();
+        Ui.WaitFor(() => window.ClonesWindow.Found?.Searched.English.EndsWith("Tally.cs", StringComparison.Ordinal) == true,
+            () => $"the selection's clones to be found, where the status bar says {window.Status}");
+        Assert.Equal(["Exact: Tally.cs:28–34, Ledger.cs:28–34"],
+            window.ClonesWindow.Found!.Sets.Select(s => $"{s.Kind.English}: {string.Join(", ", s.Clones.Select(c => c.Shown(folder)))}"));
+
+        window.OpenFile(PathOf("Aliases.cs"));
+        Ui.Settle();
+        int twice = Aliases.IndexOf("        System.Console.WriteLine(x);", StringComparison.Ordinal);
+        int twiceEnd = Aliases.IndexOf("WriteLine(y);", StringComparison.Ordinal) + "WriteLine(y);".Length;
+        window.EditorArea.CodeEditor.Selections = SelectionSet.Single(new Selection(twice, twiceEnd));
+        Assert.True(window.Perform(AppActions.FindClonesOfSelection), Ui.Said(window));
+        Ui.Settle();
+        Ui.WaitFor(() => window.ClonesWindow.Found?.Searched.English.EndsWith("Aliases.cs", StringComparison.Ordinal) == true,
+            () => $"the selection's clones to be found, where the status bar says {window.Status}");
+        Assert.Equal(["Aliases.cs:7–9, Aliases.cs:14–16"], window.ClonesWindow.Found!.Sets.Select(s => string.Join(", ", s.Clones.Select(c => c.Shown(folder)))));
+        window.ClonesWindow.Choose(window.ClonesWindow.Found.Sets[0]);
+        Ui.Settle();
+        Assert.Equal("a at Aliases.cs:14 stands for x and y at Aliases.cs:7 and is set there, which one method taking them apart can't do",
+            window.Actions.WhyNot(AppActions.ExtractClones, window.Actions.Context())?.Shown);
+
+        // Many.cs written outside the editor and searched at once: the search waits for the server to take it in, saying so.
+        string many = PathOf("Many.cs");
+        List<string> stages = [];
+        bool searched = false;
+        void Heard(object? sender, WorkChange change)
+        {
+            if (change.Work.Id == AppActions.FindClones)
+            {
+                searched |= change.Ended;
+                stages.Add(change.Work.Stage.Shown);
+            }
+        }
+        window.Actions.Work.Changed += Heard;
+        File.WriteAllText(many, Many());
+        Assert.True(window.Perform(AppActions.FindClones), Ui.Said(window));
+        Ui.WaitFor(() => searched, () => $"Find Code Clones to end, where it said {string.Join(" | ", stages)}");
+        window.Actions.Work.Changed -= Heard;
+        Assert.True(stages.Contains("Waiting for the C# language server to load Many.cs into its project…")
+            && window.ClonesWindow.Summary.StartsWith("1,000 of 1,003 groups of code clones in the solution (", StringComparison.Ordinal),
+            $"Find Code Clones asked as Many.cs was written outside the editor should wait, saying so, for the language server to take it in, and find its groups; "
+            + $"it said {string.Join(" | ", stages)}, then {window.ClonesWindow.Summary}");
+        Assert.Equal("Listed here are the 1,000 groups with the most code repeated: Find Code Clones on a project, folder or file in the Explorer finds those within it",
+            window.ClonesWindow.Cut);
+        Ui.WaitFor(() => window.ExplorerView.Tree.Reveal(many) is not null, () => "Many.cs to show in the Explorer");
+        ActionContext manyRow = new(window.EditorArea.Active, window.EditorArea.CodeEditor, null, null, null) { ExplorerRow = window.ExplorerView.Tree.Reveal(many) };
+        Assert.Null(window.Actions.Run(AppActions.FindClones, manyRow));
+        Ui.Settle();
+        Ui.WaitFor(() => window.ClonesWindow.Found?.Searched.English == "Many.cs", () => $"Many.cs's clones to be found, where the status bar says {window.Status}");
+        Assert.True(window.ClonesWindow.Summary.StartsWith("1,000 groups of code clones in Many.cs (", StringComparison.Ordinal) && window.ClonesWindow.Cut is null,
+            $"Find Code Clones on Many.cs said {window.ClonesWindow.Summary}, then {window.ClonesWindow.Cut}");
     }
 
     /// <summary>Change Signature adds, removes and reorders parameters, and every call passes its arguments in the new order,
@@ -167,6 +332,14 @@ public sealed class RefactoringDialogsTests
         Assert.True(window.RunFromMenu(AppActions.ExtractInterface), window.Status);
         ExtractInterfaceDialog dialog = Shown<ExtractInterfaceDialog>(window, "Extract Interface");
         Assert.Equal("IOrder", dialog.NameBox.Text);
+        Assert.Equal("IOrder.cs", dialog.FileBox.Text);
+        // The file's name follows the interface's as it is typed, each key in turn, until a file name is typed.
+        Ui.Click(dialog.NameBox);
+        Ui.Press(dialog, "END");
+        dialog.KeyTextInput("s");
+        Ui.Settle();
+        Assert.Equal("IOrders.cs", dialog.FileBox.Text);
+        Ui.Press(dialog, "BACK_SPACE");
         Assert.Equal("IOrder.cs", dialog.FileBox.Text);
         Assert.Equal(["Total: int", "Add(int): void", "Describe(): string"], dialog.Members.Select(m => m.Text));
         Ui.Click(dialog.Members[2].Box);
@@ -287,8 +460,19 @@ public sealed class RefactoringDialogsTests
         Ui.Run(window, AppActions.RefactorThis);
         Ui.WaitFor(() => window.Assist.Offered.Count > 0, () => $"Refactor This's list: {window.Status}");
         IReadOnlyList<string> offered = window.Assist.Offered;
-        Assert.True(offered.Contains("Pull Members Up…") && !offered.Contains("Extract Method…"),
-            $"Refactor This on a member offers Passenger's refactorings that apply, never those the server has none of here: {string.Join("; ", offered)}");
+        Assert.True(offered.Contains("Pull Members Up…") && offered.Contains("Extract Interface…") && !offered.Contains("Extract Method…")
+            && !offered.Contains("Change Signature…") && !offered.Contains("Push Members Down…"),
+            $"Refactor This on a property of a class nothing derives from offers Passenger's refactorings that apply, never Change Signature, Push Members Down or "
+            + $"those the server has none of here: {string.Join("; ", offered)}");
+        Ui.Press(window, "ESCAPE");
+
+        // On an interface's member, nothing has a method's signature, a class's members or an interface to give.
+        Ui.PlaceAfter(editor, "string Na");
+        Ui.Run(window, AppActions.RefactorThis);
+        Ui.WaitFor(() => window.Assist.Offered.Count > 0, () => $"Refactor This's list on IPet.Name: {window.Status}");
+        string[] unfit = [.. ((string[])["Change Signature…", "Extract Interface…", "Pull Members Up…", "Push Members Down…"]).Where(window.Assist.Offered.Contains)];
+        Assert.True(unfit.Length == 0 && window.Assist.Offered.Contains("Move…"),
+            $"Refactor This on an interface's property offers {string.Join(", ", unfit)}, which have nothing to make there, or lacks Move: {string.Join("; ", window.Assist.Offered)}");
         Ui.Press(window, "ESCAPE");
 
         int fins = editor.Document.Snapshot.ToString().IndexOf("Fins", StringComparison.Ordinal) + 1;
@@ -357,7 +541,7 @@ public sealed class RefactoringDialogsTests
         MainWindow window = Ui.OpenFolder(folder, autosaves: false);
         window.OpenFile(PathOf(file));
         Ui.Settle();
-        Assert.True(window.CSharpService?.IsReady, window.CSharpService?.State);
+        Assert.True(window.CSharpService?.IsReady, window.CSharpService?.State.English);
         return window;
     }
 

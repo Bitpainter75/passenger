@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -11,6 +12,11 @@ namespace Passenger.Lsp;
 /// conversation with the server stood (<see cref="LanguageServer.Conversation"/>), and whether the person is told
 /// (<see cref="Told"/>): someone waits on it, or the server has stopped answering its check; else it is the log's alone.</summary>
 public readonly record struct LongWait(string Asked, string Conversation, bool Told);
+
+/// <summary>A spell of the server's check going unanswered while the server works (<see cref="LanguageServer.Busy"/>):
+/// what has waited and how long (<see cref="Asked"/>), what shows the server working (<see cref="Working"/>), and where the
+/// conversation stood; <see cref="Over"/> once it answers its check again, <see cref="Asked"/> then saying after how long.</summary>
+public readonly record struct BusySpell(string Asked, string Working, string Conversation, bool Over);
 
 /// <summary>A language server process and the JSON-RPC connection to it over its standard input and
 /// output, or over TCP on a loopback port (Godot's, in its editor: one Passenger started, or the person's own). Requests and notifications go out typed, and each failure of the server's comes back as a
@@ -25,9 +31,15 @@ public sealed class LanguageServer : IAsyncDisposable
     /// them out quickly; both as much longer on a slower machine as <see cref="Waits"/> says.</summary>
     public TimeSpan SlowRequest { get; set; } = Waits.Of(TimeSpan.FromSeconds(5));
 
-    /// <summary>How long the check may go unanswered before the server is called not responding. Roslyn answers it in
-    /// milliseconds, through the queue every request goes through, even while it loads projects or runs a long request.</summary>
+    /// <summary>How long the check may go unanswered, the server showing no sign of work all the while, before it is called
+    /// not responding. Roslyn answers it through the queue every request goes through, on the threads its work runs on: in
+    /// milliseconds while it loads or runs a long request with processors to spare, but only once that work gives way where
+    /// it takes every thread the server has (Find Usages over a large solution on four busy cores: minutes).</summary>
     public TimeSpan ResponseLimit { get; set; } = Waits.Of(TimeSpan.FromSeconds(10));
+
+    /// <summary>The share of one processor's time a server must have used over a stretch of its check going unanswered to
+    /// count as working there: a stuck one uses next to none, a busy one most of a processor or more.</summary>
+    private const double WorkingShare = 0.05;
 
     /// <summary>How long a request may wait before its wait is said (<see cref="Waited"/>), once, in the server's log too:
     /// longer than any answer a person waits on, so what it says is the server's or Passenger's to explain.</summary>
@@ -152,9 +164,15 @@ public sealed class LanguageServer : IAsyncDisposable
     public string? Ended => ended;
 
     /// <summary>The server stopped answering: a request waited <see cref="SlowRequest"/>, and a question it answers at
-    /// once then went unanswered for <see cref="ResponseLimit"/> (it is deadlocked, suspended or thrashing). Raised once,
-    /// with what waited, on any thread; the server is left running for the caller to <see cref="Kill"/>.</summary>
+    /// once then went unanswered, the last <see cref="ResponseLimit"/> of it with no sign of work (<see cref="Working"/>):
+    /// it is deadlocked, suspended or thrashing. Raised once, with what waited, on any thread; the server is left running
+    /// for the caller to <see cref="Kill"/>.</summary>
     public event EventHandler<string>? NotResponding;
+
+    /// <summary>The server's check went unanswered for <see cref="ResponseLimit"/> while it showed it was working
+    /// (<see cref="Working"/>), so it is waited for rather than called not responding: raised as such a spell begins, and
+    /// again, <see cref="BusySpell.Over"/>, once it answers its check; on any thread.</summary>
+    public event EventHandler<BusySpell>? Busy;
 
     /// <summary>A request waited past <see cref="Patience"/>: raised once for it, on any thread, with which, how long, and
     /// where the conversation stands (<see cref="Conversation"/>).</summary>
@@ -312,7 +330,7 @@ public sealed class LanguageServer : IAsyncDisposable
 
     /// <summary>Why Passenger's extension to the server (<see cref="RoslynExtension"/>) cannot be asked, or null when every
     /// handler of it is active.</summary>
-    public string? ExtensionProblem { get; private set; } = "the C# language server has not started";
+    public Words? ExtensionProblem { get; private set; } = LspWords.NotStarted;
 
     public JsonElement Capabilities { get; private set; }
 
@@ -392,7 +410,7 @@ public sealed class LanguageServer : IAsyncDisposable
         Action<IReadOnlyList<WorkspaceDocumentDiagnosticReport>> streamed, CancellationToken cancel = default, IReadOnlyDictionary<string, string>? frameworks = null,
         Action? analysed = null)
     {
-        string token = $"passenger-workspace-diagnostic-{Interlocked.Increment(ref partialResults)}";
+        string token = string.Create(CultureInfo.InvariantCulture, $"passenger-workspace-diagnostic-{Interlocked.Increment(ref partialResults)}");
         client.Partials[token] = report =>
         {
             if (report is { Items.Count: > 0 })
@@ -419,6 +437,7 @@ public sealed class LanguageServer : IAsyncDisposable
     }
 
     /// <summary>Done once every message the server sent before now has been handled, in the order they are (one at a time).</summary>
+    [VerbatimWords("a call made wrongly, which only a bug reaches and a bug report reads")]
     private Task HandledSoFarAsync()
     {
         TaskCompletionSource handled = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -459,7 +478,7 @@ public sealed class LanguageServer : IAsyncDisposable
         string carried = Path.Combine(from, RoslynServerFolder.Assembly);
         if (!File.Exists(carried))
         {
-            throw new FileNotFoundException("The Roslyn language server is missing from the app's folder.", carried);
+            throw new HelperMissingException(LspWords.RoslynServerMissing, carried);
         }
         string? copy = await RoslynServerFolder.CopyAsync(from, stateCache, cancel).ConfigureAwait(false);
         string server = Path.Combine(copy ?? from, RoslynServerFolder.Assembly);
@@ -467,7 +486,7 @@ public sealed class LanguageServer : IAsyncDisposable
         List<string> arguments =
         [
             "--stdio", "--logLevel", "Information", "--telemetryLevel", "off",
-            "--extensionLogDirectory", logFolder, "--clientProcessId", Environment.ProcessId.ToString(),
+            "--extensionLogDirectory", logFolder, "--clientProcessId", Environment.ProcessId.ToString(CultureInfo.InvariantCulture),
         ];
         if (File.Exists(RoslynExtension.Assembly))
         {
@@ -476,21 +495,17 @@ public sealed class LanguageServer : IAsyncDisposable
         // On the runtime Passenger runs on, whatever the machine has: with no .NET at all, a lone file still has its help.
         ProcessStartInfo start = ChildProcesses.ConservingMemory(ChildProcesses.NamingDotnet(ChildProcesses.HelperCommand(server, arguments), folder));
         // A server's MSBuild nodes are its own: a restart ends them, which would cut short a build that took one up.
-        start.Environment[MSBuildNames.NodeHandshakeSalt] += $"-server-{Interlocked.Increment(ref started)}";
+        start.Environment[MSBuildNames.NodeHandshakeSalt] += string.Create(CultureInfo.InvariantCulture, $"-server-{Interlocked.Increment(ref started)}");
         if (stateCache is not null)
         {
             // Its restores take the dotnet its PATH finds first: the folder's, though no window has put it on Passenger's yet.
             ChildProcesses.FindingDotnet(start, folder, stateCache);
         }
         // A temporary folder of its own, where no other server takes away the library code it writes for Go to Declaration.
-        if (stateCache is not null && RoslynServerFolder.TemporaryOf(stateCache) is { } temporary)
+        if (RoslynServerFolder.GiveTemporary(start, stateCache))
         {
-            start.Environment[RoslynServerFolder.TemporaryVariable] = temporary;
             // NuGet's scratch stays where Passenger's own restores take it, its extraction locks shared with them.
-            if (!(start.Environment.TryGetValue(NuGetScratch.Variable, out string? named) && !string.IsNullOrEmpty(named)) && NuGetScratch.Shared() is { } scratch)
-            {
-                start.Environment[NuGetScratch.Variable] = scratch;
-            }
+            NuGetScratch.Give(start);
         }
         // The server's restore takes no properties, and off Windows a WPF project restores only with this (NETSDK1100).
         if (!OperatingSystem.IsWindows() && !start.Environment.ContainsKey(MSBuildNames.EnableWindowsTargeting))
@@ -521,7 +536,7 @@ public sealed class LanguageServer : IAsyncDisposable
             catch (LanguageServerFailed failed)
             {
                 // The server runs on without it.
-                server2.ExtensionProblem = $"the C# language server did not activate Passenger's extension: {failed.Reason}";
+                server2.ExtensionProblem = LspWords.ExtensionNotActivated(failed.Why);
             }
         }
         catch
@@ -561,7 +576,7 @@ public sealed class LanguageServer : IAsyncDisposable
         ServerLog log;
         try
         {
-            log = process is null ? ServerLog.Begin(start.LogFolder, $"port{port}") : ServerLog.Begin(start.LogFolder, process.Id);
+            log = process is null ? ServerLog.Begin(start.LogFolder, string.Create(CultureInfo.InvariantCulture, $"port{port}")) : ServerLog.Begin(start.LogFolder, process.Id);
         }
         catch
         {
@@ -590,15 +605,18 @@ public sealed class LanguageServer : IAsyncDisposable
         SocketStream stream = new(socket.GetStream());
         TracedStream input = new(stream, process?.Id ?? port, "-->", static () => Trace);
         TracedStream output = new(stream, process?.Id ?? port, "<--", static () => Trace, across: input);
-        string who = process is null ? $"the server on port {port}" : $"{Named(process.StartInfo)}, process {process.Id} on port {port}";
+        string who = process is null ? string.Create(CultureInfo.InvariantCulture, $"the server on port {port}") : string.Create(CultureInfo.InvariantCulture, $"{Named(process.StartInfo)}, process {process.Id} on port {port}");
         return await ConnectedAsync(process, socket, who, input, output, log, heard, start.Folder, start.LogFolder, start.Capabilities, start.InitializationOptions,
             null, start.Configuration ?? (_ => null), start.Content, start.TellsRootPath, cancel).ConfigureAwait(false);
     }
 
+    /// <summary>A port's number as its words name it, as written in every language.</summary>
+    private static Words Port(int port) => Words.Verbatim(port.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
     /// <summary>The connection to a server listening on a loopback port, tried while the program started to serve there
     /// runs, until it listens, <paramref name="limit"/> passes or the port is held where it cannot listen
     /// (<paramref name="taken"/>, asked each second); tried once where no program was started.</summary>
-    private static async Task<TcpClient> ConnectAsync(int port, Process? process, TimeSpan limit, Func<int, string?>? taken, CancellationToken cancel)
+    private static async Task<TcpClient> ConnectAsync(int port, Process? process, TimeSpan limit, Func<int, Words?>? taken, CancellationToken cancel)
     {
         long began = Stopwatch.GetTimestamp();
         for (int tries = 1; ; tries++)
@@ -615,19 +633,19 @@ public sealed class LanguageServer : IAsyncDisposable
             {
                 if (process is null)
                 {
-                    throw new LanguageServerFailed($"nothing listens on port {port}", LspMethods.Initialize, refused) { Ended = true };
+                    throw new LanguageServerFailed(LspWords.NothingListens(Port(port)), LspMethods.Initialize, refused) { Ended = true };
                 }
                 if (!DotnetProcesses.Runs(process))
                 {
-                    throw new LanguageServerFailed($"it ended ({ExitCodes.Said(process.ExitCode)}) before it listened on port {port}", LspMethods.Initialize, refused) { Ended = true };
+                    throw new LanguageServerFailed(LspWords.EndedBeforeListening(ExitCodes.Words(process.ExitCode), Port(port)), LspMethods.Initialize, refused) { Ended = true };
                 }
                 if (tries % 10 == 0 && taken?.Invoke(port) is { } holder)
                 {
-                    throw new LanguageServerFailed($"port {port} was taken by {holder} before it listened there", LspMethods.Initialize, refused) { PortTaken = true };
+                    throw new LanguageServerFailed(LspWords.PortTaken(Port(port), holder), LspMethods.Initialize, refused) { PortTaken = true };
                 }
                 if (Stopwatch.GetElapsedTime(began) > limit)
                 {
-                    throw new LanguageServerFailed($"it did not listen on port {port} in {Durations.Said(limit)}", LspMethods.Initialize, refused);
+                    throw new LanguageServerFailed(LspWords.DidNotListen(Port(port), Durations.Words(limit)), LspMethods.Initialize, refused);
                 }
             }
             finally
@@ -680,7 +698,7 @@ public sealed class LanguageServer : IAsyncDisposable
         }
         Task errorsHeard = HearErrorsAsync(process, log);
         UnawaitedWork.Observe(errorsHeard);
-        return await ConnectedAsync(process, null, $"{Named(process.StartInfo)}, process {process.Id}", input, output, log, errorsHeard, folder, logFolder, capabilities,
+        return await ConnectedAsync(process, null, string.Create(CultureInfo.InvariantCulture, $"{Named(process.StartInfo)}, process {process.Id}"), input, output, log, errorsHeard, folder, logFolder, capabilities,
             initializationOptions, options, configure, content, false, cancel).ConfigureAwait(false);
     }
 
@@ -758,6 +776,13 @@ public sealed class LanguageServer : IAsyncDisposable
     /// and not false).</summary>
     public bool Provides(string capability) =>
         JsonMembers.Value(Capabilities, capability) is { ValueKind: not (JsonValueKind.False or JsonValueKind.Null or JsonValueKind.Undefined) };
+
+    /// <summary>Whether the server says its code actions are of kinds none of which is a refactoring (<c>refactor</c>, or one
+    /// below it): TypeScript 7's lists quick fixes and source actions alone. A server naming no kinds may offer any.</summary>
+    public bool RefactorsNone =>
+        JsonMembers.Value(JsonMembers.Object(Capabilities, "codeActionProvider"), "codeActionKinds") is { ValueKind: JsonValueKind.Array } kinds
+        && !kinds.EnumerateArray().Any(k => k.ValueKind == JsonValueKind.String && k.GetString() is { } kind
+            && (kind == "refactor" || kind.StartsWith("refactor.", StringComparison.Ordinal)));
 
     /// <summary>Whether the server takes each change of a document as its whole text (<c>textDocumentSync</c>'s change kind
     /// Full, Godot's), not as the edits made.</summary>
@@ -936,7 +961,7 @@ public sealed class LanguageServer : IAsyncDisposable
         {
             if (Refused(method))
             {
-                throw new LanguageServerFailed("the language server refused it: as a test asked", method);
+                throw new LanguageServerFailed(LspWords.ServerRefused(Words.Verbatim("as a test asked")), method);
             }
             if (Held(method, parameters, answered: false) is { } unsent)
             {
@@ -982,10 +1007,10 @@ public sealed class LanguageServer : IAsyncDisposable
     private LanguageServerFailed? Failure(string method, Exception error, CancellationToken cancel) => error switch
     {
         OperationCanceledException when cancel.IsCancellationRequested => null,
-        OperationCanceledException => new LanguageServerFailed("the language server cancelled it", method, error),
+        OperationCanceledException => new LanguageServerFailed(LspWords.ServerCancelled, method, error) { Cancelled = true },
         ConnectionLostException or ObjectDisposedException or IOException => new LanguageServerFailed(
-            killed ? "the language server stopped responding, so it was ended" : "the language server stopped before it answered", method, error) { Ended = true },
-        RemoteRpcException refused => new LanguageServerFailed($"the language server refused it: {refused.Message.Split('\n')[0].Trim()}", method, error)
+            killed ? LspWords.StoppedResponding : LspWords.StoppedBeforeAnswering, method, error) { Ended = true },
+        RemoteRpcException refused => new LanguageServerFailed(LspWords.ServerRefused(refused.Message.Split('\n')[0].Trim()), method, error)
         {
             Outdated = refused is RemoteInvocationException { ErrorCode: ContentModified },
         },
@@ -1080,19 +1105,50 @@ public sealed class LanguageServer : IAsyncDisposable
         }
     }
 
+    /// <summary>Waits for the check's answer, the server's work looked at after each <see cref="ResponseLimit"/> it goes
+    /// unanswered: a server working is waited for, said once as <see cref="Busy"/>, and one that did nothing all that while
+    /// is not responding.</summary>
     private async Task CheckAsync(string slowest, TimeSpan waited)
     {
+        long sent = Stopwatch.GetTimestamp();
+        long since = sent;
+        TimeSpan used = ProcessorTime();
+        bool busy = false;
         try
         {
             // Run apart, so a write held up by a server that reads nothing never holds the limit's clock.
-            await BackgroundWork.Unheld(AnswerAsync).WaitAsync(ResponseLimit);
-        }
-        catch (TimeoutException)
-        {
-            if (!disposing)
+            Task answered = BackgroundWork.Unheld(AnswerAsync);
+            while (!await Answered(answered, ResponseLimit).ConfigureAwait(false))
             {
-                hung = true;
-                NotResponding?.Invoke(this, $"{slowest} waited {Durations.Said(waited)}, then a check went unanswered for {Durations.Said(ResponseLimit)}");
+                if (disposing)
+                {
+                    return;
+                }
+                TimeSpan now = ProcessorTime();
+                string? working = Working(now - used, Stopwatch.GetElapsedTime(since), messages.LastHeard > since, messages.Unanswered.Select(u => u.Method).FirstOrDefault());
+                string asked = $"{slowest} waited {Durations.Said(waited)}, then a check went unanswered for {Durations.Said(Stopwatch.GetElapsedTime(sent))}";
+                if (working is null)
+                {
+                    hung = true;
+                    string why = $"{asked}, the last {Durations.Said(Stopwatch.GetElapsedTime(since))} with the server using no processor time and sending nothing";
+                    Note($"Not responding: {why}: {Conversation()}");
+                    NotResponding?.Invoke(this, why);
+                    return;
+                }
+                if (!busy)
+                {
+                    busy = true;
+                    BusySpell spell = new($"{slowest} has waited {Durations.Said(waited + Stopwatch.GetElapsedTime(sent))}", working, Conversation(), Over: false);
+                    Note($"Busy: {asked}, the server {working}, so it is waited for: {spell.Conversation}");
+                    Busy?.Invoke(this, spell);
+                }
+                (since, used) = (Stopwatch.GetTimestamp(), now);
+            }
+            if (busy)
+            {
+                string after = $"it answered its check after {Durations.Said(Stopwatch.GetElapsedTime(sent))}";
+                Note($"No longer busy: {after}");
+                Busy?.Invoke(this, new BusySpell(after, string.Empty, string.Empty, Over: true));
             }
         }
         finally
@@ -1100,6 +1156,47 @@ public sealed class LanguageServer : IAsyncDisposable
             Interlocked.Exchange(ref checking, 0);
         }
     }
+
+    /// <summary>Whether the check was answered within <paramref name="limit"/>.</summary>
+    private static async Task<bool> Answered(Task answered, TimeSpan limit)
+    {
+        try
+        {
+            await answered.WaitAsync(limit).ConfigureAwait(false);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The processor time the server's process has used, user and system; none for a server another program runs,
+    /// or one gone.</summary>
+    private TimeSpan ProcessorTime()
+    {
+        if (process is null)
+        {
+            return TimeSpan.Zero;
+        }
+        try
+        {
+            return process.TotalProcessorTime;
+        }
+        catch (Exception unread) when (unread is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+        {
+            return TimeSpan.Zero;
+        }
+    }
+
+    /// <summary>What shows a server at work over a stretch (<paramref name="over"/>) of its check going unanswered, in
+    /// words for the log; null for nothing: it used under <see cref="WorkingShare"/> of a processor's time, sent nothing,
+    /// and asked Passenger nothing still unanswered (<paramref name="owed"/>, the method of the oldest such question).</summary>
+    private static string? Working(TimeSpan used, TimeSpan over, bool sent, string? owed) =>
+        used.Ticks >= over.Ticks * WorkingShare ? $"used {Durations.Said(used)} of processor time in the last {Durations.Said(over)}"
+        : sent ? $"sent messages in the last {Durations.Said(over)}"
+        : owed is not null ? $"waits on Passenger's answer to its {owed}"
+        : null;
 
     private async Task AnswerAsync()
     {
@@ -1546,22 +1643,18 @@ public sealed class LanguageServer : IAsyncDisposable
         }
 
         [JsonRpcMethod(LspMethods.LogMessage)]
-        public void LogMessage(LogMessageParams message)
-        {
-            Owner?.log.Write($"{DateTime.Now:HH:mm:ss.fff} {message.Message}");
-            if (Owner is { } owner)
-            {
-                owner.Say(() => owner.Logged?.Invoke(owner, message));
-            }
-        }
+        public void LogMessage(LogMessageParams message) => Heard(message, shown: false);
 
         [JsonRpcMethod(LspMethods.ShowMessage)]
-        public void ShowMessage(LogMessageParams message)
+        public void ShowMessage(LogMessageParams message) => Heard(message, shown: true);
+
+        /// <summary>A message the server logged or asked to show, written in the log and told to whoever listens.</summary>
+        private void Heard(LogMessageParams message, bool shown)
         {
-            Owner?.log.Write($"{DateTime.Now:HH:mm:ss.fff} Shown: {message.Message}");
+            Owner?.log.Write($"{DateTime.Now:HH:mm:ss.fff} {(shown ? "Shown: " : string.Empty)}{message.Message}");
             if (Owner is { } owner)
             {
-                owner.Say(() => owner.Shown?.Invoke(owner, message));
+                owner.Say(() => (shown ? owner.Shown : owner.Logged)?.Invoke(owner, message));
             }
         }
 
@@ -1590,6 +1683,7 @@ public sealed class LanguageServer : IAsyncDisposable
         /// <summary>Content the server cannot fetch itself (the JSON server's schemas by their URI, which it is told to leave
         /// to the client); asked of the client's answer, awaited apart from the messages that follow.</summary>
         [JsonRpcMethod("vscode/content")]
+        [VerbatimWords("a language server's message read wrongly, or Passenger's answer to one, which the server's log and Passenger's name in English")]
         public async Task<string> Content(JsonElement asked)
         {
             string? uri = asked.ValueKind switch
@@ -1609,8 +1703,8 @@ public sealed class LanguageServer : IAsyncDisposable
             }
             catch (Exception error) when (error is not LocalRpcException)
             {
-                // The server says so where the file names the schema.
-                throw new LocalRpcException(error.Message) { ErrorCode = -32603 };
+                // The server says so where the file names the schema, to the person, in their language.
+                throw new LocalRpcException(error is IWordedFailure worded ? worded.Why.Shown : error.Message) { ErrorCode = -32603 };
             }
         }
 

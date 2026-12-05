@@ -5,8 +5,9 @@ using Passenger.Core;
 
 namespace Passenger.App.LiveTree;
 
-/// <summary>What a window lends the overlays: its Run and Debug windows, its actions and the status bar.</summary>
-public sealed record OverlaysParts(ToolViews Views, ActionRegistry Actions, Action<string> Say);
+/// <summary>What a window lends the overlays: its Run and Debug windows, its actions and the status bar, its refusals
+/// heard at once.</summary>
+public sealed record OverlaysParts(ToolViews Views, ActionRegistry Actions, Action<Words> Say, Action<Words> Refuse);
 
 /// <summary>Avalonia's renderer debug overlays (its FPS counter, the dirty rectangles each frame redraws, and graphs of past
 /// layout and render times) in an app Run, Debug or Profile launched with Passenger's inspector in it: the Run window's toggle
@@ -31,8 +32,8 @@ public sealed class OverlaysCommands
         debug.Toggled += (_, name) => IdeErrors.Observe(ToggleAsync(DebugApp(), name));
         for (int i = 0; i < OverlaysButton.All.Count; i++)
         {
-            (string name, string title) = OverlaysButton.All[i];
-            parts.Actions.Add(new IdeAction(Ids[i], $"Avalonia Debug Overlay: {title}", "Run", context => IdeErrors.Observe(ToggleAsync(Front(), name)))
+            (string name, Words title) = OverlaysButton.All[i];
+            parts.Actions.Add(new IdeAction(Ids[i], ActionTitles.AvaloniaOverlay(title), ActionGroups.Run, context => IdeErrors.Observe(ToggleAsync(Front(), name)))
             {
                 TitleIn = _ => title,
                 WhyNot = _ => Front() is null ? NoApp : null,
@@ -42,7 +43,7 @@ public sealed class OverlaysCommands
         }
     }
 
-    private const string NoApp = "No Avalonia app with Passenger's inspector in it is running: Run, Debug or Profile one";
+    private static Words NoApp => LiveTreeWords.NoInspectedApp;
 
     /// <summary>The window follows a session from now: the apps its launches inspect, and when they come and go.</summary>
     public void Bind(ProjectSession next)
@@ -91,12 +92,12 @@ public sealed class OverlaysCommands
 
     /// <summary>Turns an overlay on in an app, or off when it shows it; what the app shows then is the launch option from now.
     /// Null once the app has said so, else why not, which the status bar says too.</summary>
-    public async Task<string?> ToggleAsync(LiveApp? app, string name)
+    public async Task<Words?> ToggleAsync(LiveApp? app, string name)
     {
         UiThread.Check();
         if (app is null || session is not { } current)
         {
-            parts.Say(NoApp);
+            parts.Refuse(NoApp);
             return NoApp;
         }
         HashSet<string> wanted = [.. app.Overlays];
@@ -110,14 +111,14 @@ public sealed class OverlaysCommands
         {
             using IDisposable held = BackgroundWork.Scope();
             IReadOnlyList<AppWindow> windows = await app.SetOverlaysAsync(overlays);
-            string titles = string.Join(", ", OverlaysButton.All.Where(o => overlays.Contains(o.Name)).Select(o => o.Title));
-            parts.Say(overlays.Count == 0 ? $"{app.Name} shows no debug overlays" : $"{app.Name} shows {titles} on {Plural.Of(windows.Count(w => w.Owner is null), "window")}");
+            Words titles = OverlaysButton.All.Where(o => overlays.Contains(o.Name)).Select(o => o.Title).Aggregate(ToolWindowWords.CommaApart);
+            parts.Say(overlays.Count == 0 ? LiveTreeWords.NoOverlays(app.Name) : LiveTreeWords.ShowsOverlays(app.Name, titles, windows.Count(w => w.Owner is null)));
             return null;
         }
         catch (LiveAppException failed)
         {
-            parts.Say(failed.Message);
-            return failed.Message;
+            parts.Refuse(failed.Why);
+            return failed.Why;
         }
     }
 }

@@ -1,4 +1,7 @@
+using System.Globalization;
 using Passenger.Debugger.Interop;
+using System.Diagnostics;
+using Passenger.Dap;
 
 namespace Passenger.Debugger;
 
@@ -92,7 +95,7 @@ internal sealed partial class AsyncStepper
         {
             if (ManagedDebugger.HoldsAsyncSteps)
             {
-                await _debugger.HoldForInput(thread, "the step out's ask of its builder");
+                await _debugger.HoldForInput(thread, DebuggerWords.HeldStepOutAsk);
             }
             ICorDebugObjectValue objectValue = builder.UnwrapDebugValueToObject();
 
@@ -104,7 +107,7 @@ internal sealed partial class AsyncStepper
             ICorDebugType[] typeParameterArgs = objectValue.ExactType.TypeParameters;
             if (function is null)
             {
-                task = await GetObjectIdForDebugger(builder, thread) ?? throw new InvalidOperationException("The builder has neither SetNotificationForWaitCompletion nor a task");
+                task = await GetObjectIdForDebugger(builder, thread) ?? throw new DebuggerException(DebuggerWords.BuilderHasNoTask);
                 // Task's own, which takes no type arguments: the box's are its state machine's.
                 eval = thread.CreateEval();
                 boolValue = eval.NewBooleanValue(true);
@@ -125,7 +128,7 @@ internal sealed partial class AsyncStepper
             );
             if (result is not null)
             {
-                throw new InvalidOperationException("SetNotificationForWaitCompletion returned a value when void was expected");
+                throw new UnreachableException("SetNotificationForWaitCompletion returned a value when void was expected");
             }
 
             return true;
@@ -214,13 +217,13 @@ internal sealed partial class AsyncStepper
             ICorDebugFunction function = frame.Function;
             CORDB_ADDRESS moduleAddress = function.Module.BaseAddress;
             mdMethodDef methodToken = function.Token;
-            ICorDebugCode ilCode = function.ILCode;
-            int methodVersion = ilCode.VersionNumber;
+            ICorDebugCode ilCode = frame is ICorDebugILFrame running ? _debugger.CodeOf(running) : function.ILCode;
 
             if (_debugger.FindModule(function.Module) is not { } moduleInfo || moduleInfo.MetadataReader.HasSymbols is false)
             {
                 return (false, null);
             }
+            int methodVersion = moduleInfo.MetadataReader.VersionOf(frame) ?? ilCode.VersionNumber;
 
             ModuleMetadataReader.AsyncMethodSteppingInfo? asyncInfo = moduleInfo.MetadataReader.GetAsyncMethodSteppingInfo(methodToken, methodVersion);
             if (asyncInfo is null)
@@ -364,7 +367,7 @@ internal sealed partial class AsyncStepper
         }
         if (!there)
         {
-            _debugger.Log($"The async step's breakpoint at IL_{met.ILOffset:X4} was met on thread {thread.Id} "
+            _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"The async step's breakpoint at IL_{met.ILOffset:X4} was met on thread {thread.Id} ")
                 + $"at {(frame is null ? "no IL frame" : $"IL_{frame.IP.pnOffset:X4}")}: the async step ends");
             step.Dispose();
             _currentAsyncStep = null;
@@ -409,8 +412,8 @@ internal sealed partial class AsyncStepper
         step.Resume ??= Arm(step.Code, step.ModuleAddress, step.MethodToken, step.ResumeOffset);
         string told = step.Run is not { } run ? "the run not told" : run.IsStateMachine ? "the run told by its state machine" : "the run told by its builder";
         _debugger.Log(frame is null
-            ? $"Thread {step.ThreadId} left the method at the await, told only once it had run on: the step waits where its run resumes, IL_{step.ResumeOffset:X4}, {told}"
-            : $"Thread {step.ThreadId} leaves the method at the await: the step waits where its run resumes, IL_{step.ResumeOffset:X4}, {told}");
+            ? string.Create(CultureInfo.InvariantCulture, $"Thread {step.ThreadId} left the method at the await, told only once it had run on: the step waits where its run resumes, IL_{step.ResumeOffset:X4}, {told}")
+            : string.Create(CultureInfo.InvariantCulture, $"Thread {step.ThreadId} leaves the method at the await: the step waits where its run resumes, IL_{step.ResumeOffset:X4}, {told}"));
         return false;
     }
 
@@ -420,12 +423,12 @@ internal sealed partial class AsyncStepper
     {
         if (!await IsTheStepsRun(step, thread, frame))
         {
-            _debugger.Log($"A run of the method resumes on thread {thread.Id}, not the step's: it runs on");
+            _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"A run of the method resumes on thread {thread.Id}, not the step's: it runs on"));
             return;
         }
         _currentAsyncStep = null;
         step.Dispose();
-        _debugger.Log($"The awaited run goes on on thread {thread.Id}{(thread.Id == step.ThreadId ? "" : $", not the stepping thread {step.ThreadId}")}: the step goes on there");
+        _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"The awaited run goes on on thread {thread.Id}{(thread.Id == step.ThreadId ? "" : string.Create(CultureInfo.InvariantCulture, $", not the stepping thread {step.ThreadId}"))}: the step goes on there"));
         _debugger.StepOnFromResume(thread, step.InitialStepType);
     }
 
@@ -441,11 +444,11 @@ internal sealed partial class AsyncStepper
         {
             try
             {
-                await _debugger.HoldForInput(thread, "the question of which run resumed");
+                await _debugger.HoldForInput(thread, DebuggerWords.HeldWhichRunResumed);
             }
             catch (Exception error) when (error is ManagedDebugger.EvalException || Failures.OfRuntime(error))
             {
-                _debugger.Log($"The hold before asking which run resumed on thread {thread.Id} ended: {error.Message}");
+                _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"The hold before asking which run resumed on thread {thread.Id} ended: {error.Message}"));
             }
         }
         RunId? resumed = run.IsStateMachine ? StateMachineOf(frame) : await BuilderRunOf(frame);
@@ -459,7 +462,7 @@ internal sealed partial class AsyncStepper
         }
         catch (Exception error) when (Failures.OfRuntime(error))
         {
-            _debugger.Log($"Which run of the method resumed on thread {thread.Id} could not be told: {error.Message}");
+            _debugger.Log(string.Create(CultureInfo.InvariantCulture, $"Which run of the method resumed on thread {thread.Id} could not be told: {error.Message}"));
             return true;
         }
         finally
@@ -575,7 +578,7 @@ internal sealed partial class AsyncStepper
             }
 
             ICorDebugClass thisClass = thisObjectValue.Class;
-            mdFieldDef fieldDef = metadataImport.EnumFieldsWithName(thisClass.Token, "<>t__builder").SingleOrDefault();
+            mdFieldDef fieldDef = metadataImport.EnumFieldsWithName(thisClass.Token, ModuleMetadataReader.BuilderField).SingleOrDefault();
             if (fieldDef.IsNil)
             {
                 return null;
@@ -627,7 +630,7 @@ internal sealed partial class AsyncStepper
 
         if (result is not ICorDebugHandleValue handleValue)
         {
-            throw new InvalidOperationException("ObjectIdForDebugger is not a handle value");
+            throw new DebuggerException(DebuggerWords.ObjectIdNotHandle);
         }
 
         return handleValue;

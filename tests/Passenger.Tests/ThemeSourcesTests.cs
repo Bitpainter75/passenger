@@ -114,7 +114,7 @@ public sealed class ThemeSourcesTests : IDisposable
             Ui.Settle();
             string added = PathNames.Canonical(source);
             Assert.True(dialog.Working.ThemeSources.SequenceEqual([added]), $"The folder is not the source added: {dialog.ThemeSourceWords.Text}");
-            Assert.Equal([ThemeSource.RepositoryName, added], dialog.ThemeSourceList.Items.Cast<string>());
+            Assert.Equal([ThemeSource.RepositoryName, added], dialog.ThemeSources.Rows.Select(r => r.Name));
 
             ThemePicker picker = dialog.ThemePicker;
             picker.Box.IsDropDownOpen = true;
@@ -145,6 +145,11 @@ public sealed class ThemeSourcesTests : IDisposable
             Ui.Click(dialog.RefreshThemesButton);
             Ui.WaitFor(() => dialog.ThemeSourceWords.Text == "1 kept theme taken anew from its source", () => $"Refresh to take the newer Phosphor, where it says {dialog.ThemeSourceWords.Text}");
             Assert.Equal(newer, Drawn(window));
+
+            // A source's × takes it off the table as every Settings list is edited, Passenger's own kept, its × greyed.
+            Ui.Click(dialog.ThemeSources.Of(added)!.Remove!);
+            Assert.True(dialog.Working.ThemeSources.Count == 0 && dialog.ThemeSources.Rows is [{ Kept: true, Remove.IsEnabled: false } repository] && repository.Name == ThemeSource.RepositoryName,
+                $"The source's × left {string.Join(", ", dialog.Working.ThemeSources)} kept and the table listing {string.Join(", ", dialog.ThemeSources.Rows.Select(r => r.Name))}");
             dialog.Close();
 
             // Its source gone, the theme draws from the copy kept.
@@ -274,7 +279,7 @@ public sealed class ThemeSourcesTests : IDisposable
             ThemePicker picker = dialog.ThemePicker;
             Ui.WaitFor(() => picker.Listed.Contains($"Ledger ({added})"), () => $"the source's readable theme listed, where it lists {string.Join(", ", picker.Listed)}");
             Assert.DoesNotContain(picker.Listed, l => l.StartsWith("Broken", StringComparison.Ordinal));
-            Assert.True(picker.Problems?.Contains("Frame in dark as \"teal\", where it takes a colour", StringComparison.Ordinal) == true,
+            Assert.True(picker.Problems?.Contains("Frame in dark as \"teal\", where it takes a color", StringComparison.Ordinal) == true,
                 $"The file the source lists that does not read is not said: {picker.Problems}");
             Assert.True(picker.Problems?.Contains($"{Path.Combine(added, "Huge.json")} is 1.2 MB, more than the 1 MB it may hold", StringComparison.Ordinal) == true,
                 $"The file the source lists past the most a theme file holds is not said in the sizes the IDE says: {picker.Problems}");
@@ -291,9 +296,9 @@ public sealed class ThemeSourcesTests : IDisposable
                 $"The address's file past the most a theme file holds is not said in the sizes the IDE says: {picker.Problems}");
 
             SourcedTheme? before = dialog.Working.Look;
-            string? why = Ui.Await(picker.AddFileAsync(notJson), "a file that is no JSON added");
-            Assert.True(why?.Contains("is not JSON as format 1 reads it", StringComparison.Ordinal) == true, $"A file that is no JSON is not refused for it: {why}");
-            Assert.StartsWith(why!, picker.Problems, StringComparison.Ordinal);
+            Words? why = Ui.Await(picker.AddFileAsync(notJson), "a file that is no JSON added");
+            Assert.True(why?.English.Contains("is not JSON as format 1 reads it", StringComparison.Ordinal) == true, $"A file that is no JSON is not refused for it: {why?.English}");
+            Assert.StartsWith(why!.Shown, picker.Problems, StringComparison.Ordinal);
             Assert.Equal(before, dialog.Working.Look);
 
             Assert.Null(Ui.Await(picker.AddFileAsync(mine), "a theme file added"));
@@ -329,7 +334,7 @@ public sealed class ThemeSourcesTests : IDisposable
             Assert.Equal(SourcedTheme.Repository(ThemeSource.FormerScheme), window.Settings.ColourScheme);
             Assert.Equal(14, window.Settings.EditorFontSize);
             string fetching = $"Orbit is being fetched from {ThemeSource.RepositoryName}";
-            Assert.True(Themes.Said?.StartsWith(fetching, StringComparison.Ordinal) == true, $"The window does not say Orbit is fetched as it comes from its new home: {Themes.Said}");
+            Assert.True(Themes.Said?.English.StartsWith(fetching, StringComparison.Ordinal) == true, $"The window does not say Orbit is fetched as it comes from its new home: {Themes.Said?.English}");
             Assert.StartsWith(fetching, window.Status);
             Ui.Settle();
             Assert.Equal(Frame("Orbit", window.ActualThemeVariant), Drawn(window));
@@ -344,8 +349,8 @@ public sealed class ThemeSourcesTests : IDisposable
             window.KeepSettings();
             Ui.Settle();
             Assert.Equal(new SourcedTheme("http://127.0.0.1:9/gone/", "Gone"), window.Settings.Look);
-            Assert.True(Themes.SaidProblem && Themes.Said?.StartsWith("Gone could not be fetched from http://127.0.0.1:9/gone/", StringComparison.Ordinal) == true,
-                $"A theme out of reach is not said as one: {Themes.Said}");
+            Assert.True(Themes.SaidProblem && Themes.Said?.English.StartsWith("Gone could not be fetched from http://127.0.0.1:9/gone/", StringComparison.Ordinal) == true,
+                $"A theme out of reach is not said as one: {Themes.Said?.English}");
             Assert.StartsWith("Gone could not be fetched", window.Status);
             Assert.Equal(Token(TokenKeys.Frame, window), Drawn(window));
         }

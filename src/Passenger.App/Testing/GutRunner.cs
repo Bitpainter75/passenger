@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Xml;
 using Passenger.Core;
@@ -20,13 +21,14 @@ public sealed class GutRunner(Func<string, IReadOnlyList<TestItem>>? declared = 
     public bool IsUsable => true;
 
     /// <summary>GUT's tests are found from the code, never from a build.</summary>
-    public Task<FoundTests> DiscoverAsync(IReadOnlyList<TestAssembly> assemblies, Action<string>? log = null, CancellationToken cancel = default) =>
+    public Task<FoundTests> DiscoverAsync(IReadOnlyList<TestAssembly> assemblies, Action<Words>? log = null, CancellationToken cancel = default) =>
         Task.FromResult(FoundTests.All([]));
 
     /// <summary>Runs each project's tests in one run of GUT, a project at a time, outcomes told as each run ends.</summary>
-    public async Task<RunSummary> RunAsync(IReadOnlyList<TestItem> tests, Action<IReadOnlyList<TestOutcome>> outcomes, Action<string>? log = null,
-        ITestDebugLauncher? debugger = null, IReadOnlyDictionary<string, string>? environment = null, GodotStart? godot = null, CancellationToken cancel = default)
+    public async Task<RunSummary> RunAsync(IReadOnlyList<TestItem> tests, Action<IReadOnlyList<TestOutcome>> outcomes, Action<Words>? log = null,
+        ITestDebugLauncher? debugger = null, IReadOnlyDictionary<string, string>? environment = null, GodotStart? godot = null, CoverageRun? coverage = null, CancellationToken cancel = default)
     {
+        coverage?.Missed("GUT's tests run GDScript, which coverage does not measure");
         RunSummary? summary = null;
         foreach (IGrouping<string, TestItem> project in tests.GroupBy(t => t.Project, StringComparer.Ordinal))
         {
@@ -42,7 +44,7 @@ public sealed class GutRunner(Func<string, IReadOnlyList<TestItem>>? declared = 
     }
 
     private static async Task<RunSummary> RunProjectAsync(string project, IReadOnlyList<TestItem> tests, IReadOnlyList<TestItem> declared, Action<IReadOnlyList<TestOutcome>> outcomes,
-        Action<string>? log, ITestDebugLauncher? debugger, IReadOnlyDictionary<string, string> environment, GodotStart start, CancellationToken cancel)
+        Action<Words>? log, ITestDebugLauncher? debugger, IReadOnlyDictionary<string, string> environment, GodotStart start, CancellationToken cancel)
     {
         long began = Stopwatch.GetTimestamp();
         string folder = Path.GetDirectoryName(project)!;
@@ -67,11 +69,11 @@ public sealed class GutRunner(Func<string, IReadOnlyList<TestItem>>? declared = 
 
     /// <summary>What GUT's run of these tests of a project came to, by the results it wrote.</summary>
     private static async Task<RunSummary> ToldAsync(GodotTestRuns.Ended ended, string project, string folder, IReadOnlyList<TestItem> tests, long began,
-        Action<IReadOnlyList<TestOutcome>> outcomes, Action<string>? log)
+        Action<IReadOnlyList<TestOutcome>> outcomes, Action<Words>? log)
     {
         if (!File.Exists(ended.Written))
         {
-            string unsaid = ended.Debugged ? "GUT wrote no results: its Godot ended before it told them (the Debug window has what it wrote)" : $"GUT wrote no results: {ended.Said}";
+            Words unsaid = ended.Debugged ? TestingWords.GutWroteNoResultsDebugged : TestingWords.GutWroteNoResults(ended.Said);
             log?.Invoke(unsaid);
             return new RunSummary(Stopwatch.GetElapsedTime(began), false, true, unsaid);
         }
@@ -82,7 +84,7 @@ public sealed class GutRunner(Func<string, IReadOnlyList<TestItem>>? declared = 
         }
         catch (Exception unread) when (unread is IOException or UnauthorizedAccessException or XmlException)
         {
-            string said = $"GUT's results could not be read: {unread.Message}";
+            Words said = TestingWords.GutResultsUnread(RefusedException.Of(unread));
             log?.Invoke(said);
             return new RunSummary(Stopwatch.GetElapsedTime(began), false, true, said);
         }
@@ -157,8 +159,8 @@ public sealed class GutRunner(Func<string, IReadOnlyList<TestItem>>? declared = 
     }, result.Time)
     {
         DisplayName = parts.Method,
-        Message = result.Message,
-        StackTrace = result is { Status: "fail", Line: > 0 } ? $"   at {test.Method}() in {script}:line {result.Line}" : null,
+        Said = result.Message,
+        StackTrace = result is { Status: "fail", Line: > 0 } ? string.Create(CultureInfo.InvariantCulture, $"   at {test.Method}() in {script}:line {result.Line}") : null,
         Output = result.Output,
     };
 

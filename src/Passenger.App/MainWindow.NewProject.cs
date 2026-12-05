@@ -20,12 +20,12 @@ public partial class MainWindow
 {
     private void AddNewProjectActions()
     {
-        actions!.Add(new IdeAction(AppActions.NewSolution, "New Solution…", "IDE", _ => ShowNewSolution())
+        actions!.Add(new IdeAction(AppActions.NewSolution, ActionTitles.NewSolution, ActionGroups.Ide, _ => ShowNewSolution())
         {
             WhyNot = _ => WithoutAnySdk(),
             Menus = [new MenuPlace("File", 0, -2)],
         });
-        actions.Add(new IdeAction(AppActions.NewProject, "New Project…", "IDE", _ => ShowNewProject(ChosenSolutionFolder()))
+        actions.Add(new IdeAction(AppActions.NewProject, ActionTitles.NewProject, ActionGroups.Ide, _ => ShowNewProject(ChosenSolutionFolder()))
         {
             WhyNot = _ => Solution is null ? Refusals.NoSolution : WithoutAnySdk(),
         });
@@ -104,7 +104,7 @@ public partial class MainWindow
     }
 
     /// <summary>New Project's Install of a workload, the person's ask: the window's one install of workloads, asking nothing more.</summary>
-    public Task<(bool Installed, string Said, string? ToRun)> InstallAskedWorkloadsAsync(IReadOnlyList<string> ids, Action<string> stages, Action<string> lines, CancellationToken stop) =>
+    public Task<(bool Installed, Words Said, string? ToRun)> InstallAskedWorkloadsAsync(IReadOnlyList<string> ids, Action<Words> stages, Action<string> lines, CancellationToken stop) =>
         InstallWorkloadsAsync(ids, asks: false, stages, lines, stop);
 
     /// <summary>Add, New Project: the dialog over this window for a project in the open solution, in a solution folder
@@ -113,7 +113,7 @@ public partial class MainWindow
     {
         if (Solution is not { } solution)
         {
-            status.Text = Refusals.NoSolution;
+            Refuse(Refusals.NoSolution);
             return null;
         }
         ProjectTarget target = new(solution.Path, into, [.. solution.Projects.Select(p => Path.GetFileNameWithoutExtension(p.Path))],
@@ -127,7 +127,7 @@ public partial class MainWindow
             KeepTemplate(dialog);
             if (dialog.Created is { } made && Solution?.Path == solution.Path)
             {
-                Task<string?> adding = AddMadeAsync(made);
+                Task<Words?> adding = AddMadeAsync(made);
                 ServiceSetUp = adding;
                 IdeErrors.Observe(adding);
             }
@@ -135,41 +135,42 @@ public partial class MainWindow
         IdeErrors.Observe(dialog.ShowDialog(this));
         return dialog;
 
-        async Task<string?> AddMadeAsync(CreatedProjects made)
+        async Task<Words?> AddMadeAsync(CreatedProjects made)
         {
-            using CommandHistory.Recording recording = Editors.Commands.RecordWrites($"New Project {Path.GetFileNameWithoutExtension(made.Projects[0])}");
-            string? wrote = TemplateWrote(made, recording);
-            string? unrestored = made.Central.Count > 0 ? await CentralizeAsync(made, recording) : made.Unrestored;
-            if (await AddEachAsync(made.Projects, (file, project) => SolutionEdits.AddProject(file, into, project), Path.GetFileNameWithoutExtension, recording,
-                projects: true, besides: wrote) is not { } last)
+            using CommandHistory.Recording recording = Editors.Commands.RecordWrites(WindowWords.NewProjectCommand(Path.GetFileNameWithoutExtension(made.Projects[0])));
+            Words? wrote = TemplateWrote(made, recording);
+            Words? unrestored = made.Central.Count > 0 ? await CentralizeAsync(made, recording) : made.Unrestored;
+            IReadOnlyList<string> added = await AddEachAsync(made.Projects, (file, project) => SolutionEdits.AddProject(file, into, project), Path.GetFileNameWithoutExtension,
+                recording, projects: true, besides: wrote);
+            if (added.Count == 0)
             {
                 return status.Text;
             }
-            Reveal(into, last);
-            string? problem = null;
+            Explorer.RevealAdded(into, added);
+            Words? problem = null;
             if (made.Setup != ProjectSetup.None)
             {
-                (problem, string said) = await SetUpAsync(made.Projects[0], made.Setup, recording);
+                (problem, Words said) = await SetUpAsync(made.Projects[0], made.Setup, recording);
                 if (wrote is not null)
                 {
-                    status.Say($"{said}; {wrote}", problem is null ? null : ProblemSeverity.Warning);
+                    status.Say(Clauses.Then(said, wrote), problem is null ? null : ProblemSeverity.Warning);
                 }
             }
             if (problem is null && await UnlandedAsync(recording) is { } unlanded)
             {
-                problem = status.Text = $"{Path.GetFileNameWithoutExtension(made.Projects[0])} could not be set up: {unlanded.Message}";
+                problem = status.Text = WindowWords.CouldNotSetUp(Path.GetFileNameWithoutExtension(made.Projects[0]), RefusedException.Of(unlanded));
             }
             if (problem is null && unrestored is not null)
             {
                 problem = unrestored;
-                status.Text = wrote is null ? unrestored : $"{unrestored}; {wrote}";
+                status.Text = wrote is null ? unrestored : Clauses.Then(unrestored, wrote);
             }
             // What the template and the set-up made in the project's folder goes and comes back with the folder.
             recording.Leave(made.Folder);
             recording.Also(await MadeFolderAsync(made.Folder));
             if (problem is null && made.Game)
             {
-                OfferGodotEditor($"{Path.GetFileNameWithoutExtension(made.Projects[0])} is a Godot game");
+                OfferGodotEditor(WindowWords.IsGodotGame(Path.GetFileNameWithoutExtension(made.Projects[0])));
             }
             return problem;
         }
@@ -178,7 +179,7 @@ public partial class MainWindow
     /// <summary>What a new project's template wrote outside its folder (a test template's global.json) made part of New
     /// Project's command, which its Undo takes back, as the status bar says it ("its template made global.json"); null for
     /// nothing. A file open in the editor follows the disk as it does, its change no part of the command.</summary>
-    private string? TemplateWrote(CreatedProjects made, CommandHistory.Recording recording)
+    private Words? TemplateWrote(CreatedProjects made, CommandHistory.Recording recording)
     {
         List<string> madeThere = [];
         List<string> changed = [];
@@ -199,22 +200,19 @@ public partial class MainWindow
                 changed.Add(PathNames.Shown(path, Folder));
             }
         }
-        List<string> said = [];
-        if (madeThere.Count > 0)
+        return (madeThere.Count, changed.Count) switch
         {
-            said.Add($"made {Plural.Listed(madeThere)}");
-        }
-        if (changed.Count > 0)
-        {
-            said.Add($"changed {Plural.Listed(changed)}");
-        }
-        return said.Count == 0 ? null : $"its template {Plural.Listed(said)}";
+            (> 0, > 0) => WindowWords.TemplateMadeAndChanged(Plural.Listed(Words.Names(madeThere)), Plural.Listed(Words.Names(changed))),
+            (> 0, _) => WindowWords.TemplateMade(Plural.Listed(Words.Names(madeThere))),
+            (_, > 0) => WindowWords.TemplateChanged(Plural.Listed(Words.Names(changed))),
+            _ => null,
+        };
     }
 
     /// <summary>The projects New Project or New Solution made where packages are managed centrally put in that form (their
     /// versions moved into the Directory.Packages.props that manages them, <see cref="CentralPackages"/>), within the command
     /// given (else on their own), then what was made restored: why one could not be written or restored, else null.</summary>
-    private async Task<string?> CentralizeAsync(CreatedProjects made, CommandHistory.Recording? into)
+    private async Task<Words?> CentralizeAsync(CreatedProjects made, CommandHistory.Recording? into)
     {
         string name = Path.GetFileNameWithoutExtension(made.Projects[0]);
         List<string> paths = [.. made.Central.Select(c => c.Project), .. made.Central.Select(c => c.Central.Props).Distinct(PathNames.Comparer)];
@@ -234,19 +232,19 @@ public partial class MainWindow
             return null;
         }, into) is { } unwritten)
         {
-            return $"{name} did not take central package management's form: {unwritten}";
+            return WindowWords.NotCentralized(name, unwritten);
         }
         foreach (string project in made.Projects)
         {
-            status.Text = $"Restoring {Path.GetFileNameWithoutExtension(project)}…";
+            status.Text = WindowWords.Restoring(Path.GetFileNameWithoutExtension(project));
             if (await ProjectTemplates.RestoreAsync(project, made.Folder) is { } said)
             {
-                return $"{Path.GetFileNameWithoutExtension(project)} did not restore: {said}";
+                return WindowWords.NotRestored(Path.GetFileNameWithoutExtension(project), said);
             }
         }
         return null;
 
-        static FileText Written(string path) => FileText.Load(path) ?? throw new IOException($"{Path.GetFileName(path)} is not a text file");
+        static FileText Written(string path) => FileText.Load(path) ?? throw new Passenger.App.Workspace.FileRefusedException(WindowWords.NotTextFile(Path.GetFileName(path)));
 
         static void Write(string path, string text)
         {
@@ -259,8 +257,8 @@ public partial class MainWindow
     }
 
     /// <summary>Why no container can be set up here, asked off the window's thread: no container engine's command.</summary>
-    private Task<string?> ContainersWhyNot() =>
-        BackgroundWork.Run(() => Engine.Cli is null ? "No container engine's docker command is installed here" : null);
+    private Task<Words?> ContainersWhyNot() =>
+        BackgroundWork.Run(() => Engine.Cli is null ? WindowWords.NoDockerCommand : null);
 
     /// <summary>The new solution with its project in it, opened as the workspace and built, ready to run: by the window
     /// it opens in once its session there has begun, since Open may first ask where, open it in another window, or
@@ -268,27 +266,28 @@ public partial class MainWindow
     private async Task OpenNewSolutionAsync(string solution, CreatedProjects made)
     {
         IReadOnlyList<string> projects = made.Projects;
-        string? unrestored = made.Central.Count > 0 ? await CentralizeAsync(made, null) : made.Unrestored;
-        List<string> refused = [.. projects.Select(project => Change(() => SolutionEdits.AddProject(solution, null, project), Path.GetFileNameWithoutExtension(solution)))
-            .OfType<string>().Where(problem => !problem.EndsWith("is already in the solution", StringComparison.Ordinal))];
+        Words? unrestored = made.Central.Count > 0 ? await CentralizeAsync(made, null) : made.Unrestored;
+        // A project the template put in the solution already is where it is asked to be.
+        List<Words> refused = [.. projects.Select(project => Change(() => SolutionEdits.AddProject(solution, null, project), Path.GetFileNameWithoutExtension(solution)) is { } problem
+            && problem != ProjectWords.AlreadyInSolution(Path.GetFileNameWithoutExtension(project)) ? problem : null).OfType<Words>()];
         if (unrestored is not null)
         {
             refused.Add(unrestored);
         }
         if (await UnlandedAsync([solution]) is { } unlanded)
         {
-            refused.Add($"{Path.GetFileNameWithoutExtension(solution)} could not be changed: {unlanded.Message}");
+            refused.Add(WindowWords.SolutionNotChanged(Path.GetFileNameWithoutExtension(solution), RefusedException.Of(unlanded)));
         }
         Open(solution, opened =>
         {
             if (refused.Count > 0)
             {
-                opened.status.Text = string.Join("; ", refused);
+                opened.status.Text = refused.Aggregate(Clauses.Then);
                 return;
             }
             if (made.Setup != ProjectSetup.None && projects.Count > 0)
             {
-                Task<string?> setUp = opened.SetUpNewAsync(projects[0], made.Setup);
+                Task<Words?> setUp = opened.SetUpNewAsync(projects[0], made.Setup);
                 opened.ServiceSetUp = setUp;
                 IdeErrors.Observe(setUp);
                 return;
@@ -300,32 +299,33 @@ public partial class MainWindow
     /// <summary>A new solution's service set up to run as New Solution chose, one command Undo takes back, then the solution
     /// built, how the set-up went said again before the build's words once it ends, a failure marked as one: null once its
     /// configuration is chosen, else why not.</summary>
-    private async Task<string?> SetUpNewAsync(string project, ProjectSetup setup)
+    private async Task<Words?> SetUpNewAsync(string project, ProjectSetup setup)
     {
-        string? problem;
-        string said;
-        using (CommandHistory.Recording recording = Editors.Commands.RecordWrites($"Set Up {Path.GetFileNameWithoutExtension(project)} with {SetupWords(setup)}"))
+        Words? problem;
+        Words said;
+        using (CommandHistory.Recording recording = Editors.Commands.RecordWrites(WindowWords.SetUpCommand(Path.GetFileNameWithoutExtension(project), SetupKind(setup))))
         {
             (problem, said) = await SetUpAsync(project, setup, recording);
             if (problem is null && await UnlandedAsync(recording) is { } unlanded)
             {
-                (problem, said) = NotSetUp($"{Path.GetFileNameWithoutExtension(project)} could not be set up: {unlanded.Message}");
+                (problem, said) = NotSetUp(WindowWords.CouldNotSetUp(Path.GetFileNameWithoutExtension(project), RefusedException.Of(unlanded)));
             }
         }
         TaskCompletionSource<BuildOutcome> building = new(TaskCreationOptions.RunContinuationsAsynchronously);
         BuildSolution(ended => building.TrySetResult(ended));
         BuildOutcome built = await building.Task;
-        status.Say($"{said}; {built.Message}", problem is null ? null : ProblemSeverity.Warning, buildRun.Place(built));
+        status.Say(Clauses.Then(said, built.Message), problem is null ? null : ProblemSeverity.Warning, buildRun.Place(built));
         return problem;
     }
 
     /// <summary>A new Godot game opened: what was said of it, then Passenger offered as Godot's script editor, a click on the
     /// words making it so (<see cref="AppActions.GodotScriptEditor"/>).</summary>
-    private void OfferGodotEditor(string? said)
+    private void OfferGodotEditor(Words? said)
     {
-        string title = actions?[AppActions.GodotScriptEditor]?.TitleWhere(actions.Context()) ?? AppActions.GodotScriptEditor;
-        string does = title.TrimEnd('…');
-        status.Say($"{(said is null ? string.Empty : $"{said}; ")}{title} opens its scripts here from Godot's editor", null,
+        Words title = actions?[AppActions.GodotScriptEditor]?.TitleWhere(actions.Context()) ?? Words.Verbatim(AppActions.GodotScriptEditor);
+        string does = title.Shown.TrimEnd('…');
+        Words opens = WindowWords.OpensScriptsFromGodot(title);
+        status.Say(said is null ? opens : Clauses.Then(said, opens), null,
             new StatusPlace(char.ToLowerInvariant(does[0]) + does[1..], () => Request(AppActions.GodotScriptEditor)));
     }
 

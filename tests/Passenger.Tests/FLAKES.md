@@ -28,6 +28,311 @@ the gate until it is rewritten, and a report-lane failure is an issue (`ci-repor
   - Outside the code: 7 (the runner, GitHub, xunit, Rosetta).
   - Unlabelled: 7.
 
+## 2026-12-05
+
+- `AspireStandInTests`' `The_Aspire_window_shows_each_resources_row_console_telemetry_and_graph_its_secrets_as_dots`,
+  step 13, CI 47520311184 (Windows report shard 3), at 03d5c5bb6: "Waited 225 s for the Containers window to follow
+  wslc's events". **The test's stand-in**: the window follows the events of the engine it read the AppHost's container
+  from, its first read starting `wslc events` beside `wslc ps`, and the stand-in wslc recorded each call through cmd's
+  `>>`, which Windows refuses while another call has the record open, the line lost; asked once for the stand-in's whole
+  life, the events call went unseen. Two such calls lost the events' line in 38 of 150 rounds on the loaded Windows VM
+  (1 of 150 idle); the stand-in now writes each line until it lands, and the step names the calls it saw (6bcc623df).
+- `AspireCodeHelpTests`' `An_AppHosts_resources_are_navigated_renamed_and_their_parameters_set_where_the_AppHost_reads_them_undoably`,
+  step 12, CI 47510526569 (Windows report shard 1), at 7270928a7: "Waited 225 s for mode's mark to come back once Undo
+  took its value away: key". **A race in the IDE**: Undo took the AppHost's Aspire secrets and their folder away, and the
+  watch of that file outside the folder (WatchedFile) kept the watcher that ended with the folder as its watch once the
+  look the end asked for found the folder there again (the system's words told late, after the CLI's write made it again,
+  or a look that read the disk before the folder went arming over a later one's), so Undo's later write was never heard;
+  a watcher's end now arms another at that look and the disk is read under the arm's lock and again once armed (b69130808).
+- `SolutionFoldersTests`' `Solution_folders_and_projects_change_only_their_own_lines_of_the_solution`, step 7, CI
+  47502790388 (Linux and Windows report shard 1), at b21518127: "Collections differ at index 3 … Expected: "    notes.md"
+  Actual: "      Dependencies"". **The test**: since a project put in a solution opens as a first look at the solution
+  opens its projects (912f1cea2), the project Add Existing Project gave the solution folder stood open to its
+  Dependencies and Program.cs, which the step's list of the folder's rows left out; it now names them (c5b13db8c).
+- `ContainerRunDebuggingTests`' `A_container_services_attach_detach_and_ports_follow_its_session_and_say_why_where_it_cannot_be_debugged`,
+  step 1, CI 47502790388 (Linux gate shard 2's report lane), at b21518127: "Button app.debug.detach is disabled, so a
+  click on it does nothing". **The test**: since Detach greys with its reason in its tip where Hot Reload changed the
+  program (93c5e715b), the step's click on the Debug window's Detach, refused saying why before, did nothing; it holds
+  the greyed button's tip, then asks for Detach through Find Action, whose refusal's way on restarts the service
+  (c23652a7f).
+- `NuGetTests`' `Packages_are_browsed_and_updated_across_every_project_and_a_change_that_fails_or_is_stopped_loses_no_work`,
+  step 6, CI 47494119961 (Linux report shard 2), at bd51f7654: "Lib's packages are [net11.0 , Passenger.Charts 1.0.0,
+  Passenger.Vulnerable 1.1.0], where Passenger.Charts opens to what it brings". **The IDE**, under load: the restore the
+  Dependencies row asks for as it first opens, read on the thread pool before the window's thread awaited it, landed
+  inside that row's load, which had made its packages before asking, so the tree took the restore as shown with no rows
+  yet to read again and Passenger.Charts stood with nothing under it; the Ubuntu VM under load failed so 6 of 12 times,
+  and none of 12 once the read lands on a turn of its own (16e50198c).
+- `GodotEditorCompletionTests`' `An_open_godot_editors_unsaved_names_complete_until_it_ends`, step 1, CI 47494119961
+  (Windows report shard 4), at bd51f7654: "The process cannot access the file '…godot-editor-…-editor.log' because it is
+  being used by another process". **The test**: its wait for the editor's input action built its failure's words at every
+  ask, reading the log Godot's editor holds open for writing with a reader that shared no writes, which Windows refuses;
+  it reads the log sharing writes, and builds those words only once the wait has run out (375b06ec0).
+- `BuildRunTests`' `Hot_Reload_and_dotnet_watch_follow_each_save_and_wait_for_a_change_that_builds`, step 1, CI
+  47494119961 (Windows report shard 3), at bd51f7654: "Waited 300 s for the Run window's Rerun to run the program under
+  dotnet watch again", the Run window showing the program ending on "The process cannot access the file '…program.pid'".
+  **The test**: Rerun ran the program again, and its first line's write of its id met the test's poll of that file open
+  sharing reads alone, which on Windows refuses a writer, so the program ended and dotnet watch waited for a change;
+  Processes.ReadId reads sharing writes (051d4ab25).
+- `GameWindowsTests`, CI 47494119961 (Windows report shard 3), at bd51f7654: "its middle F0F0F0 … Static "Over the game"".
+  **The IDE**: where Windows.Graphics.Capture gave no picture of the stopped game's window (the runner's Windows Server
+  2025 with no GPU; the Windows VM's gives the game's green), the screen read stood in and took the window over the
+  game's place, the test's cover, as the game's picture; the screen is now read only where no window stands over the
+  place, else the pane shows none and says so, and the capture's refusal is said with its HRESULT, which the test writes
+  to its output, holding a picture to the game's green or a refusal to being said (459e46b40).
+- `BuildRunTests`' `The_gates_builds_and_runs_hold_as_one_flow`, step 11, CI 47478022144 (macOS gate shard 2), at
+  c12b823b4: "The Run window showed 7 rows", and on Windows gate shard 2 "Range: (80 - 86) Actual: 78". **The test**:
+  since every console wraps its long lines (5a17d5a07), the step's stack frames, written as the IDE's own lines and so
+  shown as written, named the test's file by the path of CI's temporary folder (/var/folders/… on macOS, the profile's
+  Temp on Windows) and took two rows each, so a Run window as tall as before showed 7 of them, and on Windows the later
+  3-digit frames wrapped where the earlier fitted; the step now writes them as a program does, the console naming the
+  file from the open folder, a row each (fd9d025cf).
+- `ProjectLoadTests`' `A_load_that_fails_says_why_and_leaves_the_folder_open`, step 3, CI 47478022144 (Windows gate
+  shard 2), at c12b823b4: "Waited 225 s for Problems to list Caller's load failing in the build of Bad it runs … (Problems
+  lists [Bad: Bad refuses to compile | Caller: Caller.csproj (net11.0): its design-time build gave no compiler command
+  line". **The IDE**: a round of design-time builds shares MSBuild's results, so Caller's run of Bad's failing target,
+  reached after Bad's own build had failed it, was taken from those results with no error logged under Caller, and
+  where the window built the two together again it stayed so; a build now takes the errors of the build whose failed
+  target it took (9e11f7ebc).
+- `CodeClonesRulesTests` and `SaidCountsTests`, CI 47478022144 (Linux), at c12b823b4: `Signposts.Read` and
+  `RowAboveList.Through`/`Replaced` each wrote a run twice (35c860661), and Report a Problem's processor count was plain
+  digits (b0a5f709f). **The code**, held by its rules: each is one method, the count said through Numbers.Said
+  (25988074d).
+- `IdeErrorsTests`' `An_error_in_work_the_window_set_going_is_shown_and_logged_as_it_happens`, step 5, CI 47478022144
+  (Windows report shard 1), at c12b823b4: "Help's Report a Problem was to leave the title and the form's words to the
+  person …; it was titled nothing and filled in". **The test**: it held the report's language to "English (en)", the tag
+  of a system asking for no region, where CI's Windows runner asks for en-US and the report rightly said "English
+  (en-US)"; it now holds the tag in force (2befdc344).
+- `GodotExportTests`' `A_games_export_takes_its_templates_and_publishes_as_godot_would`, step 1, CI 47478022144 (the
+  macOS, Linux and Windows report lanes), at c12b823b4: "Waited 180 s for Make Godot's Solution to make Spinner.sln
+  (Spinner)". **The IDE**: a Godot game's folder, its .csproj beside its project.godot, opened as the folder then
+  (94d204e3d), so the solution Make Godot's Solution made turned the open folder into that solution, named Spinner, and
+  the status bar, showing the folder's name again as it changed, put it in place of what the action said before the test
+  read it; the folder opens as its project again (821d126e3, #2647), named as the solution the action makes, and the step
+  passes on the Mac with Godot 4.7.2.
+- `ToolWindowServesTests`' flow, step 4, CI 47478022144 (Linux gate shard 2's report lane, Windows report shard 3), at
+  c12b823b4: "Waited 180 s for the Game window's tab once a Godot project came". **The test**: under titled tabs a place's
+  foot lists only the windows open there since #2638 (8fcedffb6), Cubicle's unnamed windows closed, so the Game window
+  serves but stays closed as a Godot project comes; the step now finds it among its side's closed windows by a right
+  click beside its place's tabs, its tab coming as it is chosen there (73991a2e0).
+- `MauiXamlTests`' flow, step 2, CI 47478022144 (Linux and Windows report shards 1), at c12b823b4: "Expected: "Dark",
+  Actual: null". **The test**: the MAUI preview's choosers hold ComboBoxItems carrying their words since #2641
+  (579ee48d0), and two checks of the theme chooser still cast its chosen item to Words; they read it as the screen and
+  platform choosers' are read (a1cab0dc4).
+- `NUnitTests`' flow, step 5, CI 47478022144 (Linux gate shard 1's report lane, Windows report shard 1), at c12b823b4,
+  and on the Mac: "Waited 240 s for the run of the test at the caret". **The test**: a run ending in a failure chooses
+  its first failure in the Unit Tests window since #2644 (82f78ea84), and the step put the caret in the editor while the
+  Unit Tests window, which Show Unit Tests opened, held the keys, so Run Unit Tests ran the chosen row (Fails) alone;
+  the editor now takes the keys as a click putting the caret there gives them (e1c34276d).
+- `GameWindowsTests`, CI 47478022144 (Windows report shard 3), at c12b823b4: "its middle is 0C0C0C … the windows shown in
+  front of the game's over its place CASCADIA_HOSTING_WINDOW_CLASS …hosted-compute-agent". **The IDE**: a stopped game's
+  last picture was read from the screen at its place, where the runner's own console stood in front of the test's host,
+  as any window in front of Passenger's would; it is read from the game's own window as Windows composes it
+  (Windows.Graphics.Capture), and the test holds that under a window of its own over the place (7db02b48e).
+
+- `UnitTestsResponsivenessTests`' `The_tests_tree_keeps_up_with_thousands_of_results_and_typing_without_holding_the_window`,
+  step 1, CI 47478022144 (Linux report shard 4, run in the gate's shard 1 job, and Windows report shard 2), at
+  c12b823b4: "Expected: Case_0107, Actual: Case_0007". **The IDE**: a run's end chose its first failure in the tree's
+  order (82f78ea84) over the failing test the person had chosen before it, losing their place among 3,000; a row chosen
+  that shows a failure of the run (a test that failed again, a group with one under it) now stays (ca6c80aa9).
+- `LanguageServerProjectsTests`' `A_multi_targeted_projects_files_are_parsed_and_analysed_in_the_framework_chosen_…`,
+  step 2's Code Metrics step, same run (Linux and Windows report shard 3): "The Code Metrics window before any report
+  says [How large, complex and maintainable the solution's code is shows here, …], where it names Calculate Code
+  Metrics". **The test**: every empty state now offers its action as a link under words saying what shows there
+  (e112335a3), and the step read the words for the action's name; it holds the words and the link, and begins its first
+  report from the link (b05a79996).
+- `NewSolutionTests`' `New_Solution_and_New_Project_make_what_was_chosen_or_take_it_back_whole`, step 4, same run (Linux
+  report shard 4, Windows report shard 1): "Collections differ at index 2", Shop.Data expected where Shop.Core's
+  Dependencies stood. **The test**: a first look at a solution of a few projects now opens each project to its contents
+  (785dd1397), so the rows under src held Shop.Core's; the step reads the solution folder's own rows (6e8d7156e).
+- `ProfilerTests`' `Attach_Profiler_and_Get_Snapshot_take_a_running_program_and_let_it_go_running`, step 1, same run
+  (Linux report shard 5, run in the gate's shard 2 job, and Windows report shard 2): "Sequence contains more than one
+  matching element". **The test**: the Memory page's empty state now offers Get Memory Snapshot as its link (e112335a3),
+  a second button of those words, hidden there; the steps press the one shown (0d4d2f496).
+- `AspirePackageServicesTests`' `Aspire_17s_AppHost_adds_services_by_path_…`, step 1, and `AspireOrchestrationTests`'
+  `Orchestration_adds_its_projects_services_and_packages_as_one_undoable_change_…`, step 3, same run (Linux report
+  shards 2 and 3, Windows report shard 2): "Unable to cast object of type 'Avalonia.Controls.ComboBoxItem' to type
+  'System.String'". **The test**: Add Aspire Orchestration's drop-downs now hold their New project choice as words that
+  follow the language (579ee48d0), and the tests' pick cast every item to a string; it reads the choices as the list
+  shows them (e230c73d3).
+
+## 2026-12-04
+
+- `DebuggerTests`' `A_breakpoint_stops_at_its_statement_as_lines_come_and_go_above_it_and_in_a_lambda_where_it_is_set`,
+  step 1, the lead's Mac after CI 47411511400: "A list of the 300 px Debug window is 265 px wide, ending at 1161 where
+  the window ends at 1160". **The IDE**: a PaneSplit's grid rounds each share to a whole pixel on its own, so the Debug
+  window's frames and values over its Timeline (#2635's "*,1,*" split, 264 wide) laid out two halves of 131.5 at 132
+  each and every pane a pixel past the window; a pane split now holds its panes within its bounds (30adb7218).
+- `DebuggerTests`' `A_value_set_or_evaluated_at_a_stop_is_the_one_the_program_goes_on_with`, step 10, CI 47411511400
+  (macOS report shard 2), at cc795b991: "CodeEditor is outside its window (1225.7, 151.5 in 1200, 800)". **The IDE**: a
+  value pinned to a line came after what a stop says there, so line 4's "ran 83.2 ms since debugging began, held 113.3
+  ms by the debugger", which names the hold only where it outlasted the run, pushed the pin past the editor's edge; with
+  the tests' recorder moved aside the Mac failed at the same place, and a pinned value now stands nearest the code
+  (cbd7755c2).
+- `MobileNeedsWindowTests`' `An_iOS_projects_Xcode_refused_or_lacking_a_simulator_runtime_is_said_with_how_to_get_one`,
+  step 3, CI 47411511400 (macOS report shard 2), at cc795b991: "A second window on the project asked MSBuild 1 questions
+  the first was answered". **The test**: its stand-in iOS project claimed no workload lacking but lacked the iOS
+  workload's _DetectAppManifest on a shard that installs no mobile workload, so the head's question failed with MSB4057,
+  was kept for no later window and was asked again; the stand-in now checks its app manifest itself (3f3d11964).
+- `GameWindowsTests`, CI 47411511400 (Windows report shard 3), at cc795b991: "The stopped game's last picture was not
+  read from the screen at its place …: its middle is 0C0C0C". **Cause not found**: 0C0C0C is the console's black, read
+  from the screen where the game's green should be, so a window stood over the game's place as it stopped; the class ran
+  in the process of classes alone straight after McpDebuggingTests, and it passes on the Windows VM with Godot as it did
+  on 0.4.6's CI. Its check now names every window shown in front of the game's over its place (55c0a40b9).
+- `WinFormsDesignerTests`'
+  `A_forms_design_is_drawn_from_its_designer_code_follows_its_edits_and_chooses_its_components`, step 10, CI 47411511400
+  (Windows report shard 1), at cc795b991, and on the Windows VM: "Waited 225 s for BackColor to be written, where the
+  status bar said "The designer is still making the last change"". **The IDE**: a Properties row handed another property
+  let its list settle on the choice it held before, which was taken for the person's pick and written
+  (Count.AccessibleRole = None), and the BackColor typed while that edit was made was refused; a row's list writes only
+  a choice made with it open or holding the keys (d291536e1). Behind it step 17 failed on the VM once the test picked as
+  a person picks: a drop-down's list opening asked to bring its item into view, which scrolled the Properties list and
+  handed the box to another row; a drop-down keeps that request to its own list (6ec52158c, 70cd7c409).
+- `ContainerRunsBytesTests`, CI 47411511400 (Linux report shard 2), at cc795b991: "A Compose run's build and log
+  allocated 227 bytes off the window's thread for each line of 10,000 more than of 1,000". **The IDE**: the console's
+  own share was as #1989 left it (d8ab045a8), but the measure counts every thread but the window's, and since #2092
+  Lifeline's look each second at Passenger's groups, and its read of each child as it starts, made strings of each new
+  process's whole environment and, on macOS, a megabyte's room for it wherever the shared pool had none on the look's
+  thread: 0.96 to 3.57 MB in a run of ten seconds, a megabyte more in one run than the next. They now make 21 to 43 KB
+  a run, and the test measures 145 to 175 bytes a line on the Mac and the Ubuntu VM (51271055a, #2655).
+- CI 47411511400's Debug relay job (macOS 26), at cc795b991: "No cargo found (CARGO_HOME, ~/.cargo)". **Outside the code
+  and Passenger's build**: GitHub's macOS 26 image installs rustup through Homebrew, its cargo on the PATH and none in
+  ~/.cargo/bin, where src/Cargo.targets looked only in a cargo home, so the relays built nowhere and every macOS test
+  shard's build carried no recorder ("No recorder built for osx-arm64"), which the recorded-calls steps then lacked;
+  Cargo.targets now takes cargo from the PATH where no cargo home holds one, and CI's package jobs add the recorder's
+  target as the release's do through tools/recorder-rust.sh (0a79b9ffb, #2491).
+- `CommandLineTests`' `The_gates_malformed_flags_and_variables_hold_as_one_table`, step "a malformed flag is said in the
+  system's language", CI 47411511400 (Windows gate shard 2), at cc795b991: "passenger: --run startet eine
+  Ausf�hrungskonfiguration …". **The IDE**: Windows gives a program of no console, as Passenger.exe is, its ANSI code
+  page for standard output and error, so German's ü and „“ went out as Windows-1252's bytes to a reader of UTF-8;
+  Passenger now writes them in UTF-8 and the test reads UTF-8 whatever its own console's code page (6999d74f8, #2495).
+- `AboutMacOSRulesTests`, CI 47411511400 (Linux gate shard 2's and Windows gate shard 2's report lanes), at cc795b991:
+  "DatabaseTests reaches macOS's own behaviour … McpUnityTests reaches macOS's own behaviour". **The test**:
+  DatabaseTests chose the zoom's command key itself, now through the rig's Ui.Command, and McpUnityTests holds where the
+  engines' plugins find the person's state on macOS, now marked [AboutMacOS] (50b95ed80, #2586).
+- `SameOnEverySystemRulesTests`, CI 47411511400 (Linux report shard 3, Windows report shard 3), at cc795b991:
+  "DebuggerRulesTests runs the debugger: … Passenger.Dap.DebuggerWords::get_RawViewRow". **The test**: the rule took a
+  words resource in Passenger.Dap for the debugger itself; reading a words resource now counts as words, the same on
+  every system (50b95ed80).
+- `ActionWorkRulesTests`, CI 47411511400 (Linux report shard 2), at cc795b991: "app.editor.pasteFromHistory: opens a
+  popup … after an await, holding no work from its first moment". **The IDE**: Paste from History read the clipboard
+  before its popup holding no work, so an agent's ide_action answered before the popup; it now holds its work from its
+  first moment (50b95ed80, #2433).
+- `CodeClonesRulesTests`, CI 47411511400 (Linux gate shard 1's report lane), at cc795b991: "4 runs of statements are
+  written again elsewhere". **The IDE's code**: Vim's count after an operator and after a forced motion, and the library
+  caret lookup of Go to Declaration and Find Usages in a library's code, were each written twice, now one method each
+  (Vim.CountAt, LibraryCode.CaretAsync); the Database window's action lines and a table tab's buttons, alike only in
+  shape, say why they stay apart (50b95ed80, #2526, #2529, #2620).
+- `PackageSourcesTests`' flow (Linux gate shard 2's report lane, Windows report shard 2) and `UiRulesTests`'
+  `A_greyed_button_or_check_box_shows_its_tooltip_under_the_pointer` (Linux report shard 3), CI 47411511400, at
+  cc795b991: "Sequence contains no matching element". **The test**: both looked for the NuGet window's Sources tab among
+  the strip's own children, which hold none since a tool window's header lays its tabs in a row of its own (d0f6ee081);
+  each finds it by its key (85633db4c, #2610).
+- `RecentlyUsedListTests`, CI 47411511400 (Linux report shard 1), at cc795b991: "The recently used list holds … where
+  KDE was to find … the text editor's file kept". **The test**: its text editor's bookmark was dated 2026-11-01, which
+  aged past the 30 days the desktop keeps one, so Passenger dropped it as GLib does; it is now stamped a day before the
+  run (85633db4c).
+- `VimModeTests`' row "an insert session is one step of undo …" (Linux gate shard 2's report lane, Windows gate shard
+  2's report lane) and `ExplorerOpenedFileTests`' step 4 (Linux report shard 3, Windows gate shard 1's report lane), CI
+  47411511400, at cc795b991: "Waited 180 s for the window's undo left …" and "Waited 180 s for the error undone
+  unmarked". **The test**: each pressed Cmd+Z ("meta Z"), which off macOS undoes nothing; each presses the keymap's own
+  Undo (72798d6e2, #2620).
+- `AccessibilityTests`' step 4 (Linux gate shard 1's report lane, Windows gate shard 2's report lane), CI 47411511400,
+  at cc795b991: "Settings' check box goes unnamed, among: ". **The test**: it looked for Show main menu as a menu bar on
+  the page Settings opens on, where it stands on the Layout page since Settings split its pages (586233fda); it shows
+  that page first (72798d6e2, #2376).
+- `SettingsTests`' step 7, CI 47411511400 (Linux gate shard 1's report lane), at cc795b991: "The Language row offers […
+  Hindi, … Punjabi, … Simplified Chinese]". **The test**: on a Linux without Chinese, Devanagari or Gurmukhi fonts
+  Settings lists those languages in the language in force rather than as boxes, as it should; the test now expects that
+  wherever no installed face draws a language (72798d6e2, #2637).
+- `SmallestWindowTests`' step 9 (Linux gate shard 1's report lane, Windows gate shard 1's report lane), CI 47411511400,
+  at cc795b991: "A click on WrappingWords lands on ScrollContentPresenter … of TreeList DatabaseTree". **The test**: at
+  the smallest window in the pseudo-locale DB Deck's empty words run past their room and are cut below, so their middle
+  lay in the cut part over the tree; the pointer now rests on their first line (72798d6e2).
+- `BlazorWebAssemblyTests`' step 1 (Linux gate shard 1's report lane, Windows gate shard 2's report lane), CI
+  47411511400, at cc795b991: "Debug's state did not say what it cannot debug: Wasm: http: running, its calls recorded
+  without stopping it; …". **The test**: every debugged program records by default where the build carries the recorder,
+  which Linux's and Windows' did; the summary is taken as running, recorded or not (f9d9f75be, #2084).
+- `SelfDebuggingTests`, CI 47411511400 (Linux gate shard 1's report lane, Windows gate shard 1's report lane), at
+  cc795b991: "Expected: ""Nothing is being debugged"" Actual: "Nothing is being debugged"". **The test**: the refusal it
+  reads at the stop has been Words since 7e6591b6d, which the debugger shows by their ToString, unquoted (f9d9f75be).
+- `DebuggerTests`' `A_breakpoints_condition_tracepoint_exception_type_and_mute_decide_where_a_run_stops`, step 5, CI
+  47411511400 (macOS report shard 2), at cc795b991: "The card's link … opened /private/var/…/Program.cs at line 4, where
+  the frame names /var/…/Program.cs". **The test**: it compared the canonical path the window opens with its own path
+  through TMPDIR's /var link; both are now canonical (f9d9f75be).
+- `DebuggerTests`' `Stepping_goes_where_it_is_asked_…` step 5 and `A_breakpoint_stops_at_its_statement_…` step 5, CI
+  47411511400 (macOS report shard 2), at cc795b991: "Waited 180 s for the card's first action to step back …" and
+  "Waited 180 s for the Timeline's live stop …". **Passenger's build on the runner**: the macOS shards' build carried no
+  recorder, cargo unfound (see the Debug relay's line), so nothing was recorded (0a79b9ffb).
+- `LinkedDotnetTests`' `Add_clr_exception_breakpoints_offers_…`, CI 47411511400 (Linux gate shard 2's report lane, macOS
+  report shard 2), at cc795b991: "app_type failed: … TextBox is not shown". **The test**: the Breakpoints window's +
+  opens a menu of the kinds it adds since 02fa217bf, so typing into the exceptions' search found it closed; the test
+  chooses .NET Exception Breakpoints… from it (f9d9f75be, #2164).
+- `ContainersTests`' step 5, CI 47411511400 (Linux report shard 3), at cc795b991: "No memory snapshot: The container
+  tools answer in …". **The test**: its stand-in tools sent the heap's wire at version 1, refused for that since the
+  wire moved to 2 and 3 (0ecb9b4b1, 6aa21c862); they now send version 3 (cee57216a, #2494).
+- `SideDockTests`' step 5, CI 47411511400 (Linux gate shard 2's report lane), at cc795b991: "Sequence contains no
+  matching element". **The test**: the Debug window shows no panes while nothing is debugged (#2636), so its row found
+  none to check; the Aspire window's frame stands for a second (346f1106f).
+- `ExplorerLongListTests`' step 1, CI 47411511400 (Linux gate shard 1's report lane), at cc795b991: "dragging the
+  scrollbar's thumb … keeps it under the pointer". **The IDE**, fixed since: the thumb stood on the whole pixel while
+  the drag moved by the pointer's own distance (a23b8325a, #2640).
+- `GodotSceneTests`, `GodotProjectAboveTests`, `GdUnit4Tests` and `GDScriptParameterInfoTests` on Windows too (report
+  shards 1 to 3), CI 47411511400, at cc795b991: the same messages as on Linux, the same causes and fixes as their lines
+  below (94d204e3d, 77dca7352, 1c920e9f1).
+- `BindingValuesTests`' step 1 (Linux report shard 1, Windows gate shard 1's report lane), CI 47411511400, at cc795b991:
+  "Not found: "DataContext = {BindingValuesApp.MainViewModel}\n→ T…"". **The IDE**: since a value's text names its type
+  by its short name (142ac81dd), the binding card's line of an object with nothing else to show no longer knew the text
+  for its type alone and wrote both, "DataContext = {BindingValuesApp.MainViewModel} {MainViewModel}"; it now writes the
+  type once, short, as Variables does, and the test expects "{MainViewModel}" (3753c55d7).
+- `DiffCardTests`' step 2, CI 47411511400 (macOS gate shard 2's report lane, Windows report shard 1, Linux report shard
+  3), at cc795b991: "Waited 180 s for a click with Go to Declaration's gesture on Price in the diff to land at its
+  declaration on Shop.cs's line 4, where Shop.cs is shown, its caret on line 6". **The IDE**: Go to Declaration from a
+  diff's tab jumped to the file, which hides the tab and the text its side showed, and only then checked that the file
+  shown was the side's own, which it then never was, so the action ran in the diff's tab and said "No file is open"; the
+  side's text is taken before the jump (bfd18afdf, #1941).
+- `GodotSceneTests`' `Renames_and_moves_follow_through_every_godot_file`, step 4, and `GodotProjectAboveTests`'
+  `A_project_above_its_godot_folder_follows_a_moved_scene`, CI 47411511400 (Linux report lane, in gate shard 1's job), at
+  cc795b991: "Waited 180 s for the Explorer to show player.tscn: …/Spinner.csproj, , …/actors, …/Hud.cs, …/Main.cs".
+  **The IDE**: since a folder of one top .csproj opens as that project (1eedf17f7, #2555), a Godot game's folder opened in
+  its project's view, which lists none of its scenes, as Godot.NET.Sdk takes no None items; a Godot game's folder opens as
+  the folder again (94d204e3d), and the project above its Godot folder, which still opens as its project, switches to the
+  Files view to choose its scene. Both pass on the Mac and the Ubuntu VM with Godot 4.8 RC 2.
+- `GDScriptParameterInfoTests`' `A_calls_signature_shows_its_parameter_at_the_caret`, CI 47411511400 (Linux report shard
+  2), at cc795b991: "The IDE was not quiet within 180 s. Still busy: background work begun at NodeServer.cs:107". **The
+  test**: its screen reader's listening, new in d1fd20487 (#2548), settles the window, which it began after Godot's server
+  was held at its start, so no settle could end while a Godot was found; it listens as the window opens, before the hold
+  (1c920e9f1), and passes on the Mac and the Ubuntu VM with Godot 4.8 RC 2.
+- `GdUnit4Tests`' `A_GdUnit4_test_is_found_from_code_runs_on_the_Godot_found_fails_at_its_line_and_stops_at_a_breakpoint_in_Godot`,
+  CI 47411511400 (Linux report lane, in gate shard 2's job), at cc795b991: "Waited 120 s for the stop at the failed
+  assertion (Ended, …)". **The IDE**: the runtime gives a catch found in optimized code at the IL nearest its handler's
+  start, here 82 of the reflection invoker's filtered catch beginning at 81, through which GdUnit4 runs a test, and since
+  0a5f42717 (#2542) a catch was placed only in a frame whose handler begins exactly there, so the failed assertion's
+  user-unhandled stop was placed in no frame and stopped nothing; a catch's frame is now one whose handler holds the
+  offset (77dca7352), and the flow passes on the Mac and the Ubuntu VM with Godot 4.8 RC 2.
+
+## 2026-12-03
+
+- `DebuggerTests`' `A_breakpoints_condition_tracepoint_exception_type_and_mute_decide_where_a_run_stops`, its step "a long
+  recording's timeline reads what it shows and a step back costs what a short one's does", 2 of 7 runs on the lead's Mac
+  at a load of 15 to 25 and 4 of 8 rounds on the Ubuntu VM under load: "A step back among 5,601 moments allocated 1135 KB
+  on the window's thread, where one among a few allocated 855 KB". **The IDE**: what the Timeline reads at a stop (a
+  method's calls, the overview's counts, a plotted column, its window of moments) was not held as the window's work, so a
+  settle came back before it showed; the first step back takes the caret into Tick, whose calls the Timeline then reads
+  (about 350 KB to show), and under load they landed 21 ms into the second step back's measure, which then cost what the
+  third, a return's, does. Each read is now held from its ask until it is shown or let go (54e3b4731, #2556).
+- The same step, 1 of 6 rounds on the Ubuntu VM under load: "Waited 180 s for the Timeline at its live stop". **The
+  IDE**: on Linux a continue may answer once the program has run to its next event; where that event was not yet heard,
+  the program was seen neither running nor stopped again, its hold never ended, and Main's and Tick's calls made before
+  the first stop were read as the debugger's own, so the Timeline read no moment. Such a continue now ends its hold where
+  it was asked once the next event is heard (`ProgramHolds.Unseen`, ce223c3eb, #2556).
+- The same flow's step "a conditional breakpoint in a recorded method leaves its calls' times …", once on the lead's Mac
+  at a load of 20 and in 1 of 3 rounds on the Ubuntu VM under load: "Price's call … taking 6.4 ms of its own with 4.7 ms
+  held left out". **The test measured more than it meant**: a held call keeps of its own the runtime's trap at the
+  breakpoint until the debugger hears it and the continue until the program runs again, which no hold can time (2.5 and
+  3.5 ms in the VM's failing call, against a 3.5 ms hold whose evaluation took 0.9 ms), so the bound weighed the moment's
+  scheduling against a quick condition's evaluation. The step's condition now takes 50 ms, its bound unchanged
+  (0369c8a43, #2600).
+
 ## 2026-11-27
 
 - `CommandLineTests`' `A_screenshot_wears_its_look_types_its_keys_on_the_settings_kept_and_writes_only_what_it_saves`,
@@ -728,7 +1033,7 @@ the gate until it is rewritten, and a report-lane failure is an issue (`ci-repor
   is starting…". **A bug in the IDE**: an agent's 2-minute wait for its language server never scaled with
   `PASSENGER_WAIT_SCALE`, and the YAML server's first start reads about 380 modules cold (29.5 s on a loaded VM against
   1.6–3.3 s after) on a runner where a 1.4 s build took 33.8 s. The wait scales now, says what it waits for, and its
-  refusal names the wait (`Refusals.StillStarting`; 79cd3b108, #2040).
+  refusal names the wait (`Refusals.StillStarting.Shown`; 79cd3b108, #2040).
 
 ## 2026-11-20
 

@@ -9,14 +9,21 @@ using Avalonia.Platform.Storage;
 using Grpc.Core;
 using Passenger.App.Aspire.Protocol;
 using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.Aspire;
 
 /// <summary>A native AppHost prompt. Server updates retain the interaction and editable field values.</summary>
 public sealed class AspireInteractionDialog : IdeWindow
 {
+    /// <summary>The most inputs an AppHost's prompt may ask.</summary>
+    private const int MostInputs = 100;
+
+    /// <summary>The most files one input's upload takes.</summary>
+    private const int MostFiles = 100;
+
     private readonly StackPanel fields = new() { Spacing = FormRows.Between };
-    private readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock message = new WrappingWords();
     private readonly TextBlock intent = new();
     private readonly Dictionary<string, InteractionInput> inputs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Control> controls = new(StringComparer.Ordinal);
@@ -47,11 +54,10 @@ public sealed class AspireInteractionDialog : IdeWindow
         MinWidth = 300;
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Primary = new Button { IsDefault = true, Classes = { StyleClasses.Primary } };
-        Secondary = new Button { IsCancel = true };
-        Problem = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        Primary = DialogFooter.Default();
+        Secondary = DialogFooter.Cancel(() => IdeErrors.Observe(RunActionAsync(() => AnswerAsync(false))));
+        Problem = new WrappingWords();
         Primary.Click += (_, _) => IdeErrors.Observe(RunActionAsync(SubmitAsync));
-        Secondary.Click += (_, _) => IdeErrors.Observe(RunActionAsync(() => AnswerAsync(false)));
         Opened += (_, _) => controls.Values.FirstOrDefault(control => control.IsEnabled)?.Focus();
         Closing += (_, e) =>
         {
@@ -109,7 +115,7 @@ public sealed class AspireInteractionDialog : IdeWindow
         UiThread.Check();
         if (update.InteractionId != InteractionId)
         {
-            throw new InvalidDataException("The interaction ID changed during an update.");
+            throw new System.Diagnostics.UnreachableException("The interaction ID changed during an update, which its connection gives only the dialog of its ID.");
         }
         inputGeneration++;
         applying = true;
@@ -122,26 +128,22 @@ public sealed class AspireInteractionDialog : IdeWindow
             Dictionary<string, InteractionInput> previous = new(inputs, StringComparer.Ordinal);
             interaction = update.Clone();
             Title = update.Title;
-            message.Text = update.Message;
-            if (update.PromptTerminal is not null)
-            {
-                message.Text = "Terminal interactions are not supported in Passenger. Use the Aspire dashboard to open this terminal.";
-            }
+            ShownWords.Set(message, TextBlock.TextProperty, update.PromptTerminal is not null ? AspireWords.TerminalUnsupported : Words.Verbatim(update.Message));
             AutomationProperties.SetName(message, message.Text);
             MessageIntent severity = update.MessageBox?.Intent ?? update.Notification?.Intent ?? MessageIntent.None;
-            intent.Text = severity.ToString();
+            ShownWords.Set(intent, TextBlock.TextProperty, AspireWords.InteractionIntent(severity.ToString()));
             intent.IsVisible = severity != MessageIntent.None;
             bool notificationConfirmation = update.Notification?.Intent == MessageIntent.Confirmation;
             Primary.IsCancel = update.PromptTerminal is not null;
-            Primary.Content = string.IsNullOrEmpty(update.PrimaryButtonText) ? "OK" : update.PrimaryButtonText;
+            ShownWords.Set(Primary, ContentProperty, string.IsNullOrEmpty(update.PrimaryButtonText) ? SharedWords.Ok : Words.Verbatim(update.PrimaryButtonText));
             Primary.IsVisible = (update.PromptProgress is null || !string.IsNullOrEmpty(update.PrimaryButtonText))
                 && (update.Notification is null || !string.IsNullOrEmpty(update.PrimaryButtonText) || notificationConfirmation);
-            Secondary.Content = string.IsNullOrEmpty(update.SecondaryButtonText) ? "Cancel" : update.SecondaryButtonText;
+            ShownWords.Set(Secondary, ContentProperty, string.IsNullOrEmpty(update.SecondaryButtonText) ? SharedWords.Cancel : Words.Verbatim(update.SecondaryButtonText));
             Secondary.IsVisible = update.ShowSecondaryButton && update.PromptProgress is null
                 && (update.Notification is null || !string.IsNullOrEmpty(update.SecondaryButtonText) || notificationConfirmation);
             if (update.PromptTerminal is not null)
             {
-                Primary.Content = "Close";
+                ShownWords.Set(Primary, ContentProperty, SharedWords.Close);
                 Primary.IsVisible = true;
                 Secondary.IsVisible = false;
             }
@@ -150,15 +152,15 @@ public sealed class AspireInteractionDialog : IdeWindow
             controls.Clear();
             if (interaction.InputsDialog is { } form)
             {
-                if (form.InputItems.Count > 100)
+                if (form.InputItems.Count > MostInputs)
                 {
-                    throw new InvalidDataException("The AppHost prompt exceeds 100 inputs.");
+                    throw new AspireDataException(AspireWords.PromptTooManyInputs(MostInputs));
                 }
                 foreach (InteractionInput input in form.InputItems)
                 {
                     if (string.IsNullOrWhiteSpace(input.Name) || !inputs.TryAdd(input.Name, input))
                     {
-                        throw new InvalidDataException("The AppHost prompt has missing or duplicate input names.");
+                        throw new AspireDataException(AspireWords.PromptInputsUnnamed);
                     }
                     if (previous.TryGetValue(input.Name, out InteractionInput? old)
                         && old.InputType == input.InputType && !old.Disabled && !input.Disabled && !(old.Loading && !input.Loading))
@@ -174,23 +176,23 @@ public sealed class AspireInteractionDialog : IdeWindow
             }
             if (update.Notification is { LinkUrl.Length: > 0 } notification)
             {
-                Button link = new() { Content = string.IsNullOrEmpty(notification.LinkText) ? "Open link" : notification.LinkText };
+                Button link = new() { [ShownWords.ContentProperty] = string.IsNullOrEmpty(notification.LinkText) ? AspireWords.OpenLink : Words.Verbatim(notification.LinkText) };
                 link.Click += (_, _) => IdeErrors.Observe(RunActionAsync(() =>
                 {
                     if (!Uri.TryCreate(notification.LinkUrl, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("https" or "http"))
                     {
-                        throw new InvalidDataException("The AppHost notification link must use HTTP or HTTPS.");
+                        throw new AspireDataException(AspireWords.LinkNotWeb);
                     }
                     if (Owner is not MainWindow window)
                     {
-                        throw new InvalidOperationException("The notification needs its owning Passenger window to open a link.");
+                        throw new System.Diagnostics.UnreachableException("The notification has no Passenger window to open a link from, where its connection shows it over one.");
                     }
                     window.Browse(uri);
                     return Task.CompletedTask;
                 }));
                 fields.Children.Add(link);
             }
-            Problem.Text = string.Join(Environment.NewLine, inputs.Values.SelectMany(input => input.ValidationErrors));
+            ShownWords.Set(Problem, TextBlock.TextProperty, Words.Verbatim(string.Join(Environment.NewLine, inputs.Values.SelectMany(input => input.ValidationErrors))));
             SetEnabled();
             if (focused is not null && controls.TryGetValue(focused, out Control? replacement) && replacement.IsEnabled)
             {
@@ -238,7 +240,7 @@ public sealed class AspireInteractionDialog : IdeWindow
                 errors.Add($"{input.Label} exceeds its maximum length.");
             }
         }
-        Problem.Text = string.Join(Environment.NewLine, errors);
+        ShownWords.Set(Problem, TextBlock.TextProperty, Words.Verbatim(string.Join(Environment.NewLine, errors)));
         if (errors.Count == 0 && !inputs.Values.Any(input => input.Loading))
         {
             await respond(InputResponse(false));
@@ -284,7 +286,7 @@ public sealed class AspireInteractionDialog : IdeWindow
                     PasswordChar = input.InputType == InputType.SecretText ? '●' : '\0',
                     MaxLength = input.MaxLength > 0 ? input.MaxLength : int.MaxValue,
                 };
-                text.TextChanged += (_, _) => Changed(input, text.Text ?? string.Empty);
+                TypedText.Hear(text, () => Changed(input, text.Text ?? string.Empty));
                 control = text;
                 if (input.InputType == InputType.Choice && input.Options.Count > 0)
                 {
@@ -292,16 +294,16 @@ public sealed class AspireInteractionDialog : IdeWindow
                 }
                 break;
             case InputType.File:
-                Button file = new() { Content = input.Value.Length == 0 ? "Choose file…" : "Replace uploaded file…" };
+                Button file = new() { [ShownWords.ContentProperty] = input.Value.Length == 0 ? AspireWords.ChooseFile : AspireWords.ReplaceUploadedFile };
                 file.Click += (_, _) => IdeErrors.Observe(RunActionAsync(async () =>
                 {
                     int version = inputGeneration;
                     if (!ReferenceEquals(CurrentUploadInput(input.Name, version), input))
                     {
-                        throw new InvalidOperationException("The file input changed. Choose the file again.");
+                        throw new RefusedException(AspireWords.FileInputChanged);
                     }
                     // The window's own picker, which tests answer for.
-                    MainWindow window = Owner as MainWindow ?? throw new InvalidOperationException("The AppHost's prompt has no window to choose a file in.");
+                    MainWindow window = Owner as MainWindow ?? throw new System.Diagnostics.UnreachableException("The AppHost's prompt has no Passenger window to choose a file in, where its connection shows it over one.");
                     IReadOnlyList<string> selected = await window.PickFiles(input.Label, FileFilters(input.FileFilter), input.AllowMultipleFiles);
                     if (selected.Count > 0)
                     {
@@ -311,7 +313,7 @@ public sealed class AspireInteractionDialog : IdeWindow
                 control = file;
                 break;
             default:
-                throw new NotSupportedException($"The AppHost requested unsupported input type {(int)input.InputType}.");
+                throw new AspireUnsupportedException(AspireWords.InputTypeUnsupported(Words.Named(input.InputType)));
         }
         control.IsEnabled = !input.Disabled && !input.Loading;
         AutomationProperties.SetName(control, label);
@@ -322,7 +324,7 @@ public sealed class AspireInteractionDialog : IdeWindow
         }
         if (input.Loading)
         {
-            notes.Add(FormRows.Note("Loading options…"));
+            notes.Add(FormRows.Note(AspireWords.LoadingOptions));
         }
         fields.Children.Add(FormRows.Of(input.InputType == InputType.Boolean ? null : label, control, notes));
     }
@@ -330,9 +332,9 @@ public sealed class AspireInteractionDialog : IdeWindow
     private async Task UploadFilesCoreAsync(string inputName, IReadOnlyList<string> files, int version)
     {
         InteractionInput input = CurrentUploadInput(inputName, version);
-        if (input.Disabled || input.Loading || files.Count > 100 || (!input.AllowMultipleFiles && files.Count > 1))
+        if (input.Disabled || input.Loading || files.Count > MostFiles || (!input.AllowMultipleFiles && files.Count > 1))
         {
-            throw new InvalidDataException("Select only the files this input currently allows.");
+            throw new RefusedException(AspireWords.FilesNotAllowed);
         }
         if (files.Count == 0)
         {
@@ -349,7 +351,7 @@ public sealed class AspireInteractionDialog : IdeWindow
         Changed(latest, JsonSerializer.Serialize(references));
         if (controls[latest.Name] is Button currentFile)
         {
-            currentFile.Content = $"{Numbers.Said(files.Count)} file(s) uploaded";
+            ShownWords.Set(currentFile, ContentProperty, AspireWords.FilesUploaded(files.Count));
         }
     }
 
@@ -359,7 +361,7 @@ public sealed class AspireInteractionDialog : IdeWindow
         if (completed || inputGeneration != version || !inputs.TryGetValue(name, out InteractionInput? current)
             || current.InputType != InputType.File || current.Disabled || current.Loading)
         {
-            throw new InvalidOperationException("The file input changed during selection or upload. Choose the file again.");
+            throw new RefusedException(AspireWords.FileInputChanged);
         }
         return current;
     }
@@ -371,11 +373,7 @@ public sealed class AspireInteractionDialog : IdeWindow
             return null;
         }
         string[] parts = filter.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return [new FilePickerFileType("AppHost files")
-        {
-            Patterns = parts.Where(part => part.StartsWith('.')).Select(part => "*" + part).ToArray(),
-            MimeTypes = parts.Where(part => part.Contains('/')).ToArray(),
-        }];
+        return [Pickers.Type(AspireWords.AppHostFiles, parts.Where(part => part.StartsWith('.')).Select(part => "*" + part), parts.Where(part => part.Contains('/')))];
     }
 
     private void Changed(InteractionInput input, string value)
@@ -467,11 +465,11 @@ public sealed class AspireInteractionDialog : IdeWindow
         }
         catch (RpcException)
         {
-            Problem.Text = "The AppHost interaction request failed.";
+            ShownWords.Set(Problem, TextBlock.TextProperty, AspireWords.InteractionFailed);
         }
         catch (Exception refused) when (refused is InvalidOperationException or InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            Problem.Text = refused.Message;
+            ShownWords.Set(Problem, TextBlock.TextProperty, RefusedException.Of(refused));
         }
         finally
         {

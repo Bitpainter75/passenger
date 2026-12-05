@@ -1,4 +1,5 @@
 using Avalonia;
+using System.Globalization;
 using Avalonia.Media.Imaging;
 using Passenger.Core;
 using Passenger.Text;
@@ -16,7 +17,7 @@ namespace Passenger.App.Xaml;
 /// last frame, what the preview is doing, the error that kept the XAML from loading, and the file's elements with their
 /// boxes in the frame (WPF's), kept on their XAML as it is typed. Its previewer rests while the preview is not shown,
 /// the last frame kept, and starts again as it is shown. A UI-thread object.</summary>
-public sealed class XamlPreview : IDisposable
+public sealed class XamlPreview : Editors.IRestingView, IDisposable
 {
     /// <summary>How long an update waits for the previewer's answer before what it held is let go.</summary>
     private static readonly TimeSpan Answer = TimeSpan.FromSeconds(60);
@@ -36,7 +37,7 @@ public sealed class XamlPreview : IDisposable
     private bool lapsed;
 
     /// <summary>A previewer that ended before its start handed it over, what the pane says of its end and the action it offers.</summary>
-    private (IPreviewHost Host, string Words, string? Offers)? endedEarly;
+    private (IPreviewHost Host, Words Words, string? Offers)? endedEarly;
 
     /// <summary>Whether the previewer rests, ended while the preview is not shown, to start as it is shown again.</summary>
     private bool resting;
@@ -68,10 +69,10 @@ public sealed class XamlPreview : IDisposable
     public Size FrameSize { get; internal set; }
 
     /// <summary>What the preview is doing, or why it shows nothing.</summary>
-    public string Status { get; internal set; } = "Starting the previewer…";
+    public Words Status { get; internal set; } = XamlWords.StartingPreviewer;
 
     /// <summary>What the previewer said of the XAML it could not load, with its line; null when the last load went well.</summary>
-    public string? Error { get; internal set; }
+    public Words? Error { get; internal set; }
 
     /// <summary>The file's elements the frame draws, parents before children, each with its XAML (carried through what was
     /// typed since) and its box in the frame; empty when the previewer gives none or the text drawn is gone.</summary>
@@ -105,7 +106,7 @@ public sealed class XamlPreview : IDisposable
         lapsed = false;
         if (await document.Loading.Builder is not { } builder || await document.Loaded is null || disposed)
         {
-            Say("Previews are for the XAML of an Avalonia, WPF or .NET MAUI project");
+            Say(XamlWords.PreviewsFor);
             return;
         }
         if (start != starts)
@@ -113,7 +114,7 @@ public sealed class XamlPreview : IDisposable
             return;
         }
         // A previewer runs the project's built assemblies: none of a folder not trusted, the next edit asking again.
-        if (!WorkspaceTrust.Trusts(document.Document.Path))
+        if (PreviewsHere(builder.Dialect) && !WorkspaceTrust.Trusts(document.Document.Path))
         {
             lapsed = true;
             Say(Refusals.Untrusted);
@@ -124,7 +125,7 @@ public sealed class XamlPreview : IDisposable
             case AvaloniaDialect:
                 if (building is { } held)
                 {
-                    Say("The previewer waits for the build to end…");
+                    Say(XamlWords.WaitsForBuild);
                     await held.Task;
                     if (disposed || start != starts)
                     {
@@ -141,7 +142,7 @@ public sealed class XamlPreview : IDisposable
                 if (building is not null && drawing is AvaloniaPreviewHost late)
                 {
                     endedForBuild = true;
-                    Say("The previewer waits for the build to end…");
+                    Say(XamlWords.WaitsForBuild);
                     await late.EndAsync();
                     return;
                 }
@@ -149,7 +150,7 @@ public sealed class XamlPreview : IDisposable
                 break;
             case WpfDialect when !OperatingSystem.IsWindows():
                 // WPF draws with Windows' own graphics, which no other system has: said in its place, rather than a pane that never draws.
-                Say("WPF XAML previews only on Windows, where WPF draws");
+                Say(XamlWords.WpfOnWindows);
                 break;
             case WpfDialect:
                 IPreviewHost? started = await WpfPreviewHost.StartAsync(this, builder);
@@ -169,11 +170,19 @@ public sealed class XamlPreview : IDisposable
                 }
                 Adopt(maui);
                 break;
+            case WinUIDialect:
+                // WinUI draws a page only in its own app's process, on its own window: no previewer of Passenger's can host one.
+                Say(XamlWords.WinUINoPreview, AppActions.RunProgram);
+                break;
             default:
-                Say($"{builder.Dialect.Name} XAML has no preview");
+                Say(XamlWords.NoPreview(Words.Verbatim(builder.Dialect.Name)));
                 break;
         }
     }
+
+    /// <summary>Whether a previewer of Passenger's draws a dialect's XAML on this system, which only a folder's trust then
+    /// keeps from it: elsewhere what keeps it is said whatever the trust, as trusting would draw nothing.</summary>
+    private static bool PreviewsHere(XamlDialect dialect) => dialect is AvaloniaDialect or MauiDialect || dialect is WpfDialect && OperatingSystem.IsWindows();
 
     /// <summary>The file's text as it stands, sent to the previewer to draw, or to a new one where the last ended.</summary>
     public void Update()
@@ -195,7 +204,7 @@ public sealed class XamlPreview : IDisposable
     private void Adopt(IPreviewHost? started)
     {
         host = started;
-        (IPreviewHost Host, string Words, string? Offers)? early = endedEarly;
+        (IPreviewHost Host, Words Words, string? Offers)? early = endedEarly;
         endedEarly = null;
         if (started is not null && early is { } end && end.Host == started)
         {
@@ -205,7 +214,7 @@ public sealed class XamlPreview : IDisposable
 
     /// <summary>A previewer ended by itself: let go of, the pane saying how and offering the action given, so the next edit
     /// or change of the project starts another.</summary>
-    internal void Lapsed(IPreviewHost ended, string words, string? offers = null)
+    internal void Lapsed(IPreviewHost ended, Words words, string? offers = null)
     {
         if (disposed)
         {
@@ -349,7 +358,7 @@ public sealed class XamlPreview : IDisposable
         lapsed = false;
         starts++;
         Stop();
-        Say("The previewer rests while the preview is hidden");
+        Say(XamlWords.PreviewerRests);
     }
 
     /// <summary>The preview is shown again: a previewer that rested starts on the project's newest build.</summary>
@@ -361,7 +370,7 @@ public sealed class XamlPreview : IDisposable
             return Task.CompletedTask;
         }
         resting = false;
-        Say("Starting the previewer…");
+        Say(XamlWords.StartingPreviewer);
         return StartAsync();
     }
 
@@ -385,7 +394,7 @@ public sealed class XamlPreview : IDisposable
         host = null;
         starts++;
         endedForBuild = true;
-        Say("The previewer waits for the build to end…");
+        Say(XamlWords.WaitsForBuild);
         await holding.EndAsync();
     }
 
@@ -448,7 +457,7 @@ public sealed class XamlPreview : IDisposable
 
     /// <summary>Says what the preview is doing, or why it shows nothing, and the action that would give it a build to draw,
     /// which the pane offers (<see cref="Offers"/>).</summary>
-    internal void Say(string status, string? offers = null)
+    internal void Say(Words status, string? offers = null)
     {
         Status = status;
         Offers = offers;
@@ -464,15 +473,16 @@ public sealed class XamlPreview : IDisposable
     /// that holds the library's assembly beside the program's runtime configuration, and that copy; null where none does.
     /// Read off the window's thread.</summary>
     internal static (string Program, string Library)? Hosted(ProjectInputs inputs, IReadOnlyList<string> programs) =>
-        programs.Where(p => File.Exists(p) && File.Exists(Path.ChangeExtension(p, ".runtimeconfig.json")) && File.Exists(Path.ChangeExtension(p, ".deps.json"))
+        programs.Where(p => File.Exists(p) && File.Exists(Path.ChangeExtension(p, ".deps.json"))
                 && File.Exists(Path.Combine(Path.GetDirectoryName(p)!, inputs.AssemblyName + ".dll")))
-            .OrderByDescending(File.GetLastWriteTimeUtc).Select(p => ((string, string)?)(p, Path.Combine(Path.GetDirectoryName(p)!, inputs.AssemblyName + ".dll"))).FirstOrDefault();
+            .OrderByDescending(File.GetLastWriteTimeUtc).Where(CanRun)
+            .Select(p => ((string, string)?)(p, Path.Combine(Path.GetDirectoryName(p)!, inputs.AssemblyName + ".dll"))).FirstOrDefault();
 
     /// <summary>Says the project has no build to draw (<see cref="Unbuilt(ProjectInputs)"/>), which Build for XAML Preview makes;
     /// of a library, that the program running it has none (<paramref name="programs"/>, the first of which that builds).</summary>
     internal void SayUnbuilt(ProjectInputs inputs, IReadOnlyList<string>? programs = null) =>
         Say(programs is [{ } program, ..]
-            ? $"Build {Path.GetFileNameWithoutExtension(program)}, which runs {Path.GetFileNameWithoutExtension(inputs.ProjectPath)}, to preview its XAML: the previewer draws it in that program's last build"
+            ? XamlWords.BuildRunning(Words.Verbatim(Path.GetFileNameWithoutExtension(program)), Words.Verbatim(Path.GetFileNameWithoutExtension(inputs.ProjectPath)))
             : Unbuilt(inputs), AppActions.BuildForPreview);
 
     /// <summary>The action, by its id, that would give the preview a build to draw, which the pane offers under what it says:
@@ -517,46 +527,21 @@ public sealed class XamlPreview : IDisposable
     /// <summary>The file's path in its project's assembly, as Avalonia's previewer reads it (<c>/Views/MainWindow.axaml</c>).</summary>
     internal string ProjectPath() => "/" + XamlProject.PathIn(document.Loading.Folder, document.Document.Path);
 
-    /// <summary>The project's newest build output that can run: its assembly with its dependencies beside it, and its runtime
-    /// configuration when <paramref name="configured"/> (a class library has none), where MSBuild's evaluation says its
-    /// build puts it, under its own bin/ or under an artifacts folder above it; of a multi-targeted project, the build of
-    /// the framework chosen alone (<see cref="ProjectInputs.ChosenFramework"/>), however the others' builds finished.</summary>
-    public static string? Output(ProjectInputs inputs, bool configured = true)
-    {
-        string name = inputs.AssemblyName + ".dll";
-        string? chosen = inputs.ChosenFramework;
-        List<string> found = [];
-        if (inputs.TargetPath is { } evaluated && File.Exists(evaluated))
-        {
-            found.Add(evaluated);
-        }
-        string bin = Path.Combine(inputs.Folder, "bin");
-        if (Directory.Exists(bin))
-        {
-            found.AddRange(Directory.EnumerateFiles(bin, name, SearchOption.AllDirectories).Where(f => chosen is null || ProjectInputs.InFolderOf(f, chosen, bin)));
-        }
-        string project = Path.GetFileNameWithoutExtension(inputs.ProjectPath);
-        foreach (string at in FoldersUp.From(inputs.Folder))
-        {
-            if (FoldersUp.Found(at, Path.Combine("artifacts", "bin", project)) is { } artifacts && Directory.Exists(artifacts))
-            {
-                found.AddRange(Directory.EnumerateFiles(artifacts, name, SearchOption.AllDirectories).Where(f => chosen is null || ProjectInputs.InFolderOf(f, chosen, artifacts)));
-                break;
-            }
-        }
-        return found.Where(f => (!configured || File.Exists(Path.ChangeExtension(f, ".runtimeconfig.json"))) && File.Exists(Path.ChangeExtension(f, ".deps.json"))
-                && !f.Contains($"{Path.DirectorySeparatorChar}ref{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
-    }
+    /// <summary>The project's newest build of the chosen framework (<see cref="ProjectInputs.Builds"/>), with a runtime
+    /// configuration and a .NET entry point when <paramref name="configured"/>.</summary>
+    public static string? Output(ProjectInputs inputs, bool configured = true) => inputs.Builds().FirstOrDefault(f => !configured || CanRun(f));
+
+    private static bool CanRun(string assembly) =>
+        File.Exists(Path.ChangeExtension(assembly, ".runtimeconfig.json")) && AssemblyFacts.Read(assembly)?.HasEntryPoint == true;
 
     /// <summary>What the pane says of a project with no build to preview (<see cref="Output"/>): of a multi-targeted one,
     /// that the framework chosen has none.</summary>
-    internal static string Unbuilt(ProjectInputs inputs)
+    internal static Words Unbuilt(ProjectInputs inputs)
     {
-        string project = Path.GetFileNameWithoutExtension(inputs.ProjectPath);
+        Words project = Words.Verbatim(Path.GetFileNameWithoutExtension(inputs.ProjectPath));
         return inputs.ChosenFramework is { } chosen
-            ? $"Build {project} to preview its XAML for {chosen}: the previewer draws that framework's last build, and it has none"
-            : $"Build {project} to preview its XAML: the previewer draws its last build";
+            ? XamlWords.BuildForFramework(project, Words.Verbatim(chosen))
+            : XamlWords.BuildToPreview(project);
     }
 
     /// <summary>A previewer's boxes on the elements of the text it drew: a box's line and column (from one) are its element's
@@ -583,17 +568,18 @@ public sealed class XamlPreview : IDisposable
         return placed;
     }
 
-    /// <summary>Where a previewer says the XAML it was sent did not load, " (line N, column M)" from one, as the editor counts
-    /// that text's lines; empty with no line. Both previewers read the file as an XML reader does, a lone '\r' ending a line,
-    /// so below one theirs run ahead of the editor's (<see cref="Lsp.ServerLines.OfXml"/>).</summary>
-    internal static string Where(TextSnapshot sent, int? line, int? column)
+    /// <summary>What a previewer says of the XAML it was sent, at the line and column it names, from one, as the editor counts
+    /// that text's lines; as it is with no line. Both previewers read the file as an XML reader does, a lone '\r' ending a
+    /// line, so below one theirs run ahead of the editor's (<see cref="Lsp.ServerLines.OfXml"/>).</summary>
+    internal static Words Where(Words message, TextSnapshot sent, int? line, int? column)
     {
         if (line is not int reported || reported < 1)
         {
-            return string.Empty;
+            return message;
         }
         TextPosition at = sent.GetPosition(Lsp.ServerLines.OfXml(sent).OffsetOf(reported - 1, Math.Max(0, (column ?? 1) - 1)));
-        return column is null ? $" (line {at.Line + 1})" : $" (line {at.Line + 1}, column {at.Column + 1})";
+        Words shownLine = Words.Verbatim((at.Line + 1).ToString(CultureInfo.InvariantCulture));
+        return column is null ? XamlWords.AtLine(message, shownLine) : XamlWords.AtLineColumn(message, shownLine, Words.Verbatim((at.Column + 1).ToString(CultureInfo.InvariantCulture)));
     }
 
     private void Stop()
@@ -637,18 +623,19 @@ public sealed class XamlPreview : IDisposable
         /// of it, and its exit code and the exception it ended on, else its last line, said in the pane.</summary>
         public void Ended(IPreviewHost host, int exitCode)
         {
-            string last;
+            string? lastSaid;
             string all;
             string? thrown;
             lock (said)
             {
-                last = said.Last ?? "it said nothing";
-                all = said.Kept.Count == 0 ? last : string.Join(" | ", said.Kept);
+                lastSaid = said.Last;
+                all = said.Kept.Count == 0 ? lastSaid ?? XamlWords.SaidNothing.English : string.Join(" | ", said.Kept);
                 thrown = said.Thrown;
             }
+            Words last = lastSaid is null ? XamlWords.SaidNothing : Words.Verbatim(lastSaid);
             string how = ExitCodes.Said(exitCode);
             IdeErrors.Write($"The {previewer} previewer of {Path.GetFileName(preview.Document.Document.Path)} ended with {how}: {all}");
-            string words = $"The previewer ended with {how}: {last}";
+            Words words = XamlWords.PreviewerEnded(ExitCodes.Words(exitCode), last);
             if (thrown?.Contains(UncompiledXaml.RuntimeRefusal, StringComparison.Ordinal) == true)
             {
                 IdeErrors.Observe(UncompiledAsync(host, words));
@@ -660,7 +647,7 @@ public sealed class XamlPreview : IDisposable
         /// <summary>A previewer Avalonia's runtime ended for want of a class's compiled XAML: where the build it ran holds
         /// assemblies whose XAML was never compiled, looked for off the window's thread, the pane says so, offering Rebuild
         /// Solution, which compiles it; else how the previewer ended.</summary>
-        private async Task UncompiledAsync(IPreviewHost host, string words)
+        private async Task UncompiledAsync(IPreviewHost host, Words words)
         {
             string folder = Path.GetDirectoryName(host.Build.Assembly)!;
             IReadOnlyList<string> uncompiled = await BackgroundWork.Run(() => UncompiledXaml.AssembliesIn(folder));

@@ -33,8 +33,9 @@ public sealed partial class LanguageServerProjectsTests : IClassFixture<Restored
         TestFolders.Prepare(() => made = folders.Take("builds-", root =>
         {
             Write(root, "Shapes.slnx", "<Solution>\n  <Project Path=\"App/App.csproj\" />\n  <Project Path=\"Lib/Lib.csproj\" />\n</Solution>\n");
+            const string LinkedSource = "    <Compile Include=\"../Linked.cs\" Link=\"Linked.cs\" />\n";
             Write(root, "Lib/Lib.csproj",
-                $"<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFrameworks>{TestProjects.Framework};net11.0</TargetFrameworks>\n  </PropertyGroup>\n</Project>\n");
+                $"<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFrameworks>{TestProjects.Framework};net11.0</TargetFrameworks>\n  </PropertyGroup>\n  <ItemGroup>\n{LinkedSource}  </ItemGroup>\n</Project>\n");
             Write(root, "Lib/Greeter.cs", """
                 namespace Lib;
 
@@ -48,8 +49,15 @@ public sealed partial class LanguageServerProjectsTests : IClassFixture<Restored
 
                 """);
             Write(root, "App/App.csproj",
-                "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net11.0</TargetFramework>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"../Lib/Lib.csproj\" />\n  </ItemGroup>\n</Project>\n");
+                $"<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net11.0</TargetFramework>\n  </PropertyGroup>\n  <ItemGroup>\n{LinkedSource}    <ProjectReference Include=\"../Lib/Lib.csproj\" />\n  </ItemGroup>\n</Project>\n");
             Write(root, "App/Program.cs", "System.Console.WriteLine(Lib.Greeter.Hello() + Lib.Greeter.Absent());\n");
+            Write(root, "Lib/CatalogBase.cs", "namespace Lib; public class CatalogBase { }\n");
+            Write(root, "App/Reporter.cs", "namespace App;\n\ninternal sealed class Reporter : Lib.CatalogBase\n{\n"
+                + "    internal System.Uri Format(bool full) => full ? new(\"https://example.test/full\") : new(\"https://example.test/short\");\n}\n");
+            Write(root, "Linked.cs", "\n/* Shared source\n   included in both compilations. */\n/// <summary>Linked into both projects.</summary>\n"
+                + "internal static class Linked\n{\n    internal static readonly System.Uri Marker = new(\"https://example.test/shared\");\n}\n"
+                + "#if NEVER\n// Inactive comments still count.\n/* Inactive block\n   comment. */\n"
+                + "string text = @\"literal\n// part of the string\";\n#endif\n");
             // Restored at its real path: MSBuild resolves a reference from there, which would restore Lib twice at once.
             return PathNames.Canonical(Path.Combine(root, "Shapes.slnx"));
         }), settings);
@@ -76,14 +84,17 @@ public sealed partial class LanguageServerProjectsTests : IClassFixture<Restored
     }
 
     /// <summary>Projects reach the language server as what they read arrives: packages landing during a first build, an
-    /// .editorconfig made or deleted above them, a file another project has yet to load; and a folder deleted under its
-    /// design-time build leaves another window's project built, never held.</summary>
+    /// .editorconfig made or deleted above them, a file another project has yet to load, whatever links a project's obj
+    /// holds; and a folder deleted under its design-time build leaves another window's project built, never held (a step
+    /// Windows skips, so last).</summary>
     [AvaloniaFact]
     public void Projects_reach_the_server_as_their_packages_editorconfigs_and_loads_arrive_and_a_folder_gone_holds_no_other_window()
     {
         Flow.StepApart("a project whose packages arrive during its first build is built again as the server hears of them", () => new LanguageServerProjectsTests(folders), t => t.A_project_whose_packages_arrive_during_its_first_build_is_built_again_as_the_server_hears_of_them());
         Flow.StepApart("an .editorconfig made or deleted above the projects reaches the language server's formatting, with the folder closed or open", () => new LanguageServerProjectsTests(folders), t => t.An_editorconfig_made_or_deleted_above_the_projects_reaches_the_language_servers_formatting_with_the_folder_closed_or_open());
         Flow.StepApart("Find Usages answers at once without a file another project has yet to load, and a rename waits for it", () => new LanguageServerProjectsTests(folders), t => t.Find_usages_answers_at_once_without_a_file_another_project_has_yet_to_load_and_a_rename_waits_for_it());
+        Flow.StepApart("a build kept by a Passenger in one folder stands for one in another carrying the same Razor targets, and not once they differ", () => new LanguageServerProjectsTests(folders), t => t.A_build_kept_by_a_passenger_in_one_folder_stands_for_one_in_another_carrying_the_same_razor_targets_and_not_once_they_differ());
+        Flow.StepApart("a link under a project's obj to a target rooted on no drive holds no load, built afresh or from the builds kept", () => new LanguageServerProjectsTests(folders), t => t.A_link_under_a_projects_obj_to_a_target_rooted_on_no_drive_holds_no_load_built_afresh_or_from_the_builds_kept());
         Flow.StepApart("a folder deleted under its design-time build leaves another window's project to be built and loaded", () => new LanguageServerProjectsTests(folders), t => t.A_folder_deleted_under_its_design_time_build_leaves_another_windows_project_to_be_built_and_loaded());
         Flow.StepApart("a folder deleted under its design-time build never holds another window's project while its window stays open", () => new LanguageServerProjectsTests(folders), t => t.A_folder_deleted_under_its_design_time_build_never_holds_another_windows_project_while_its_window_stays_open());
     }
@@ -174,6 +185,66 @@ public sealed partial class LanguageServerProjectsTests : IClassFixture<Restored
         }
     }
 
+    /// <summary>A Web project, whose builds read the Razor design-time targets Passenger carries: its builds kept by a
+    /// Passenger carrying them in one folder stand for one carrying the same file in another, the first gone, and are
+    /// built again once the file differs.</summary>
+    private void A_build_kept_by_a_passenger_in_one_folder_stands_for_one_in_another_carrying_the_same_razor_targets_and_not_once_they_differ()
+    {
+        string root = PathNames.Canonical(TestFolders.Create("carried-"));
+        string copies = PathNames.Canonical(TestFolders.Create("passengers-"));
+        try
+        {
+            Write(root, "Site/Site.csproj", TestProjects.Web());
+            string page = Write(root, "Site/Page.cs", "class Page\n{\n    int Count() => Missing;\n}\n");
+            Restore.Run(Path.Combine(root, "Site", "Site.csproj"));
+
+            string installed = Carrying(Path.Combine(copies, "installed"));
+            int first = Opened("first");
+            Assert.True(first == 1, $"Opened first, the Web project was built {first} time(s) at design time, not once");
+            Directory.Delete(installed, recursive: true);
+
+            string source = Carrying(Path.Combine(copies, "source"));
+            int same = Opened("by a Passenger in another folder, carrying the same targets");
+            Assert.True(same == 0,
+                $"Opened by a Passenger in another folder carrying the same Razor design-time targets, the Web project was built {same} time(s) rather than loaded from the builds kept by the first");
+            File.AppendAllText(Path.Combine(source, "Targets", "Microsoft.NET.Sdk.Razor.DesignTime.targets"), "<!-- Another version's. -->\n");
+            int other = Opened("by a Passenger carrying other targets");
+            Assert.True(other == 1,
+                $"Opened by a Passenger whose Razor design-time targets differ from those the kept builds read, the Web project was built {other} time(s), not once again");
+
+            int Opened(string how)
+            {
+                MainWindow window = Keeping(root);
+                window.OpenFile(page);
+                WaitForCode(window, page, "CS0103", $"the error on Missing as the folder opened {how} loads the Web project");
+                int builds = window.Session.DesignTimeBuilds.Builds;
+                window.Close();
+                return builds;
+            }
+        }
+        finally
+        {
+            ProjectBuilds.CarriedStandIn = null;
+            TestFolders.Delete(copies);
+            TestFolders.Delete(root);
+        }
+    }
+
+    /// <summary>A copy of the Razor design-time targets this Passenger carries, each file written now, so no time it keeps
+    /// says it is the same: the folder of another copy of Passenger's, which the builds take from now on.</summary>
+    private static string Carrying(string folder)
+    {
+        string targets = Path.Combine(Passenger.Lsp.RoslynServerFolder.Carried, "Targets");
+        foreach (string file in Directory.EnumerateFiles(targets, "*", SearchOption.AllDirectories))
+        {
+            string copy = Path.Combine(folder, "Targets", Path.GetRelativePath(targets, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.WriteAllBytes(copy, File.ReadAllBytes(file));
+        }
+        ProjectBuilds.CarriedStandIn = folder;
+        return folder;
+    }
+
     private void A_folder_opened_with_builds_kept_before_restore_inputs_were_stamped_is_built_again_once()
     {
         string program = Path.Combine(folder, "App", "Program.cs");
@@ -218,6 +289,43 @@ public sealed partial class LanguageServerProjectsTests : IClassFixture<Restored
         Assert.True(second.Session.DesignTimeBuilds.Builds == 0,
             $"Opened again with nothing changed, the folder had {second.Session.DesignTimeBuilds.Builds} project(s) built again rather than loaded from the builds kept");
         second.Close();
+    }
+
+    /// <summary>A link under Lib's obj whose target is rooted on no drive, as an extracted Linux root holds var/run to /run
+    /// (on Windows, \run): every project loads with it there, the folder opened with no builds kept and opened again from
+    /// those kept.</summary>
+    private void A_link_under_a_projects_obj_to_a_target_rooted_on_no_drive_holds_no_load_built_afresh_or_from_the_builds_kept()
+    {
+        string run = Path.Combine(folder, "Lib", "obj", "rootfs", "var", "run");
+        Directory.CreateDirectory(Path.GetDirectoryName(run)!);
+        try
+        {
+            File.CreateSymbolicLink(run, Path.DirectorySeparatorChar + "run");
+        }
+        catch (Exception refused) when (OperatingSystem.IsWindows() && refused is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip($"Windows lets this user make no symlink: {refused.Message}");
+        }
+        string program = Path.Combine(folder, "App", "Program.cs");
+        MainWindow first = Keeping();
+        first.OpenFile(program);
+        WaitForLoaded(first, program, "built afresh");
+        Assert.True(first.Session.DesignTimeBuilds.Builds == 2, $"Opened with no builds kept, the folder had {first.Session.DesignTimeBuilds.Builds} project(s) built, not both");
+        first.Close();
+
+        MainWindow second = Keeping();
+        second.OpenFile(program);
+        WaitForLoaded(second, program, "from the builds kept");
+        Assert.True(second.Session.DesignTimeBuilds.Builds == 0 && second.CSharpService!.Session!.Fed,
+            $"Opened again, the folder had {second.Session.DesignTimeBuilds.Builds} project(s) built again, where the language server was to load both from the builds kept");
+        second.Close();
+
+        static void WaitForLoaded(MainWindow window, string program, string how)
+        {
+            WaitForAbsent(window, program);
+            Ui.WaitFor(() => window.CSharpService?.IsReady == true,
+                () => $"the language server to have loaded every project {how}, Lib's obj holding a link to {Path.DirectorySeparatorChar}run: {window.CSharpService?.State}", TimeSpan.FromMinutes(2));
+        }
     }
 
     private void A_directory_build_file_made_above_the_projects_reaches_the_language_server_made_while_the_folder_was_closed_or_open()
@@ -319,7 +427,7 @@ public sealed partial class LanguageServerProjectsTests : IClassFixture<Restored
         string[] usages = [.. window.Find.Rows.Where(r => r.Usage is not null).Select(r => $"{Path.GetFileName(r.Usage!.Path)}: {r.Label}")];
         Assert.True(usages.Length > 0, $"Find Usages on Lib's method, while App's build was held with a new file in it, did not answer: {window.Status}");
         Assert.DoesNotContain(usages, u => u.StartsWith("Caller.cs", StringComparison.Ordinal));
-        Assert.True(window.Find.Without?.Contains("Caller.cs", StringComparison.Ordinal) == true,
+        Assert.True(window.Find.Without?.Shown.Contains("Caller.cs", StringComparison.Ordinal) == true,
             $"The Find window did not say its usages went without App's new caller, so the method reads as used less than it is: {window.Find.Without} [{string.Join("; ", usages)}]");
         Assert.Contains("without Caller.cs", window.Status, StringComparison.Ordinal);
 
@@ -536,16 +644,29 @@ public sealed partial class LanguageServerProjectsTests : IClassFixture<Restored
     {
         string greeter = Path.Combine(folder, "Lib", "Greeter.cs");
         MainWindow window = Keeping();
-        window.OpenFile(greeter);
-        OpenDocument document = window.EditorArea.Active!;
-        Ui.WaitFor(() => window.CSharpService?.IsReady == true && document.ProjectContexts.Count == 2,
-            "the server to say Greeter.cs is compiled for both of Lib's target frameworks", TimeSpan.FromMinutes(2));
+        try
+        {
+            Flow.Step("the file uses the symbols of the selected framework", () =>
+            {
+                window.OpenFile(greeter);
+                OpenDocument document = window.EditorArea.Active!;
+                Ui.WaitFor(() => window.CSharpService?.IsReady == true && document.ProjectContexts.Count == 2,
+                    "the server to say Greeter.cs is compiled for both of Lib's target frameworks", TimeSpan.FromMinutes(2));
 
-        Choose(window, "Lib (net11.0)");
-        Ui.WaitFor(() => !ParsedDisabled(document, "Missing;"), "Newer, which only net11.0 compiles, parsed as code with net11.0 chosen");
-        Choose(window, $"Lib ({TestProjects.Framework})");
-        Ui.WaitFor(() => ParsedDisabled(document, "Missing;"), $"Newer, which {TestProjects.Framework} never compiles, parsed as disabled text with {TestProjects.Framework} chosen");
-        window.Close();
+                Choose(window, "Lib (net11.0)");
+                Ui.WaitFor(() => !ParsedDisabled(document, "Missing;"), "Newer, which only net11.0 compiles, parsed as code with net11.0 chosen");
+                Choose(window, $"Lib ({TestProjects.Framework})");
+                Ui.WaitFor(() => ParsedDisabled(document, "Missing;"), $"Newer, which {TestProjects.Framework} never compiles, parsed as disabled text with {TestProjects.Framework} chosen");
+            });
+            Flow.Step("Code Metrics can stop, counts linked source once, and opens a member from the sorted report",
+                () => Code_metrics_count_linked_source_and_open_a_member_from_the_sorted_report(window));
+            Flow.Step("Code Metrics' table is every table's: tips over its titles, sorting or not, Expand and Collapse All, and a row's menu",
+                () => Code_metrics_table_takes_every_tables_tips_menus_and_tree_actions(window));
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     /// <summary>Solution-wide analysis lists a multi-targeted project's files nobody has open in the framework chosen for
@@ -556,8 +677,7 @@ public sealed partial class LanguageServerProjectsTests : IClassFixture<Restored
     {
         string sides = WriteSides();
         MainWindow window = Keeping();
-        window.Perform(AppActions.ToggleSolutionAnalysis);
-        Assert.True(window.Settings.SolutionWideAnalysis);
+        ProblemsTests.AnalyseSolution(window);
         window.OpenFile(Path.Combine(folder, "Lib", "Greeter.cs"));
         OpenDocument greeter = window.EditorArea.Active!;
         Ui.WaitFor(() => window.CSharpService?.IsReady == true && greeter.ProjectContexts.Count == 2,
@@ -578,7 +698,7 @@ public sealed partial class LanguageServerProjectsTests : IClassFixture<Restored
     {
         string sides = WriteSides();
         MainWindow window = Keeping();
-        window.Perform(AppActions.ToggleSolutionAnalysis);
+        ProblemsTests.AnalyseSolution(window);
         Ui.WaitFor(() => window.CSharpService?.IsReady == true, "the language server to load the projects", TimeSpan.FromMinutes(2));
         ListsOnly(window, sides, "NotInTen", "NotInEleven", $"{TestProjects.Framework}, chosen first");
 

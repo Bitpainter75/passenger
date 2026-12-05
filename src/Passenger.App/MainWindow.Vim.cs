@@ -1,5 +1,4 @@
 using Passenger.App.Editors;
-using Passenger.App.Run;
 using Passenger.App.Workspace;
 using Passenger.Core;
 using Passenger.Editor;
@@ -42,14 +41,15 @@ public partial class MainWindow
     private void TakeVimMappings(VimMappings read)
     {
         vimRegisters.Mappings = read;
-        IReadOnlyList<string> refused = Vim.SetAll(vimRegisters, read.Settings);
-        List<string> said = [.. read.Problems.Select(p => $"line {p.Line}: {p.Why}"), .. refused];
+        IReadOnlyList<Words> refused = Vim.SetAll(vimRegisters, read.Settings);
+        List<Words> said = [.. read.Problems.Select(p => WindowWords.VimMappingLine(p.Line.ToString(System.Globalization.CultureInfo.InvariantCulture), p.Why)), .. refused];
         if (said.Count > 0)
         {
-            Say($"Vim mode passed over {Plural.Of(said.Count, "line")} of {Passenger.App.Editors.VimMappingsFile.FileName}, {said[0]}{(said.Count > 1 ? " (and more: see the IDE log)" : string.Empty)}");
-            foreach (string line in said)
+            string file = Passenger.App.Editors.VimMappingsFile.FileName;
+            Say(said.Count > 1 ? WindowWords.VimMappingsPassedOverMore(said.Count, file, said[0]) : WindowWords.VimMappingsPassedOver(said.Count, file, said[0]));
+            foreach (Words line in said)
             {
-                IdeErrors.Write($"Vim mode: {VimMappingsPath} {line}");
+                IdeErrors.Write($"Vim mode: {VimMappingsPath} {line.English}");
             }
         }
     }
@@ -57,7 +57,18 @@ public partial class MainWindow
     private void FollowVim(CodeEditor editor)
     {
         editor.VimAsked += (_, request) => OnVimAsked(editor, request);
-        editor.VimSaid += (_, said) => status.Say(said.Text, said.Error ? ProblemSeverity.Error : null);
+        editor.VimSaid += (_, said) =>
+        {
+            // Vim's errors are refusals of what was typed, said as every refusal is.
+            if (said.Error)
+            {
+                Refuse(said.Text);
+            }
+            else
+            {
+                status.Say(said.Text, null);
+            }
+        };
         editor.VimJumped += (_, from) =>
         {
             if (editor == Editors.CodeEditor)
@@ -103,7 +114,7 @@ public partial class MainWindow
                 }
                 else if (editor == Editors.CodeEditor && Editors.Active is { } shown)
                 {
-                    VimWork(Assist.Actions.ReformatLinesAsync(shown, request.Lines));
+                    VimWork(VimReformatAsync(editor, shown, request));
                 }
                 break;
             case VimRequestKind.Action:
@@ -120,6 +131,23 @@ public partial class MainWindow
                 }
                 break;
         }
+    }
+
+    /// <summary>Vim's = over its lines, laid out as Reformat Code lays them out; where the layout left them as they were, a
+    /// step of undo of nothing all the same, as Vim's = takes one, so the next u takes back the = and not the change before;
+    /// the step told to Vim mode, whatever keys came while the layout worked.</summary>
+    private async Task VimReformatAsync(CodeEditor editor, OpenDocument shown, VimRequest request)
+    {
+        object? before = shown.Text.NextUndo;
+        if (await Assist.Actions.ReformatLinesAsync(shown, request.Lines) is not { Applied: true } done)
+        {
+            return;
+        }
+        if (!done.Changed || ReferenceEquals(shown.Text.NextUndo, before))
+        {
+            shown.Text.Unchanged(editor.Selections, editor.Selections);
+        }
+        editor.FollowVimLayout(request, shown.Text.NextUndo);
     }
 
     /// <summary>What the commands of the command line Vim mode is running started that the next waits for (= laying out
@@ -161,14 +189,14 @@ public partial class MainWindow
         };
         if (vimRunWork is not null)
         {
-            status.Say($"{named} runs inside another command line: Vim mode runs one at a time", ProblemSeverity.Error);
+            Refuse(WindowWords.VimRunsOneAtATime(named));
             return;
         }
         IReadOnlyList<string> commands = Vim.Bars(line);
         IReadOnlyList<VimStop> stops = VimStops(kind);
         if (stops.Count == 0)
         {
-            status.Say($"{named} has no places to run at: the Find window shows no search, and Problems lists none", null);
+            Refuse(WindowWords.VimNoPlaces(named));
             return;
         }
         List<string> passed = [];
@@ -229,13 +257,13 @@ public partial class MainWindow
         }
         if (passed.Count > 0)
         {
-            status.Say($"{named} passed over {Plural.Of(passed.Count, "read-only file")}: {Plural.Listed(passed)}", null);
+            status.Say(WindowWords.VimPassedReadOnly(named, passed.Count, Plural.Listed(Words.Names(passed))), null);
         }
     }
 
     /// <summary>Where a command line's run stops, in turn: the open files (:bufdo), the splits (:windo), the tabs' files in
-    /// their order (:argdo), the Find window's places, else those Problems lists (:cdo, and their files' first for :cfdo),
-    /// or the file shown alone.</summary>
+    /// their order (:argdo), the results Next Occurrence steps through (:cdo, and their files' first for :cfdo,
+    /// <see cref="Results"/>), or the file shown alone.</summary>
     private IReadOnlyList<VimStop> VimStops(VimRequestKind kind)
     {
         switch (kind)
@@ -247,9 +275,7 @@ public partial class MainWindow
             case VimRequestKind.EachTab:
                 return [.. Editors.Groups.SelectMany(g => g.Tabs).Select(t => t.Document).Where(d => d.HoldsText).Distinct().Select(d => new VimStop(d))];
             case VimRequestKind.EachPlace or VimRequestKind.EachPlaceFile:
-                IReadOnlyList<ToolWindows.Usage> places = find?.Places is { Count: > 0 } found ? found
-                    : [.. (Bottom.Problems.SolutionProblems ?? Bottom.Problems.FileProblems).Where(p => p.Path is not null)
-                        .Select(p => new ToolWindows.Usage(p.Path!, p.Position.Line, p.Position.Column, 0, string.Empty, Passenger.Languages.CSharp.UsageKind.Other, string.Empty))];
+                IReadOnlyList<ToolWindows.Usage> places = Results().Places;
                 return [.. (kind == VimRequestKind.EachPlace ? places : places.DistinctBy(p => p.Path, PathNames.Comparer)).Select(p => new VimStop(Place: p))];
             default:
                 return [new VimStop()];
@@ -309,15 +335,17 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>:action: the IDE's action of the id given, else the one whose title is the words given, run as its keys
-    /// run it; one that cannot run says why, as its keys would.</summary>
+    /// <summary>:action: the IDE's action of the id given, else the one whose title is the words given (as the person reads
+    /// it, or in English), run as its keys run it; one that cannot run says why, as its keys would.</summary>
     private void RunNamed(string named)
     {
         string words = named.Trim().TrimEnd('…', '.');
         string id = actions![named.Trim()] is { } byId ? byId.Id
-            : actions.All.FirstOrDefault(a => string.Equals(a.Title.TrimEnd('…'), words, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(a.Title.TrimEnd('…').Replace(" ", string.Empty, StringComparison.Ordinal), words, StringComparison.OrdinalIgnoreCase))?.Id ?? named.Trim();
+            : actions.All.FirstOrDefault(a => Titled(a.Title.Shown) || Titled(a.Title.English))?.Id ?? named.Trim();
         Request(id);
+
+        bool Titled(string title) => string.Equals(title.TrimEnd('…'), words, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(title.TrimEnd('…').Replace(" ", string.Empty, StringComparison.Ordinal), words, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>:wq and :x: the file shown as asked saved as Save saves it where it changed, then its tab closed in the split
@@ -325,7 +353,7 @@ public partial class MainWindow
     private async Task SaveThenCloseAsync()
     {
         ActionContext asked = Editors.Active is { } file ? TabContext(Editors.ActiveGroup, file) : Context();
-        if (asked.File is { IsModified: true })
+        if (asked.Shown is { IsModified: true })
         {
             await SaveExplicitly(all: false);
         }

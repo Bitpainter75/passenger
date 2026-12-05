@@ -17,10 +17,10 @@ public partial class MainWindow
 {
     private void AddTargetFramework()
     {
-        actions!.Add(new IdeAction(A.TargetFramework, "Target Framework", "Code", context => ShowTargetFrameworks(context.File!))
+        actions!.Add(new IdeAction(A.TargetFramework, ActionTitles.TargetFramework, ActionGroups.Code, context => ShowTargetFrameworks(context.File!))
         {
             WhyNot = context => context.File is not { } file ? Refusals.NoFile
-                : file.ProjectContexts.Count < 2 ? $"{file.Name} is compiled for one target framework only"
+                : file.ProjectContexts.Count < 2 ? WindowWords.OneTargetFramework(file.Name)
                 : null,
         });
         Editors.Opened += (_, document) => FollowXamlFrameworks(document);
@@ -35,28 +35,13 @@ public partial class MainWindow
     /// <summary>The session's choices of framework shown in its XAML files' context widgets, and followed by their previews.</summary>
     private void BindTargetFrameworks(ProjectSession next)
     {
-        next.FrameworkChosen += (_, project) =>
+        next.FrameworkChosen += (_, project) => WhileBound(next, () =>
         {
-            if (session == next)
-            {
-                FollowXamlFrameworks();
-                RestartPreviews(project);
-            }
-        };
-        next.WorkspaceChanged += (_, _) =>
-        {
-            if (session == next)
-            {
-                FollowXamlFrameworks();
-            }
-        };
-        next.ProjectsEvaluated += (_, _) =>
-        {
-            if (session == next)
-            {
-                FollowXamlFrameworks();
-            }
-        };
+            FollowXamlFrameworks();
+            RestartPreviews(project);
+        });
+        next.WorkspaceChanged += (_, _) => WhileBound(next, () => FollowXamlFrameworks());
+        next.ProjectsEvaluated += (_, _) => WhileBound(next, () => FollowXamlFrameworks());
         FollowXamlFrameworks();
     }
 
@@ -97,6 +82,7 @@ public partial class MainWindow
     /// <summary>Target Framework for an agent, which no menu reaches: <paramref name="input"/> names the framework, after its
     /// project's name and a colon where more than one project targets several (<c>Shop:net9.0</c>), else the active file's
     /// project's or the one project's; chosen as the context widget chooses it, and what follows it said. Why not, thrown.</summary>
+    [VerbatimWords("an agent's answer, English in every language")]
     internal string ChooseFrameworkForAgent(string input)
     {
         UiThread.Check();

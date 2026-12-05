@@ -157,20 +157,8 @@ public sealed class CompletionList
     /// them beside its items.</summary>
     public CompletionList WithPriorities()
     {
-        if (Roslyn.Extension.CompletionPriorities.Each(MatchPriorities, Items.Count) is { } each)
-        {
-            for (int i = 0; i < each.Length; i++)
-            {
-                Items[i].MatchPriority = each[i];
-            }
-        }
-        if (Roslyn.Extension.CompletionKinds.Each(ItemKinds, Items.Count) is { } kinds)
-        {
-            for (int i = 0; i < kinds.Length; i++)
-            {
-                Items[i].Names = kinds[i];
-            }
-        }
+        Give(Roslyn.Extension.CompletionPriorities.Each(MatchPriorities, Items.Count), static (item, priority) => item.MatchPriority = priority);
+        Give(Roslyn.Extension.CompletionKinds.Each(ItemKinds, Items.Count), static (item, names) => item.Names = names);
         foreach ((int at, string type) in ItemTypes ?? [])
         {
             if (at >= 0 && at < Items.Count && type.Length > 0)
@@ -179,6 +167,15 @@ public sealed class CompletionList
             }
         }
         return this;
+    }
+
+    /// <summary>Each item given its value of a list beside the items, where the list says one for every item.</summary>
+    private void Give<T>(T[]? each, Action<CompletionItem, T> give)
+    {
+        for (int i = 0; i < (each?.Length ?? 0); i++)
+        {
+            give(Items[i], each![i]);
+        }
     }
 }
 
@@ -502,12 +499,17 @@ public sealed class SemanticTokens
 
     [JsonConverter(typeof(TokenData))]
     public int[] Data { get; init; } = [];
+
+    /// <summary>The strings of the range that hold another language, for the client to colour as that language's files are
+    /// (Passenger's extension's colours alone).</summary>
+    public EmbeddedText[]? EmbeddedTexts { get; init; }
 }
 
 /// <summary>A file's tokens, five numbers each, read into one array of their count: a long file's are a million numbers,
 /// which the serializer's own reading grows a list to hold, doubling it, before copying it out.</summary>
 public sealed class TokenData : JsonConverter<int[]>
 {
+    [VerbatimWords("a language server's message read wrongly, or Passenger's answer to one, which the server's log and Passenger's name in English")]
     public override int[] Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType != JsonTokenType.StartArray)
@@ -567,6 +569,12 @@ public sealed class Diagnostic
 
     public string? Source { get; init; }
     public string Message { get; init; } = string.Empty;
+
+    /// <summary>The words of a diagnostic Passenger makes, in each reader's language beside <see cref="Message"/>, their
+    /// English; none for a server's own, whose message is said as it wrote it.</summary>
+    [JsonIgnore]
+    public Words? Worded { get; init; }
+
     public List<DiagnosticTag>? Tags { get; init; }
 
     /// <summary>What the server keeps with it, raw, as it is given back to the server with a request for its fixes.</summary>
@@ -592,6 +600,7 @@ public sealed class DiagnosticConverter : JsonConverter<Diagnostic>
     [ThreadStatic]
     private static int next;
 
+    [VerbatimWords("a language server's message read wrongly, or Passenger's answer to one, which the server's log and Passenger's name in English")]
     public override Diagnostic Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType != JsonTokenType.StartObject)
@@ -718,40 +727,28 @@ public sealed class DiagnosticConverter : JsonConverter<Diagnostic>
         Data,
     }
 
+    /// <summary>Each field by its name as the protocol writes it.</summary>
+    private static readonly (byte[] Name, string Text, Field Field)[] Fields =
+    [
+        ("range"u8.ToArray(), "range", Field.Range),
+        ("severity"u8.ToArray(), "severity", Field.Severity),
+        ("code"u8.ToArray(), "code", Field.Code),
+        ("codeDescription"u8.ToArray(), "codeDescription", Field.CodeDescription),
+        ("source"u8.ToArray(), "source", Field.Source),
+        ("message"u8.ToArray(), "message", Field.Message),
+        ("tags"u8.ToArray(), "tags", Field.Tags),
+        ("data"u8.ToArray(), "data", Field.Data),
+    ];
+
     /// <summary>The field a property name names, as the serializer matches names, ignoring case.</summary>
     private static Field FieldOf(ref Utf8JsonReader reader)
     {
-        if (reader.ValueTextEquals("range"u8))
+        foreach ((byte[] written, string _, Field field) in Fields)
         {
-            return Field.Range;
-        }
-        if (reader.ValueTextEquals("severity"u8))
-        {
-            return Field.Severity;
-        }
-        if (reader.ValueTextEquals("code"u8))
-        {
-            return Field.Code;
-        }
-        if (reader.ValueTextEquals("codeDescription"u8))
-        {
-            return Field.CodeDescription;
-        }
-        if (reader.ValueTextEquals("source"u8))
-        {
-            return Field.Source;
-        }
-        if (reader.ValueTextEquals("message"u8))
-        {
-            return Field.Message;
-        }
-        if (reader.ValueTextEquals("tags"u8))
-        {
-            return Field.Tags;
-        }
-        if (reader.ValueTextEquals("data"u8))
-        {
-            return Field.Data;
+            if (reader.ValueTextEquals(written))
+            {
+                return field;
+            }
         }
         // Escaped, its length is past any of the names' unescaped.
         if ((reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length) > 96)
@@ -760,15 +757,14 @@ public sealed class DiagnosticConverter : JsonConverter<Diagnostic>
         }
         Span<char> buffer = stackalloc char[96];
         ReadOnlySpan<char> name = buffer[..reader.CopyString(buffer)];
-        return name.Equals("range", StringComparison.OrdinalIgnoreCase) ? Field.Range
-            : name.Equals("severity", StringComparison.OrdinalIgnoreCase) ? Field.Severity
-            : name.Equals("code", StringComparison.OrdinalIgnoreCase) ? Field.Code
-            : name.Equals("codeDescription", StringComparison.OrdinalIgnoreCase) ? Field.CodeDescription
-            : name.Equals("source", StringComparison.OrdinalIgnoreCase) ? Field.Source
-            : name.Equals("message", StringComparison.OrdinalIgnoreCase) ? Field.Message
-            : name.Equals("tags", StringComparison.OrdinalIgnoreCase) ? Field.Tags
-            : name.Equals("data", StringComparison.OrdinalIgnoreCase) ? Field.Data
-            : Field.Other;
+        foreach ((byte[] _, string text, Field field) in Fields)
+        {
+            if (name.Equals(text, StringComparison.OrdinalIgnoreCase))
+            {
+                return field;
+            }
+        }
+        return Field.Other;
     }
 
     /// <summary>A code as text, whether it is a number (its digits as written); true for a number.</summary>
@@ -846,6 +842,7 @@ public sealed class DiagnosticConverter : JsonConverter<Diagnostic>
         return href is null ? null : new CodeDescription(href);
     }
 
+    [VerbatimWords("a language server's message read wrongly, or Passenger's answer to one, which the server's log and Passenger's name in English")]
     private static List<DiagnosticTag>? Tags(ref Utf8JsonReader reader)
     {
         if (reader.TokenType == JsonTokenType.Null)
@@ -952,9 +949,9 @@ public sealed record ConfigurationParams(IReadOnlyList<ConfigurationItem> Items)
 public sealed record InlayHintParams(TextDocumentIdentifier TextDocument, LspRange Range);
 
 /// <summary>A word the server would show inside a line, before the position it names: a parameter's name before its
-/// argument, a type; padding asks for a space on that side. <see cref="Data"/> is what the server
-/// knows it by, for its tooltip (<c>inlayHint/resolve</c>).</summary>
-public sealed record LspInlayHint(LspPosition Position, string Label, InlayHintKind? Kind, bool PaddingLeft, bool PaddingRight, JsonElement? Data = null);
+/// argument, a type; padding asks for a space on that side. <see cref="Data"/> is what the server knows it by, for its
+/// tooltip (<c>inlayHint/resolve</c>), kept as the bytes it came in.</summary>
+public sealed record LspInlayHint(LspPosition Position, string Label, InlayHintKind? Kind, bool PaddingLeft, bool PaddingRight, RawJson? Data = null);
 
 public sealed record Registration(string Id, string Method, JsonElement? RegisterOptions);
 

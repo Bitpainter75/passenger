@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -51,9 +52,9 @@ public static class CreateFromUsage
         Planned member = Plan(file, owner, name, attribute, last);
         HashSet<string> used = Global(file);
         member = member with { Usings = [.. member.Usings.Where(u => !used.Contains(u))] };
-        return new XamlFix($"Create property '{name}'", path, text => Edits(text, owner, member, parsing))
+        return new XamlFix(XamlDiagnosticWords.CreatePropertyFix(name), path, text => Edits(text, owner, member, parsing))
         {
-            Detail = $"{member.Said} in {Path.GetFileName(path)}",
+            Detail = XamlDiagnosticWords.MadeIn(member.Said, Path.GetFileName(path)),
         };
     }
 
@@ -79,23 +80,23 @@ public static class CreateFromUsage
         string uri = file.Dialect.ClrNamespaceUri(space, null);
         string wanted = space.EndsWith(".Converters", StringComparison.Ordinal) || space == "Converters" ? "converters" : "local";
         string made = visualBasic ? VisualBasicConverterText(file, space, name, avalonia) : ConverterText(file, space, name, avalonia);
-        return new XamlFix($"Create converter '{key}'", file.Path, text =>
+        return new XamlFix(XamlDiagnosticWords.CreateConverterFix(key), file.Path, text =>
         {
             XmlTree tree = XmlTree.Parse(text);
             List<TextEdit> declared = [];
             string prefix = XamlRefactorings.Prefix(text, tree, uri, wanted, declared);
             string x = XamlRefactorings.Prefix(text, tree, file.Dialect.LanguageUri, "x", declared);
-            return XamlRefactorings.AddResource(text, $"<{(prefix.Length > 0 ? prefix + ":" : string.Empty)}{name} {x}:Key=\"{key}\" />", declared);
+            return XamlRefactorings.AddResource(text, $"<{XamlRefactorings.Qualified(prefix, name)} {x}:Key=\"{key}\" />", declared);
         })
         {
-            Detail = $"{Path.GetFileName(path)}, IValueConverter",
+            Detail = Words.Verbatim($"{Path.GetFileName(path)}, IValueConverter"),
             Others = [new XamlFileChange(path, null, made)],
         };
     }
 
     /// <summary>What a new member is written as, where in its type it goes, what it needs (usings, a partial class), and
     /// what the fix's list says of it.</summary>
-    private sealed record Planned(string Code, Placement Place, IReadOnlyList<string> Usings, bool Partial, string Said);
+    private sealed record Planned(string Code, Placement Place, IReadOnlyList<string> Usings, bool Partial, Words Said);
 
     private enum Placement
     {
@@ -118,14 +119,14 @@ public static class CreateFromUsage
         string field = "_" + char.ToLowerInvariant(name[0]) + name[1..];
         if (command && relay && ToolkitNames.MethodFor(string.Empty, name, task: false) is { } method)
         {
-            return new Planned($"[RelayCommand]\nprivate void {method}()\n{{\n}}", Placement.Method, ["CommunityToolkit.Mvvm.Input"], true, "[RelayCommand]");
+            return new Planned($"[RelayCommand]\nprivate void {method}()\n{{\n}}", Placement.Method, ["CommunityToolkit.Mvvm.Input"], true, Words.Verbatim("[RelayCommand]"));
         }
         List<string> usings = [];
         string type = command ? Nullable("ICommand", true, nullable) : target is null ? Nullable("object", true, nullable) : CSharp(types, file.Dialect.ValueTypeOf(target.ValueType), usings, nullable);
         if (command)
         {
             usings.Add("System.Windows.Input");
-            return new Planned($"public {type} {name} {{ get; set; }}", Placement.Property, usings, false, "ICommand property");
+            return new Planned($"public {type} {name} {{ get; set; }}", Placement.Property, usings, false, XamlDiagnosticWords.CommandProperty);
         }
         if (toolkit)
         {
@@ -134,12 +135,12 @@ public static class CreateFromUsage
             List<ClrMember> marked = [.. types.SelfAndBases(owner).SelectMany(t => t.Members).Where(m => m.Has("ObservableProperty"))];
             bool partialProperties = marked.Any(p => p.Kind == MemberKind.Property && !marked.Any(f => f.Kind == MemberKind.Field && f.Place == p.Place));
             return partialProperties
-                ? new Planned($"[ObservableProperty]\npublic partial {type} {name} {{ get; set; }}", Placement.Property, usings, true, "[ObservableProperty]")
-                : new Planned($"[ObservableProperty]\nprivate {type} {field};", Placement.Field, usings, true, "[ObservableProperty]");
+                ? new Planned($"[ObservableProperty]\npublic partial {type} {name} {{ get; set; }}", Placement.Property, usings, true, Words.Verbatim("[ObservableProperty]"))
+                : new Planned($"[ObservableProperty]\nprivate {type} {field};", Placement.Field, usings, true, Words.Verbatim("[ObservableProperty]"));
         }
         if (!types.IsA(owner, "System.ComponentModel.INotifyPropertyChanged"))
         {
-            return new Planned($"public {type} {name} {{ get; set; }}", Placement.Property, usings, false, "Property");
+            return new Planned($"public {type} {name} {{ get; set; }}", Placement.Property, usings, false, XamlDiagnosticWords.PlainProperty);
         }
         // A library's base keeps its helpers protected, which its metadata as read here leaves out: those are known by name.
         IReadOnlyList<ClrType> bases = [.. types.SelfAndBases(owner)];
@@ -153,7 +154,7 @@ public static class CreateFromUsage
             {
                 usings.Add("ReactiveUI");
             }
-            return new Planned($"{backing}{Unit}set => {setter}(ref {field}, value);\n}}", Placement.Property, usings, false, "Property with change notification");
+            return new Planned($"{backing}{Unit}set => {setter}(ref {field}, value);\n}}", Placement.Property, usings, false, XamlDiagnosticWords.NotifyingProperty);
         }
         string raise;
         if (members.FirstOrDefault(m => m.Name is "OnPropertyChanged" or "RaisePropertyChanged" or "NotifyPropertyChanged" or "NotifyOfPropertyChange"
@@ -168,11 +169,11 @@ public static class CreateFromUsage
         }
         else
         {
-            return new Planned($"public {type} {name} {{ get; set; }}", Placement.Property, usings, false, "Property");
+            return new Planned($"public {type} {name} {{ get; set; }}", Placement.Property, usings, false, XamlDiagnosticWords.PlainProperty);
         }
         string body = $"{Unit}set\n{Unit}{{\n{Unit}{Unit}if (Equals({field}, value))\n{Unit}{Unit}{{\n{Unit}{Unit}{Unit}return;\n{Unit}{Unit}}}\n"
             + $"{Unit}{Unit}{field} = value;\n{Unit}{Unit}{raise}\n{Unit}}}\n}}";
-        return new Planned(backing + body, Placement.Property, usings, false, "Property with change notification");
+        return new Planned(backing + body, Placement.Property, usings, false, XamlDiagnosticWords.NotifyingProperty);
     }
 
     /// <summary>The property a binding's attribute sets: the attribute's own, or a setter's <c>Property</c>'s.</summary>
@@ -296,7 +297,7 @@ public static class CreateFromUsage
     }
 
     private static string MetadataName(BaseTypeDeclarationSyntax type) =>
-        type is TypeDeclarationSyntax { TypeParameterList.Parameters.Count: > 0 and int arity } ? $"{type.Identifier.ValueText}`{arity}" : type.Identifier.ValueText;
+        type is TypeDeclarationSyntax { TypeParameterList.Parameters.Count: > 0 and int arity } ? string.Create(CultureInfo.InvariantCulture, $"{type.Identifier.ValueText}`{arity}") : type.Identifier.ValueText;
 
     /// <summary>A namespace's name as metadata has it, each part without an <c>@</c> that escapes it, a <c>global::</c> left out.</summary>
     private static string Dotted(NameSyntax name)
@@ -414,7 +415,7 @@ public static class CreateFromUsage
         }
         string indent = scoped ? string.Empty : Unit;
         made.Append(scoped ? $"namespace {space};\n\n" : $"namespace {space}\n{{\n");
-        made.Append($"{indent}public class {(SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name)} : IValueConverter\n{indent}{{\n");
+        made.Append($"{indent}public class {CSharpNames.Written(name)} : IValueConverter\n{indent}{{\n");
         foreach (string method in (string[])["Convert", "ConvertBack"])
         {
             made.Append($"{indent}{Unit}public {ret} {method}({value} value, Type targetType, {value} parameter, CultureInfo culture)\n")

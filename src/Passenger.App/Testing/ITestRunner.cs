@@ -1,4 +1,5 @@
 using System.Text;
+using Passenger.Core;
 
 namespace Passenger.App.Testing;
 
@@ -21,9 +22,13 @@ public interface ITestDebugLauncher
     /// null while it is off, or where the assembly's .NET takes no hook.</summary>
     TestHostReload? Reload(string assembly, IReadOnlyDictionary<string, string> environment);
 
-    /// <summary>Attaches the debugger to a test host the runner started (with Hot Reload and its hook, where it was
-    /// started for them); true once the debugger has hold of it.</summary>
-    Task<bool> AttachAsync(int processId, TestHostReload? reload = null);
+    /// <summary>What the test host the runner starts is started with to record its calls, while recording is on: the
+    /// region its recorder takes and the variables that load it; null while off.</summary>
+    (RecorderRegion Region, IReadOnlyDictionary<string, string> Variables)? Recorder(IReadOnlyDictionary<string, string> environment);
+
+    /// <summary>Attaches the debugger to a test host the runner started (with Hot Reload and its hook, and the region its
+    /// recorder took, where it was started for them); true once the debugger has hold of it.</summary>
+    Task<bool> AttachAsync(int processId, TestHostReload? reload = null, RecorderRegion? recorder = null);
 
     /// <summary>Starts a Godot run of a project's tests (GUT's, GoDotTest's) under the debugger as Debug starts its game: its
     /// GDScript under the GDScript debugger, and its C# under .NET's where the game has C# (<paramref name="csharp"/>), the
@@ -39,14 +44,21 @@ public interface ITestDebugLauncher
 
 /// <summary>A built test assembly whose tests a runner could not look through (its test host never started, or broke off),
 /// and what the runner said of it, as one line.</summary>
-public sealed record UnfoundTests(TestAssembly Assembly, string Why)
+public sealed record UnfoundTests(TestAssembly Assembly, Words Why)
 {
-    /// <summary>What a runner says where it said nothing of why.</summary>
-    private const string Unsaid = "the runner gave no reason";
-
     /// <summary>An assembly's tests not found, as its runner said why: an exception's message without its type's name or its
     /// stack, its lines joined, the assembly's path named by its file's name.</summary>
-    public static UnfoundTests Of(TestAssembly assembly, string said)
+    public static UnfoundTests Of(TestAssembly assembly, string said) =>
+        new(assembly, Line(assembly, said) is { } line ? Words.Verbatim(line) : TestingWords.RunnerGaveNoReason);
+
+    /// <summary>An assembly's tests not found, as Passenger says why, with what its program wrote where it wrote anything,
+    /// as one line as <see cref="Of(TestAssembly, string)"/> makes it.</summary>
+    public static UnfoundTests Of(TestAssembly assembly, Words why, string said) =>
+        new(assembly, Line(assembly, said) is { } line ? TestingWords.HostFailedSayingLine(why, line) : why);
+
+    /// <summary>What a runner or a program said as one line: an exception's message without its type's name or its stack,
+    /// its lines joined, the assembly's path named by its file's name; null for nothing.</summary>
+    private static string? Line(TestAssembly assembly, string said)
     {
         StringBuilder line = new();
         foreach (string each in said.Split('\n'))
@@ -66,8 +78,7 @@ public sealed record UnfoundTests(TestAssembly Assembly, string Why)
                 line.Append(line.Length == 0 || text[0] is '.' or ',' ? string.Empty : " ").Append(text);
             }
         }
-        string why = line.Length == 0 ? Unsaid : line.ToString().Replace(assembly.Path, System.IO.Path.GetFileName(assembly.Path), StringComparison.Ordinal);
-        return new UnfoundTests(assembly, why);
+        return line.Length == 0 ? null : line.ToString().Replace(assembly.Path, System.IO.Path.GetFileName(assembly.Path), StringComparison.Ordinal);
     }
 }
 
@@ -89,11 +100,11 @@ public interface ITestRunner : IDisposable
 
     /// <summary>The tests in built assemblies, each with its assembly's project and target framework, and the assemblies whose
     /// tests could not be found, with why: one such hides none of the others' tests.</summary>
-    Task<FoundTests> DiscoverAsync(IReadOnlyList<TestAssembly> assemblies, Action<string>? log = null, CancellationToken cancel = default);
+    Task<FoundTests> DiscoverAsync(IReadOnlyList<TestAssembly> assemblies, Action<Words>? log = null, CancellationToken cancel = default);
 
     /// <summary>Runs tests it discovered, their outcomes told a batch at a time as they come; under the debugger when a
     /// launcher is given, with these variables in the test hosts' environment, and a Godot it starts started as
     /// <paramref name="godot"/> says.</summary>
-    Task<RunSummary> RunAsync(IReadOnlyList<TestItem> tests, Action<IReadOnlyList<TestOutcome>> outcomes, Action<string>? log = null,
-        ITestDebugLauncher? debugger = null, IReadOnlyDictionary<string, string>? environment = null, GodotStart? godot = null, CancellationToken cancel = default);
+    Task<RunSummary> RunAsync(IReadOnlyList<TestItem> tests, Action<IReadOnlyList<TestOutcome>> outcomes, Action<Words>? log = null,
+        ITestDebugLauncher? debugger = null, IReadOnlyDictionary<string, string>? environment = null, GodotStart? godot = null, CoverageRun? coverage = null, CancellationToken cancel = default);
 }

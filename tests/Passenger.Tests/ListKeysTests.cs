@@ -136,8 +136,9 @@ public sealed class ListKeysTests : IDisposable
             Assert.True(breakpoints.Chosen == first && KeyedRow(breakpoints) == first,
                 $"The Breakpoints window opened with {breakpoints.Chosen?.Location ?? "nothing"} chosen and the keys on {Keys(breakpoints)}, not on {first.Location}'s row");
 
-            Ui.Click(breakpoints.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == "Add CLR Exception Breakpoints"));
-            Assert.True(TopLevel.GetTopLevel(breakpoints)?.FocusManager?.GetFocusedElement() is TextBox, $"Add CLR Exception Breakpoints opened with the keys on {Keys(breakpoints)}, not in its search");
+            Ui.Click(breakpoints.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == "Add Breakpoint"));
+            Ui.Choose(breakpoints.AddMenu, BreakpointsWindow.AddExceptions.English);
+            Assert.True(TopLevel.GetTopLevel(breakpoints)?.FocusManager?.GetFocusedElement() is TextBox, $"Add .NET Exception Breakpoints opened with the keys on {Keys(breakpoints)}, not in its search");
             window.KeyTextInput("Passenger.NoSuchException");
             Ui.Press(window, "ENTER");
             ExceptionBreakpoint added = Assert.IsType<ExceptionBreakpoint>(breakpoints.Chosen);

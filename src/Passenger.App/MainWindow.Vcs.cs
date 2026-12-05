@@ -62,17 +62,17 @@ public partial class MainWindow
     /// the person answers saying why (<see cref="ConfirmDialog.PersonsAlone"/>). In an agent's own IDE nobody is there to
     /// ask: an action the agent ran (<see cref="ActionWork.Hear"/>) is its asking, so what that action asks is agreed to,
     /// but for what only the person answers.</summary>
-    private Task<bool> ConfirmAsync(string title, string text, string yes, Control? detail, string? personsAlone = null) =>
-        confirm is { } answer ? answer(title, text, yes)
+    private Task<bool> ConfirmAsync(Words title, Words text, Words yes, Control? detail, Words? personsAlone = null) =>
+        confirm is { } answer ? answer(title.Shown, text.Shown, yes.Shown)
         : AgentsOwn && ActionWork.Heard is not null && personsAlone is null ? Task.FromResult(true)
         : new ConfirmDialog(title, text, yes, detail: detail) { PersonsAlone = personsAlone }.ShowDialog<bool>(this);
 
     /// <summary>Asks the person for a value a fix sets (an AppHost parameter's), as <see cref="Confirm"/> asks, with a box for
     /// it under the question, its characters masked for a secret; null when they cancel or give none.</summary>
-    private async Task<string?> AskValueAsync(string title, string text, bool secret)
+    private async Task<string?> AskValueAsync(Words title, Words text, bool secret)
     {
         TextBox box = new() { Name = "AskedValue", PasswordChar = secret ? '•' : default, RevealPassword = false };
-        ConfirmDialog dialog = new(title, text, "Set", detail: box);
+        ConfirmDialog dialog = new(title, text, WindowWords.SetAnswer, detail: box);
         dialog.Opened += (_, _) => box.Focus();
         return await dialog.ShowDialog<bool>(this) && box.Text is { Length: > 0 } value ? value : null;
     }
@@ -95,15 +95,15 @@ public partial class MainWindow
             return true;
         };
         // Each built as it is first shown or asked for, over the session's Git then.
-        Dock.Add(new Docking.ToolWindow(ToolWindowIds.Commit, "Commit", IconKeys.Commit, MakeCommit, Docking.ToolAnchor.LeftTop)
+        Dock.Add(new Docking.ToolWindow(ToolWindowIds.Commit, ToolWindowTitles.Commit, IconKeys.Commit, MakeCommit, Docking.ToolAnchor.LeftTop)
         {
             // Outside a repository it offers to create one, as Git does.
             Serves = ToolWindowServes.EveryFolder,
             Action = AppActions.ShowCommit,
-            ActionTitle = "Commit Tool Window",
+            ActionTitle = ActionTitles.ShowCommit,
             Menus = [new MenuPlace("Git", 3, 0)],
         });
-        Dock.Add(new Docking.ToolWindow(ToolWindowIds.Git, "Git", IconKeys.Branch, MakeGit, Docking.ToolAnchor.BottomLeft)
+        Dock.Add(new Docking.ToolWindow(ToolWindowIds.Git, ToolWindowTitles.Git, IconKeys.Branch, MakeGit, Docking.ToolAnchor.BottomLeft)
         {
             Serves = ToolWindowServes.EveryFolder,
             Action = AppActions.ShowGit,
@@ -116,7 +116,7 @@ public partial class MainWindow
         // Back from another program, the open files take what it changed on disk, and Git is read again.
         Activated += (_, _) =>
         {
-            session.Vcs.ReloadOpenFiles();
+            session.Vcs.TakeOpenFilesFromDisk();
             IdeErrors.Observe(session.Vcs.RefreshAsync());
         };
     }
@@ -136,7 +136,20 @@ public partial class MainWindow
         view.ResolveRequested += (_, _) => ShowConflicts();
         view.MergeRequested += (_, path) => IdeErrors.Observe(MergeAsync(path));
         view.StageRequested += (_, asked) => IdeErrors.Observe(StageFilesAsync(asked.Changes, asked.Stage));
-        view.Confirm = (title, text, yes) => Confirm(title, text, yes);
+        view.RepositoryChosen += (_, _) => ShowGitStatus();
+        view.PushRequested += (_, repository) => IdeErrors.Observe(ShowPushAsync(null, elsewhere: false, repository));
+        view.CommittedUnsigned += (_, _) => IdeErrors.Observe(AskCommitSigningAsync());
+        view.Committed += (_, made) =>
+        {
+            if (made.Git.Repository is { } repository)
+            {
+                session.CommitMessages.Committed(repository.Root, made.Message);
+            }
+        };
+        view.ShowRepositories(session.Repositories);
+        view.StashDiffRequested += (_, asked) => IdeErrors.Observe(ShowStashDiffAsync(asked.Stash, asked.File));
+        view.DropStash = AskDropStashAsync;
+        view.Confirm = (title, text, yes) => Confirm(title.Shown, text.Shown, yes.Shown);
         return view;
     }
 
@@ -148,14 +161,20 @@ public partial class MainWindow
         view.DiffRequested += (_, chosen) => IdeErrors.Observe(ShowCommitDiffAsync(chosen.Commit, chosen.File));
         view.CompareRequested += (_, chosen) => IdeErrors.Observe(CompareWithAsync(chosen.Local, chosen.Commit.Hash, chosen.Commit.Short, chosen.File.Path));
         view.WorkingTreeDiffRequested += (_, chosen) => IdeErrors.Observe(CompareWithWorkingTreeAsync(chosen.Compared, chosen.File));
+        view.GetFromRequested += (_, chosen) =>
+            IdeErrors.Observe(GetFromAsync(chosen.Compared.Revision, chosen.Compared.Name, [(chosen.File.Path, chosen.File.From ?? chosen.File.Path, null)]));
         view.OpenRequested += (_, path) => OpenFile(path);
         view.ActionRequested += (_, action) => Request(action);
         view.NewBranchRequested += (_, commit) =>
         {
-            NamePopup popup = new($"New Branch from {commit.Short}", string.Empty, async name => (await session.Vcs.NewBranchAtAsync(name, commit.Hash)).Problem);
+            NamePopup popup = new(VcsWords.NewBranchFrom(commit.Short), string.Empty,
+                async name => (await SwitchWithChangesAsync(name.Trim(), commit.Hash, () => session.Vcs.NewBranchAtAsync(name, commit.Hash)))?.Problem);
             popups.Show(popup, _ => { });
         };
+        view.CheckoutRequested += (_, commit) => IdeErrors.Observe(CheckoutRevisionAsync(commit));
+        view.NewTagRequested += (_, commit) => IdeErrors.Observe(ShowNewTagAsync(commit.Hash));
         view.ResetRequested += (_, reset) => IdeErrors.Observe(ResetToAsync(reset));
+        view.InteractiveRebaseRequested += (_, commit) => IdeErrors.Observe(InteractiveRebaseAsync(commit));
         FollowBranches(view.Log.Branches!);
         return view;
     }
@@ -170,55 +189,68 @@ public partial class MainWindow
         gitView?.Bind(vcs);
         vcs.SaveFirst = Editors.SaveAllLandedAsync;
         vcs.MoveToTrash = TrashForGitAsync;
-        vcs.KeptChanged += (_, _) =>
-        {
-            if (session == next)
-            {
-                session.State?.Commit.Set(new CommitState { SignOff = vcs.SignOff, GroupsByDirectory = vcs.GroupsByDirectory });
-            }
-        };
+        vcs.KeptChanged += (_, _) => WhileBound(next, () => session.State?.Commit.Set(session.State.Commit.Value with { SignOff = vcs.SignOff, GroupsByDirectory = vcs.GroupsByDirectory, Returning = [.. vcs.Returning] }));
         vcs.ChooseRemote = ChooseRemoteAsync;
         vcs.AskGit = AskGitAsync;
-        vcs.Message += (_, message) =>
+        vcs.Message += (_, message) => WhileBound(next, () => status.Text = message);
+        vcs.Changed += (_, _) => WhileBound(next, () =>
         {
-            if (session == next)
-            {
-                status.Text = message;
-            }
-        };
-        vcs.Changed += (_, _) =>
-        {
-            if (session == next)
-            {
-                OnVcsChanged();
-                next.FileChecks.WorkingTreeChanged();
-            }
-        };
-        vcs.ConflictsFound += (_, _) =>
-        {
-            if (session == next)
-            {
-                ShowConflicts();
-            }
-        };
+            OnVcsChanged();
+            next.FileChecks.WorkingTreeChanged();
+        });
+        vcs.ConflictsFound += (_, _) => WhileBound(next, () => ShowConflicts());
+        next.RepositoriesChanged += (_, _) => WhileBound(next, () => FollowOthers(next));
         OnVcsChanged();
     }
 
     private void OnVcsChanged()
     {
         VcsController vcs = session.Vcs;
-        BranchName.Text = vcs.Repository is null ? "Version control" : BranchWords;
-        ToolTip.SetTip(BranchButton, vcs.Repository is null ? vcs.Refused ?? "Version control" : $"Git branch: {BranchName.Text}");
-        Explorer.Tree.SetChanges(vcs.Changes.Where(c => c.Kind is not ChangeKind.Deleted).ToDictionary(c => c.Path, c => c.Kind));
+        BranchName[ShownWords.TextProperty] = vcs.Repository is null ? VcsWords.VersionControl : BranchWords;
+        BranchButton[ShownWords.TipProperty] = vcs.Repository is null ? vcs.Refused ?? VcsWords.VersionControl : VcsWords.ToolbarBranchTip(BranchWords);
+        // Every repository's files take their colours, each file's from the innermost holding it.
+        Dictionary<string, ChangeKind> changed = new(PathNames.Comparer);
+        foreach (VcsController each in (VcsController[])[vcs, .. session.Others])
+        {
+            foreach (FileChange change in each.Changes.Where(c => c.Kind is not ChangeKind.Deleted))
+            {
+                changed[change.Path] = change.Kind;
+            }
+        }
+        Explorer.Tree.SetChanges(changed);
+        Explorer.ShowSubmodules(vcs.Submodules);
         ShowGitStatus();
         FollowConflicts();
+        commitView?.ShowRepositories(session.Repositories);
     }
 
-    /// <summary>What a working tree's branch is called where the window shows it (the toolbar's Git widget, the status bar).</summary>
-    private string BranchWords => session.Vcs.Branch ?? "Detached HEAD";
+    /// <summary>What a working tree's branch is called where the window shows it (the toolbar's Git widget, the status bar):
+    /// with the folder's repository's name before it where the folder holds others.</summary>
+    private Words BranchWords => session.Others.Count > 0 && session.Vcs.Repository is { } own
+        ? VcsWords.RepositoryBranch(VcsController.NameOf(own), session.Vcs.Branch is { } branch ? Words.Verbatim(branch) : VcsWords.DetachedHead)
+        : session.Vcs.Branch is { } checkedOut ? Words.Verbatim(checkedOut) : VcsWords.DetachedHead;
+
+    /// <summary>The folder's other repositories as the window follows them: each asks and says as its own does, and its
+    /// changes are listed and coloured as its own's are.</summary>
+    private void FollowOthers(ProjectSession next)
+    {
+        foreach (VcsController other in next.Others.Where(o => o.SaveFirst is null))
+        {
+            other.SaveFirst = Editors.SaveAllLandedAsync;
+            other.MoveToTrash = TrashForGitAsync;
+            other.ChooseRemote = ChooseRemoteAsync;
+            other.AskGit = AskGitAsync;
+            other.Message += (_, message) => WhileBound(next, () => status.Text = message);
+            other.Changed += (_, _) => WhileBound(next, () => OnVcsChanged());
+        }
+        next.Vcs.LeftOut = [.. next.Others.Select(o => o.Repository?.Root).OfType<string>()];
+        IdeErrors.Observe(next.Vcs.RefreshAsync());
+        OnVcsChanged();
+    }
 
     /// <summary>The branch popup: new branch, commit, push, then the local branches (the current, favourites and last
-    /// committed to, at most <see cref="BranchesListed"/>), each with its own menu, and More Branches… for the rest.</summary>
+    /// committed to, at most <see cref="BranchesListed"/>), each with its own menu and what it tracks, More Branches… for the
+    /// rest, and each remote's branches in a menu of its own; letters typed search the locals and the remotes' together.</summary>
     private void OnBranchClicked(object? sender, RoutedEventArgs e) => ShowBranches(BranchButton);
 
     /// <summary>The branch popup from the status bar's branch, as from the toolbar's Git widget.</summary>
@@ -232,7 +264,7 @@ public partial class MainWindow
 
     private async Task ShowBranchesAsync(Button widget)
     {
-        using Working? listing = BeginWork(AppActions.Branches, "Reading the branches…");
+        using Working? listing = BeginWork(AppActions.Branches, VcsWords.ReadingBranches);
         if (listing is null)
         {
             return;
@@ -252,7 +284,7 @@ public partial class MainWindow
             {
                 // Git's reason names what lets it in, or installs it; a new repository in the folder would not.
                 status.Text = refused;
-                menu.Items.Add(ToolWindows.ListMenus.Notice(session.Vcs.GitMissing ? "Git is not installed" : "Git refuses this folder's repository"));
+                menu.Items.Add(ToolWindows.ListMenus.Notice(session.Vcs.GitMissing ? VcsWords.GitNotInstalled : VcsWords.GitRefusesRepository));
             }
             else if (Folder is not null)
             {
@@ -267,31 +299,90 @@ public partial class MainWindow
         }
         menu.Items.Add(Action(AppActions.UpdateProject));
         menu.Items.Add(Action(AppActions.Fetch));
-        menu.Items.Add(ToolWindows.ListMenus.Item("New Branch…", ShowNewBranch));
+        menu.Items.Add(Action(AppActions.NewBranch));
         menu.Items.Add(Action(AppActions.Commit));
         menu.Items.Add(Action(AppActions.Push));
         menu.Items.Add(Action(AppActions.Stash));
         menu.Items.Add(Action(AppActions.Unstash));
-        menu.Items.Add(new Separator());
-        menu.Items.Add(ToolWindows.ListMenus.Heading("Local"));
-        IReadOnlyList<BranchInfo> local = await session.Vcs.LocalBranchesAsync();
-        // Each branch opens its own menu (Checkout, Merge into Current and the rest), so only Checkout checks one out.
-        foreach (BranchInfo branch in Listed(local, gitView?.Log.Branches?.Favorites ?? branchFavorites))
-        {
-            menu.Items.Add(MenuChoice.Holding(branch.Name, branch.IsCurrent, () => GitBranches.Menu(branch)));
-        }
-        if (local.Count > BranchesListed)
-        {
-            menu.Items.Add(ToolWindows.ListMenus.Item("More Branches…", ShowAllBranches));
-        }
+        Control[] acts = [.. menu.Items.OfType<Control>()];
+        (IReadOnlyList<BranchInfo> all, IReadOnlyList<string> remotes) = await session.Vcs.RecentBranchesAsync();
+        ToolWindows.GitBranchesState favorites = gitView?.Log.Branches?.Favorites ?? branchFavorites;
+        BranchMenus branches = new(this, all, remotes, favorites);
+        MenuSearch.Attach(menu, typed => typed.Length == 0 ? [.. acts, .. branches.Whole()] : branches.Found(typed));
         Open(menu, widget);
     }
 
-    /// <summary>How many local branches the branch popup lists at most, whatever the repository holds.</summary>
+    /// <summary>The branch popup's branches, as read as it opened: each opens its own menu (Checkout, Merge into Current and
+    /// the rest), so only Checkout checks one out.</summary>
+    private sealed class BranchMenus(MainWindow window, IReadOnlyList<BranchInfo> all, IReadOnlyList<string> remotes, ToolWindows.GitBranchesState favorites)
+    {
+        private readonly List<BranchInfo> local = [.. all.Where(b => b.Kind == RefKind.Local)];
+
+        /// <summary>The branches as the popup lists them before any search: the locals, More Branches… for the rest, and a
+        /// menu of each remote's.</summary>
+        public List<Control> Whole()
+        {
+            List<Control> items = [new Separator(), ToolWindows.ListMenus.Heading(VcsWords.LocalHeading), .. Listed(local, favorites).Select(b => Item(b, b.Name))];
+            if (local.Count > BranchesListed)
+            {
+                items.Add(ToolWindows.ListMenus.Item(VcsWords.MoreBranches, () => window.ShowAllBranches()));
+            }
+            string[] named = [.. remotes.Concat(all.Where(b => b.Kind == RefKind.Remote).Select(b => VcsController.RemoteOf(b, remotes))).Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.OrdinalIgnoreCase)];
+            if (named.Length > 0)
+            {
+                items.Add(ToolWindows.ListMenus.Heading(VcsWords.RemoteHeading));
+                items.AddRange(named.Select(remote => ToolWindows.ListMenus.Sub(remote, () => Remote(remote))));
+            }
+            return items;
+        }
+
+        /// <summary>The locals and the remotes' branches whose names hold <paramref name="typed"/>, said above them, each at most
+        /// <see cref="BranchesListed"/>, with More Branches… searching the rest in the Git window.</summary>
+        public List<Control> Found(string typed)
+        {
+            List<BranchInfo> locals = [.. local.Where(b => b.Name.Contains(typed, StringComparison.OrdinalIgnoreCase))];
+            List<BranchInfo> remote = [.. all.Where(b => b.Kind == RefKind.Remote && b.Name.Contains(typed, StringComparison.OrdinalIgnoreCase))];
+            List<Control> items = [ToolWindows.ListMenus.Notice(DropDownSearch.Said(typed, locals.Count + remote.Count))];
+            foreach ((Words heading, List<BranchInfo> found) in (ReadOnlySpan<(Words, List<BranchInfo>)>)[(VcsWords.LocalHeading, locals), (VcsWords.RemoteHeading, remote)])
+            {
+                if (found.Count > 0)
+                {
+                    items.Add(ToolWindows.ListMenus.Heading(heading));
+                    items.AddRange(Listed(found, favorites).Select(b => Item(b, b.Name)));
+                }
+            }
+            if (locals.Count > BranchesListed || remote.Count > BranchesListed)
+            {
+                items.Add(ToolWindows.ListMenus.Item(VcsWords.MoreBranches, () => window.ShowAllBranches(typed)));
+            }
+            return items;
+        }
+
+        /// <summary>A remote's menu: its branches, favourites first, then those committed to last, with More Branches… for
+        /// the rest; where none is fetched, words saying Fetch reads them.</summary>
+        private List<Control> Remote(string remote)
+        {
+            List<BranchInfo> its = [.. all.Where(b => b.Kind == RefKind.Remote && VcsController.RemoteOf(b, remotes) == remote)];
+            List<Control> items = [.. Listed(its, favorites).Select(b => Item(b, b.Name[(remote.Length + 1)..]))];
+            if (its.Count > BranchesListed)
+            {
+                items.Add(ToolWindows.ListMenus.Item(VcsWords.MoreBranches, () => window.ShowAllBranches(remote + "/")));
+            }
+            return items.Count > 0 ? items : [ToolWindows.ListMenus.Notice(Refusals.NothingFetched(remote))];
+        }
+
+        /// <summary>A branch, shown as <paramref name="shown"/>, opening its own menu; a local one saying what it tracks.</summary>
+        private MenuItem Item(BranchInfo branch, string shown) =>
+            MenuChoice.Holding(shown, branch.IsCurrent, () => window.GitBranches.Menu(branch, all), branch.Kind == RefKind.Local ? branch.Upstream : null);
+    }
+
+    /// <summary>How many local branches the branch popup lists at most, whatever the repository holds, and how many of a
+    /// remote's or of a search's.</summary>
     private const int BranchesListed = 10;
 
-    /// <summary>The local branches the branch popup lists, of those read with the one committed to last first: the current
-    /// one, then the favourites, then the rest, at most <see cref="BranchesListed"/>.</summary>
+    /// <summary>The branches the branch popup lists, of those read with the one committed to last first: the current one,
+    /// then the favourites, then the rest, at most <see cref="BranchesListed"/>.</summary>
     private static List<BranchInfo> Listed(IReadOnlyList<BranchInfo> local, ToolWindows.GitBranchesState favorites)
     {
         List<BranchInfo> listed = [];
@@ -308,15 +399,18 @@ public partial class MainWindow
         return listed;
     }
 
-    /// <summary>More Branches… of the branch popup: the Git window's branches panel, its search box given the keys.</summary>
-    private void ShowAllBranches()
+    /// <summary>More Branches… of the branch popup: the Git window's branches panel, its search box given the keys, holding
+    /// what the popup searched for (<paramref name="search"/>) chosen, so what is typed searches afresh.</summary>
+    private void ShowAllBranches(string search = "")
     {
         ShowToolWindow(ToolWindowIds.Git);
         GitWindow.ShowLog();
+        GitBranches.SearchText = search;
         GitBranches.FocusSearch();
     }
 
-    /// <summary>Stash Changes: what is open saved first, then every change put away under the message given.</summary>
+    /// <summary>Stash Changes: what is open saved first, then every change put away under the message given, the new
+    /// files with them unless the person unticks them.</summary>
     public NamePopup? ShowStash()
     {
         if ((session.Vcs.Repository is null ? session.Vcs.NoRepository : session.Vcs.WhyNotStash) is { } refused)
@@ -324,18 +418,24 @@ public partial class MainWindow
             status.Text = refused;
             return null;
         }
-        NamePopup popup = new("Stash Changes", string.Empty, async message => (await session.Vcs.StashAsync(message)).Problem);
+        NamePopup? popup = null;
+        popup = new(VcsWords.StashChangesTitle, string.Empty, async message => (await session.Vcs.StashAsync(message, popup!.Option?.IsChecked != false)).Problem,
+            option: (IncludeNewFiles, true));
         popups.Show(popup, _ => { });
         return popup;
     }
 
-    /// <summary>Which of several remotes a branch that tracks none is pushed to: chosen from a list of them, null once the
-    /// popup closes with none chosen (Escape, a click outside it).</summary>
-    private Task<string?> ChooseRemoteAsync(string branch, IReadOnlyList<string> remotes)
+    /// <summary>Stash Changes' box for whether new files, which git does not track yet, are put away too.</summary>
+    public static Words IncludeNewFiles => VcsWords.IncludeNewFiles;
+
+    /// <summary>Which of several remotes to take (a branch that tracks none pushed to, a tag pushed or deleted on), asked in
+    /// <paramref name="asking"/>'s words: chosen from a list of them, null once the popup closes with none chosen (Escape, a
+    /// click outside it).</summary>
+    private Task<string?> ChooseRemoteAsync(Words asking, IReadOnlyList<string> remotes)
     {
         TaskCompletionSource<string?> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
         string? chosen = null;
-        ChoicePopup popup = new($"Push {branch} to", "Search for remotes", [.. remotes.Select(r => new Choice(r, string.Empty, r))], "No remote matches");
+        ChoicePopup popup = new(asking, VcsWords.SearchRemotes, [.. remotes.Select(r => new Choice(r, string.Empty, r))], VcsWords.NoRemoteMatches);
         // Heard before the popup closes for it, which ends the question.
         popup.Done += (_, choice) => chosen = choice?.Value as string;
         popup.DetachedFromVisualTree += (_, _) => answer.TrySetResult(chosen);
@@ -355,18 +455,16 @@ public partial class MainWindow
         UiThread.Check();
         if (call is not null && (AgentsOwn || AgentsUnattended))
         {
-            IdeErrors.Write($"Git: {call.Agent}'s {call.Tool} needed {question.Asks}, with nobody at the window to give it");
-            return GitAnswer.No($"git asked for {question.Asks}, and nobody is at {(AgentsOwn ? "this IDE" : "the window")} to give it: "
-                + (question.Signs ? "an agent holding the key (ssh-add, gpg-agent) lets git sign without asking"
-                    : "a credential helper (git config credential.helper), or an ssh agent holding the key, lets git reach the remote without asking"));
+            IdeErrors.Write($"Git: {call.Agent.English}'s {call.Tool} needed {question.Asks.English}, with nobody at the window to give it");
+            return GitAnswer.No(VcsWords.NobodyToGive(question.Asks, AgentsOwn ? "ide" : "window", question.Signs ? "signs" : "reaches"));
         }
         GitQuestionDialog dialog = new(question, call?.Agent);
         GitQuestion = dialog;
-        IdeErrors.Write($"Git: asks the person for {question.Asks}{(call is null ? string.Empty : $" for {call.Agent}'s {call.Tool}")}");
+        IdeErrors.Write($"Git: asks the person for {question.Asks.English}{(call is null ? string.Empty : $" for {call.Agent.English}'s {call.Tool}")}");
         try
         {
             GitAnswer? answer;
-            string? unanswered = null;
+            Words? unanswered = null;
             if (call is null)
             {
                 using CancellationTokenRegistration closing = stop.Register(() => UiThread.Post(() =>
@@ -381,31 +479,31 @@ public partial class MainWindow
             }
             else
             {
-                call.Waits($"Waiting for the person at {Mcp.AgentConnection.Where(this)} to give {question.Asks} (at most {Mcp.AgentConnection.Limit(this)})");
+                call.Waits($"Waiting for the person at {Mcp.AgentConnection.Where(this).English} to give {question.Asks.English} (at most {Mcp.AgentConnection.Limit(this)})");
                 Mcp.Admission said = await AskForAgentAsync(dialog, () => dialog.Answered switch
                 {
                     true => Mcp.Admission.Allowed,
                     false => Mcp.Admission.NotAllowed,
                     null => null,
-                }, $"{call.Agent} waits for you: {dialog.Title}", stop);
+                }, VcsWords.WaitsForYou(call.Agent, dialog.Title ?? string.Empty), stop);
                 call.Waited(said.ToString());
                 // A No to a yes-or-no question is git's answer too.
                 answer = said is Mcp.Admission.Allowed or Mcp.Admission.NotAllowed ? dialog.Answer : null;
                 unanswered = said switch
                 {
                     Mcp.Admission.Allowed => null,
-                    Mcp.Admission.NotAllowed => $"the person at {Mcp.AgentConnection.Where(this)} did not give {question.Asks}",
-                    Mcp.Admission.FolderChanged => $"{question.Asks} was not given: the window left the folder before the person answered",
-                    _ => $"nobody at {Mcp.AgentConnection.Where(this)} gave {question.Asks} within {Mcp.AgentConnection.Limit(this)}",
+                    Mcp.Admission.NotAllowed => VcsWords.PersonGaveNot(Mcp.AgentConnection.Where(this), question.Asks),
+                    Mcp.Admission.FolderChanged => VcsWords.NotGivenFolderLeft(question.Asks),
+                    _ => VcsWords.NobodyGave(Mcp.AgentConnection.Where(this), question.Asks, Durations.Words(AgentAnswerLimit)),
                 };
             }
             if (answer is { Text: not null })
             {
-                IdeErrors.Write($"Git: {question.Asks} given");
+                IdeErrors.Write($"Git: {question.Asks.English} given");
                 return answer;
             }
-            string why = unanswered ?? (stop.IsCancellationRequested ? $"{question.Asks} was not given: the operation was stopped" : $"{question.Asks} was cancelled");
-            IdeErrors.Write($"Git: {why}");
+            Words why = unanswered ?? (stop.IsCancellationRequested ? VcsWords.NotGivenStopped(question.Asks) : VcsWords.AskCancelled(question.Asks));
+            IdeErrors.Write($"Git: {why.English}");
             return GitAnswer.No(why);
         }
         finally
@@ -426,14 +524,13 @@ public partial class MainWindow
             status.Text = session.Vcs.NoRepository;
             return null;
         }
-        using Working? reading = BeginWork(AppActions.Unstash, "Reading the stashes…");
+        using Working? reading = BeginWork(AppActions.Unstash, VcsWords.ReadingStashes);
         if (reading is null)
         {
             return null;
         }
         UnstashPopup popup = new(await session.Vcs.StashesAsync(), async (stash, pop) => (await session.Vcs.UnstashAsync(stash, pop)).Succeeded,
-            async stash => (await session.Vcs.DropStashAsync(stash)).Succeeded, (title, text, yes) => Confirm(title, text, yes),
-            stash => ShowWorkingTreeDiff(WorkingTreeComparison.Of(stash)));
+            DropStashAsync, (title, text, yes) => Confirm(title.Shown, text.Shown, yes.Shown), stash => ShowWorkingTreeDiff(WorkingTreeComparison.Of(stash)));
         popup.Done += (_, _) =>
         {
             // Escape may have closed it while a pop ran, and another popup taken its place since.
@@ -446,10 +543,29 @@ public partial class MainWindow
         return popup;
     }
 
+    /// <summary>VCS Operations: the Git menu's actions that can run where it was asked, in the menu's order with their keys, in
+    /// a popup narrowed as words are typed; the one chosen runs there.</summary>
+    public ChoicePopup ShowVcsOperations(ActionContext context)
+    {
+        ActionRegistry registry = actions!;
+        Choice[] runnable = [.. MainMenu.ActionsIn(MainMenu.Of(registry.All, "Git"))
+            .Where(id => id != AppActions.VcsOperations && registry.WhyNot(id, context) is null)
+            .Select(id => new Choice(registry[id]!.TitleWhere(context), registry.ShortcutsShown(id) ?? Words.Verbatim(string.Empty), id))];
+        ChoicePopup popup = new(TitleOf(AppActions.VcsOperations), VcsWords.SearchGitActions, runnable, Refusals.NoVcsOperations);
+        popups.Show(popup, chosen =>
+        {
+            if (chosen?.Value is string id)
+            {
+                Request(id, context);
+            }
+        });
+        return popup;
+    }
+
     /// <summary>Create New Branch: from the head, checked out at once.</summary>
     public void ShowNewBranch()
     {
-        NamePopup popup = new("Create New Branch", string.Empty, async name => (await session.Vcs.NewBranchAsync(name)).Problem);
+        NamePopup popup = new(VcsWords.CreateNewBranch, string.Empty, async name => (await session.Vcs.NewBranchAsync(name)).Problem);
         popups.Show(popup, _ => { });
     }
 
@@ -467,32 +583,37 @@ public partial class MainWindow
     /// folder is in no working tree or the file is binary.</summary>
     private async Task<DiffContent?> HeadDiffAsync(string path)
     {
-        if (session.Vcs.Repository is null)
+        VcsController vcs = session.VcsFor(path);
+        if (vcs.Repository is null)
         {
-            status.Text = session.Vcs.NoRepository;
+            status.Text = vcs.NoRepository;
             return null;
         }
-        ModeChange? mode = session.Vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, path))?.Mode;
-        if (await session.Vcs.BinaryChangeAsync(path) is { } binary)
+        if (vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, path))?.Moved is { } moved)
         {
-            status.Text = mode is null ? binary.Said(Path.GetFileName(path)) : $"{binary.Said(Path.GetFileName(path))}; {mode.Said}";
+            return SubmoduleDiff(path, moved, "HEAD", VcsWords.HeadAndYours(Path.GetFileName(path)).Shown, (Words.Verbatim("HEAD"), VcsWords.YourVersionReadOnly));
+        }
+        ModeChange? mode = vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, path))?.Mode;
+        if (await vcs.BinaryChangeAsync(path) is { } binary)
+        {
+            status.Text = (mode is null ? binary.Said(Path.GetFileName(path)) : Clauses.Then(binary.Said(Path.GetFileName(path)), mode.Said));
             return null;
         }
         OpenDocument? open = Editors.Find(path) is { HoldsText: true } held ? held : null;
-        Task<string?> encoding = session.Vcs.EncodingChangeAsync(path);
-        Task<bool> breaksAlike = session.Vcs.BreaksStoredAlikeAsync(path);
+        Task<Words?> encoding = vcs.EncodingChangeAsync(path);
+        Task<bool> breaksAlike = vcs.BreaksStoredAlikeAsync(path);
         TextDocument mine = open?.Text ?? new TextDocument(EditorArea.ReadText(path) ?? string.Empty);
         MergeSide? noFile = open is null && !File.Exists(path) ? MergeSide.Right : null;
         // An open file's differences are its change bars' own when they are of its text now.
-        if (open is null || await session.Vcs.DiffAsync(open) is not { } diff)
+        if (open is null || await vcs.DiffAsync(open) is not { } diff)
         {
-            string? head = await session.Vcs.HeadTextAsync(path);
+            string? head = await vcs.HeadTextAsync(path);
             noFile = head is null ? MergeSide.Left : noFile;
             TextSnapshot text = mine.Snapshot;
             diff = await BackgroundWork.Run(() => FileDiff.Compare(head ?? string.Empty, text));
         }
         diff = diff.StoringBreaksAlike(await breaksAlike);
-        string[] besides = [.. new[] { await encoding, mode?.Said }.OfType<string>()];
+        string[] besides = [.. new[] { (await encoding)?.Shown, mode?.Said.Shown }.OfType<string>()];
         return LocalDiff(path, open, mine, diff, "HEAD", note: besides.Length == 0 ? null : string.Join("; ", besides), again: () => ShowDiffAsync(path), noFile: noFile);
     }
 
@@ -512,9 +633,9 @@ public partial class MainWindow
         {
             open = null;
         }
-        string mineTitle = other is null ? "Your version" : InFolder(path);
-        string title = other is null ? $"{Path.GetFileName(path)}: {version} and your version" : $"{Path.GetFileName(other)} vs {Path.GetFileName(path)}";
-        (string Left, string Right) titles = (version, open is not null ? mineTitle : $"{mineTitle} (read-only)");
+        Words mineTitle = other is null ? VcsWords.YourVersion : Words.Verbatim(InFolder(path));
+        string title = (other is null ? VcsWords.VersionAndYours(Path.GetFileName(path), version) : VcsWords.FilesCompared(Path.GetFileName(other), Path.GetFileName(path))).Shown;
+        (Words Left, Words Right) titles = (Words.Verbatim(version), open is not null ? mineTitle : VcsWords.ReadOnlySide(mineTitle));
         return new DiffContent(title, $"{version}\n{other ?? path}\n{path}", path, open, () =>
         {
             DiffView view = Diffs.ForFile(other is null ? Path.GetFileName(path) : title, diff, mine, open, titles, other ?? path, path, noFile);
@@ -537,6 +658,19 @@ public partial class MainWindow
         { Again = again };
     }
 
+    /// <summary>A submodule's move as its diff shows it, read-only: the commit recorded beside the one it moved to, each as
+    /// git writes a submodule's line, the commits it moved past below the latter as git's submodule log lists them.</summary>
+    private DiffContent SubmoduleDiff(string path, SubmoduleMove moved, string version, string title, (Words Left, Words Right) titles)
+    {
+        string before = moved.From is { } from ? $"Subproject commit {from}\n" : string.Empty;
+        string after = moved.To is { } to ? $"Subproject commit {to}\n" + string.Concat(moved.Commits.Select(c => $"  {(c.Back ? '<' : '>')} {c.Subject}\n")) : string.Empty;
+        TextDocument mine = new(after);
+        FileDiff diff = FileDiff.Compare(before, mine.Snapshot);
+        string name = Path.GetFileName(path);
+        MergeSide? noFile = moved.From is null ? MergeSide.Left : moved.To is null ? MergeSide.Right : null;
+        return new DiffContent(title, $"{version}\n{path}\n{path}", path, null, () => Diffs.ForFile(name, diff, mine, null, titles, path, path, noFile));
+    }
+
     /// <summary>A text's differences from another, worked out off the window's thread in a closure of their own, so a way of
     /// asking for the diff again made beside the call (<see cref="DiffContent.Again"/>) holds neither text.</summary>
     private static Task<FileDiff> ComparedAsync(string before, TextSnapshot after) => BackgroundWork.Run(() => FileDiff.Compare(before, after));
@@ -553,9 +687,14 @@ public partial class MainWindow
             return null;
         }
         string? parent = commit.Parents.Count > 0 ? commit.Parents[0] : null;
+        if (file.Moved is { } moved)
+        {
+            return ShowDiff(SubmoduleDiff(file.Path, moved, commit.Hash, VcsWords.CommitDiffTitle(file.Name, commit.Short, commit.Subject).Shown,
+                (parent is null ? VcsWords.BeforeFirstCommit : GitHashes.Short(parent), commit.Short)));
+        }
         string before = parent is null || file.Kind is ChangeKind.Added ? string.Empty : (await session.Vcs.VersionAsync(parent, file.From ?? file.Path, file.Path))?.Text ?? string.Empty;
         string after = file.Kind is ChangeKind.Deleted ? string.Empty : (await session.Vcs.VersionAsync(commit.Hash, file.Path, file.Path))?.Text ?? string.Empty;
-        string leftTitle = parent is null ? "Before the first commit" : GitHashes.Short(parent);
+        Words leftTitle = parent is null ? VcsWords.BeforeFirstCommit : GitHashes.Short(parent);
         MergeSide? noFile = parent is null || file.Kind is ChangeKind.Added ? MergeSide.Left : file.Kind is ChangeKind.Deleted ? MergeSide.Right : null;
         TextDocument mine = new(after);
         TextSnapshot text = mine.Snapshot;
@@ -654,6 +793,19 @@ public partial class MainWindow
     private void WireDiff(DiffView view, IDiffHost host)
     {
         view.SourceRequested += (_, _) => JumpToSource(view, host);
+        if (host is DiffTab tab)
+        {
+            // Past a file's last difference the step goes on into the Commit window's next changed file, while the tab follows it.
+            view.CrossesFiles = step =>
+            {
+                if (!tab.Follows || commitView?.StepChoice(step) != true)
+                {
+                    return false;
+                }
+                tab.Arriving = step;
+                return true;
+            };
+        }
         if (view.IsEditable && host.Shown.File is { } file && view.Right.Document == file.Text)
         {
             assist.HoverIn(view.Right, file, host is DiffWindow ? () => true : () => Editors.ActiveGroup.Diff == view, (host as DiffWindow)?.Assist);
@@ -674,8 +826,10 @@ public partial class MainWindow
         {
             return null;
         }
+        // Taken before the jump, which hides the diff's tab and the text its side showed with it.
+        TextDocument side = diff.Right.Document;
         diff.AskForSource();
-        return Editors.Active?.Text == diff.Right.Document ? actions!.Context() : null;
+        return Editors.Active?.Text == side ? actions!.Context() : null;
     }
 
     /// <summary>The diffs open go where Settings now opens them: each window's into a tab, or each tab's into a window,
@@ -704,7 +858,7 @@ public partial class MainWindow
         Activate();
     }
 
-    private static string? WhyNotJump(DiffView diff) => diff.Source is { } file && File.Exists(file) ? null : $"{Path.GetFileName(diff.Source)} is not on disk";
+    private static Words? WhyNotJump(DiffView diff) => diff.Source is { } file && File.Exists(file) ? null : VcsWords.NotOnDisk(Path.GetFileName(diff.Source) ?? string.Empty);
 
     /// <summary>The change bar a gutter click on a line falls on, or null.</summary>
     private static ChangeMark? ChangeAt(OpenDocument document, int line) => ChangeColumn.At(document.ChangeMarks, line);
@@ -786,7 +940,7 @@ public partial class MainWindow
         }
         if (!await session.Vcs.AnnotateAsync(document))
         {
-            status.Text = $"{document.Name} is not tracked by Git";
+            status.Text = VcsWords.NotTracked(document.Name);
         }
     }
 
@@ -800,23 +954,24 @@ public partial class MainWindow
         ShowToolWindow(ToolWindowIds.Git);
         GitWindow.ShowLog();
         await GitLog.SelectHashAsync(lines[line].Hash);
-        status.Text = $"{lines[line].Short} {lines[line].Summary} ({lines[line].Author}, {lines[line].Time.ToLocalTime():f})";
+        status.Text = $"{lines[line].Short} {lines[line].Summary} ({lines[line].Author}, {Moments.Words(lines[line].Time, MomentParts.Long).Shown})";
     }
 
-    /// <summary>The gutter menu where no breakpoint is, or on a line holding lambdas: the line's breakpoints given first, then
-    /// annotations on or off.</summary>
-    private void ShowGutterMenu(CodeEditor editor, OpenDocument document, IReadOnlyList<Control>? breakpoints = null)
+    /// <summary>The gutter menu where no breakpoint is, or on a line holding lambdas: the line's breakpoints given first, a
+    /// snapshot point on the line where none is set, then annotations on or off.</summary>
+    private void ShowGutterMenu(CodeEditor editor, OpenDocument document, int line, IReadOnlyList<Control>? breakpoints = null)
     {
         ContextMenu menu = new();
         foreach (Control item in breakpoints ?? [])
         {
             menu.Items.Add(item);
         }
-        if (breakpoints is { Count: > 0 })
+        if (!session.Debug.Breakpoints.In(document.Path).Any(b => b.Line == line))
         {
-            menu.Items.Add(new Separator());
+            menu.Items.Add(ToolWindows.ListMenus.Item(VcsWords.AddSnapshotPoint, () => session.Debug.Breakpoints.ToggleSnapshot(document.Path, line)));
         }
-        menu.Items.Add(ToolWindows.ListMenus.Item(session.Vcs.IsAnnotated(document) ? "Close Annotations" : "Annotate with Git Blame",
+        menu.Items.Add(new Separator());
+        menu.Items.Add(ToolWindows.ListMenus.Item(session.Vcs.IsAnnotated(document) ? VcsWords.CloseAnnotations : VcsWords.AnnotateWithBlame,
             () => IdeErrors.Observe(ToggleAnnotationsAsync(document)), session.Vcs.Repository is null ? Refusals.NoRepository : null));
         Open(menu, editor);
     }
@@ -825,7 +980,7 @@ public partial class MainWindow
     /// file the file shown.</summary>
     private void AddVcsActions()
     {
-        Add(AppActions.Commit, "Commit…", context =>
+        Add(AppActions.Commit, ActionTitles.Commit, context =>
         {
             // Every file is saved before a commit, so the window lists what the editors show.
             Editors.SaveAll();
@@ -833,16 +988,53 @@ public partial class MainWindow
             IdeErrors.Observe(session.Vcs.RefreshAsync());
             CommitView.FocusMessage();
         }, new("Git", 0, 0));
-        Add(AppActions.Push, "Push…", context => IdeErrors.Observe(session.Vcs.PushAsync()), new("Git", 0, 1), remote: true);
-        Add(AppActions.UpdateProject, "Update Project…", context => IdeErrors.Observe(session.Vcs.UpdateAsync()), new("Git", 0, 2), remote: true);
-        Add(AppActions.Fetch, "Fetch", context => IdeErrors.Observe(session.Vcs.FetchAsync()), new("Git", 0, 3), remote: true);
-        Add(AppActions.Branches, "Branches…", _ => ShowBranches(BranchButton), new("Git", 0, 4));
-        Add(AppActions.Stash, "Stash Changes…", _ => ShowStash(), new("Git", 1, 0), whyNot: () => session.Vcs.WhyNotStash);
-        Add(AppActions.Unstash, "Unstash Changes…", context => IdeErrors.Observe(ShowUnstashAsync()), new("Git", 1, 1));
-        Add(AppActions.ShowDiff, "Show Diff", context => IdeErrors.Observe(ShowDiffAsync(context.File!.Path)), new("Git", 2, 0), onFile: true);
-        Add(AppActions.Annotate, "Annotate with Git Blame", context => IdeErrors.Observe(ToggleAnnotationsAsync(context.File!)), new("Git", 2, 1), onFile: true);
+        // In the Commit window the commit is made and pushed; elsewhere the window is shown to write its message.
+        Add(AppActions.CommitAndPush, ActionTitles.CommitAndPush, context =>
+        {
+            if (context.ToolWindow?.Id == ToolWindowIds.Commit)
+            {
+                IdeErrors.Observe(CommitView.CommitAsync(push: true));
+            }
+            else
+            {
+                Request(AppActions.Commit, context);
+            }
+        }, new("Git", 0, 1), remote: true);
+        // An agent's Push pushes as it stands, the dialog and a remote's choice being the person's to answer.
+        Add(AppActions.Push, ActionTitles.Push, context => IdeErrors.Observe(AskedByAgent(context) ? session.Vcs.PushAsync(ask: false) : ShowPushAsync(null, elsewhere: false)), new("Git", 0, 2), remote: true);
+        Add(AppActions.UpdateProject, ActionTitles.UpdateProject, context => IdeErrors.Observe(session.Vcs.UpdateAsync()), new("Git", 0, 4), remote: true);
+        Add(AppActions.Fetch, ActionTitles.Fetch, context => IdeErrors.Observe(session.Vcs.FetchAsync()), new("Git", 0, 5), remote: true);
+        Add(AppActions.UpdateSubmodules, ActionTitles.UpdateSubmodules, context => IdeErrors.Observe(session.Vcs.UpdateSubmodulesAsync()), new("Git", 0, 6),
+            whyNot: () => session.Vcs.WhyNotUpdateSubmodules);
+        // From the branch chosen in the branches panel where it has the keys, else from the head.
+        Add(AppActions.NewBranch, ActionTitles.NewBranch, context =>
+        {
+            if ((context.Focused as Visual)?.FindAncestorOfType<ToolWindows.BranchesPanel>(includeSelf: true)?.Selected?.Branch is { } from)
+            {
+                ShowNewBranchFrom(from);
+            }
+            else
+            {
+                ShowNewBranch();
+            }
+        }, new("Git", 0, 8));
+        Add(AppActions.Branches, ActionTitles.Branches, _ => ShowBranches(BranchButton), new("Git", 0, 9));
+        actions!.Add(new IdeAction(AppActions.VcsOperations, ActionTitles.VcsOperations, ActionGroups.Git, context => ShowVcsOperations(context))
+        {
+            WhyNot = NeedsFolder,
+            Words = ["Git Operations", "Quick List", "Version Control"],
+        });
+        // At the commit chosen in the Git log where the log has the keys, else at HEAD; the dialog takes any other.
+        Add(AppActions.NewTag, ActionTitles.NewTag, context => IdeErrors.Observe(ShowNewTagAsync(
+            (context.Focused as Visual)?.FindAncestorOfType<ToolWindows.GitLogView>(includeSelf: true)?.Selected?.Hash ?? "HEAD")), new("Git", 0, 10));
+        Add(AppActions.NewWorktree, ActionTitles.NewWorktree, _ => IdeErrors.Observe(ShowNewWorktreeAsync(null)), new("Git", 0, 11), whyNot: () => session.Vcs.WhyNotNewWorktree);
+        AddRemoteActions();
+        Add(AppActions.Stash, ActionTitles.Stash, _ => ShowStash(), new("Git", 1, 0), whyNot: () => session.Vcs.WhyNotStash);
+        Add(AppActions.Unstash, ActionTitles.Unstash, context => IdeErrors.Observe(ShowUnstashAsync()), new("Git", 1, 1));
+        Add(AppActions.ShowDiff, ActionTitles.ShowDiff, context => IdeErrors.Observe(ShowDiffAsync(context.File!.Path)), new("Git", 2, 0), onFile: true);
+        Add(AppActions.Annotate, ActionTitles.Annotate, context => IdeErrors.Observe(ToggleAnnotationsAsync(context.File!)), new("Git", 2, 1), onFile: true);
         // In a diff, the change at the caret of the side with the keys, as its band's arrow puts it back.
-        actions!.Add(new IdeAction(AppActions.RollbackLines, "Rollback Lines", "Git", context => IdeErrors.Observe(DiffWithKeys(context) is { } diff
+        actions!.Add(new IdeAction(AppActions.RollbackLines, ActionTitles.RollbackLines, ActionGroups.Git, context => IdeErrors.Observe(DiffWithKeys(context) is { } diff
             ? RollingBackAsync(diff.RollBackAtCaretAsync)
             : RollbackLinesAsync()))
         {
@@ -850,57 +1042,73 @@ public partial class MainWindow
             Menus = [new MenuPlace("Git", 2, 2)],
         });
         // In a diff, the changes at its carets; in the Commit window, the files chosen there.
-        actions!.Add(new IdeAction(AppActions.Stage, "Stage", "Git", context => Staging(context, stage: true))
+        actions!.Add(new IdeAction(AppActions.Stage, ActionTitles.Stage, ActionGroups.Git, context => Staging(context, stage: true))
         {
             WhyNot = context => NeedsFolder(context) ?? WhyNotStaging(context, stage: true),
             Menus = [new MenuPlace("Git", 2, 3)],
         });
-        actions.Add(new IdeAction(AppActions.Unstage, "Unstage", "Git", context => Staging(context, stage: false))
+        actions.Add(new IdeAction(AppActions.Unstage, ActionTitles.Unstage, ActionGroups.Git, context => Staging(context, stage: false))
         {
             WhyNot = context => NeedsFolder(context) ?? WhyNotStaging(context, stage: false),
             Menus = [new MenuPlace("Git", 2, 4)],
             KeysOf = () => AppActions.Stage,
         });
-        Add(AppActions.NextChange, "Next Change", _ => GoToChange(1), new("Navigate", 3, 2), onFile: true);
-        Add(AppActions.PreviousChange, "Previous Change", _ => GoToChange(-1), new("Navigate", 3, 3), onFile: true);
+        Add(AppActions.NextChange, ActionTitles.NextChange, _ => GoToChange(1), new("Navigate", 3, 4), onFile: true);
+        Add(AppActions.PreviousChange, ActionTitles.PreviousChange, _ => GoToChange(-1), new("Navigate", 3, 5), onFile: true);
         // A diff's own, whatever it compares: how its differences are highlighted.
-        actions!.Add(new IdeAction(AppActions.DiffSettings, "Diff Settings", "Git", context => DiffWithKeys(context)!.ShowSettings())
+        actions!.Add(new IdeAction(AppActions.DiffSettings, ActionTitles.DiffSettings, ActionGroups.Git, context => DiffWithKeys(context)!.ShowSettings())
         {
             WhyNot = context => DiffWithKeys(context) is null ? NoDiff : null,
         });
-        actions.Add(new IdeAction(AppActions.DiffJumpToSource, "Jump to Source", "Git", context => DiffWithKeys(context)!.AskForSource())
+        actions.Add(new IdeAction(AppActions.DiffJumpToSource, ActionTitles.DiffJumpToSource, ActionGroups.Git, context => DiffWithKeys(context)!.AskForSource())
         {
             WhyNot = context => DiffWithKeys(context) is { } diff ? WhyNotJump(diff) : NoDiff,
         });
         // Offered too where the Commit and Git windows say the folder is in no repository.
-        actions.Add(new IdeAction(AppActions.CreateRepository, VcsController.CreateRepository, "Git", _ => IdeErrors.Observe(session.Vcs.InitAsync()))
+        actions.Add(new IdeAction(AppActions.CreateRepository, ActionTitles.CreateRepository, ActionGroups.Git, _ => IdeErrors.Observe(session.Vcs.InitAsync()))
         {
             WhyNot = context => NeedsFolder(context) ?? session.Vcs.WhyNotCreate,
             Menus = [new MenuPlace("Git", 4, 1)],
         });
-        actions.Add(new IdeAction(AppActions.CommitSigning, SigningFailure.SetUp, "Git", _ => IdeErrors.Observe(ShowCommitSigningAsync()))
+        actions.Add(new IdeAction(AppActions.CommitSigning, ActionTitles.CommitSigning, ActionGroups.Git, _ => IdeErrors.Observe(ShowCommitSigningAsync()))
         {
             WhyNot = NeedsRepository,
             Menus = [new MenuPlace("Git", 4, 2)],
         });
         // The Commit and Git windows' Refresh: the working tree's changes, and the log shown, read again.
-        actions.Add(new IdeAction(AppActions.CommitRefresh, "Refresh Changes", "Git", _ => IdeErrors.Observe(session.Vcs.RefreshAsync())) { WhyNot = NeedsRepository });
-        // The Commit window's Group By › Directory: its files under their folders, else listed flat.
-        actions.Add(new IdeAction(AppActions.GroupByDirectory, "Group by Directory", "Git", _ => session.Vcs.GroupsByDirectory = !session.Vcs.GroupsByDirectory)
+        actions.Add(new IdeAction(AppActions.CommitRefresh, ActionTitles.CommitRefresh, ActionGroups.Git, _ => IdeErrors.Observe(session.Vcs.RefreshAsync())) { WhyNot = NeedsRepository });
+        // The Commit window's message history: a message committed from it put back in its box, to change and commit again.
+        actions.Add(new IdeAction(AppActions.CommitMessageHistory, ActionTitles.CommitMessageHistory, ActionGroups.Git, _ => ShowCommitMessageHistory())
+        {
+            WhyNot = context => NeedsFolder(context) ?? WhyNoCommitMessages(),
+        });
+        // The Commit window's Group By | Directory: its files under their folders, else listed flat.
+        actions.Add(new IdeAction(AppActions.GroupByDirectory, ActionTitles.GroupByDirectory, ActionGroups.Git, _ => session.Vcs.GroupsByDirectory = !session.Vcs.GroupsByDirectory)
         {
             WhyNot = NeedsRepository,
             IsChecked = _ => session.Vcs.GroupsByDirectory,
         });
-        actions.Add(new IdeAction(AppActions.GitLogRefresh, "Refresh Git Log", "Git", _ =>
+        // The commit chosen in the Git log and those after it, as its menu's Interactively Rebase from Here plans them.
+        actions.Add(new IdeAction(AppActions.InteractiveRebase, ActionTitles.InteractiveRebase, ActionGroups.Git, _ => IdeErrors.Observe(InteractiveRebaseAsync(gitView!.Log.Selected!)))
+        {
+            WhyNot = context => NeedsRepository(context) ?? session.Vcs.WhyNotInteractiveRebase
+                ?? (gitView?.Log.Selected is null ? VcsWords.ChooseOldestCommit : null),
+        });
+        actions.Add(new IdeAction(AppActions.GitLogRefresh, ActionTitles.GitLogRefresh, ActionGroups.Git, _ =>
         {
             session.Vcs.Signatures.Forget();
             IdeErrors.Observe(GitWindow.RefreshAsync());
         }) { WhyNot = NeedsRepository });
+        // The Commit window's Stashes read again, with the stash chosen and those open kept.
+        actions.Add(new IdeAction(AppActions.StashesRefresh, ActionTitles.StashesRefresh, ActionGroups.Git, _ => IdeErrors.Observe(CommitView.Stashes.LoadAsync()))
+        {
+            WhyNot = NeedsRepository,
+        });
 
-        string? NeedsRepository(ActionContext context) => NeedsFolder(context) ?? (session.Vcs.Repository is null ? session.Vcs.NoRepository : null);
+        Words? NeedsRepository(ActionContext context) => NeedsFolder(context) ?? (session.Vcs.Repository is null ? session.Vcs.NoRepository : null);
 
-        void Add(string id, string title, Action<ActionContext> run, MenuPlace menu, bool onFile = false, bool remote = false, Func<string?>? whyNot = null) =>
-            actions!.Add(new IdeAction(id, title, "Git", run)
+        void Add(string id, Words title, Action<ActionContext> run, MenuPlace menu, bool onFile = false, bool remote = false, Func<Words?>? whyNot = null) =>
+            actions!.Add(new IdeAction(id, title, ActionGroups.Git, run)
             {
                 WhyNot = context => NeedsFolder(context) ?? (session.Vcs.Repository is null ? session.Vcs.NoRepository
                     : onFile ? Refusals.NeedsFile(context) : remote ? session.Vcs.WhyNotRemote : whyNot?.Invoke()),
@@ -908,23 +1116,58 @@ public partial class MainWindow
             });
     }
 
-    private const string NoDiff = "No diff has the keys";
+    private static Words NoDiff => VcsWords.NoDiffHasKeys;
+
+    /// <summary>Git's name of the commit checked out where no branch is, written as git writes it in every language.</summary>
+    private static Words Head => Words.Verbatim("HEAD");
+
+    /// <summary>The Git the Commit window commits in: the repository chosen in it, else the folder's own.</summary>
+    private VcsController CommitGit => commitView?.Vcs ?? session.Vcs;
+
+    /// <summary>Why the Commit window's repository offers no message to commit again: none, or none committed from it yet.</summary>
+    private Words? WhyNoCommitMessages() => CommitGit.Repository is not { } repository ? CommitGit.NoRepository
+        : session.CommitMessages.Of(repository.Root).Count == 0 ? Refusals.NoCommitMessages
+        : null;
+
+    /// <summary>Commit Message History: the Commit window shown with its repository's messages in a popup over the window,
+    /// newest first, each by its first line, narrowed as words are typed; the one chosen goes in its message box in place
+    /// of what it held, to change and commit.</summary>
+    public ChoicePopup ShowCommitMessageHistory()
+    {
+        ShowToolWindow(ToolWindowIds.Commit);
+        IReadOnlyList<string> messages = session.CommitMessages.Of(CommitGit.Repository!.Root);
+        ChoicePopup popup = new(VcsWords.CommitMessageHistory, VcsWords.SearchMessages, [.. messages.Select(m => Choice.OfLines(m, m))], Refusals.NoCommitMessages);
+        popups.Show(popup, chosen =>
+        {
+            if (chosen?.Value is string message)
+            {
+                CommitView.TakeMessage(message);
+            }
+        });
+        return popup;
+    }
 
     /// <summary>The Commit Signing dialog while it is open; null once it closes.</summary>
     public CommitSigningDialog? CommitSigning { get; private set; }
 
-    /// <summary>Commit Signing…: how commits are signed, set up in the dialog as git's config has it now, then written to git's
-    /// config as chosen.</summary>
-    private async Task ShowCommitSigningAsync()
+    /// <summary>Commit Signing…: how commits are signed, set up in the dialog as git's config has it now, or on a key offered
+    /// (<paramref name="offered"/>, for every repository where it can be), then written to git's config as chosen.</summary>
+    private async Task ShowCommitSigningAsync((SigningFormat Format, string? Key)? offered = null)
     {
         VcsController vcs = session.Vcs;
-        using Working? reading = BeginWork(AppActions.CommitSigning, "Reading how commits are signed…");
+        using Working? reading = BeginWork(AppActions.CommitSigning, VcsWords.ReadingSigning);
         if (reading is null)
         {
             return;
         }
         SigningSetup setup = await vcs.SigningAsync();
         CommitSigningDialog dialog = new(setup, vcs.Repository, VcsController.GlobalAllowedSigners);
+        if (offered is { } key)
+        {
+            dialog.Choose(key.Format);
+            dialog.Key = key.Key ?? string.Empty;
+            dialog.Global = VcsController.GlobalAllowedSigners is not null;
+        }
         CommitSigning = dialog;
         try
         {
@@ -948,32 +1191,67 @@ public partial class MainWindow
     /// <summary>The Git window's Reset Current Branch to Here: a hard reset, which drops changes, only once confirmed.</summary>
     private async Task ResetToAsync((CommitInfo Commit, ResetMode Mode) reset)
     {
-        if (reset.Mode == ResetMode.Hard && !await Confirm("Reset Current Branch to Here",
-            $"Move {session.Vcs.Branch ?? "HEAD"} to {reset.Commit.Short} and drop every change since, committed or not?", "Reset"))
+        if (reset.Mode == ResetMode.Hard && !await ConfirmAsync(VcsWords.ResetToHereTitle, VcsWords.ResetToHereAsked(session.Vcs.Branch ?? Head, reset.Commit.Short),
+            VcsWords.ResetAnswer, null))
         {
             return;
         }
         await session.Vcs.ResetAsync(reset.Commit.Hash, reset.Mode);
     }
 
+    private InteractiveRebaseDialog? interactiveRebaseDialog;
+
+    /// <summary>The Interactive Rebase dialog while it is open.</summary>
+    public InteractiveRebaseDialog? InteractiveRebaseWindow => interactiveRebaseDialog;
+
+    /// <summary>Interactively Rebase from Here: the commits from <paramref name="from"/> up to HEAD planned in the Interactive
+    /// Rebase dialog, and the plan it closes with run, one change in Local History stopping where git stops.</summary>
+    private async Task InteractiveRebaseAsync(CommitInfo from)
+    {
+        RebasePlan? plan;
+        string? onto = null;
+        using (Working? reading = BeginWork(AppActions.InteractiveRebase, VcsWords.ReadingCommits))
+        {
+            if (reading is null)
+            {
+                return;
+            }
+            (plan, Words? why) = await session.Vcs.RebasePlanAsync(from);
+            if (plan is null)
+            {
+                status.Text = why;
+                reading.Tell(false, why ?? VcsWords.NoCommitsToRebase);
+                return;
+            }
+            if (plan.Base is { } upon && session.Vcs.Repository is { } repository)
+            {
+                onto = $"{GitHashes.Short(upon)} {(await repository.MessageAsync(upon)).Split('\n')[0]}";
+            }
+        }
+        InteractiveRebaseDialog dialog = new(plan, session.Vcs.Branch ?? VcsWords.DetachedHead.Shown, onto, session.Vcs.ConflictsAheadAsync);
+        interactiveRebaseDialog = dialog;
+        dialog.Closed += (_, _) => interactiveRebaseDialog = interactiveRebaseDialog == dialog ? null : interactiveRebaseDialog;
+        if (await dialog.ShowDialog<RebasePlan?>(this) is { } planned)
+        {
+            await session.Vcs.InteractiveRebaseAsync(planned);
+        }
+    }
+
+    /// <summary>The Git of the repository the Commit window's files are in: the first's.</summary>
+    private VcsController VcsOf(IReadOnlyList<FileChange> changes) => changes.Count > 0 ? session.VcsFor(changes[0].Path) : session.Vcs;
+
     private async Task RollbackAsync(IReadOnlyList<FileChange> changes)
     {
-        if ((changes.Count == 0 ? "No files are chosen to roll back" : session.Vcs.WhyNotRollback(changes)) is { } refused)
+        if ((changes.Count == 0 ? VcsWords.NoFilesToRollBack : VcsOf(changes).WhyNotRollback(changes)) is { } refused)
         {
             status.Text = refused;
             return;
         }
         // The files are listed, so what goes back is seen before it does, and every file a rollback deletes is said to be.
-        string what = changes.Count == 1 ? changes[0].Name : $"these {Numbers.Said(changes.Count)} files";
-        string kept = changes.Any(c => c.Kind is ChangeKind.Added) ? " Files added to Git stay on disk, unversioned." : string.Empty;
-        bool unversioned = changes.Any(c => c.Kind is ChangeKind.Unversioned);
-        bool tracked = changes.Any(c => c.Kind is not (ChangeKind.Unversioned or ChangeKind.Added));
-        string lost = (unversioned ? " Unversioned files are deleted to the Trash, and Undo brings them back." : string.Empty)
-            + (!tracked ? string.Empty : unversioned ? " The other changes cannot be undone." : " This cannot be undone.");
-        string text = $"Roll back the changes to {what}?{kept}{lost}";
-        if (await ConfirmAsync("Rollback Changes", text, "Rollback", ToolWindows.CommitView.FileList(changes, session.Vcs.Repository)))
+        Words text = LostWords(changes).Aggregate(VcsWords.RollbackAsked(changes.Count, changes[0].Name), Clauses.Apart);
+        if (await ConfirmAsync(VcsWords.RollbackChangesTitle, text, VcsWords.RollbackAnswer, ToolWindows.CommitView.FileList(changes, VcsOf(changes).Repository)))
         {
-            await session.Vcs.RollbackAsync(changes);
+            await VcsOf(changes).RollbackAsync(changes);
         }
     }
 
@@ -983,7 +1261,7 @@ public partial class MainWindow
 
     /// <summary>Files Git's operation takes away that git has nothing of (a rollback's unversioned files), moved to the
     /// Trash in one command of Undo named <paramref name="command"/>, which brings them back: each that stayed, saying why.</summary>
-    private async Task<IReadOnlyList<string>> TrashForGitAsync(string command, IReadOnlyList<string> paths)
+    private async Task<IReadOnlyList<Words>> TrashForGitAsync(Words command, IReadOnlyList<string> paths)
     {
         using CommandHistory.Recording recording = Editors.Commands.RecordWrites(command);
         IReadOnlyList<string> left = paths;
@@ -991,11 +1269,11 @@ public partial class MainWindow
         {
             if (await TrashAsync(left, recording) is not { } refused)
             {
-                return [status.Text ?? $"{Plural.Listed([.. left.Select(Path.GetFileName).OfType<string>()])} could not be moved to the Trash"];
+                return [status.Text ?? VcsWords.NotTrashed(Plural.Listed(Words.Names(left.Select(Path.GetFileName).OfType<string>())))];
             }
             if (refused.Count == 0 || attempt == GitTrashAttempts)
             {
-                return [.. refused.Select(r => $"{Path.GetFileName(r.Path)} could not be moved to the Trash: {r.Why}")];
+                return [.. refused.Select(r => VcsWords.FileNotTrashed(Words.Verbatim(Path.GetFileName(r.Path)), r.Why))];
             }
             left = [.. refused.Select(r => r.Path)];
             await Task.Delay(TimeSpan.FromMilliseconds(500));
@@ -1008,7 +1286,7 @@ public partial class MainWindow
     {
         if (Editors.Active is not { } document || document.ChangeMarks.Count == 0)
         {
-            status.Text = "No changes in this file";
+            status.Text = VcsWords.NoChangesInFile;
             return;
         }
         int line = Editors.CodeEditor.CaretPosition.Line;
@@ -1025,15 +1303,15 @@ public partial class MainWindow
 
     /// <summary>Rollback Lines' work, in an editor or a diff, held from its first moment, what it came to said in the status
     /// bar and told.</summary>
-    private Task RollingBackAsync(Func<Task<(bool RolledBack, string Said)>> rollBack) =>
-        WorkingAsync(AppActions.RollbackLines, "Rolling back the change at the caret…", async () =>
+    private Task RollingBackAsync(Func<Task<(bool RolledBack, Words Said)>> rollBack) =>
+        WorkingAsync(AppActions.RollbackLines, VcsWords.RollingBackChange, async () =>
         {
-            (bool rolledBack, string said) = await rollBack();
+            (bool rolledBack, Words said) = await rollBack();
             status.Text = said;
             return (rolledBack, said);
         });
 
-    private async Task<(bool RolledBack, string Said)> RolledBackLinesAsync()
+    private async Task<(bool RolledBack, Words Said)> RolledBackLinesAsync()
     {
         if (Editors.Active is not { } document)
         {
@@ -1051,29 +1329,29 @@ public partial class MainWindow
         }
         if (Editors.Active != document)
         {
-            return (false, $"{document.Name} is no longer shown");
+            return (false, VcsWords.NoLongerShown(document.Name));
         }
         if (diff?.HunkAt(Editors.CodeEditor.CaretPosition.Line) is not { } hunk)
         {
             return (false, DiffView.NoChangeHere);
         }
         Editors.CodeEditor.ApplyEdits([diff.Restore(hunk)]);
-        return (true, $"Rolled back the change at line {hunk.NewStart + 1} of {document.Name}");
+        return (true, VcsWords.RolledBackLine((hunk.NewStart + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), document.Name));
     }
 
     /// <summary>A diff's change put back in a file not open (<see cref="DiffView.PutsBackOnDisk"/>): written as a save writes
     /// it, keeping its encoding and line breaks, as one command of global Undo, unless the file changed on disk since its
     /// diff read it or was opened since. Null once written, else why not.</summary>
-    private Task<string?> PutBackOnDiskAsync(string path, string version, TextSnapshot compared, TextEdit edit, string what) =>
-        ChangeFileAsync($"Roll back {what} of {Path.GetFileName(path)} to {version}", [path], () =>
+    private Task<Words?> PutBackOnDiskAsync(string path, string version, TextSnapshot compared, TextEdit edit, Words what) =>
+        ChangeFileAsync(VcsWords.RollBackOf(what, Path.GetFileName(path), version), [path], () =>
         {
             if (Editors.Find(path) is not null)
             {
-                return $"{Path.GetFileName(path)} was opened since its diff was shown: roll the change back there";
+                return VcsWords.OpenedSinceDiff(Path.GetFileName(path));
             }
             if (FileText.Load(path) is not { } file || file.Text != compared.ToString())
             {
-                return $"{Path.GetFileName(path)} changed on disk since its diff read it: roll the change back again";
+                return VcsWords.ChangedSinceDiff(Path.GetFileName(path));
             }
             FileText.SaveOver(path, file, string.Concat(file.Text.AsSpan(0, edit.Start), edit.Text, file.Text.AsSpan(edit.Start + edit.Length)));
             return null;
@@ -1083,7 +1361,7 @@ public partial class MainWindow
     /// status is read (after a rollback written there, its Undo, another program's write), read off the window's thread.</summary>
     private void FollowDisk(string path, DiffView view)
     {
-        VcsController vcs = session.Vcs;
+        VcsController vcs = session.VcsFor(path);
         void Follow(object? sender, EventArgs e) => IdeErrors.Observe(FollowDiskAsync());
         async Task FollowDiskAsync() => view.FollowDisk(await BackgroundWork.Run(() => EditorArea.ReadText(path)));
         view.AttachedToVisualTree += (_, _) => vcs.Changed += Follow;
@@ -1094,7 +1372,7 @@ public partial class MainWindow
     /// button and Stage's keys turn as the index holds it, read again whenever the status is.</summary>
     private void StageIn(string path, DiffView view)
     {
-        VcsController vcs = session.Vcs;
+        VcsController vcs = session.VcsFor(path);
         if (vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, path)) is not { Kind: ChangeKind.Modified or ChangeKind.Renamed, Submodule: SubmoduleChange.None })
         {
             return;
@@ -1136,10 +1414,10 @@ public partial class MainWindow
 
     /// <summary>Why Stage (or Unstage) can't run: no diff that stages nor the Commit window has the keys, or nothing chosen
     /// there can be.</summary>
-    private string? WhyNotStaging(ActionContext context, bool stage) =>
-        DiffWithKeys(context) is { } diff ? diff.Stages ? null : "Only a diff of the working tree against the last commit stages its changes"
+    private Words? WhyNotStaging(ActionContext context, bool stage) =>
+        DiffWithKeys(context) is { } diff ? diff.Stages ? null : VcsWords.OnlyWorkingTreeDiffStages
         : context.ToolWindow?.Id == ToolWindowIds.Commit && commitView is { } commit ? commit.WhyNotStage(commit.SelectedChanges, stage)
-        : $"No diff or Commit window has the keys to {(stage ? "stage" : "unstage")} what they show";
+        : stage ? VcsWords.NothingToStage : VcsWords.NothingToUnstage;
 
     /// <summary>Stage's keys where what they act on is staged whole already (the changes at a diff's carets, the files chosen
     /// in the Commit window) run Unstage, as the change's own button turns.</summary>
@@ -1150,46 +1428,62 @@ public partial class MainWindow
             ? AppActions.Unstage : action;
 
     /// <summary>The Commit window's Undo and Redo take back or make again the last command, a stage or unstage among them, as
-    /// the Explorer's do.</summary>
-    private bool CommitTakes(string action, object? focused) =>
-        action is EditorActions.Undo or EditorActions.Redo && commitView is { } commit && focused is Visual inside && commit.IsVisualAncestorOf(inside)
-        && UndoCommand(action == EditorActions.Redo, null);
+    /// the Explorer's do; its message box takes its history's keys.</summary>
+    private bool CommitTakes(string action, object? focused)
+    {
+        if (action is EditorActions.Undo or EditorActions.Redo)
+        {
+            return commitView is { } commit && focused is Visual inside && commit.IsVisualAncestorOf(inside) && UndoCommand(action == EditorActions.Redo, null);
+        }
+        // The message box takes the keys an editor's action has elsewhere for its history (Match Brace's in the Mac's IntelliJ IDEA).
+        if (action == AppActions.KeysIn(AppActions.CommitMessageHistory) && action != AppActions.CommitMessageHistory && commitView?.HasMessageKeys(focused) == true)
+        {
+            Request(AppActions.CommitMessageHistory);
+            return true;
+        }
+        return false;
+    }
 
     /// <summary>Stages or unstages files whole, from the Commit window, one command of global Undo where git's index changed.</summary>
     private async Task StageFilesAsync(IReadOnlyList<FileChange> changes, bool stage)
     {
-        using Working? work = BeginWork(stage ? AppActions.Stage : AppActions.Unstage, stage ? "Staging…" : "Unstaging…");
+        using Working? work = BeginWork(stage ? AppActions.Stage : AppActions.Unstage, stage ? VcsWords.Staging : VcsWords.Unstaging);
         if (work is null)
         {
             return;
         }
-        if (session.Vcs.WhyNotStage(changes) is { } refused)
+        if (VcsOf(changes).WhyNotStage(changes) is { } refused)
         {
-            work.Tell(false, status.Text = refused);
+            status.Text = refused;
+            work.Tell(false, refused);
             return;
         }
         string[] paths = [.. changes.SelectMany(c => c.From is { } from ? new[] { c.Path, from } : [c.Path])];
-        VcsOutcome outcome = await IndexChangedAsync($"{(stage ? "Stage" : "Unstage")} {Plural.Listed([.. changes.Select(c => c.Name)])}", paths,
-            () => session.Vcs.StageAsync(changes, stage));
-        work.Tell(outcome.Succeeded, outcome.Message);
+        Words named = Plural.Listed(Words.Names(changes.Select(c => c.Name)));
+        VcsOutcome outcome = await IndexChangedAsync(stage ? VcsWords.StageFiles(named) : VcsWords.UnstageFiles(named), paths,
+            () => VcsOf(changes).StageAsync(changes, stage));
+        work.Tell(outcome.Succeeded, outcome.Said);
     }
 
     /// <summary>Stages or unstages some of a file's changes from its diff, one command of global Undo where git's index changed.</summary>
     private async Task StageChangesAsync(DiffView view, string path, IReadOnlyList<DiffHunk> changes, bool stage)
     {
-        using Working? work = BeginWork(stage ? AppActions.Stage : AppActions.Unstage, stage ? "Staging…" : "Unstaging…");
+        using Working? work = BeginWork(stage ? AppActions.Stage : AppActions.Unstage, stage ? VcsWords.Staging : VcsWords.Unstaging);
         if (work is null)
         {
             return;
         }
         if (session.Vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, path)) is not { } change)
         {
-            work.Tell(false, status.Text = $"{Path.GetFileName(path)} has no change to {(stage ? "stage" : "unstage")}");
+            Words none = stage ? VcsWords.FileNoChangeToStage(Path.GetFileName(path)) : VcsWords.FileNoChangeToUnstage(Path.GetFileName(path));
+            status.Text = none;
+            work.Tell(false, none);
             return;
         }
         FileDiff diff = view.Compared;
         string[] paths = change.From is { } from ? [path, from] : [path];
-        VcsOutcome outcome = await IndexChangedAsync($"{(stage ? "Stage" : "Unstage")} {VcsController.Said(diff, changes)} of {change.Name}", paths,
+        Words said = VcsController.Said(diff, changes);
+        VcsOutcome outcome = await IndexChangedAsync(stage ? VcsWords.StageChangesOf(said, Words.Verbatim(change.Name)) : VcsWords.UnstageChangesOf(said, Words.Verbatim(change.Name)), paths,
             () => stage ? session.Vcs.StageChangesAsync(path, new PartialCommit(diff, changes, change.From)) : session.Vcs.UnstageChangesAsync(change, diff, changes));
         work.Tell(outcome.Succeeded, outcome.Message);
         view.RefreshStaged();
@@ -1198,9 +1492,9 @@ public partial class MainWindow
     /// <summary>Runs a change of git's index over <paramref name="paths"/>, kept as one command of global Undo named
     /// <paramref name="command"/> where the index changed: its Undo puts each entry back as it was, its Redo as it left
     /// it, while the index still holds them as the other left them. What came of it, said in the status bar.</summary>
-    internal async Task<VcsOutcome> IndexChangedAsync(string command, IReadOnlyList<string> paths, Func<Task<VcsOutcome>> change)
+    internal async Task<VcsOutcome> IndexChangedAsync(Words command, IReadOnlyList<string> paths, Func<Task<VcsOutcome>> change)
     {
-        VcsController vcs = session.Vcs;
+        VcsController vcs = paths.Count > 0 ? session.VcsFor(paths[0]) : session.Vcs;
         IReadOnlyList<(string Path, (string Mode, string Blob)? Entry)> before = await vcs.IndexEntriesAsync(paths);
         VcsOutcome outcome = await change();
         IReadOnlyList<(string Path, (string Mode, string Blob)? Entry)> after = await vcs.IndexEntriesAsync(paths);
@@ -1208,10 +1502,10 @@ public partial class MainWindow
         if (outcome.Succeeded && !before.SequenceEqual(after) && vcs == session.Vcs)
         {
             using CommandHistory.Recording made = Editors.Commands.Record(command);
-            made.Also(new CommandHistory.Part($"Git's index of {Plural.Listed([.. paths.Select(Path.GetFileName).OfType<string>().Distinct()])}", _ => null,
-                redo => vcs.PutIndexEntriesAsync(redo ? after : before))
+            made.Also(new CommandHistory.Part(VcsWords.GitIndexOf(Plural.Listed(Words.Names(paths.Select(Path.GetFileName).OfType<string>().Distinct()))), _ => null,
+                async redo => await vcs.PutIndexEntriesAsync(redo ? after : before))
             {
-                Read = async redo => (await vcs.IndexEntriesAsync(paths)).SequenceEqual(redo ? before : after) ? null : "Git's index has changed since",
+                Read = async redo => (await vcs.IndexEntriesAsync(paths)).SequenceEqual(redo ? before : after) ? null : VcsWords.GitIndexChanged,
             });
         }
         return outcome;
@@ -1223,7 +1517,7 @@ public partial class MainWindow
     /// first, and shows the line after; one command Undo takes back, said once the write has landed.</summary>
     private async Task IgnoreAsync(string path)
     {
-        if (session.Vcs.Repository is not { } repository)
+        if (session.VcsFor(path).Repository is not { } repository)
         {
             return;
         }
@@ -1231,10 +1525,10 @@ public partial class MainWindow
         string name = repository.Relative(path).TrimEnd('/');
         if (repository.IgnoreLine(path, Directory.Exists(path)) is not { } line)
         {
-            status.Text = $".gitignore was not changed: {name} holds a line break, which no line of it can";
+            status.Text = VcsWords.GitIgnoreUnchangedBreak(name);
             return;
         }
-        if (await ChangeFileAsync($"Add {name} to .gitignore", [ignore], () =>
+        if (await ChangeFileAsync(VcsWords.AddToGitIgnore(name), [ignore], () =>
         {
             if (!File.Exists(ignore))
             {
@@ -1243,16 +1537,16 @@ public partial class MainWindow
             }
             if (FileText.Load(ignore) is not { } file)
             {
-                return ".gitignore is not a text file";
+                return VcsWords.GitIgnoreNotText;
             }
             FileText.SaveOver(ignore, file, file.Text + (file.Text.Length > 0 && !file.Text.EndsWith('\n') ? file.Break : string.Empty) + line + file.Break);
             return null;
         }) is { } refused)
         {
-            status.Text = $".gitignore was not changed: {refused}";
+            status.Text = VcsWords.GitIgnoreUnchanged(refused);
             return;
         }
-        status.Text = $"Added {name} to .gitignore";
-        IdeErrors.Observe(session.Vcs.RefreshAsync());
+        status.Text = VcsWords.AddedToGitIgnore(name);
+        IdeErrors.Observe(session.VcsFor(path).RefreshAsync());
     }
 }

@@ -89,13 +89,126 @@ public sealed class FindInFilesTests : IDisposable
     }
 
     /// <summary>Find in Files searches and replaces only in the scope chosen: a directory scope inside node_modules or
-    /// bin is searched though the folder's search passes over it, and the popup closed is let go with its preview and
-    /// the file it showed.</summary>
+    /// bin is searched though the folder's search passes over it, Find and Replace in Files turn the open popup to each
+    /// other keeping what it was asked and found, the popup closed is let go with its preview and the file it showed, and
+    /// the matches it keeps in the Find window end a name too long for its row in an ellipsis.</summary>
     [AvaloniaFact]
     public void Find_in_files_searches_and_replaces_only_in_the_scope_chosen_and_lets_go_once_closed()
     {
         Flow.StepApart<FindInFilesTests>("a directory scope inside node_modules or bin is searched and replaced in though the folder's search passes over it", t => t.A_directory_scope_inside_node_modules_or_bin_is_searched_and_replaced_in_though_the_folders_search_passes_over_it());
+        Flow.StepApart<FindInFilesTests>("Find and Replace in Files turn the open popup to each other keeping what it was asked and found", t => t.Find_and_replace_in_files_turn_the_open_popup_to_each_other_keeping_what_it_was_asked_and_found());
         Flow.StepApart<FindInFilesTests>("Find in Files closed is let go with its preview and the file it showed", t => t.Find_in_files_closed_is_let_go_with_its_preview_and_the_file_it_showed());
+        Flow.StepApart<FindInFilesTests>("matches in files of one name are told apart by their folders as their tabs are", t => t.Matches_in_files_of_one_name_are_told_apart_by_their_folders_as_their_tabs_are());
+        Flow.StepApart<FindInFilesTests>("Next and Previous Occurrence step through the Find window's matches from the editor wrapping and opening their groups", t => t.Next_and_previous_occurrence_step_through_the_find_windows_matches_from_the_editor_wrapping_and_opening_their_groups());
+        Flow.StepApart<FindInFilesTests>("where the Find window lists nothing Next and Previous Occurrence step through the problems Problems lists", t => t.Where_the_find_window_lists_nothing_next_and_previous_occurrence_step_through_the_problems_problems_lists());
+        Flow.StepApart<FindInFilesTests>("in the pseudo locale at the least width a file's name too long for its row in the Find window ends in an ellipsis with its whole words in its tip and its count whole", t => t.In_the_pseudo_locale_at_the_least_width_a_files_name_too_long_for_its_row_in_the_find_window_ends_in_an_ellipsis_with_its_whole_words_in_its_tip_and_its_count_whole());
+    }
+
+    /// <summary>In the pseudo-locale's longer words, with the window at its least width, the matches Find in Files keeps in
+    /// the Find window cut no word and lay nothing over anything (LayoutFaults): a file's name too long for its row ends in
+    /// an ellipsis, its whole words in its tip as the pointer rests on it, its count of matches whole after it, where the
+    /// row ran on past the list's edge cut mid-letter (#2462).</summary>
+    private void In_the_pseudo_locale_at_the_least_width_a_files_name_too_long_for_its_row_in_the_find_window_ends_in_an_ellipsis_with_its_whole_words_in_its_tip_and_its_count_whole()
+    {
+        const string Named = "Every_count_the_weather_station_keeps_for_each_of_its_sensors_through_the_night.cs";
+        TestFolders.Write(folder, Named, "class Station\n{\n    int count;\n}\n");
+        MainWindow window = Ui.OpenFolder(folder, MainWindow.SmallestWidth, 768, languageServer: false);
+        UiLanguage.Put(UiLanguage.Of(UiLanguage.PseudoTag, Passenger.App.Settings.LanguageSetting.Carried)!);
+        try
+        {
+            Ui.Press(window, Ui.Shortcut(AppActions.FindInFiles));
+            FindInFilesPopup popup = Assert.IsType<FindInFilesPopup>(window.Popup);
+            popup.Words = true;
+            Ui.Search(popup, "count");
+            Ui.Press(window, Ui.Command("ENTER"));
+            Passenger.App.ToolWindows.FindView find = window.Find;
+            Ui.Landed(() => find.Rows.Any(r => r.Label == Named), $"{Named}'s row in the Find window");
+            Passenger.App.ToolWindows.FindRow file = find.Rows.Single(r => r.Label == Named);
+            Control row = Ui.Row(find.GetVisualDescendants().OfType<TreeList>().Single(), file);
+            List<string> found = LayoutFaults.Of(window, find, $"The Find window, in the pseudo-locale at {MainWindow.SmallestWidth} wide,");
+            TextBlock name = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == Named);
+            TextBlock count = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == file.Detail);
+            Assert.True(TrimmedTip.IsCutShort(name) && !TrimmedTip.IsCutShort(count),
+                $"The Find window's row {(TrimmedTip.IsCutShort(name) ? "ends" : "does not end")} {Named} in an ellipsis and {(TrimmedTip.IsCutShort(count) ? "cuts" : "keeps")} its count "
+                + $"'{count.Text}' {(TrimmedTip.IsCutShort(count) ? "short" : "whole")} in its {row.Bounds.Width:0} px, where a name too long for it ends in one and the count stays whole:\n{string.Join("\n", found)}");
+            Ui.Hover(name);
+            Ui.WaitFor(() => ToolTip.GetIsOpen(name), $"the tip of {Named}, cut short in the Find window");
+            Assert.True(Ui.TipWords(name).Text == TrimmedTip.Parted(Named), $"The tip of {Named}, cut short in the Find window, says '{Ui.TipWords(name).Text}', not its whole name");
+            Assert.True(found.Count == 0, string.Join("\n", found));
+        }
+        finally
+        {
+            window.Close();
+            UiLanguage.Put(Passenger.App.Settings.LanguageSetting.InForce(null));
+        }
+    }
+
+    /// <summary>#1554: with no search in the Find window, Next and Previous Occurrence step through the problems Problems
+    /// lists in the file shown, as Vim's :cdo goes through them: each gone to and chosen there, wrapping, the status bar
+    /// saying which of how many it is.</summary>
+    private void Where_the_find_window_lists_nothing_next_and_previous_occurrence_step_through_the_problems_problems_lists()
+    {
+        string config = TestFolders.Write(folder, "Styles/.editorconfig", "[*.cs]\nindent_style = sideways\nend_of_line = sideways\n");
+        MainWindow window = Open();
+        window.OpenFile(config);
+        Passenger.App.ToolWindows.ProblemsModel problems = window.BottomPanel.Problems;
+        Ui.WaitFor(() => problems.FileProblems.Count == 2,
+            () => $"Problems listing the two values the .editorconfig's keys do not take; it lists [{string.Join("; ", problems.FileProblems.Select(p => p.Message))}]");
+        IReadOnlyList<Passenger.App.Run.Problem> listed = [.. problems.FileProblems];
+
+        void Step(string action, int expected)
+        {
+            window.EditorArea.CodeEditor.Focus();
+            Ui.Press(window, Ui.Shortcut(action));
+            Passenger.App.Run.Problem place = listed[expected];
+            Assert.True(problems.Selected == place && window.EditorArea.CodeEditor.CaretPosition == place.Position,
+                $"{action} did not go to problem {expected + 1} ({place.Message} at {place.Position}): chosen {problems.Selected?.Message}, the caret at {window.EditorArea.CodeEditor.CaretPosition}");
+            Assert.EndsWith($"({Numbers.Said(expected + 1)} of 2 occurrences)", window.Status, StringComparison.Ordinal);
+        }
+        Step(AppActions.NextOccurrence, 0);
+        Step(AppActions.NextOccurrence, 1);
+        Step(AppActions.NextOccurrence, 0);
+        Step(AppActions.PreviousOccurrence, 1);
+        window.Close();
+    }
+
+    /// <summary>#1554: Next and Previous Occurrence, by their keys pressed in the editor, go to the Find window's match after
+    /// (or before) the one chosen there, in its rows' order, choosing it there and saying which of how many it is; past the
+    /// last they go round to the first, and back from the first to the last; a match under a closed group has its groups
+    /// opened. With no search in the Find window they refuse, saying why.</summary>
+    private void Next_and_previous_occurrence_step_through_the_find_windows_matches_from_the_editor_wrapping_and_opening_their_groups()
+    {
+        MainWindow window = Open();
+        Assert.True(window.Actions.WhyNot(AppActions.NextOccurrence, window.Actions.Context())?.Shown == Refusals.NoOccurrences.Shown,
+            "Next Occurrence did not refuse with no search in the Find window and no problem in Problems");
+        Ui.Press(window, Ui.Shortcut(AppActions.FindInFiles));
+        FindInFilesPopup popup = Assert.IsType<FindInFilesPopup>(window.Popup);
+        popup.Words = true;
+        Ui.Search(popup, "count");
+        Ui.Press(window, Ui.Command("ENTER"));
+        IReadOnlyList<Passenger.App.ToolWindows.Usage> places = window.Find.Places;
+        Assert.True(places.Count == 3 && window.Find.Selected?.Usage == places[0], $"The search did not open in the Find window with its first of three matches chosen: {places.Count} matches");
+
+        void Step(string action, int expected)
+        {
+            window.EditorArea.CodeEditor.Focus();
+            Ui.Press(window, Ui.Shortcut(action));
+            Passenger.App.ToolWindows.Usage place = places[expected];
+            Assert.True(window.Find.Selected?.Usage == place && window.EditorArea.Active?.Path == place.Path
+                && window.EditorArea.CodeEditor.CaretPosition == new TextPosition(place.Line, place.Column),
+                $"{action} did not go to match {expected + 1} ({place.Path}:{place.Line + 1}:{place.Column + 1}): chosen {window.Find.Selected?.Label}, at {window.EditorArea.Active?.Path}:{window.EditorArea.CodeEditor.CaretPosition}");
+            Assert.EndsWith($"({Numbers.Said(expected + 1)} of 3 occurrences)", window.Status, StringComparison.Ordinal);
+        }
+        Step(AppActions.NextOccurrence, 1);
+        Step(AppActions.NextOccurrence, 2);
+        Step(AppActions.NextOccurrence, 0);
+        Step(AppActions.PreviousOccurrence, 2);
+        Step(AppActions.PreviousOccurrence, 1);
+
+        // Closed down to its top groups, the first chosen: the next match is the first, its groups opened again.
+        window.Find.CollapseAll();
+        Step(AppActions.NextOccurrence, 0);
+        window.Close();
     }
 
     private void The_options_narrow_the_matches_and_an_open_files_unsaved_text_is_searched()
@@ -287,14 +400,14 @@ public sealed class FindInFilesTests : IDisposable
             popup.RequestReplace();
             Ui.PumpUntil(() => held.IsCompleted, "Replace All's find of every match to be held");
             Assert.Equal("Finding every match to replace…", window.Status);
-            Assert.True(window.Actions.WhyNot(AppActions.Stop, window.Actions.Context()) is null, "Stop is not offered while Replace All finds every match");
+            Assert.True(window.Actions.WhyNot(AppActions.Stop, window.Actions.Context())?.Shown is null, "Stop is not offered while Replace All finds every match");
             Ui.Run(window, AppActions.Stop, settle: false);
             Ui.WaitFor(() => window.Status == "Stopped finding every match to replace: nothing was replaced",
                 () => $"Replace All's find to end once stopped; the status says '{window.Status}'");
             Assert.True(asked.Count == 0, $"Replace All stopped while it found every match asked '{string.Join("; ", asked)}'");
             string[] changed = [.. Directory.GetFiles(folder, "Tally*.txt").Where(f => !File.ReadAllText(f).StartsWith("tally 0 of", StringComparison.Ordinal)).Select(Path.GetFileName)!];
             Assert.True(changed.Length == 0, $"Replace All stopped while it found every match replaced in {string.Join(", ", changed)}");
-            Assert.True(window.Actions.WhyNot(AppActions.Stop, window.Actions.Context()) is not null, "Replace All's find, stopped, left work under way for Stop to end");
+            Assert.True(window.Actions.WhyNot(AppActions.Stop, window.Actions.Context())?.Shown is not null, "Replace All's find, stopped, left work under way for Stop to end");
 
             popup.RequestReplace();
             Ui.WaitFor(() => window.Status?.StartsWith("Replaced", StringComparison.Ordinal) == true, () => $"Replace All asked again; the status says '{window.Status}'");
@@ -401,8 +514,8 @@ public sealed class FindInFilesTests : IDisposable
 
         Assert.True(window.Perform(AppActions.ShowProjectHistory), "Show Project History did not run");
         Passenger.App.History.HistoryTab history = window.LocalHistoryWindow.Shown!;
-        Ui.Landed(() => history.Rows.Any(r => r.Title == Named), "the replace's change set in Local History");
-        Assert.True(history.Rows.Count(r => r.Title == Named) == 1 && !history.Rows.Any(r => r.Title is "Modify Alpha.cs" or "Modify Gamma.cs"),
+        Ui.Landed(() => history.Rows.Any(r => r.Title.English == Named), "the replace's change set in Local History");
+        Assert.True(history.Rows.Count(r => r.Title.English == Named) == 1 && !history.Rows.Any(r => r.Title.English is "Modify Alpha.cs" or "Modify Gamma.cs"),
             $"Local History lists the replace's files as [{string.Join(", ", history.Rows.Select(r => r.Title))}], not one change set named for it");
 
         window.EditorArea.CodeEditor.Focus();
@@ -512,7 +625,7 @@ public sealed class FindInFilesTests : IDisposable
             SearchQuery query = new("count", WholeWords: true);
             FilesFound found = Ui.Await(window.FindInFilesAsync(query, new SearchScope(SearchScopeKind.Directory, null, folder, true, null, null), CancellationToken.None), "the search");
             Assert.Empty(Ui.Await(window.ReplaceInFilesAsync(query, "total", found), "the replace").Refused);
-            string name = FilesReplaced.Title(query, "total");
+            string name = FilesReplaced.Title(query, "total").English;
             string alphaReplaced = File.ReadAllText(alpha);
             string betaReplaced = File.ReadAllText(beta);
             Assert.NotEqual(betaBefore, betaReplaced);
@@ -562,7 +675,7 @@ public sealed class FindInFilesTests : IDisposable
             SearchQuery query = new("count", WholeWords: true);
             FilesFound found = Ui.Await(window.FindInFilesAsync(query, new SearchScope(SearchScopeKind.Directory, null, folder, true, null, null), CancellationToken.None), "the search");
             Assert.Empty(Ui.Await(window.ReplaceInFilesAsync(query, "total", found), "the replace").Refused);
-            string name = FilesReplaced.Title(query, "total");
+            string name = FilesReplaced.Title(query, "total").English;
             string alphaReplaced = open.Text.Snapshot.ToString();
             string betaReplaced = File.ReadAllText(beta);
             Assert.True(alphaReplaced != alphaBefore && betaReplaced != betaBefore, "The replace changed only one of Alpha.cs and Beta.cs");
@@ -575,7 +688,7 @@ public sealed class FindInFilesTests : IDisposable
             Assert.True(open.Text.Snapshot.ToString() == alphaReplaced,
                 $"The Undo Beta.cs refused left Alpha.cs's replace taken back, Alpha.cs reading:\n{open.Text.Snapshot}");
             Assert.Equal(betaReplaced, File.ReadAllText(beta));
-            Assert.True(window.EditorArea.Commands.ToUndo(open)?.Name == name, "The Undo Beta.cs refused left the replace where Undo no longer offers it");
+            Assert.True(window.EditorArea.Commands.ToUndo(open)?.Name.English == name, "The Undo Beta.cs refused left the replace where Undo no longer offers it");
 
             File.SetAttributes(beta, FileAttributes.Normal);
             Ui.Run(window, EditorActions.Undo);
@@ -599,7 +712,7 @@ public sealed class FindInFilesTests : IDisposable
         FindInFilesPopup popup = window.ShowFindInFiles(replace: true)!;
         popup.Regex = true;
         Ui.Search(popup, "(a+)+b|count");
-        Assert.True(popup.Status == $"4 matches in 3 files: {Refusals.RegexStoppedIn("Runs.txt")}", $"The popup says '{popup.Status}' of a regex that never ends in Runs.txt");
+        Assert.True(popup.Status == $"4 matches in 3 files: {Refusals.RegexStoppedIn("Runs.txt").Shown}", $"The popup says '{popup.Status}' of a regex that never ends in Runs.txt");
         Assert.Contains(popup.Matches, m => m is { Name: "Runs.txt", Line: 0, Column: 0, Length: 2 });
 
         Task<Passenger.App.Mcp.FindInFilesResult> asking = new Passenger.App.Mcp.PassengerTools(window).FindInFiles("(a+)+b|count", regex: true);
@@ -610,7 +723,7 @@ public sealed class FindInFilesTests : IDisposable
         popup.Replacement = "x";
         popup.RequestReplace();
         Ui.WaitFor(() => window.Status?.StartsWith("Replaced", StringComparison.Ordinal) == true, () => $"the replacement; the status says '{window.Status}'");
-        Assert.Equal($"Replaced 3 matches in 2 files; not replaced: Runs.txt ({Refusals.RegexStopped})", window.Status);
+        Assert.Equal($"Replaced 3 matches in 2 files; not replaced: Runs.txt ({Refusals.RegexStopped.Shown})", window.Status);
         Assert.True(File.ReadAllText(runs) == text, "Replace All replaced the match found in Runs.txt before its search stopped");
         Assert.Equal("class Alpha\n{\n    int x;\n}\n", File.ReadAllText(Path.Combine(folder, "Alpha.cs")));
         window.Close();
@@ -780,6 +893,14 @@ public sealed class FindInFilesTests : IDisposable
         window.OpenFile(Path.Combine(folder, "Alpha.cs"));
         Ui.Settle();
         window.EditorArea.CodeEditor.GoTo(new TextPosition(2, 4));
+        // With no file behind the one in front it says so, and Nothing matches only once a query finds nothing.
+        Ui.Run(window, AppActions.RecentFiles);
+        SymbolPopup alone = Assert.IsType<SymbolPopup>(window.Popup);
+        Ui.WaitFor(() => alone.IsSettled, "the recent files of one file");
+        Assert.True(alone.Said == WindowWords.NoRecentFile("shown").Shown, $"Recent Files with no other file says \"{alone.Said}\" before anything is typed");
+        window.KeyTextInput("zzz");
+        Ui.WaitFor(() => alone.IsSettled && alone.Said == SharedWords.NothingMatches.Shown, () => $"Nothing matches for a query finding nothing, where it says \"{alone.Said}\"");
+        Ui.Press(window, "ESCAPE");
         window.OpenFile(Path.Combine(folder, "Beta.cs"));
         Ui.Settle();
         Ui.Run(window, AppActions.RecentFiles);
@@ -1005,7 +1126,7 @@ public sealed class FindInFilesTests : IDisposable
             Ui.Settle();
             ExplorerNode row = window.ExplorerView.Selected ?? throw new InvalidOperationException("The Explorer shows no node_modules/pkg");
             Assert.True(row.IsDimmed, "The Explorer shows node_modules/pkg as the person's code, though the folder's search passes over it");
-            Ui.ChooseFromRowMenu(window, row, "Edit", "Find in Files…");
+            Ui.ChooseFromRowMenu(window, row, "Find", "Find in Files…");
             popup = Assert.IsType<FindInFilesPopup>(window.Popup);
             Assert.Equal((SearchScopeKind.Directory, package), (popup.ScopeKind, popup.Directory));
             Ui.Search(popup, "needle");
@@ -1040,6 +1161,61 @@ public sealed class FindInFilesTests : IDisposable
     private static string[] Found(FindInFilesPopup popup, string root) =>
         [.. popup.Matches.Select(m => Path.GetRelativePath(root, m.Path)).Distinct().Order(StringComparer.Ordinal)];
 
+    /// <summary>Replace in Files' keys with Find in Files open turn the popup open to it in place: the query, its options,
+    /// the scope, the mask and the matches stay as they were, searched no more, the replacement row coming under the
+    /// query, which keeps the keys; Find in Files' keys take the row away, and back again it holds the replacement typed,
+    /// which Replace All puts in place of the matches kept (#2417).</summary>
+    private void Find_and_replace_in_files_turn_the_open_popup_to_each_other_keeping_what_it_was_asked_and_found()
+    {
+        MainWindow window = Open();
+        Ui.Press(window, Ui.Shortcut(AppActions.FindInFiles));
+        FindInFilesPopup popup = Assert.IsType<FindInFilesPopup>(window.Popup);
+        popup.Words = true;
+        popup.ScopeKind = SearchScopeKind.Directory;
+        popup.Directory = PathNames.Canonical(folder);
+        popup.Recursive = false;
+        popup.FileMask = "*.cs";
+        Ui.Search(popup, "count");
+        FilesFound found = popup.Found;
+        Assert.Equal("3 matches in 2 files", popup.Status);
+        Assert.False(Shown(popup, "Replacement"), "Find in Files opened with a replacement row");
+
+        Ui.Press(window, Ui.Shortcut(AppActions.ReplaceInFiles));
+        Assert.Same(popup, window.Popup);
+        Asked(popup, found, replacing: true);
+        popup.Replacement = "total";
+
+        Ui.Press(window, Ui.Shortcut(AppActions.FindInFiles));
+        Assert.Same(popup, window.Popup);
+        Asked(popup, found, replacing: false);
+
+        Ui.Press(window, Ui.Shortcut(AppActions.ReplaceInFiles));
+        Asked(popup, found, replacing: true);
+        Assert.Equal("total", popup.Replacement);
+        window.Confirm = (_, _, _) => Task.FromResult(true);
+        popup.RequestReplace();
+        Ui.WaitFor(() => window.Status?.StartsWith("Replaced", StringComparison.Ordinal) == true, "the replacement of the matches kept");
+        Assert.Equal("Replaced 3 matches in 2 files", window.Status);
+        Assert.Equal("class Alpha\n{\n    int total;\n}\n", File.ReadAllText(Path.Combine(folder, "Alpha.cs")));
+        window.Close();
+
+        static void Asked(FindInFilesPopup popup, FilesFound found, bool replacing)
+        {
+            string mode = replacing ? "Replace in Files" : "Find in Files";
+            Assert.True(popup.Replacing == replacing && Shown(popup, "Replacement") == replacing,
+                $"{mode}'s keys left the open popup {(popup.Replacing ? "replacing" : "finding")}, its replacement row {(Shown(popup, "Replacement") ? "shown" : "hidden")}");
+            Assert.Contains(mode, popup.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text));
+            Assert.Equal(("count", true, SearchScopeKind.Directory, false, "*.cs"), (popup.Text, popup.Words, popup.ScopeKind, popup.Recursive, popup.FileMask));
+            Assert.True(ReferenceEquals(found, popup.Found), $"{mode}'s keys searched again, or let go of the matches found: the popup says '{popup.Status}'");
+            Assert.True(TopLevel.GetTopLevel(popup)?.FocusManager?.GetFocusedElement() is TextBox { Text: "count" } focused
+                && Avalonia.Automation.AutomationProperties.GetName(focused) == mode, $"{mode}'s keys left the query without the keys");
+        }
+    }
+
+    /// <summary>Whether the popup shows its box of this name.</summary>
+    private static bool Shown(FindInFilesPopup popup, string box) =>
+        popup.GetVisualDescendants().OfType<TextBox>().Any(b => Avalonia.Automation.AutomationProperties.GetName(b) == box && b.IsEffectivelyVisible);
+
     /// <summary>Find in Files closed with a match in its preview: the popup, its preview editor and the file it showed go,
     /// so each search made leaves nothing behind for the window's life.</summary>
     private void Find_in_files_closed_is_let_go_with_its_preview_and_the_file_it_showed()
@@ -1065,6 +1241,28 @@ public sealed class FindInFilesTests : IDisposable
         return new WeakReference<FindInFilesPopup>(popup);
     }
 
+    /// <summary>Find in Files' rows name a matched file told apart from another of its name among the matches by the end of
+    /// its folder's path, as its tab and the window's title tell it apart; a file whose name none of the others shares is
+    /// named alone (#2642).</summary>
+    private void Matches_in_files_of_one_name_are_told_apart_by_their_folders_as_their_tabs_are()
+    {
+        foreach (string side in (string[])["Left", "Right"])
+        {
+            Directory.CreateDirectory(Path.Combine(folder, side));
+            File.WriteAllText(Path.Combine(folder, side, "Twin.cs"), $"class {side}Twin\n{{\n    int paired;\n}}\n");
+        }
+        File.WriteAllText(Path.Combine(folder, "Single.cs"), "class Single\n{\n    int paired;\n}\n");
+        MainWindow window = Open();
+        FindInFilesPopup popup = window.ShowFindInFiles(replace: false)!;
+        Ui.Search(popup, "paired");
+        Ui.Settle();
+        ListBox rows = popup.GetVisualDescendants().OfType<ListBox>().Single(l => l.ItemsSource is IEnumerable<SearchLine>);
+        string[] places = [.. popup.Lines.Select(line => Ui.Row(rows, line).GetVisualDescendants().OfType<TextBlock>().Single(t => t.Inlines is not { Count: > 0 }).Text ?? string.Empty).Order(StringComparer.Ordinal)];
+        Assert.True(places.SequenceEqual(["Single.cs 3", "Twin.cs 3 (Left)", "Twin.cs 3 (Right)"]),
+            $"Find in Files named the matches' files [{string.Join(", ", places)}], where the two Twin.cs are told apart by their folders");
+        window.Close();
+    }
+
     /// <summary>Searches for a text and waits for the search in force to show its matches: the box tells of its new text
     /// after the frame, before the search begins; another change that lands meanwhile searches again, cancelling this one.</summary>
     private MainWindow Open() => Ui.OpenFolder(folder);
@@ -1076,9 +1274,10 @@ public sealed class FindInFilesTests : IDisposable
 public sealed class FindInFilesBytesTests
 {
     /// <summary>Find in Files reads as text only the files whose bytes may hold a match: over 2,000 files of 4 KB with a match
-    /// in a few, each search allocates (on every thread, the least of three) under 4 KB for each file more than over 20,
-    /// where reading one as text costs ten times that. It finds the same matches in UTF-8, UTF-8 with a BOM, UTF-16 and
-    /// 8-bit files, ignoring case as its regex does (a Kelvin sign is a k), matching case, by whole words and by regex.</summary>
+    /// in a few, each search allocates (on every thread, the least of three) under 4 KB a file more than over 20, and beside
+    /// a 2 MB file under 1 MB more ignoring case than matching case, ASCII looked for in the bytes undecoded. It finds the
+    /// same matches in UTF-8, UTF-8 with a BOM, UTF-16 and 8-bit files, ignoring case as its regex does (a Kelvin sign is a
+    /// k), matching case, by whole words and by regex.</summary>
     [AvaloniaFact]
     public void A_search_over_two_thousand_files_reads_as_text_only_those_whose_bytes_may_match()
     {
@@ -1098,6 +1297,7 @@ public sealed class FindInFilesBytesTests
             Files(large, 2000);
             (long Bytes, string Found)[] few = Searches(small, queries);
             (long Bytes, string Found)[] many = Searches(large, queries);
+            int matchingCase = Array.FindIndex(queries, q => q.MatchCase);
             for (int i = 0; i < queries.Length; i++)
             {
                 string asked = $"{queries[i].Text}{(queries[i].MatchCase ? " matching case" : string.Empty)}{(queries[i].Words ? " as a word" : string.Empty)}{(queries[i].Regex ? " as a regex" : string.Empty)}";
@@ -1107,6 +1307,8 @@ public sealed class FindInFilesBytesTests
                     $"Find in Files for {asked} found [{few[i].Found}] over 20 files and [{many[i].Found}] over 2,000, not [{queries[i].Found}]");
                 Assert.True(each < 4096,
                     $"Find in Files for {asked} allocated {many[i].Bytes / 1024:N0} KB over 2,000 files, {few[i].Bytes / 1024:N0} KB over 20: {each:N0} bytes for each file more, as if every file were read as text");
+                Assert.True(many[i].Bytes - many[matchingCase].Bytes < 1024 * 1024,
+                    $"Find in Files for {asked} allocated {many[i].Bytes / 1024:N0} KB against {many[matchingCase].Bytes / 1024:N0} KB matching case, as if the 2 MB file's bytes were decoded to be looked at");
             }
         }
         finally
@@ -1126,6 +1328,7 @@ public sealed class FindInFilesBytesTests
             File.WriteAllBytes(Path.Combine(root, "Latin.cs"), System.Text.Encoding.Latin1.GetBytes("// déjà une needle\n"));
             File.WriteAllText(Path.Combine(root, "Kelvin.cs"), "// Kelvin's line\n");
             File.WriteAllBytes(Path.Combine(root, "Blob.bin"), [.. System.Text.Encoding.ASCII.GetBytes("needle kelvin"), 0, 1, 2]);
+            File.WriteAllText(Path.Combine(root, "src/Large.cs"), string.Concat(Enumerable.Repeat("    int field = 2 * 3; // a sum of the parts\n", 2 * 1024 * 1024 / 46)));
         }
     }
 

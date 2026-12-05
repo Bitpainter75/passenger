@@ -337,6 +337,21 @@ public sealed partial class RoslynSession : IAsyncDisposable, IDocumentHost
     public Task<T> ExtensionAsync<T>(string handler, object message, CancellationToken cancel = default) =>
         RoslynExtension.AskWorkspaceAsync<T>(Server, handler, message, cancel);
 
+    /// <summary>Where a library's type, or a member of it, that a XAML file names is declared, as Go to Declaration finds it in
+    /// C#: its source in the solution, else the code the server writes of its metadata, which it reads on from as it reads
+    /// C#'s; none where the compilation of the file's project has no such type (<see cref="Roslyn.Extension.LibraryAsked"/>).</summary>
+    public async Task<IReadOnlyList<LspLocation>> LibraryDeclarationAsync(string path, string type, string? member, string? kind, CancellationToken cancel = default) =>
+        [.. (await ExtensionAsync<Roslyn.Extension.LibraryDeclared>(Roslyn.Extension.Handlers.LibraryDeclaration, new Roslyn.Extension.LibraryAsked(path, type, member, kind), cancel)
+            .ConfigureAwait(false)).Places.Select(p => new LspLocation(p.Uri, new LspRange(new LspPosition(p.Start.Line, p.Start.Character), new LspPosition(p.End.Line, p.End.Character))))];
+
+    /// <summary>Has the server hold a file of Passenger's own copy of a library's code as it holds its own copies, before the
+    /// file is opened in it (<see cref="Roslyn.Extension.Handlers.LibraryHold"/>): <paramref name="entry"/> the folder its
+    /// library's version's files are kept in, <paramref name="assembly"/> the assembly they are of where known. False where
+    /// the server holds it nowhere: it has no extension to ask, or no C# project to read it for.</summary>
+    public async Task<bool> HoldLibraryAsync(string path, string entry, string? assembly, CancellationToken cancel = default) =>
+        Server.ExtensionProblem is null && (await ExtensionAsync<Roslyn.Extension.LibraryFileHeld>(Roslyn.Extension.Handlers.LibraryHold,
+            new Roslyn.Extension.LibraryFileGiven(DocumentUris.FromPath(path), entry, assembly), cancel).ConfigureAwait(false)).Held;
+
     /// <summary>The texts the server holds for files of the solution, by their fingerprints (null for one it has no
     /// document of), which an edit placed by its lines and columns needs the disk to match.</summary>
     public async Task<IReadOnlyList<Roslyn.Extension.TextHeld>> HeldTextsAsync(IReadOnlyList<string> paths, CancellationToken cancel = default) =>
@@ -438,6 +453,17 @@ public sealed partial class RoslynSession : IAsyncDisposable, IDocumentHost
     public Task<Roslyn.Extension.SymbolsFound> SymbolsNamedAsync(string name, int limit, CancellationToken cancel = default) =>
         ExtensionAsync<Roslyn.Extension.SymbolsFound>(Roslyn.Extension.Handlers.SymbolsNamed, new Roslyn.Extension.SymbolsAsked(name, limit), cancel);
 
+    /// <summary>A level of the dependency map (Passenger's extension's <see cref="Roslyn.Extension.DependenciesAsked"/>): the
+    /// children of a node and what each depends on, the solution's projects for none, each multi-targeted project read in the
+    /// framework <paramref name="frameworks"/> chooses for its file, each edge judged by the folder's layer rules.</summary>
+    public Task<Roslyn.Extension.DependenciesFound> DependenciesAsync(string? of, IReadOnlyDictionary<string, string> frameworks, Roslyn.Extension.LayerRules? rules,
+        CancellationToken cancel = default) =>
+        ExtensionAsync<Roslyn.Extension.DependenciesFound>(Roslyn.Extension.Handlers.Dependencies, new Roslyn.Extension.DependenciesAsked(of, frameworks, rules), cancel);
+
+    /// <summary>Code metrics for the projects requested, in the framework chosen for each.</summary>
+    public Task<Roslyn.Extension.CodeMetricsReport> CodeMetricsAsync(IReadOnlyList<string> projects, IReadOnlyDictionary<string, string> frameworks, CancellationToken cancel) =>
+        ExtensionAsync<Roslyn.Extension.CodeMetricsReport>(Roslyn.Extension.Handlers.CodeMetrics, new Roslyn.Extension.CodeMetricsRequest(projects, frameworks), cancel);
+
     /// <summary>What the symbols declared at places the server named are in (Passenger's extension's <see
     /// cref="Roslyn.Extension.ContainersAsked"/>), in order, as <see cref="SymbolsNamedAsync"/> names a symbol's container: a
     /// member's type, a type's namespace; null when the server has no extension to ask.</summary>
@@ -485,12 +511,21 @@ public sealed partial class RoslynSession : IAsyncDisposable, IDocumentHost
             ? (await ExtensionAsync<Roslyn.Extension.GeneratedFound>(Roslyn.Extension.Handlers.GeneratedNamed, new Roslyn.Extension.GeneratedNameAsked(project, file), cancel).ConfigureAwait(false)).Texts
             : null;
 
-    /// <summary>The members source generators add to the types of the projects named by their files and to those the C# files
-    /// named declare (Passenger's extension's <see cref="Roslyn.Extension.GeneratedMembersAsked"/>), as the compilation has them
-    /// now; null when the server has no extension to ask.</summary>
-    public async Task<IReadOnlyList<Roslyn.Extension.GeneratedType>?> GeneratedMembersAsync(IReadOnlyList<string> projects, IReadOnlyList<string> files, CancellationToken cancel = default) =>
+    /// <summary>The documents the source generators of the projects named by their files make now, every target framework's
+    /// (Passenger's extension's <see cref="Roslyn.Extension.GeneratedListAsked"/>); null when the server has no extension to ask.</summary>
+    public async Task<IReadOnlyList<Roslyn.Extension.GeneratedFile>?> GeneratedListAsync(IReadOnlyList<string> projects, CancellationToken cancel = default) =>
         Server.ExtensionProblem is null
-            ? (await ExtensionAsync<Roslyn.Extension.GeneratedMembersFound>(Roslyn.Extension.Handlers.GeneratedMembers, new Roslyn.Extension.GeneratedMembersAsked(projects, files), cancel).ConfigureAwait(false)).Types
+            ? (await ExtensionAsync<Roslyn.Extension.GeneratedListFound>(Roslyn.Extension.Handlers.GeneratedListed, new Roslyn.Extension.GeneratedListAsked(projects), cancel).ConfigureAwait(false)).Files
+            : null;
+
+    /// <summary>The members source generators add to the types of the projects named by their files and to those the C# files
+    /// named declare, as the code of the project <paramref name="asking"/> reaches them, with the files the projects give
+    /// their generators (Passenger's extension's <see cref="Roslyn.Extension.GeneratedMembersAsked"/>), as the compilation has
+    /// them now; null when the server has no extension to ask.</summary>
+    public async Task<Roslyn.Extension.GeneratedMembersFound?> GeneratedMembersAsync(IReadOnlyList<string> projects, IReadOnlyList<string> files, string asking,
+        CancellationToken cancel = default) =>
+        Server.ExtensionProblem is null
+            ? await ExtensionAsync<Roslyn.Extension.GeneratedMembersFound>(Roslyn.Extension.Handlers.GeneratedMembers, new Roslyn.Extension.GeneratedMembersAsked(projects, files, asking), cancel).ConfigureAwait(false)
             : null;
 
     /// <summary>Whether each document the server names is generated code as Roslyn's own check tells it (Passenger's
@@ -535,6 +570,60 @@ public sealed partial class RoslynSession : IAsyncDisposable, IDocumentHost
     public async Task<IReadOnlyList<Roslyn.Extension.MauiCheck>?> MauiChecksAsync(string path, string text, IReadOnlyList<Roslyn.Extension.MauiExpression> expressions, CancellationToken cancel = default) =>
         Server.ExtensionProblem is null
             ? (await ExtensionAsync<Roslyn.Extension.MauiChecksFound>(Roslyn.Extension.Handlers.MauiXamlChecks, new Roslyn.Extension.MauiChecksAsked(path, text, expressions), cancel).ConfigureAwait(false)).Checks
+            : null;
+
+    /// <summary>What completion offers at a place (an offset of the file) in a XAML page's x:Code (Passenger's extension's
+    /// <see cref="Roslyn.Extension.XamlCodeCompletion"/>); null when the server has no extension to ask.</summary>
+    public async Task<Roslyn.Extension.MauiCompletions?> XamlCodeCompletionAsync(string path, string text, Roslyn.Extension.XamlCode code, int at, CancellationToken cancel = default) =>
+        Server.ExtensionProblem is null
+            ? await ExtensionAsync<Roslyn.Extension.MauiCompletions>(Roslyn.Extension.Handlers.XamlCodeCompletion, new Roslyn.Extension.XamlCodeAsked(path, text, code, at), cancel).ConfigureAwait(false)
+            : null;
+
+    /// <summary>The symbol a place in a XAML page's x:Code names (Passenger's extension's <see cref="Roslyn.Extension.XamlCodeSymbol"/>);
+    /// null for none, or when the server has no extension to ask.</summary>
+    public async Task<Roslyn.Extension.NamedSymbol?> XamlCodeSymbolAsync(string path, string text, Roslyn.Extension.XamlCode code, int at, CancellationToken cancel = default) =>
+        Server.ExtensionProblem is null
+            ? (await ExtensionAsync<Roslyn.Extension.SymbolsFound>(Roslyn.Extension.Handlers.XamlCodeSymbol, new Roslyn.Extension.XamlCodeAsked(path, text, code, at), cancel).ConfigureAwait(false)).Symbols.FirstOrDefault()
+            : null;
+
+    /// <summary>The hover card of a place in a XAML page's x:Code, in Markdown (Passenger's extension's
+    /// <see cref="Roslyn.Extension.XamlCodeHover"/>); null for none, or when the server has no extension to ask.</summary>
+    public async Task<string?> XamlCodeHoverAsync(string path, string text, Roslyn.Extension.XamlCode code, int at, CancellationToken cancel = default) =>
+        Server.ExtensionProblem is null
+            ? (await ExtensionAsync<Roslyn.Extension.MauiHover>(Roslyn.Extension.Handlers.XamlCodeHover, new Roslyn.Extension.XamlCodeAsked(path, text, code, at), cancel).ConfigureAwait(false)).Markdown
+            : null;
+
+    /// <summary>The signatures of the call a place in a XAML page's x:Code is in, as a C# file's are given (Passenger's
+    /// extension's <see cref="Roslyn.Extension.XamlCodeSignatures"/>); null for none, or when the server has no extension to ask.</summary>
+    public async Task<SignatureHelp?> XamlCodeSignaturesAsync(string path, string text, Roslyn.Extension.XamlCode code, int at, CancellationToken cancel = default) =>
+        Server.ExtensionProblem is null
+            ? (await ExtensionAsync<Roslyn.Extension.XamlCodeSignaturesFound>(Roslyn.Extension.Handlers.XamlCodeSignatures, new Roslyn.Extension.XamlCodeAsked(path, text, code, at), cancel)
+                .ConfigureAwait(false)).Help?.Deserialize<SignatureHelp>(Json.Options)
+            : null;
+
+    /// <summary>Where a XAML page's x:Code names a C# symbol, by its documentation id, as offsets of the file, and with
+    /// <paramref name="elsewhere"/> where the solution's own files name it (Passenger's extension's
+    /// <see cref="Roslyn.Extension.XamlCodeUses"/>); null when the server has no extension to ask.</summary>
+    public async Task<Roslyn.Extension.XamlCodeUsesFound?> XamlCodeUsesAsync(string path, Roslyn.Extension.XamlCode code, string id, bool elsewhere = false,
+        CancellationToken cancel = default) =>
+        Server.ExtensionProblem is null
+            ? await ExtensionAsync<Roslyn.Extension.XamlCodeUsesFound>(Roslyn.Extension.Handlers.XamlCodeUses, new Roslyn.Extension.XamlCodeUsesAsked(path, code, id, elsewhere), cancel).ConfigureAwait(false)
+            : null;
+
+    /// <summary>The symbol at a place in a XAML page's x:Code renamed to <paramref name="name"/>: its edits in the x:Code and in
+    /// the solution's files (Passenger's extension's <see cref="Roslyn.Extension.XamlCodeRename"/>); null when the server has
+    /// no extension to ask.</summary>
+    public async Task<Roslyn.Extension.XamlCodeRenamed?> XamlCodeRenameAsync(string path, string text, Roslyn.Extension.XamlCode code, int at, string name, CancellationToken cancel = default) =>
+        Server.ExtensionProblem is null
+            ? await ExtensionAsync<Roslyn.Extension.XamlCodeRenamed>(Roslyn.Extension.Handlers.XamlCodeRename,
+                new Roslyn.Extension.XamlCodeRenameAsked(new Roslyn.Extension.XamlCodeAsked(path, text, code, at), name), cancel).ConfigureAwait(false)
+            : null;
+
+    /// <summary>The problems C# finds in a XAML page's x:Code, and its colours (Passenger's extension's <see cref="Roslyn.Extension.XamlCodeChecks"/>);
+    /// null when the server has no extension to ask.</summary>
+    public async Task<Roslyn.Extension.XamlCodeChecksFound?> XamlCodeChecksAsync(string path, Roslyn.Extension.XamlCode code, CancellationToken cancel = default) =>
+        Server.ExtensionProblem is null
+            ? await ExtensionAsync<Roslyn.Extension.XamlCodeChecksFound>(Roslyn.Extension.Handlers.XamlCodeChecks, new Roslyn.Extension.XamlCodeChecked(path, code), cancel).ConfigureAwait(false)
             : null;
 
     /// <summary>The class a Razor component's file makes, and where the server takes it (Passenger's extension's
@@ -856,6 +945,11 @@ public sealed class LspDocument : IDisposable
     public async Task<Hover?> HoverAsync(int offset, CancellationToken cancel = default) =>
         await Server.RequestAsync<Hover>(HoverMethod, new TextDocumentPositionParams(Identifier, PositionOf(offset)), cancel);
 
+    /// <summary>Where the symbol carried by a hover signature part is declared.</summary>
+    public async Task<IReadOnlyList<LspLocation>> HoverDeclarationAsync(string symbolKey) =>
+        Shapes.Locations(await Read(Server.RequestAsync<JsonElement>(ExtensionMethods.HoverDeclaration,
+            new { textDocument = Identifier, symbolKey }, default)));
+
     /// <summary>The signatures of the call at a place (<see cref="SignatureHelpMethod"/>).</summary>
     public async Task<SignatureHelp?> SignatureHelpAsync(int offset, CancellationToken cancel = default) =>
         await Server.RequestAsync<SignatureHelp>(SignatureHelpMethod, new TextDocumentPositionParams(Identifier, PositionOf(offset)), cancel);
@@ -876,9 +970,19 @@ public sealed class LspDocument : IDisposable
     private bool CodedCards => Server.ExtensionProblem is null && !IsRazor;
 
     /// <summary>Where the symbol at an offset is declared. Like every answer that grows with the solution or the file, read
-    /// on the thread pool before the caller resumes (<see cref="Read"/>).</summary>
-    public async Task<IReadOnlyList<LspLocation>> DefinitionAsync(int offset, CancellationToken cancel = default) =>
-        Shapes.Locations(await Read(Server.RequestAsync<JsonElement>(LspMethods.Definition, new TextDocumentPositionParams(Identifier, PositionOf(offset)), cancel)));
+    /// on the thread pool before the caller resumes (<see cref="Read"/>). In a library's code, where the server answers
+    /// nothing for a symbol that code declares itself, where it declares it (<see cref="Roslyn.Extension.Handlers.LibraryDeclaredHere"/>).</summary>
+    public async Task<IReadOnlyList<LspLocation>> DefinitionAsync(int offset, CancellationToken cancel = default)
+    {
+        IReadOnlyList<LspLocation> found = Shapes.Locations(await Read(Server.RequestAsync<JsonElement>(LspMethods.Definition, new TextDocumentPositionParams(Identifier, PositionOf(offset)), cancel)));
+        return found.Count > 0 || !MetadataAsSource.HoldsDocument(Uri) || Server.ExtensionProblem is not null ? found
+            : [.. (await RoslynExtension.AskWorkspaceAsync<Roslyn.Extension.LibraryDeclared>(Server, Roslyn.Extension.Handlers.LibraryDeclaredHere,
+                new Roslyn.Extension.LibraryCaret(Uri, PlaceOf(offset)), cancel).ConfigureAwait(false)).Places.Select(Located)];
+    }
+
+    /// <summary>A place Passenger's extension names, as the protocol's.</summary>
+    private static LspLocation Located(Roslyn.Extension.UriSpan place) =>
+        new(place.Uri, new LspRange(new LspPosition(place.Start.Line, place.Start.Character), new LspPosition(place.End.Line, place.End.Character)));
 
     /// <summary>Where the parts source generators made of the type at an offset declare it (<see cref="Roslyn.Extension.PartsFound"/>);
     /// none for anything else, or from a server with no extension to ask.</summary>
@@ -909,12 +1013,44 @@ public sealed class LspDocument : IDisposable
         ReferencesAsync(Server, Identifier, PositionOf(offset), cancel);
 
     /// <summary>Every place the symbol at a place of a document is used (<see cref="ReferencesAsync(int, CancellationToken)"/>),
-    /// a partial member's two halves among them, of which the server names only one as its declaration.</summary>
+    /// a partial member's two halves among them, of which the server names only one as its declaration, and a library's
+    /// symbol declared where Go to Declaration goes (<see cref="LibraryDeclaredAsync"/>); asked in a library's code, where that
+    /// code declares and uses it and the solution uses it too (<see cref="Roslyn.Extension.Handlers.LibraryUsages"/>).</summary>
     internal static async Task<IReadOnlyList<LspLocation>> ReferencesAsync(LanguageServer server, TextDocumentIdentifier document, LspPosition at, CancellationToken cancel)
     {
         IReadOnlyList<LspLocation> served = Shapes.Locations(await Read(server.RequestAsync<JsonElement>(LspMethods.References,
             new ReferenceParams(document, at, new ReferenceContext(true)), cancel)));
+        if (MetadataAsSource.HoldsDocument(document.Uri) && server.ExtensionProblem is null)
+        {
+            served = [.. served, .. (await RoslynExtension.AskWorkspaceAsync<Roslyn.Extension.LibraryDeclared>(server, Roslyn.Extension.Handlers.LibraryUsages,
+                new Roslyn.Extension.LibraryCaret(document.Uri, new Roslyn.Extension.Place(at.Line, at.Character)), cancel).ConfigureAwait(false)).Places.Select(Located)];
+        }
+        served = await LibraryDeclaredAsync(server, document, at, served, cancel);
         return [.. served.Concat(await HalvesAsync(server, document, at, cancel)).DistinctBy(place => (place.Uri, place.Range.Start))];
+    }
+
+    /// <summary>A library's symbol's usages with its declaration in the library's code asked from, where that file declares it
+    /// (<see cref="Roslyn.Extension.Handlers.LibraryDeclaredHere"/>), else in the code of it Go to Declaration opens. The
+    /// server names it in code of the library's signatures it writes again for the answer, a copy apart from both; any
+    /// other answer is as given.</summary>
+    private static async Task<IReadOnlyList<LspLocation>> LibraryDeclaredAsync(LanguageServer server, TextDocumentIdentifier document, LspPosition at,
+        IReadOnlyList<LspLocation> served, CancellationToken cancel)
+    {
+        bool Copied(LspLocation place) => MetadataAsSource.HoldsDocument(place.Uri) && !DocumentUris.Same(place.Uri, document.Uri);
+        if (!served.Any(Copied))
+        {
+            return served;
+        }
+        IReadOnlyList<LspLocation> declared = MetadataAsSource.HoldsDocument(document.Uri) && server.ExtensionProblem is null
+            ? [.. (await RoslynExtension.AskWorkspaceAsync<Roslyn.Extension.LibraryDeclared>(server, Roslyn.Extension.Handlers.LibraryDeclaredHere,
+                new Roslyn.Extension.LibraryCaret(document.Uri, new Roslyn.Extension.Place(at.Line, at.Character)), cancel).ConfigureAwait(false)).Places.Select(Located)]
+            : [];
+        if (declared.Count == 0)
+        {
+            declared = [.. Shapes.Locations(await Read(server.RequestAsync<JsonElement>(LspMethods.Definition, new TextDocumentPositionParams(document, at), cancel)))
+                .Where(place => MetadataAsSource.HoldsDocument(place.Uri))];
+        }
+        return declared.Count == 0 ? served : [.. served.Where(place => !Copied(place)), .. declared];
     }
 
     /// <summary>Where both halves of the partial member at a place are declared, the half that declares it and the half with
@@ -963,6 +1099,7 @@ public sealed class LspDocument : IDisposable
     /// call, joining the statement after it onto the call's line.</summary>
     public async Task<IReadOnlyList<CodeAction>> CodeActionsAsync(TextRange range, IReadOnlyList<Diagnostic> diagnostics, CancellationToken cancel = default)
     {
+        await LaidOutAsync(cancel);
         JsonElement result = await Read(Server.RequestAsync<JsonElement>(LspMethods.CodeAction,
             new CodeActionParams(Identifier, RangeOf(Trimmed(Text.Snapshot, range)), new CodeActionContext(diagnostics, TriggerKind: CodeActionTriggerKind.Invoked)), cancel));
         return Shapes.CodeActions(result);
@@ -974,14 +1111,25 @@ public sealed class LspDocument : IDisposable
     /// <summary>The actions of one kind the server has for the whole document (ESLint's <c>source.fixAll.eslint</c>).</summary>
     public async Task<IReadOnlyList<CodeAction>> SourceActionsAsync(string kind, CancellationToken cancel = default)
     {
+        await LaidOutAsync(cancel);
         LspRange whole = new(new LspPosition(0, 0), PositionOf(Text.Snapshot.Length));
         JsonElement result = await Read(Server.RequestAsync<JsonElement>(LspMethods.CodeAction,
             new CodeActionParams(Identifier, whole, new CodeActionContext([], [kind], TriggerKind: CodeActionTriggerKind.Automatic)), cancel));
         return Shapes.CodeActions(result);
     }
 
-    public Task<CodeAction?> ResolveAsync(CodeAction action, CancellationToken cancel = default) =>
-        Server.RequestAsync<CodeAction>(LspMethods.CodeActionResolve, action, cancel);
+    public async Task<CodeAction?> ResolveAsync(CodeAction action, CancellationToken cancel = default)
+    {
+        await LaidOutAsync(cancel);
+        return await Server.RequestAsync<CodeAction>(LspMethods.CodeActionResolve, action, cancel);
+    }
+
+    /// <summary>What tells the server how the document lays itself out before a request whose answer may write in it (a code
+    /// action's): for a server that keeps one layout for every file (TypeScript 7's), so it writes in the asking file's;
+    /// null for one told otherwise, or never.</summary>
+    public Func<CancellationToken, Task>? Laying { get; set; }
+
+    private Task LaidOutAsync(CancellationToken cancel) => Laying?.Invoke(cancel) ?? Task.CompletedTask;
 
     /// <summary>Whether the document's server runs a command itself (<see cref="LanguageServer.Runs"/>).</summary>
     public bool Runs(LspCommand command) => Server.Runs(command.Command);
@@ -997,6 +1145,7 @@ public sealed class LspDocument : IDisposable
     {
         if (scope is not null)
         {
+            await LaidOutAsync(cancel);
             return await Server.RequestAsync<CodeAction>(LspMethods.CodeActionResolveFixAll, ClientCommands.FixAll(action, scope), cancel) ?? action;
         }
         return action.Edit is null && action.Data is not null ? await ResolveAsync(action, cancel) ?? action : action;
@@ -1017,19 +1166,50 @@ public sealed class LspDocument : IDisposable
     public Task<WrittenLately> WrittenSinceAsync(DateTime since, CancellationToken cancel = default) => WrittenLately.AskAsync(Server, since, cancel);
 
     /// <summary>The symbol at an offset, the one a name there refers to or a declaration there declares, with its
-    /// documentation id; none where there is no symbol.</summary>
+    /// documentation id; in a library's code the server wrote, the symbol as the project it was written for knows it
+    /// (<see cref="Roslyn.Extension.Handlers.LibrarySymbolAt"/>); none where there is no symbol.</summary>
     public async Task<Roslyn.Extension.NamedSymbol?> SymbolAtAsync(int offset, CancellationToken cancel = default) =>
-        (await ExtensionAsync<Roslyn.Extension.SymbolsFound>(Roslyn.Extension.Handlers.SymbolAt, new Roslyn.Extension.Caret(PlaceOf(offset)), cancel).ConfigureAwait(false)).Symbols.FirstOrDefault();
+        (MetadataAsSource.HoldsDocument(Uri)
+            ? await RoslynExtension.AskWorkspaceAsync<Roslyn.Extension.SymbolsFound>(Server, Roslyn.Extension.Handlers.LibrarySymbolAt,
+                new Roslyn.Extension.LibraryCaret(Uri, PlaceOf(offset)), cancel).ConfigureAwait(false)
+            : await ExtensionAsync<Roslyn.Extension.SymbolsFound>(Roslyn.Extension.Handlers.SymbolAt, new Roslyn.Extension.Caret(PlaceOf(offset)), cancel).ConfigureAwait(false))
+        .Symbols.FirstOrDefault();
+
+    /// <summary>The aliases the parameter list at an offset names, each with the type it stands for written whole, as the
+    /// compiler binds them: the file's own and those its project's every file takes.</summary>
+    public async Task<IReadOnlyList<Roslyn.Extension.AliasFound>> ParameterAliasesAsync(int offset, CancellationToken cancel = default) =>
+        (await ExtensionAsync<Roslyn.Extension.AliasesFound>(Roslyn.Extension.Handlers.ParameterAliases, new Roslyn.Extension.Caret(PlaceOf(offset)), cancel).ConfigureAwait(false)).Aliases;
 
     /// <summary>The uses of what the MVVM Toolkit makes of the field or method at an offset, with the names they take as it
     /// is renamed to <paramref name="name"/> (<see cref="Roslyn.Extension.ToolkitFound"/>); none for any other symbol.</summary>
     public Task<Roslyn.Extension.ToolkitFound> ToolkitRenamesAsync(int offset, string name, CancellationToken cancel = default) =>
         ExtensionAsync<Roslyn.Extension.ToolkitFound>(Roslyn.Extension.Handlers.ToolkitRenames, new Roslyn.Extension.ToolkitAsked(PlaceOf(offset), name), cancel);
 
+    public Task<string[]> RenameSuggestionsAsync(int offset, CancellationToken cancel) =>
+        ExtensionAsync<string[]>(Roslyn.Extension.Handlers.RenameSuggestions, new Roslyn.Extension.Caret(PlaceOf(offset)), cancel);
+
     /// <summary>Whether the method whose name, just written, ends at <paramref name="offset"/> is called where it stands,
     /// and takes arguments.</summary>
     public Task<Roslyn.Extension.CallFound> CompletionCallAsync(int offset, CancellationToken cancel = default) =>
         ExtensionAsync<Roslyn.Extension.CallFound>(Roslyn.Extension.Handlers.CompletionCall, new Roslyn.Extension.CallAsked(PlaceOf(offset)), cancel);
+
+    /// <summary>The counts of the signposts above declarations whose names stand at offsets of the text as it stands, in one
+    /// request (<see cref="Roslyn.Extension.SignpostsAsked"/>): each one's own usages and what inherits from it, as asked, with
+    /// the places its usages count where <paramref name="places"/>.</summary>
+    public async Task<IReadOnlyList<Roslyn.Extension.SignpostCount>> SignpostsAsync(IReadOnlyList<int> names, bool usages, bool inheriting, bool places = false,
+        CancellationToken cancel = default) =>
+        (await ExtensionAsync<Roslyn.Extension.SignpostsFound>(Roslyn.Extension.Handlers.Signposts,
+            new Roslyn.Extension.SignpostsAsked([.. names.Select(PlaceOf)], usages, inheriting, places), cancel).ConfigureAwait(false)).Counts;
+
+    /// <summary>The dependency map's ids from the project down of the symbol at an offset, else of the declaration around it,
+    /// else of the document's first type (<see cref="Roslyn.Extension.DependencyPlace"/>); none in a document of no project's.</summary>
+    public async Task<IReadOnlyList<string>> DependencyAtAsync(int offset, CancellationToken cancel = default) =>
+        (await ExtensionAsync<Roslyn.Extension.DependencyPlace>(Roslyn.Extension.Handlers.DependencyAt, new Roslyn.Extension.Caret(PlaceOf(offset)), cancel).ConfigureAwait(false)).Path;
+
+    /// <summary>The uses in the document that break a folder's layer rules, each where it is written (Passenger's extension's
+    /// <see cref="Roslyn.Extension.LayersAsked"/>).</summary>
+    public async Task<IReadOnlyList<Roslyn.Extension.LayerBreak>> LayersBrokenAsync(Roslyn.Extension.LayerRules rules, CancellationToken cancel = default) =>
+        (await ExtensionAsync<Roslyn.Extension.LayersBroken>(Roslyn.Extension.Handlers.LayerChecks, new Roslyn.Extension.LayersAsked(rules), cancel).ConfigureAwait(false)).Broken;
 
     /// <summary>An offset as the extension's messages give a place.</summary>
     public Roslyn.Extension.Place PlaceOf(int offset)

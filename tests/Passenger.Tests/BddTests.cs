@@ -88,6 +88,11 @@ public sealed class BddTests : IClassFixture<RestoredFolders>, IDisposable
             t.An_int_a_date_an_enum_a_transformation_a_table_column_and_a_count_of_arguments_its_definition_cannot_take_are_each_marked_saying_what_it_takes();
             OpenWindows.CloseAll();
         });
+        Flow.StepApart<BddArgumentTests>("a regular expression's definition taking more or fewer parameters than it captures is marked on it in its steps' words", () => new BddArgumentTests(folders), t =>
+        {
+            t.A_definition_taking_more_or_fewer_parameters_than_its_expression_captures_is_marked_on_it_in_its_steps_words();
+            OpenWindows.CloseAll();
+        });
         Flow.StepApart<BddArgumentTests>("a date in a project whose features are in Austrian German is read as its run converts it", () => new BddArgumentTests(folders), t =>
         {
             t.A_date_in_a_project_whose_features_are_in_austrian_german_is_read_as_its_run_converts_it();
@@ -145,6 +150,22 @@ public sealed class BddTests : IClassFixture<RestoredFolders>, IDisposable
             Assert.Equal(MarkerKind.Warning, undefined.Kind);
 
             CodeEditor editor = window.EditorArea.CodeEditor;
+            string unbound = Hover(window, editor, "a step nobody wrote");
+            Assert.True(unbound.Contains(undefined.Message, StringComparison.Ordinal) && unbound.Contains("No step definition binds this Given step", StringComparison.Ordinal),
+                $"The card on a step nobody wrote did not give its mark's words and why in English: {unbound}");
+            UiLanguage.Put(UiLanguage.Of(UiLanguage.PseudoTag, Passenger.App.Settings.LanguageSetting.Carried)!);
+            try
+            {
+                string pseudo = Hover(window, editor, "a step nobody wrote");
+                Assert.True(pseudo.Contains("undefined-step: [Ñö šţéþ đéƒîñîţîöñ ƀîñđš ţĥîš šţéþ", StringComparison.Ordinal)
+                    && pseudo.Contains("Ñö šţéþ đéƒîñîţîöñ ƀîñđš ţĥîš Ĝîṽéñ šţéþ", StringComparison.Ordinal) && !pseudo.Contains("No step definition", StringComparison.Ordinal),
+                    $"The card on a step nobody wrote did not read its mark and why in the person's language, its code as written: {pseudo}");
+            }
+            finally
+            {
+                UiLanguage.Put(UiLanguage.English);
+            }
+
             string card = Hover(window, editor, "first number is 50");
             Assert.Contains("GivenTheFirstNumberIs", card, StringComparison.Ordinal);
             Assert.Contains("Keys the first number into the CalculatorStepDefinitions.", card, StringComparison.Ordinal);
@@ -305,8 +326,7 @@ public sealed class BddTests : IClassFixture<RestoredFolders>, IDisposable
         window.MouseMove(new Point(0, 0), RawInputModifiers.None);
         Ui.WaitFor(() => window.Assist.HoverText is null, "the last card to go");
         int at = editor.Document.Snapshot.ToString().IndexOf(text, StringComparison.Ordinal) + 1;
-        Point point = editor.TranslatePoint(editor.PointOf(at) + new Point(1, editor.LineHeight / 2), window)!.Value;
-        window.MouseMove(point, RawInputModifiers.None);
+        Ui.RestOn(editor, at);
         Ui.WaitFor(() => window.Assist.HoverText is not null, $"the card on {text}");
         return window.Assist.HoverText!;
     }

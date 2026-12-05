@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ModelContextProtocol.Server;
 using Passenger.App.Godot;
+using Passenger.App.EditorLinks;
 using Passenger.Core;
 
 namespace Passenger.App.Mcp;
@@ -73,7 +74,7 @@ public sealed partial class PassengerTools
         {
             answer = await editor.RequestAsync(request, asked, GodotEditorLimit, cancel);
         }
-        catch (GodotEditorRefused refused)
+        catch (EditorRefused refused)
         {
             throw new InvalidOperationException(refused.Message);
         }
@@ -87,13 +88,13 @@ public sealed partial class PassengerTools
         GodotGame? before = Session.Game;
         if (await window.PlayInGodotEditorForAgentAsync(game, scene, cancel) is { } refused)
         {
-            throw new InvalidOperationException(refused);
+            throw new RefusedException(refused);
         }
         AgentCall.Say("Waiting for the game Godot's editor plays");
         await When(() => Session.Game is { Relayed: true } game && game != before, GodotPlayLimit, cancel, On(h => Session.LiveAppChanged += h, h => Session.LiveAppChanged -= h));
         if (Session.Game is not { Relayed: true } played || played == before)
         {
-            throw new TimeoutException($"Godot's editor took the play, and its game did not come in within {Durations.Said(GodotPlayLimit)}: {window.Status}");
+            throw new TimeoutException($"Godot's editor took the play, and its game did not come in within {Durations.Said(GodotPlayLimit)}: {window.StatusEnglish}");
         }
         // Held at its start for the debugger, it is either attached to or let go saying why.
         await When(() => played.Debugged is not null || played.Undebugged is not null, AppUiLimit, cancel, On(h => played.DebuggedChanged += h, h => played.DebuggedChanged -= h));

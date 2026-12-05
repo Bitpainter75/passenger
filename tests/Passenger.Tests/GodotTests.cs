@@ -4,6 +4,7 @@ using Passenger.App;
 using Passenger.App.Debugging;
 using Passenger.App.Editors;
 using Passenger.App.Run;
+using Passenger.App.Settings;
 using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Text;
@@ -88,8 +89,8 @@ public sealed class GodotTests : IClassFixture<GodotTests.Game>
 
     private string ScriptPath => Path.Combine(PathNames.Canonical(game.Folder), "Main.cs");
 
-    /// <summary>A C# Godot game runs from its configuration and takes Hot Reload's edits, under the debugger
-    /// too.</summary>
+    /// <summary>A C# Godot game runs from its configuration and takes Hot Reload's edits, under the debugger too, and one on
+    /// .NET 10 starts a thread recorded under the debugger.</summary>
     [AvaloniaFact]
     public void A_godot_game_runs_and_takes_hot_reload()
     {
@@ -104,8 +105,13 @@ public sealed class GodotTests : IClassFixture<GodotTests.Game>
         game.Reset();
         game.Reset();
         game.Reset();
-        Flow.Step(nameof(A_breakpoint_in_Process_stops_the_game_and_a_Hot_Reload_edit_reaches_it_as_it_runs),
-            A_breakpoint_in_Process_stops_the_game_and_a_Hot_Reload_edit_reaches_it_as_it_runs);
+        Flow.Step(nameof(A_breakpoint_in_Process_stops_the_game_in_its_own_code_alone_and_a_Hot_Reload_edit_reaches_it),
+            A_breakpoint_in_Process_stops_the_game_in_its_own_code_alone_and_a_Hot_Reload_edit_reaches_it);
+        OpenWindows.CloseAll();
+        game.Reset();
+        game.Reset();
+        Flow.Step(nameof(A_recorded_game_on_dotnet_10_starts_a_thread_where_dotnets_trace_of_its_start_reads_before_its_entry_and_plays_on),
+            A_recorded_game_on_dotnet_10_starts_a_thread_where_dotnets_trace_of_its_start_reads_before_its_entry_and_plays_on);
         OpenWindows.CloseAll();
         game.Reset();
     }
@@ -148,7 +154,7 @@ public sealed class GodotTests : IClassFixture<GodotTests.Game>
             RunConfiguration edited = Generated(window, $"Spinner: {RunConfiguration.GodotEditorName}");
             Assert.False(played.GodotEditor, "The game's configuration starts Godot's editor");
             Assert.True(edited.GodotEditor, "The editor's configuration starts the game, not Godot's editor");
-            (LaunchPlan? editor, string? problem) = Ui.Await(window.Builds.ResolvePlanAsync(edited, null), "the editor's plan", TimeSpan.FromMinutes(1));
+            (LaunchPlan? editor, Words? problem) = Ui.Await(window.Builds.ResolvePlanAsync(edited, null), "the editor's plan", TimeSpan.FromMinutes(1));
             Assert.True(editor is not null, $"Godot's editor has no plan: {problem}");
             Assert.Equal(game.Godot!.Executable, editor.Program);
             Assert.Equal([GodotExecutables.Headless, "--path", folder, "--editor"], editor.Arguments);
@@ -163,12 +169,12 @@ public sealed class GodotTests : IClassFixture<GodotTests.Game>
             // Passenger listens for the game as its remote debugger, on loopback.
             Assert.Contains($"{game.Godot.Executable} --path {folder} {Passenger.App.Godot.GodotGame.RemoteDebug} tcp://127.0.0.1:", Run(window), StringComparison.Ordinal);
             Assert.Contains(" --headless\n", Run(window), StringComparison.Ordinal);
-            Assert.StartsWith("This program runs without Hot Reload: Run it with Hot Reload on", window.Actions.WhyNot(AppActions.ApplyHotReloadChanges, window.Actions.Context()));
+            Assert.StartsWith("This program runs without Hot Reload: Run it with Hot Reload on", window.Actions.WhyNot(AppActions.ApplyHotReloadChanges, window.Actions.Context())?.Shown);
             Stop(window);
 
             RunConfigurationsDialog dialog = window.ShowRunConfigurations();
             Assert.True(dialog.Choose(edited.Name), $"Edit Configurations lists no {edited.Name}");
-            Ui.WaitFor(() => dialog.Note.Contains($"Hot Reload: {GodotLaunch.EditorReloads}.", StringComparison.Ordinal),
+            Ui.WaitFor(() => dialog.Note.Contains($"Hot Reload: {GodotLaunch.EditorReloads.English}.", StringComparison.Ordinal),
                 () => $"the editor's configuration to say what Hot Reload is to Godot's editor ({dialog.Note})");
             dialog.Close();
             Ui.Settle();
@@ -193,7 +199,7 @@ public sealed class GodotTests : IClassFixture<GodotTests.Game>
             Assert.Equal("Running Spinner on Godot with Hot Reload: a save applies its changes", window.Status);
             Assert.False(window.Debugger.IsDebugging, "Run with Hot Reload showed a debug session");
             Assert.DoesNotContain("dotnet watch", Run(window), StringComparison.Ordinal);
-            Assert.Null(window.Actions.WhyNot(AppActions.ApplyHotReloadChanges, window.Actions.Context()));
+            Assert.Null(window.Actions.WhyNot(AppActions.ApplyHotReloadChanges, window.Actions.Context())?.Shown);
 
             Typing.Replace(window, "{Greeting} {frames}", "tick {frames}");
             Ui.Run(window, AppActions.ApplyHotReloadChanges);
@@ -211,8 +217,11 @@ public sealed class GodotTests : IClassFixture<GodotTests.Game>
     }
 
     /// <summary>Debug of the game stops at a breakpoint in its script's _Process, Godot having loaded the script's assembly
-    /// itself; an edit to the script applied by Hot Reload is what the game prints once it goes on.</summary>
-    private void A_breakpoint_in_Process_stops_the_game_and_a_Hot_Reload_edit_reaches_it_as_it_runs()
+    /// itself, the script's frames alone shown as the person's code: never GodotSharp's (which Godot carries built for
+    /// debugging) nor the glue Godot's generators write beside the script, which calls _Process; with Record Calls on, the
+    /// game records from its start, its moments the script's calls alone; an edit to the script applied by Hot Reload is what
+    /// the game prints once it goes on, and Step Into at that print, a call into GodotSharp, stays in the script.</summary>
+    private void A_breakpoint_in_Process_stops_the_game_in_its_own_code_alone_and_a_Hot_Reload_edit_reaches_it()
     {
         MainWindow window = game.Open(ScriptPath);
         try
@@ -223,8 +232,23 @@ public sealed class GodotTests : IClassFixture<GodotTests.Game>
             editor.GoTo(new TextPosition(line, 9));
             Ui.Run(window, AppActions.ToggleBreakpoint);
             Ui.Launched(window, window.DebugAsync(), "the game's build and start under the debugger", TimeSpan.FromMinutes(3));
-            Ui.WaitFor(() => window.Debugger.Session?.State == DebugState.Paused && editor.LineMarks.Any(m => m.Kind == LineMarkKind.ExecutionPoint && m.Line == line),
-                () => $"the game to stop at the breakpoint in _Process ({window.Debugger.Session?.State}, {Ui.Said(window)}; {window.Debugger.Output()})", TimeSpan.FromMinutes(1));
+            Passenger.App.ToolWindows.DebugModel debug = window.BottomPanel.Debug;
+            Ui.WaitFor(() => window.Debugger.Session?.State == DebugState.Paused && editor.LineMarks.Any(m => m.Kind == LineMarkKind.ExecutionPoint && m.Line == line)
+                && debug.Frames.Count > 1, () => $"the game to stop at the breakpoint in _Process ({window.Debugger.Session?.State}, {Ui.Said(window)}; {window.Debugger.Output()})",
+                TimeSpan.FromMinutes(1));
+            // Recorded from its start inside Godot's .NET: the script's own calls, never GodotSharp's nor the generated glue's.
+            Ui.WaitFor(() => debug.TimelineRead is { Moments.Count: > 0 }, () => $"the stop's recording to be read ({Ui.Said(window)}; {window.Debugger.Summary})");
+            Passenger.Dap.TimelineResponse recorded = debug.TimelineRead!;
+            Assert.True(recorded.Moments.Any(m => m.Said.Format.StartsWith("_Ready(", StringComparison.Ordinal) || m.Said.Format.StartsWith("_Process(", StringComparison.Ordinal))
+                && recorded.Moments.All(m => m.Place.Source?.Path is { } recordedIn && PathNames.Same(recordedIn, ScriptPath)),
+                "The game's recording holds " + string.Join(" · ", recorded.Moments.Take(12).Select(m => $"{m.Said.Format} at {m.Place.Source?.Path}:{m.Place.Line}"))
+                + ", where it holds the script's calls alone");
+            string[] owned = [.. debug.Frames.Where(f => f.PresentationHint != Passenger.Dap.FrameHints.Subtle).Select(f => $"{f.Name} at {f.Source?.Path}:{f.Line}")];
+            // The generated glue calling _Process: 4.7's InvokeGodotClassMethod, 4.8's method trampolines.
+            Assert.True(debug.Frames.Any(f => f.Name.Contains("InvokeGodotClassMethod", StringComparison.Ordinal) || f.Name.Contains(".GodotInternal.", StringComparison.Ordinal))
+                && debug.Frames.Where(f => f.PresentationHint != Passenger.Dap.FrameHints.Subtle).All(f => f.Source?.Path is { } path && PathNames.Same(path, ScriptPath)),
+                $"The stop's frames shown as the person's code are {string.Join("; ", owned)}, where only the script's are, the generated glue calling _Process and GodotSharp below it not: "
+                + string.Join("; ", debug.Frames.Select(f => $"{f.Name} {f.PresentationHint}")));
 
             editor.GoTo(new TextPosition(line, 9));
             Ui.Run(window, AppActions.ToggleBreakpoint);
@@ -235,12 +259,176 @@ public sealed class GodotTests : IClassFixture<GodotTests.Game>
             Ui.Run(window, AppActions.Resume);
             Ui.WaitFor(() => window.Debugger.Output().ToString().Contains("tick", StringComparison.Ordinal),
                 () => $"the game to print what the edited script prints ({window.Debugger.Output()})", TimeSpan.FromMinutes(1));
+
+            // Step Into at a call into GodotSharp passes over it, Just My Code taking the script's own code alone.
+            int print = LineOf(editor, "GD.Print(");
+            editor.GoTo(new TextPosition(print - 1, 9));
+            Ui.Run(window, AppActions.ToggleBreakpoint);
+            Ui.WaitFor(() => window.Debugger.Session?.State == DebugState.Paused && debug.Frames.Count > 0 && debug.Frames[0].Line == print,
+                () => $"the game to stop at Say's print ({window.Debugger.Session?.State}, {string.Join(", ", debug.Frames.Take(1).Select(f => $"{f.Source?.Path}:{f.Line}"))})", TimeSpan.FromMinutes(1));
+            Ui.Run(window, AppActions.StepInto);
+            Ui.WaitFor(() => window.Debugger.Session?.State == DebugState.Paused && debug.Frames.Count > 0 && debug.Frames[0].Line != print,
+                () => $"Step Into at Say's print to stop ({window.Debugger.Session?.State}; {Ui.Said(window)})", TimeSpan.FromMinutes(1));
+            Passenger.Dap.DapStackFrame stepped = debug.Frames[0];
+            Assert.True(stepped.Source?.Path is { } into && PathNames.Same(into, ScriptPath) && stepped.Line == print + 1,
+                $"Step Into at Say's print stopped in {stepped.Name} at {stepped.Source?.Path}:{stepped.Line}, where it passes over GodotSharp's GD.Print to Say's end, line {print + 1}");
         }
         finally
         {
             End(window);
         }
     }
+
+    /// <summary>A recorded game on .NET 10 (Godot's .NET given an installation of .NET 10 alone) whose node's _Ready makes the
+    /// entry .NET starts each thread through first in a fresh reservation of its precodes, then starts a thread: run alone it
+    /// says so and runs the thread. Debugged, recording, .NET's trace of that thread's start would read the uncommitted page
+    /// before the entry and end the game, and Godot runs no startup hook, so the debugger has Passenger's hook make the entry
+    /// as Godot first calls into the game's .NET: the game finds it made before, runs its thread and plays on, recorded.</summary>
+    private void A_recorded_game_on_dotnet_10_starts_a_thread_where_dotnets_trace_of_its_start_reads_before_its_entry_and_plays_on()
+    {
+        (string? dotnet, string? missing) = Dotnet10Alone();
+        Assert.SkipWhen(dotnet is null, missing ?? string.Empty);
+        string edge = Path.Combine(game.Folder, "Edge.cs");
+        string pads = Path.Combine(game.Folder, "Pad.cs");
+        File.WriteAllText(edge, Edge);
+        File.WriteAllText(pads, Pads());
+        File.WriteAllText(Path.Combine(game.Folder, "main.tscn"), EdgeScene);
+        MainWindow window = game.Open(ScriptPath);
+        try
+        {
+            Choose(window, Generated(window, "Spinner"), dotnet: dotnet);
+            Ui.Launched(window, window.Builds.RunAsync(hotReload: false), "the game's build and run alone", TimeSpan.FromMinutes(3));
+            Ui.WaitFor(() => Run(window).Contains("the new thread ran", StringComparison.Ordinal) && Run(window).Contains("frame 10", StringComparison.Ordinal),
+                () => $"the game run alone to run its thread and play on ({Run(window)})", TimeSpan.FromMinutes(1));
+            string alone = Run(window);
+            Assert.True(alone.Contains("on .NET 10.", StringComparison.Ordinal) && alone.Contains(", first in a fresh reservation", StringComparison.Ordinal),
+                $"Run alone, the game did not make the entry each thread starts through first in a fresh reservation on .NET 10, so debugged without Passenger's hook it would not end at its thread's start and the debugged run below holds nothing; it says:\n{alone}");
+            Stop(window);
+
+            window.ApplySettings(window.Settings with { RecordCalls = true });
+            CodeEditor editor = window.EditorArea.CodeEditor;
+            int line = LineOf(editor, "frames++;");
+            editor.GoTo(new TextPosition(line, 9));
+            Ui.Run(window, AppActions.ToggleBreakpoint);
+            Ui.Launched(window, window.DebugAsync(), "the game's build and start under the debugger, recording", TimeSpan.FromMinutes(3));
+            Passenger.App.ToolWindows.DebugModel debug = window.BottomPanel.Debug;
+            Ui.WaitFor(() => window.Debugger.Session?.State == DebugState.Paused && debug.Frames.Count > 0 || !window.Debugger.IsDebugging,
+                () => $"the game to stop in _Process or end ({window.Debugger.Session?.State}, {Ui.Said(window)}; {window.Debugger.Output()})", TimeSpan.FromMinutes(1));
+            string said = window.Debugger.Output().ToString();
+            Assert.True(window.Debugger.Session?.State == DebugState.Paused && said.Contains("the new thread ran", StringComparison.Ordinal),
+                $"Debugged recording, the game did not run its thread and come to _Process, so .NET's trace of the thread's start ended it; it says:\n{said}");
+            Assert.True(said.Contains(", made before", StringComparison.Ordinal),
+                $"Debugged recording, the game made the entry each thread starts through itself, so the debugger did not have Passenger's hook make it as Godot first called into the game's .NET; it says:\n{said}");
+            Ui.WaitFor(() => debug.TimelineRead is { Moments.Count: > 0 }, () => $"the stop's recording to be read ({Ui.Said(window)}; {window.Debugger.Summary})");
+            Assert.True(debug.TimelineRead!.Moments.Any(m => m.Place.Source?.Path is { } recordedIn && PathNames.Same(recordedIn, edge)),
+                "The game's recording holds " + string.Join(" · ", debug.TimelineRead.Moments.Take(12).Select(m => $"{m.Said.Format} at {m.Place.Source?.Path}:{m.Place.Line}"))
+                + ", where it holds the edge node's calls as it made the entry, recorded from the game's start");
+
+            editor.GoTo(new TextPosition(line, 9));
+            Ui.Run(window, AppActions.ToggleBreakpoint);
+            Ui.Run(window, AppActions.Resume);
+            Ui.WaitFor(() => window.Debugger.Output().ToString().Contains("frame 10", StringComparison.Ordinal),
+                () => $"the debugged game to play on past its thread ({window.Debugger.Session?.State}; {window.Debugger.Output()})", TimeSpan.FromMinutes(1));
+        }
+        finally
+        {
+            window.ApplySettings(window.Settings with { RecordCalls = new AppSettings().RecordCalls });
+            End(window);
+            File.Delete(edge);
+            File.Delete(pads);
+            File.WriteAllText(Path.Combine(game.Folder, "main.tscn"), Scene);
+        }
+    }
+
+    /// <summary>The scene with an edge node (<see cref="Edge"/>) under the spinner, so its _Ready runs before the first frame.</summary>
+    private const string EdgeScene = """
+        [gd_scene load_steps=3 format=3]
+
+        [ext_resource type="Script" path="res://Main.cs" id="1"]
+        [ext_resource type="Script" path="res://Edge.cs" id="2"]
+
+        [node name="Main" type="Node"]
+        script = ExtResource("1")
+
+        [node name="Edge" type="Node" parent="."]
+        script = ExtResource("2")
+
+        """;
+
+    /// <summary>A node whose _Ready makes the entry .NET starts each thread through first in a fresh reservation of its
+    /// precodes, the page before it uncommitted, as EdgeThread does with 6,000 methods never called (<see cref="Pads"/>), then
+    /// starts a thread, saying on which .NET it runs, where the entry was made and that the thread ran.</summary>
+    private const string Edge = """
+        using System;
+        using System.Linq;
+        using System.Reflection;
+        using System.Runtime.Loader;
+        using System.Threading;
+        using Godot;
+
+        public partial class Edge : Node
+        {
+            private const int StubPage = 16384;
+
+            public override void _Ready()
+            {
+                GD.Print($"on .NET {System.Environment.Version}");
+                RuntimeMethodHandle[] pads = [.. typeof(Pad).GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.Name.StartsWith('M')).Select(m => m.MethodHandle)];
+                RuntimeMethodHandle startCallback = typeof(Thread).GetMethod("StartCallback", BindingFlags.NonPublic | BindingFlags.Instance)!.MethodHandle;
+                string path = ProjectSettings.GlobalizePath("res://.godot/mono/temp/bin/Debug/Spinner.dll");
+                int next = 0;
+                nint Make() => pads[next++].GetFunctionPointer();
+                static nint Page(nint address) => address & ~(nint)(StubPage - 1);
+                Make();
+                Make();
+                for (int i = 0; i < 3; i++)
+                {
+                    AssemblyLoadContext warm = new("warm", isCollectible: true);
+                    warm.LoadFromAssemblyPath(path);
+                    GC.KeepAlive(warm);
+                }
+                nint size = 0;
+                nint last = Make();
+                nint reservation = 0;
+                while (next < pads.Length)
+                {
+                    nint made = Make();
+                    if (Page(made) == Page(last))
+                    {
+                        size = made - last;
+                    }
+                    else if (Page(made) - Page(last) != 2 * StubPage)
+                    {
+                        reservation = Page(made);
+                        last = made;
+                        break;
+                    }
+                    last = made;
+                }
+                AssemblyLoadContext other = new("other", isCollectible: true);
+                other.LoadFromAssemblyPath(path);
+                GC.KeepAlive(other);
+                while (next < pads.Length && !(Page(last) == reservation + 2 * StubPage && Page(last + 2 * size - 1) != Page(last)))
+                {
+                    last = Make();
+                }
+                nint entry = startCallback.GetFunctionPointer();
+                string where = Page(entry) < reservation ? "made before"
+                    : entry % StubPage == 0 && Page(entry) - Page(last) > 2 * StubPage ? "first in a fresh reservation"
+                    : "not first in a fresh reservation";
+                GD.Print($"Thread.StartCallback's entry 0x{entry:x}, {where}");
+                Thread thread = new(() => GD.Print("the new thread ran"));
+                thread.Start();
+                thread.Join();
+            }
+        }
+
+        """;
+
+    /// <summary>The 6,000 static methods never called that <see cref="Edge"/> asks the addresses of, each one more precode.</summary>
+    private static string Pads() => "public static class Pad\n{\n"
+        + string.Concat(Enumerable.Range(0, 6000).Select(i => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"    public static int M{i:D4}() => {i % 10};\n")))
+        + "}\n";
 
     /// <summary>A debugged game that quits by itself (its GDScript's get_tree().quit(), its tree's exit held a moment, so
     /// Godot's teardown outlasts what its .NET does) ends its session through its debugger's word that its debugging ended,
@@ -395,18 +583,18 @@ public sealed class GodotTests : IClassFixture<GodotTests.Game>
 
             Passenger.App.LiveTree.LiveTreeView tree = window.LiveTree;
             tree.Tree.SelectedItem = tree.Rows.First(r => r.Element.Name == "Main");
-            Ui.WaitFor(() => tree.PropertyRows.Any(p => p.Name == "Greeting"), () => $"Main's properties ({tree.Details?.Type}: {string.Join(", ", tree.PropertyRows.Select(p => p.Name))})");
-            Assert.Equal("frame", tree.PropertyRows.First(p => p.Name == "Greeting").Value);
-            Assert.True(tree.Details!.Source is { } script && PathNames.Same(script.File, ScriptPath), $"Main's link goes to {tree.Details.Source?.File}, not its script");
-            tree.PropertyList.SelectedItem = tree.PropertyRows.First(p => p.Name == "Greeting");
-            tree.Edit(tree.PropertyRows.First(p => p.Name == "Greeting"));
-            Ui.WaitFor(() => tree.Editing is { IsVisible: true }, "the Greeting's value to become a box to type in");
-            tree.Editing!.Focus();
-            tree.Editing.SelectAll();
+            Ui.WaitFor(() => window.LiveDetails.PropertyRows.Any(p => p.Name == "Greeting"), () => $"Main's properties ({window.LiveDetails.Details?.Type}: {string.Join(", ", window.LiveDetails.PropertyRows.Select(p => p.Name))})");
+            Assert.Equal("frame", window.LiveDetails.PropertyRows.First(p => p.Name == "Greeting").Value);
+            Assert.True(window.LiveDetails.Details!.Source is { } script && PathNames.Same(script.File, ScriptPath), $"Main's link goes to {window.LiveDetails.Details.Source?.File}, not its script");
+            window.LiveDetails.PropertyList.SelectedItem = window.LiveDetails.PropertyRows.First(p => p.Name == "Greeting");
+            window.LiveDetails.Edit(window.LiveDetails.PropertyRows.First(p => p.Name == "Greeting"));
+            Ui.WaitFor(() => window.LiveDetails.Editing is { IsVisible: true }, "the Greeting's value to become a box to type in");
+            window.LiveDetails.Editing!.Focus();
+            window.LiveDetails.Editing.SelectAll();
             window.KeyTextInput("hello");
             Ui.Press(window, "ENTER");
             Ui.WaitFor(() => Run(window).Contains("hello ", StringComparison.Ordinal), () => $"the game to print the greeting typed ({Run(window)})", TimeSpan.FromMinutes(1));
-            Ui.WaitFor(() => tree.PropertyRows.Any(p => p.Name == "Greeting" && p.Value == "hello"), "the Greeting's row to show what the game now holds");
+            Ui.WaitFor(() => window.LiveDetails.PropertyRows.Any(p => p.Name == "Greeting" && p.Value == "hello"), "the Greeting's row to show what the game now holds");
 
             int raised = LineOf(File.ReadAllText(ScriptPath), "GD.PushError");
             Ui.WaitFor(() => window.BottomPanel.Problems.GodotProblems.Any(p => p.Message == "Spinner fell over"),
@@ -419,6 +607,8 @@ public sealed class GodotTests : IClassFixture<GodotTests.Game>
 
             Ui.WaitFor(() => window.Session.Game?.Monitors is { Objects: > 0, Nodes: >= 2 }, "the game's monitors");
             Ui.WaitFor(() => tree.MonitorsLine?.Contains(" FPS · ", StringComparison.Ordinal) == true, () => $"the Live Visual Tree to read the game's monitors ({tree.MonitorsLine})");
+            string german = (window.Session.Game!.Monitors! with { Process = 0.0012 }).Said.In(UiLanguage.Of("de", LanguageSetting.Carried)!);
+            Assert.True(german.Contains("1,2 ms", StringComparison.Ordinal), $"The monitors' line in German writes a frame's process time as \"{german}\", where German writes 1,2 as its other numbers");
             Stop(window);
         }
         finally
@@ -436,10 +626,48 @@ public sealed class GodotTests : IClassFixture<GodotTests.Game>
     }
 
     /// <summary>A copy of a generated configuration chosen, Godot run headless and its user folders the run's, never the
-    /// person's, in the console given.</summary>
-    private void Choose(MainWindow window, RunConfiguration generated, ConsoleKind console = ConsoleKind.Internal) =>
-        window.SetConfigurations([generated with { Name = $"{generated.Name} on Godot", Generated = false, Arguments = "--headless", Environment = new(game.Homes), Console = console }],
+    /// person's, in the console given; its .NET the installation at <paramref name="dotnet"/> where given.</summary>
+    private void Choose(MainWindow window, RunConfiguration generated, ConsoleKind console = ConsoleKind.Internal, string? dotnet = null)
+    {
+        Dictionary<string, string> environment = new(game.Homes);
+        if (dotnet is not null)
+        {
+            environment[RuntimeVariables.Root] = dotnet;
+            environment[RuntimeVariables.RootFor(System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString())] = dotnet;
+        }
+        window.SetConfigurations([generated with { Name = $"{generated.Name} on Godot", Generated = false, Arguments = "--headless", Environment = environment, Console = console }],
             $"{generated.Name} on Godot");
+    }
+
+    /// <summary>An installation of the run's own .NET 10 runtime alone, the newest Godot's .NET rolls forward to there: its
+    /// host's resolver copied, as the resolver takes the folder it lies in for the installation's, and the runtime's folder
+    /// linked; null, with why, where the run's .NET holds no .NET 10 runtime or no link can be made.</summary>
+    private static (string? Root, string? Missing) Dotnet10Alone()
+    {
+        string root = Dotnet.Root();
+        string runtimes = Path.Combine(root, "shared", "Microsoft.NETCore.App");
+        string fxr = Path.Combine(root, "host", "fxr");
+        if ((Directory.Exists(runtimes) ? VersionOrder.Newest(Directory.GetDirectories(runtimes).Where(d => Path.GetFileName(d).StartsWith("10.", StringComparison.Ordinal))) : null) is not { } runtime
+            || (Directory.Exists(fxr) ? VersionOrder.Newest(Directory.GetDirectories(fxr)) : null) is not { } resolver)
+        {
+            return (null, $"The run's .NET at {root} holds no .NET 10 runtime for a game on .NET 10 to run on");
+        }
+        string made = TestFolders.Create("dotnet10-");
+        string copied = Directory.CreateDirectory(Path.Combine(made, "host", "fxr", Path.GetFileName(resolver))).FullName;
+        foreach (string file in Directory.GetFiles(resolver))
+        {
+            File.Copy(file, Path.Combine(copied, Path.GetFileName(file)));
+        }
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(Directory.CreateDirectory(Path.Combine(made, "shared", "Microsoft.NETCore.App")).FullName, Path.GetFileName(runtime)), runtime);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return (null, $"No link to .NET 10's runtime could be made for a game on .NET 10 to run on: {error.Message}");
+        }
+        return (made, null);
+    }
 
     private static int LineOf(string text, string code) => Array.FindIndex(text.Split('\n'), l => l.Contains(code, StringComparison.Ordinal)) + 1;
 

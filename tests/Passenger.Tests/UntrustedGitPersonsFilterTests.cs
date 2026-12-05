@@ -79,7 +79,7 @@ public sealed class UntrustedGitPersonsFilterTests : IDisposable
             Assert.Equal<string>([file, plain], [.. changes.Select(c => c.Path).Order(StringComparer.Ordinal)]);
             FileChange filtered = changes.Single(c => c.Path == file);
             Assert.Equal("lfs", filtered.Filter);
-            Assert.Contains("not trusted: a.txt is stored through Git's lfs filter", filtered.Uncommittable, StringComparison.Ordinal);
+            Assert.Contains("not trusted: a.txt is stored through Git's lfs filter", filtered.Uncommittable?.English, StringComparison.Ordinal);
             Assert.Null(changes.Single(c => c.Path == plain).Uncommittable);
             GitResult refused = await git.CommitAsync([file, plain], "Two");
             Assert.False(refused.Succeeded, "A file stored through the person's filter was committed in a folder not trusted, as the disk has it");
@@ -142,7 +142,7 @@ public sealed class UntrustedGitPersonsFilterTests : IDisposable
         using (WorkspaceTrust.Ask(tree))
         {
             Git git = await OpenAsync(tree);
-            Assert.Equal(Why, await git.WhyNotCheckedOutAsync("pictured"));
+            Assert.Equal(Why, (await git.WhyNotCheckedOutAsync("pictured"))?.English);
             GitResult checkedOut = await git.CheckoutAsync("pictured");
             Assert.Equal((false, Why), (checkedOut.Succeeded, checkedOut.Message));
             Assert.Equal("main", await git.BranchAsync());
@@ -160,7 +160,7 @@ public sealed class UntrustedGitPersonsFilterTests : IDisposable
             Assert.True((await git.CheckoutAsync("main")).Succeeded, "The checkout back to main failed");
 
             StashInfo stash = Assert.Single(await git.StashesAsync());
-            Assert.Equal(Why, await git.WhyNotUnstashedAsync(stash));
+            Assert.Equal(Why, (await git.WhyNotUnstashedAsync(stash))?.English);
             GitResult applied = await git.UnstashAsync(stash, pop: true);
             Assert.Equal((false, Why), (applied.Succeeded, applied.Message));
             Assert.Equal("one\n", File.ReadAllText(picture));
@@ -170,8 +170,8 @@ public sealed class UntrustedGitPersonsFilterTests : IDisposable
             File.WriteAllText(notes, "two\n");
             IReadOnlyList<FileChange> changes = (await git.StatusAsync()).Changes;
             FileChange changed = changes.Single(c => c.Path == picture);
-            Assert.Equal(Why, changed.Unfiltered);
-            Assert.Equal(Why, await git.WhyNotStashedAsync());
+            Assert.Equal(Why, changed.Unfiltered?.English);
+            Assert.Equal(Why, (await git.WhyNotStashedAsync())?.English);
             GitResult stashed = await git.StashAsync("Both set aside");
             Assert.Equal((false, Why), (stashed.Succeeded, stashed.Message));
             Assert.Single(await git.StashesAsync());
@@ -266,7 +266,7 @@ public sealed class UntrustedGitPersonsFilterTests : IDisposable
         File.WriteAllText(elsewhere, "[user]\n\tname = Elsewhere\n");
         // As `git -c` gives them to what it starts, each quoted as a shell quotes a word.
         OwnEnvironment.Set(GitVariables.ConfigParameters,
-            $"{Quoted("filter.given.clean")}={Quoted(UntrustedGitTests.Marking(marks, "given", "cat"))} {Quoted(GitConfigKeys.CoreHooksPath)}={Quoted(hooks.Replace('\\', '/'))}");
+            $"{ShellKinds.QuotedAsSh("filter.given.clean")}={ShellKinds.QuotedAsSh(UntrustedGitTests.Marking(marks, "given", "cat"))} {ShellKinds.QuotedAsSh(GitConfigKeys.CoreHooksPath)}={ShellKinds.QuotedAsSh(hooks.Replace('\\', '/'))}");
         OwnEnvironment.Set(GitVariables.Config, elsewhere);
         foreach (string file in (string[])[own, given, plain])
         {
@@ -292,8 +292,6 @@ public sealed class UntrustedGitPersonsFilterTests : IDisposable
         {
             Assert.True(File.Exists(Path.Combine(marks, mark)), $"The {mark} program never ran once the folder was trusted, so the test proves nothing of the folder not trusted");
         }
-
-        static string Quoted(string word) => $"'{word.Replace("'", "'\\''", StringComparison.Ordinal)}'";
     }
 
     private static Task<Git> OpenAsync(string tree) => UntrustedGitTests.OpenAsync(tree);

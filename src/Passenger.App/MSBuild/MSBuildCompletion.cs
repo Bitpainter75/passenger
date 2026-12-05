@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.Host;
 using Passenger.Text;
 using Passenger.Xaml.Syntax;
@@ -231,7 +232,7 @@ public static class MSBuildCompletion
         {
             int count = context.Insight?.ItemType(name)?.Count ?? 0;
             string insert = !fresh ? name : definition ? $"{name}>$0</{name}>" : $"{name} Include=\"$0\" />";
-            yield return new MSBuildItem(name, MSBuildItemKind.Item, insert, count > 0 ? Plural.Of(count, "item") : null,
+            yield return new MSBuildItem(name, MSBuildItemKind.Item, insert, count > 0 ? MSBuildWords.ItemCount(count).Shown : null,
                 documentation, fresh, fresh && !definition)
             {
                 SortText = Ranked(CommonItems, name, documentation is null ? 2 : 1),
@@ -385,7 +386,7 @@ public static class MSBuildCompletion
                 {
                     start = MSBuildSyntax.EntryAt(text, start, Math.Max(offset, content.End), offset).Range.Start;
                 }
-                return new MSBuildCompletionList(start, [.. values.Select((v, i) => new MSBuildItem(v.Value, MSBuildItemKind.Value, v.Value, v.Detail) { SortText = $"{i:D4}" })], ".-");
+                return new MSBuildCompletionList(start, [.. values.Select((v, i) => new MSBuildItem(v.Value, MSBuildItemKind.Value, v.Value, v.Detail) { SortText = string.Create(CultureInfo.InvariantCulture, $"{i:D4}") })], ".-");
             case MSBuildRole.Metadata when element.Parent is { } item:
                 if (MSBuildSyntax.PackageItems.Contains(item.LocalName) && element.LocalName is MSBuildNames.Version or MSBuildNames.VersionOverride && PackageOf(item, text) is { } id)
                 {
@@ -459,13 +460,13 @@ public static class MSBuildCompletion
                 items.AddRange(known.DistinctBy(k => k.Name, StringComparer.OrdinalIgnoreCase).Select(k =>
                     new MSBuildItem(k.Name, MSBuildItemKind.PropertyReference, k.Name + close, Shorten(k.Value), context.Schema.Properties.GetValueOrDefault(k.Name)?.Documentation)
                     {
-                        SortText = $"{k.Rank}{k.Name}",
+                        SortText = string.Create(CultureInfo.InvariantCulture, $"{k.Rank}{k.Name}"),
                     }));
                 break;
             case '@':
                 IEnumerable<string> types = (insight?.ItemTypes.Select(t => t.Name) ?? []).Concat(context.Schema.Items.Keys);
                 items.AddRange(types.Distinct(StringComparer.OrdinalIgnoreCase).Select(t => new MSBuildItem(t, MSBuildItemKind.ItemReference, t + close,
-                    insight?.ItemType(t) is { } known ? Plural.Of(known.Count, "item") : null) { SortText = (t.StartsWith('_') ? "1" : "0") + t }));
+                    insight?.ItemType(t) is { } known ? MSBuildWords.ItemCount(known.Count).Shown : null) { SortText = (t.StartsWith('_') ? "1" : "0") + t }));
                 break;
             case '%':
                 if (dot >= 0)
@@ -550,8 +551,8 @@ public static class MSBuildCompletion
 
     /// <summary>A name's place in the list: the common ones first, in their own order, then the rest by rank and name.</summary>
     private static string Ranked(string[] common, string name, int rank) =>
-        Array.IndexOf(common, name) is var at and >= 0 ? $"0{at:D3}" : $"{rank}{name}";
+        Array.IndexOf(common, name) is var at and >= 0 ? string.Create(CultureInfo.InvariantCulture, $"0{at:D3}") : string.Create(CultureInfo.InvariantCulture, $"{rank}{name}");
 
     private static string? Shorten(string? value) =>
-        value is null || value.Trim().Length == 0 ? null : MSBuildNavigation.Shown(value) is var flat && flat.Length > 48 ? flat[..47] + "…" : flat;
+        value is null || value.Trim().Length == 0 ? null : TextCuts.To(MSBuildNavigation.Shown(value), 48);
 }

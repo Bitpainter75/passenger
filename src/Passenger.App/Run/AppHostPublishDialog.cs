@@ -2,9 +2,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Passenger.App.Aspire;
 using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.Run;
 
@@ -14,8 +14,6 @@ namespace Passenger.App.Run;
 /// it), with the command that does the same outside Passenger. Publish closes with the publish to run.</summary>
 public sealed class AppHostPublishDialog : IdeWindow
 {
-    private const string PublishWords = "Its publishers, as its code adds them (Docker Compose files with AddDockerComposeEnvironment), write its files";
-
     private readonly string project;
     private readonly string open;
     private readonly IReadOnlyList<string> configured;
@@ -24,8 +22,8 @@ public sealed class AppHostPublishDialog : IdeWindow
     private readonly TextBlock stepSaid = FormRows.Note();
     private readonly TextBlock destination = FormRows.Note(path: true);
     private readonly TextBlock command = FormRows.Note();
-    private readonly TextBlock problem = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button publish = DialogFooter.Default("Publish");
+    private readonly TextBlock problem = new WrappingWords { VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button publish = DialogFooter.Default(LaunchWords.PublishButton);
     private readonly CancellationTokenSource closing = new();
     private DeployOffer? offer;
 
@@ -40,14 +38,11 @@ public sealed class AppHostPublishDialog : IdeWindow
         this.open = open;
         this.configured = configured ?? [];
         string name = Path.GetFileNameWithoutExtension(project);
-        Title = $"Publish {name}";
-        Width = DialogWidths.Form;
-        SizeToContent = SizeToContent.Height;
-        CanResize = false;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        ShownWords.Set(this, TitleProperty, LaunchWords.PublishTitle(name));
+        DialogWidths.Fix(this, DialogWidths.Form);
         problem.Classes.Add(StyleClasses.Error);
         publish.Click += (_, _) => Publish();
-        folderBox.TextChanged += (_, _) => Changed();
+        TypedText.Hear(folderBox, Changed);
         stepBox.SelectionChanged += (_, _) => Changed();
         Closed += (_, _) => closing.Cancel();
         ListSteps();
@@ -56,11 +51,11 @@ public sealed class AppHostPublishDialog : IdeWindow
             Spacing = FormRows.Between,
             Children =
             {
-                FormRows.Of("Run", stepBox, [stepSaid]),
-                FormRows.Of("Output folder", BrowseRow.Of(folderBox, BrowseAsync), [destination]),
+                FormRows.Of(LaunchWords.StepLabel, stepBox, [stepSaid]),
+                FormRows.Of(LaunchWords.OutputFolderLabel, BrowseRow.Of(folderBox, BrowseAsync), [destination]),
             },
         };
-        Content = DialogFooter.Headed($"Publish {name}", command, fields, DialogFooter.OkCancel(publish, () => Close(null), problem));
+        Content = DialogFooter.Headed(LaunchWords.PublishTitle(name), command, fields, DialogFooter.OkCancel(publish, () => Close(null), problem));
         OutputFolder = output is null ? "aspire-output" : PublishProfiles.Named(project, output, open).TrimEnd('/');
         if (readSteps is not null)
         {
@@ -90,7 +85,7 @@ public sealed class AppHostPublishDialog : IdeWindow
     public bool IsReadingSteps { get; private set; }
 
     /// <summary>The steps offered, publish first, each with why it cannot run here; null where it can.</summary>
-    public IReadOnlyList<(string Name, string? WhyNot)> Steps =>
+    public IReadOnlyList<(string Name, Words? WhyNot)> Steps =>
         [(AppHostPipeline.Publish, null), .. (offer?.Steps ?? []).Select(step => (step.Name, step.WhyNot))];
 
     /// <summary>What the dialog says of the steps: the one chosen's words, why none are offered, or why each refused is.</summary>
@@ -110,17 +105,17 @@ public sealed class AppHostPublishDialog : IdeWindow
     }
 
     /// <summary>Why a publish cannot start now (another build runs), which keeps the dialog open saying so; null when it can.</summary>
-    public Func<string?>? Busy { get; init; }
+    public Func<Words?>? Busy { get; init; }
 
     /// <summary>Publish: the dialog closed with the publish to run. Null once closed, else why not.</summary>
     public string? Publish()
     {
         DeployStep? step = (stepBox.SelectedItem as ComboBoxItem)?.Tag as DeployStep;
-        string? why = Busy?.Invoke() ?? (Destination is null ? Refusals.NoOutputFolder : step?.WhyNot);
+        Words? why = Busy?.Invoke() ?? (Destination is null ? Refusals.NoOutputFolder : step?.WhyNot);
         if (why is not null)
         {
-            problem.Text = why;
-            return why;
+            ShownWords.Set(problem, TextBlock.TextProperty, why);
+            return why.Shown;
         }
         Close(new PublishRequest(project, null)
         {
@@ -172,26 +167,25 @@ public sealed class AppHostPublishDialog : IdeWindow
     {
         string at = Destination ?? "…";
         DeployStep? step = (stepBox.SelectedItem as ComboBoxItem)?.Tag as DeployStep;
-        destination.Text = Destination is null ? string.Empty : $"Writes its files to {at}";
-        command.Text = $"dotnet run --project {ChildProcesses.Quote(Path.GetRelativePath(open, project))} --no-launch-profile "
+        ShownWords.Set(destination, TextBlock.TextProperty, Destination is null ? null : LaunchWords.WritesFilesTo(at));
+        ShownWords.Set(command, TextBlock.TextProperty, Words.Verbatim($"dotnet run --project {ChildProcesses.Quote(Path.GetRelativePath(open, project))} --no-launch-profile "
             + string.Concat(configured.Select(word => $"{ChildProcesses.Quote(word)} ")) + "-- "
             + string.Join(' ', AppHostPipeline.RunArguments(step?.Name ?? AppHostPipeline.Publish, Destination is null ? at : Path.GetRelativePath(open, Destination))
-                .Select(ChildProcesses.Quote));
-        IEnumerable<string> refused = (offer?.Steps ?? []).Where(s => s.Missing is not null).GroupBy(s => s.Missing!)
-            .Select(same => DeployLogins.Said([.. same.Select(s => s.Name)], same.Key));
-        string chosenSaid = (step is null ? PublishWords : step.Description ?? $"Runs {step.Name} and the steps it runs after, as the AppHost declares them").TrimEnd('.');
-        stepSaid.Text = IsReadingSteps ? $"{chosenSaid}. Reading its deploy steps…"
-            : offer?.Problem is { } none ? $"{chosenSaid}. No deploy steps: {none}"
-            : string.Join('\n', [$"{chosenSaid}.", .. refused]);
-        publish.Content = step is null ? "Publish" : "Deploy";
-        problem.Text = Destination is null ? Refusals.NoOutputFolder : string.Empty;
-        publish.IsEnabled = Destination is not null;
+                .Select(ChildProcesses.Quote))));
+        IEnumerable<Words> refused = (offer?.Steps ?? []).Where(s => s.Missing is not null).GroupBy(s => s.Missing!)
+            .Select(same => DeployLoginWords.Of([.. same.Select(s => s.Name)], same.Key));
+        Words chosenSaid = (step is null ? LaunchWords.PublishersWrite : step.Description is { } described ? Words.Verbatim(described) : LaunchWords.RunsStep(step.Name)).TrimmedEnd('.');
+        ShownWords.Set(stepSaid, TextBlock.TextProperty, IsReadingSteps ? LaunchWords.ReadingDeploySteps(chosenSaid)
+            : offer?.Problem is { } none ? LaunchWords.NoDeploySteps(chosenSaid, none)
+            : refused.Aggregate(LaunchWords.Sentence(chosenSaid), Clauses.Below));
+        ShownWords.Set(publish, ContentProperty, step is null ? LaunchWords.PublishButton : LaunchWords.DeployButton);
+        ShownWords.Set(problem, TextBlock.TextProperty, Destination is null ? Refusals.NoOutputFolder : null);
+        ToolButtons.Grey(publish, Destination is null ? Refusals.NoOutputFolder : null);
     }
 
     private async Task BrowseAsync()
     {
-        IReadOnlyList<IStorageFolder> picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Folder to publish to" });
-        if (picked.Count == 1 && picked[0].TryGetLocalPath() is { } path)
+        if (await Pickers.FolderAsync(this, LaunchWords.FolderToPublishTo) is { } path)
         {
             OutputFolder = PublishProfiles.Named(project, PathNames.Canonical(path), open).TrimEnd('/');
         }

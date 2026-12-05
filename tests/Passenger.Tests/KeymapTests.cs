@@ -60,17 +60,17 @@ public sealed class KeymapTests : IDisposable
             SettingsDialog dialog = Settings(window, "split right");
             KeyboardShortcutDialog keys = AddKeyboardShortcut(dialog, AppActions.SplitRight, byItsButton: true);
             Ui.Press(keys, $"{Cmd} K");
-            Assert.Equal(Keystroke.Parse($"{Cmd} K").Display(), keys.Keys.First.Text);
+            Assert.Equal(Keystroke.Parse($"{Cmd} K").Display().Shown, keys.Keys.First.Text);
             Assert.True(keys.OkButton.IsEnabled, "OK stays disabled with a keystroke pressed");
             Ui.Click(keys.Keys.SecondStroke);
             Assert.True(keys.Keys.Second.IsFocused, "Checking Second stroke did not take the keys to the second keystroke's field");
             Ui.Press(keys, $"{Cmd} J");
-            Assert.Equal(Keystroke.Parse($"{Cmd} J").Display(), keys.Keys.Second.Text);
+            Assert.Equal(Keystroke.Parse($"{Cmd} J").Display().Shown, keys.Keys.Second.Text);
             Assert.True(keys.Conflicts.Count == 0, $"A chord no action has is said to be assigned to: {string.Join(", ", keys.Conflicts)}");
             Ui.Click(keys.OkButton);
             Ui.WaitFor(() => !keys.IsVisible, "the Keyboard Shortcut dialog to close");
 
-            string chord = Shortcut.Parse($"{Cmd} K , {Cmd} J").Display();
+            string chord = Shortcut.Parse($"{Cmd} K , {Cmd} J").Display().Shown;
             Assert.Equal(OperatingSystem.IsMacOS() ? "⌘K, ⌘J" : "Ctrl+K, Ctrl+J", chord);
             Assert.Equal([chord], dialog.ShortcutsShown(AppActions.SplitRight));
             Assert.True(dialog.ShowsChanged(AppActions.SplitRight), "Split Right, given a shortcut, is not shown as changed");
@@ -94,7 +94,7 @@ public sealed class KeymapTests : IDisposable
     /// <summary>A modifier tapped twice in the Keyboard Shortcut dialog is recorded as its double tap, shown as one, and runs
     /// its action from the editor once kept; the keymap's own double Shift opens Go to Everything, which its tip names, and
     /// two capitals typed, Shift held for each, open nothing.</summary>
-    internal void A_double_tap_recorded_runs_its_action_and_a_double_Shift_opens_Go_to_Everything_but_two_capitals_typed_do_not()
+    internal void A_double_tap_recorded_runs_its_action_a_double_Shift_or_Ctrl_opens_its_popup_but_two_capitals_or_a_Ctrl_held_for_a_shortcut_do_not()
     {
         MainWindow window = Open();
         try
@@ -102,7 +102,7 @@ public sealed class KeymapTests : IDisposable
             SettingsDialog dialog = Settings(window, "split right");
             KeyboardShortcutDialog keys = AddKeyboardShortcut(dialog, AppActions.SplitRight);
             Ui.Press(keys, "alt , alt");
-            string doubleAlt = Shortcut.Parse("alt , alt").Display();
+            string doubleAlt = Shortcut.Parse("alt , alt").Display().Shown;
             Assert.True(keys.Keys.First.Text == doubleAlt && keys.OkButton.IsEnabled,
                 $"Alt tapped twice in the dialog left \"{keys.Keys.First.Text}\" in its field and OK {(keys.OkButton.IsEnabled ? "enabled" : "disabled")}, where it records {doubleAlt}");
             Ui.Click(keys.OkButton);
@@ -116,13 +116,27 @@ public sealed class KeymapTests : IDisposable
             window.Perform(AppActions.Unsplit);
             Ui.Settle();
 
-            string doubleShift = Shortcut.Parse("shift , shift").Display();
-            Assert.True(window.Actions.Shortcut(AppActions.GoToEverything) == doubleShift,
+            string doubleShift = Shortcut.Parse("shift , shift").Display().Shown;
+            Assert.True(window.Actions.Shortcut(AppActions.GoToEverything)?.Shown == doubleShift,
                 $"Go to Everything's tip names {window.Actions.Shortcut(AppActions.GoToEverything)}, where the keymap's first key for it is {doubleShift}");
             window.EditorArea.CodeEditor.Focus();
             Ui.Press(window, "shift , shift");
-            Assert.True(window.Popup is SymbolPopup { Title: "Go to Everything" }, $"{doubleShift} in the Visual Studio keymap opened no Go to Everything");
+            Assert.True(window.Popup is SymbolPopup { Title.English: "Go to Everything" }, $"{doubleShift} in the Visual Studio keymap opened no Go to Everything");
             Ui.Press(window, "ESCAPE");
+            window.EditorArea.CodeEditor.Focus();
+            Ui.Press(window, "control , control");
+            Assert.True(window.Popup is Passenger.App.Run.RunOffersPopup { Title.English: "Run Anything" },
+                $"{Shortcut.Parse("control , control").Display().Shown} in the Visual Studio keymap opened {window.Popup?.GetType().Name ?? "nothing"}, where it opens Run Anything");
+            Ui.Press(window, "ESCAPE");
+            window.EditorArea.CodeEditor.Focus();
+            // Ctrl tapped, then held at once for a shortcut: a tap and a press, never two taps.
+            window.KeyPress(Key.LeftCtrl, RawInputModifiers.Control, PhysicalKey.None, null);
+            window.KeyRelease(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.None, null);
+            window.KeyPress(Key.LeftCtrl, RawInputModifiers.Control, PhysicalKey.None, null);
+            Ui.Press(window, "control LEFT", settle: false);
+            window.KeyRelease(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.None, null);
+            Ui.Settle();
+            Assert.True(window.Popup is null, $"Ctrl tapped, then held for Ctrl+Left at once, opened {window.Popup?.GetType().Name}, where a modifier held for a shortcut taps nothing");
             window.EditorArea.CodeEditor.Focus();
             foreach ((Key letter, string text) in new[] { (Key.A, "A"), (Key.B, "B") })
             {
@@ -161,9 +175,9 @@ public sealed class KeymapTests : IDisposable
             ConfirmDialog warning = Asked(dialog);
             Ui.Click(Button(warning, "Remove"));
             Ui.WaitFor(() => !warning.IsVisible, "the warning to close");
-            string chord = Shortcut.Parse($"{Cmd} K , {Cmd} C").Display();
+            string chord = Shortcut.Parse($"{Cmd} K , {Cmd} C").Display().Shown;
             Assert.Equal([chord], dialog.ShortcutsShown(AppActions.SplitRight));
-            Assert.Equal([Shortcut.Parse($"{Cmd} K , C").Display()], dialog.ShortcutsShown(EditorActions.Comment));
+            Assert.Equal([Shortcut.Parse($"{Cmd} K , C").Display().Shown], dialog.ShortcutsShown(EditorActions.Comment));
             Ui.Click(Button(dialog, "OK"));
 
             window.EditorArea.CodeEditor.Focus();
@@ -188,7 +202,7 @@ public sealed class KeymapTests : IDisposable
         try
         {
             SettingsDialog dialog = Settings(window, "split right");
-            string completion = Keystroke.Parse("control J").Display();
+            string completion = Keystroke.Parse("control J").Display().Shown;
             const string Listed = "Basic Completion in Main Menu | Code | Code Completion";
 
             KeyboardShortcutDialog keys = AddKeyboardShortcut(dialog, AppActions.SplitRight);
@@ -214,7 +228,7 @@ public sealed class KeymapTests : IDisposable
             Ui.Click(Button(warning, "Remove"));
             Ui.WaitFor(() => !warning.IsVisible, "the warning to close");
             Assert.DoesNotContain(completion, dialog.ShortcutsShown(AppActions.Complete));
-            Assert.Equal([Keystroke.Parse("control SPACE").Display()], dialog.ShortcutsShown(AppActions.Complete));
+            Assert.Equal([Keystroke.Parse("control SPACE").Display().Shown], dialog.ShortcutsShown(AppActions.Complete));
             Ui.Click(Button(dialog, "OK"));
 
             window.EditorArea.CodeEditor.Focus();
@@ -251,7 +265,7 @@ public sealed class KeymapTests : IDisposable
             Keystroke first = Keystroke.Parse($"{Cmd} K");
             string[] starting = [.. window.Actions.All
                 .Where(a => window.Actions.Keymap.ShortcutsFor(a.Id).Any(s => s.First == first))
-                .Select(a => a.Title).Order(StringComparer.Ordinal)];
+                .Select(a => a.Title.English).Order(StringComparer.Ordinal)];
             Assert.Contains("Comment", starting);
             Assert.Contains("Toggle Bookmark", starting);
             Assert.Equal(starting, dialog.Shown.Order(StringComparer.Ordinal));
@@ -281,7 +295,7 @@ public sealed class KeymapTests : IDisposable
 
     private void A_shortcut_set_is_kept_after_a_restart_and_Reset_Shortcuts_gives_an_action_its_own_back()
     {
-        string chord = Shortcut.Parse($"{Cmd} K , {Cmd} C").Display();
+        string chord = Shortcut.Parse($"{Cmd} K , {Cmd} C").Display().Shown;
         MainWindow window = Open(keeps: true);
         try
         {
@@ -315,7 +329,7 @@ public sealed class KeymapTests : IDisposable
             SettingsDialog dialog = Settings(again, "comment");
             Assert.True(dialog.ShowsChanged(EditorActions.Comment), "Comment, which lost a shortcut, is not shown as changed");
             Ui.ChooseFromMenu(dialog.KeymapRow(EditorActions.Comment), "Reset Shortcuts");
-            Assert.Equal([Shortcut.Parse($"{Cmd} K , C").Display(), chord], dialog.ShortcutsShown(EditorActions.Comment));
+            Assert.Equal([Shortcut.Parse($"{Cmd} K , C").Display().Shown, chord], dialog.ShortcutsShown(EditorActions.Comment));
             Assert.False(dialog.ShowsChanged(EditorActions.Comment), "Comment, reset, is still shown as changed");
             Assert.DoesNotContain("Reset Shortcuts", EditShortcuts(dialog, EditorActions.Comment));
             Assert.Empty(dialog.ShortcutsShown(AppActions.SplitRight));
@@ -352,7 +366,7 @@ public sealed class KeymapTests : IDisposable
             Ui.WaitFor(() => !warning.IsVisible, "the warning to close");
             Assert.Equal([keypad], dialog.ShortcutsShown(AppActions.SplitRight));
             IReadOnlyList<string> comment = dialog.ShortcutsShown(EditorActions.ToggleLineComment);
-            Assert.True(!comment.Contains(keypad) && comment.Contains(Keystroke.Parse($"{Cmd} SLASH").Display()),
+            Assert.True(!comment.Contains(keypad) && comment.Contains(Keystroke.Parse($"{Cmd} SLASH").Display().Shown),
                 $"Comment with Line Comment shows [{string.Join(", ", comment)}] once the keypad's / was taken from it, not its main keys' / alone");
             Ui.Click(Button(dialog, "OK"));
 
@@ -407,9 +421,9 @@ public sealed class KeymapTests : IDisposable
             foreach ((string slash, string keypad) in lineComment)
             {
                 Ui.Press(window, keypad);
-                Assert.True(Text(window).StartsWith("//", StringComparison.Ordinal), $"{Keystroke.Parse(keypad).Display()} did not comment the line");
+                Assert.True(Text(window).StartsWith("//", StringComparison.Ordinal), $"{Keystroke.Parse(keypad).Display().Shown} did not comment the line");
                 Ui.Press(window, slash);
-                Assert.True(Text(window) == Source, $"{Keystroke.Parse(slash).Display()} did not take the comment off again");
+                Assert.True(Text(window) == Source, $"{Keystroke.Parse(slash).Display().Shown} did not take the comment off again");
             }
 
             Ui.Press(window, mac ? "control meta SLASH" : "control shift SLASH");
@@ -419,7 +433,7 @@ public sealed class KeymapTests : IDisposable
             Assert.Equal(Source, Text(window));
             string blockKeypad = mac ? "meta shift DIVIDE" : "control shift DIVIDE";
             Ui.Press(window, blockKeypad);
-            Assert.True(Text(window) == commented, $"{Keystroke.Parse(blockKeypad).Display()} left \"{Text(window)}\", not Block Comment's \"{commented}\"");
+            Assert.True(Text(window) == commented, $"{Keystroke.Parse(blockKeypad).Display().Shown} left \"{Text(window)}\", not Block Comment's \"{commented}\"");
         }
         finally
         {

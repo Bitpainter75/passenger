@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Passenger.App.Vcs;
+using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Vcs;
 
 namespace Passenger.App.ToolWindows;
@@ -17,7 +19,7 @@ public sealed class GitView : DockPanel
 
     /// <summary>The tabs after the Log: each one's view (a <see cref="GitLogView"/>, or a <see cref="WorkingTreeDiffView"/>)
     /// and what it shows, the view with what is laid out around it.</summary>
-    private readonly List<(HistoryScope? Scope, string Title, Control View, Control Body)> histories = [];
+    private readonly List<(HistoryScope? Scope, Words Title, Control View, Control Body)> histories = [];
     private readonly ToolTabs.Strip<Control> tabs = new();
     private readonly ContentControl body = new();
 
@@ -42,7 +44,7 @@ public sealed class GitView : DockPanel
     public Control Tabs => tabs;
 
     /// <summary>The tabs' titles, the Log's first.</summary>
-    public IReadOnlyList<string> Titles => ["Log", .. histories.Select(h => h.Title)];
+    public IReadOnlyList<string> Titles => [ToolWindowWords.GitLogTab.Shown, .. histories.Select(h => h.Title.Shown)];
 
     /// <summary>The history open for this, if any.</summary>
     public GitLogView? HistoryOf(HistoryScope scope) => histories.FirstOrDefault(h => h.Scope is not null && h.Scope == scope).View as GitLogView;
@@ -57,6 +59,9 @@ public sealed class GitView : DockPanel
     /// tab.</summary>
     public event EventHandler<(WorkingTreeComparison Compared, FileChange File)>? WorkingTreeDiffRequested;
 
+    /// <summary>A file of Show Diff with Working Tree to take the branch's version of, whole.</summary>
+    public event EventHandler<(WorkingTreeComparison Compared, FileChange File)>? GetFromRequested;
+
     /// <summary>A commit's file to open as it is now, from any tab.</summary>
     public event EventHandler<string>? OpenRequested;
 
@@ -69,10 +74,18 @@ public sealed class GitView : DockPanel
 
     public event EventHandler<CommitInfo>? NewBranchRequested;
 
+    /// <summary>A commit any tab's log checks out on its own.</summary>
+    public event EventHandler<CommitInfo>? CheckoutRequested;
+
     public event EventHandler<(CommitInfo Commit, ResetMode Mode)>? ResetRequested;
 
+    public event EventHandler<CommitInfo>? InteractiveRebaseRequested;
+
+    /// <summary>A tag to make at a commit of a log.</summary>
+    public event EventHandler<CommitInfo>? NewTagRequested;
+
     /// <summary>Show History's tab for a file, a folder or lines: the one open for it, else a new one after the others.</summary>
-    public GitLogView ShowHistory(HistoryScope scope, string title)
+    public GitLogView ShowHistory(HistoryScope scope, Words title)
     {
         GitLogView view = HistoryOf(scope) ?? Add(scope, title);
         Show(view);
@@ -85,7 +98,7 @@ public sealed class GitView : DockPanel
     /// above the other, the one open for the same two if any. <see cref="Shown"/> is then its upper list.</summary>
     public GitLogView ShowCompare(LogRange missing, LogRange extra)
     {
-        string title = $"Compare {missing.From} and {missing.To}";
+        Words title = ToolWindowWords.CompareBranches(missing.From, missing.To);
         if (histories.FirstOrDefault(h => h.Scope is null && h.Title == title).View is GitLogView open)
         {
             Show(open);
@@ -95,11 +108,11 @@ public sealed class GitView : DockPanel
         GitLogView bottom = Take(new GitLogView(vcs, range: extra));
         Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,1,Auto,*") };
         HairlineDivider between = new(GridResizeDirection.Rows) { [Grid.RowProperty] = 2 };
-        body.Children.Add(Explanation($"Commits that exist in {missing.To} but don't exist in {missing.From}", 0));
+        body.Children.Add(Explanation(ToolWindowWords.CommitsMissing(missing.To, missing.From), 0));
         Grid.SetRow(top, 1);
         body.Children.Add(top);
         body.Children.Add(between);
-        body.Children.Add(Explanation($"Commits that exist in {extra.To} but don't exist in {extra.From}", 3));
+        body.Children.Add(Explanation(ToolWindowWords.CommitsMissing(extra.To, extra.From), 3));
         Grid.SetRow(bottom, 4);
         body.Children.Add(bottom);
         histories.Add((null, title, top, body));
@@ -111,7 +124,7 @@ public sealed class GitView : DockPanel
     /// those a stash holds, the one open for the same if any, read again.</summary>
     public WorkingTreeDiffView ShowWorkingTreeDiff(WorkingTreeComparison compared)
     {
-        string title = $"Compare {compared.Name} and Working Tree";
+        Words title = ToolWindowWords.CompareWithWorkingTree(compared.Name);
         if (histories.Select(h => h.View).OfType<WorkingTreeDiffView>().FirstOrDefault(v => v.Compared == compared) is { } open)
         {
             Show(open);
@@ -120,6 +133,7 @@ public sealed class GitView : DockPanel
         }
         WorkingTreeDiffView files = new(vcs, compared);
         files.DiffRequested += (_, change) => WorkingTreeDiffRequested?.Invoke(this, (compared, change));
+        files.GetRequested += (_, change) => GetFromRequested?.Invoke(this, (compared, change));
         files.OpenRequested += (_, path) => OpenRequested?.Invoke(this, path);
         Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*") };
         body.Children.Add(Explanation(compared.Explanation, 0));
@@ -131,9 +145,9 @@ public sealed class GitView : DockPanel
     }
 
     /// <summary>What a tab's list holds, muted above it.</summary>
-    private static TextBlock Explanation(string text, int row)
+    private static TextBlock Explanation(Words text, int row)
     {
-        TextBlock said = new() { Classes = { StyleClasses.Caption }, Text = text, Margin = new Thickness(ListRow.TextStart, Gaps.Small) };
+        TextBlock said = new() { Classes = { StyleClasses.Caption }, [ShownWords.TextProperty] = text, Margin = new Thickness(ListRow.TextStart, Gaps.Small) };
         said.Classes.Add(StyleClasses.Muted);
         Grid.SetRow(said, row);
         return said;
@@ -186,14 +200,15 @@ public sealed class GitView : DockPanel
         }
     }
 
-    private GitLogView Add(HistoryScope scope, string title)
+    private GitLogView Add(HistoryScope scope, Words title)
     {
         GitLogView view = Take(new GitLogView(vcs, scope));
         histories.Add((scope, title, view, view));
         return view;
     }
 
-    /// <summary>A tab's view, whose requests are the window's.</summary>
+    /// <summary>A tab's view, whose requests are the window's: each forwarded on a line of its own, alike only in shape, so
+    /// kept apart.</summary>
     private GitLogView Take(GitLogView view)
     {
         view.DiffRequested += (_, chosen) => DiffRequested?.Invoke(this, chosen);
@@ -201,7 +216,10 @@ public sealed class GitView : DockPanel
         view.OpenRequested += (_, path) => OpenRequested?.Invoke(this, path);
         view.ActionRequested += (_, action) => ActionRequested?.Invoke(this, action);
         view.NewBranchRequested += (_, commit) => NewBranchRequested?.Invoke(this, commit);
+        view.CheckoutRequested += (_, commit) => CheckoutRequested?.Invoke(this, commit);
         view.ResetRequested += (_, reset) => ResetRequested?.Invoke(this, reset);
+        view.InteractiveRebaseRequested += (_, commit) => InteractiveRebaseRequested?.Invoke(this, commit);
+        view.NewTagRequested += (_, commit) => NewTagRequested?.Invoke(this, commit);
         return view;
     }
 
@@ -216,13 +234,13 @@ public sealed class GitView : DockPanel
     private void DrawTabs()
     {
         tabs.Clear();
-        tabs.Add(Log, "Log");
-        foreach ((HistoryScope? scope, string title, Control view, Control _) in histories)
+        tabs.Add(Log, ToolWindowWords.GitLogTab);
+        foreach ((HistoryScope? scope, Words title, Control view, Control _) in histories)
         {
             ToggleButton tab = tabs.Add(view, title, () => Close(view));
             if (scope is not null)
             {
-                ToolTip.SetTip(tab, vcs.Repository?.Relative(scope.Path));
+                ShownWords.Set(tab, ToolTip.TipProperty, vcs.Repository?.Relative(scope.Path) is { } relative ? Words.Verbatim(relative) : null);
             }
         }
         tabs.Choice = Shown;

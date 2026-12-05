@@ -89,8 +89,9 @@ container-tools *args:
 vim:
     tools/vim.sh
 
-# Passenger's debug relay for Android (arm64, x64) and iOS (devices, Apple Silicon simulators) into
-# artifacts/debug-relay/<rid>/, which the app carries under debugger/relay/; macOS with Xcode and the Android workload.
+# Passenger's debug relay (Rust) for Android (arm64, x64), iOS (devices, Apple Silicon simulators) and Mac Catalyst into
+# artifacts/debug-relay/<rid>/, which the app carries under debugger/relay/; macOS with Xcode, the Android workload and
+# rustup's targets for each (tools/debug-relay.sh names them).
 # just debug-relay [android] [apple]
 [unix]
 debug-relay *args:
@@ -99,16 +100,15 @@ debug-relay *args:
 # The app signed ad hoc, or with PASSENGER_SIGN_IDENTITY and then, with PASSENGER_NOTARY_PROFILE, the app and the image
 # notarized and stapled, and checked mounted; --dry-run writes what those two would run instead.
 # The macOS disk image, artifacts/package/Passenger-macos-arm64.dmg (Apple Silicon) or -x64.dmg (Intel, checked under
-# Rosetta on Apple Silicon), and its app zipped beside it as the portable build, run as a portable copy:
-# just package-mac [osx-arm64|osx-x64] [--dry-run]
+# Rosetta on Apple Silicon), its app zipped beside it as the portable build, and Passenger-duckdb-osx-arm64.tar.gz (or
+# -x64), DuckDB's engine a release downloads: just package-mac [osx-arm64|osx-x64] [--dry-run]
 package-mac *args:
     tools/package-mac.sh {{args}}
 
-# Passenger's Windows installer, packed by Velopack's vpk (dotnet-tools.json): it installs per user with no
-# administrator, adds a Start menu entry, opens .sln, .slnx and .csproj in Passenger, and uninstalls from Settings > Apps.
-# Signed on Windows by PASSENGER_SIGNTOOL_PARAMS or PASSENGER_ARTIFACT_SIGNING_METADATA (tools/package-win.sh).
-# The Windows installer, artifacts/package/Passenger-windows-x64.exe or -arm64.exe, and beside it the portable build,
-# -x64-portable.zip or -arm64-portable.zip, run as a portable copy on Windows: just package-win [win-x64|win-arm64]
+# Passenger's Windows installer, packed by Velopack's vpk: per user, no administrator, a Start menu entry, Open With
+# for .sln, .slnx and .csproj, uninstalled from Settings > Apps, signed as tools/package-win.sh says. Beside it the
+# portable build, Passenger-duckdb-win-x64.zip (or -arm64) and win-x64's Passenger-debugger-win-x86.zip, the two a
+# release downloads: just package-win [win-x64|win-arm64]
 [unix]
 package-win rid="win-x64":
     tools/package-win.sh {{rid}}
@@ -119,7 +119,8 @@ package-win rid="win-x64":
     $sh = (Get-Command sh -ErrorAction SilentlyContinue).Source; if (-not $sh) { $sh = Join-Path (Split-Path (Split-Path (Get-Command git).Source)) 'bin\sh.exe' }; & $sh tools/package-win.sh {{rid}}
 
 # Passenger for Linux: one passenger/ folder (the app, its launcher, install.sh and the desktop entry with its icon) in
-# artifacts/package/Passenger-linux-x64.tar.gz or -arm64.tar.gz, unpacked and checked, as installed and as a portable copy.
+# artifacts/package/Passenger-linux-x64.tar.gz or -arm64.tar.gz, unpacked and checked, as installed and as a portable copy,
+# with Passenger-duckdb-linux-x64.tar.gz (or -arm64), DuckDB's engine a release downloads.
 # On Linux or macOS: just package-linux [linux-x64|linux-arm64]
 [unix]
 package-linux rid="linux-x64":
@@ -197,6 +198,24 @@ unicode-widths:
 unicode-identifiers:
     python3 -I tools/unicode-identifiers.py
 
+# Rewrite each language's plural rules, the script each language is likely written in, and how each language Passenger
+# carries joins a list and writes a while's and a size's units, from the Unicode CLDR (tools/cldr.py).
+cldr:
+    python3 -I tools/cldr.py
+
+# Bring every translation (xlf/Name.<culture>.xlf beside each .resx) in step with its English, marking a translation
+# older than its English for review, write the desktop's words into tools/linux and tools/mac, and count what each
+# language lacks (tools/words.py); --check writes nothing and fails naming each word unfinished, each a commit an agent
+# made marked a person's review, and each desktop file out of step, as a release does: just words [--add LANGUAGE | --check]
+words *args:
+    python3 -I tools/words.py {{args}}
+
+# A translator's tool (tools/xlf.py, docs/translating/README.md): each area's units by state, a language's units to
+# translate as JSON and written back, and the checks of a translation the build and the guide make:
+# just xlf [status LANG | export LANG [--file NAME | --area AREA] | import LANG FILE [--reviewed] | check LANG [--notes]]
+xlf *args:
+    python3 -I tools/xlf.py {{args}}
+
 # Run from a clone of the last build, so rebuilding Passenger never changes the files under it (tools/mcp.sh).
 # Passenger as an MCP server over a folder, its tools on standard input and output: just mcp [FOLDER]
 mcp folder="":
@@ -215,10 +234,24 @@ mcp-call folder tool="" arguments="":
 godot-sweep *args:
     @python3 -I tools/godot-sweep.py {{args}}
 
-# Retake the site's pictures, site/images/<scene>-<dark|light>.webp, after just build (macOS): just site-shots [SCENE...]
+# Retake the site's pictures, site/images/<scene>-<dark|light>.webp, after just build (macOS): just site-shots [SCENE...];
+# --language TAG first takes the pages' main pictures in that language into site/images/TAG/
 [unix]
 site-shots *scenes:
     tools/site-shots/shots.sh {{scenes}}
+
+# passenger-ide.net built into site/ (tools/site.py) from site-src's Astro pages and Svelte components, in each language
+# from tools/site-words/site.<lang>.xlf, brought in step first; the build's packages restored locked by npm ci on the
+# machine's Node.js; --check writes nothing and fails naming each file of site/ the build makes otherwise, each unit or
+# card out of step, any script but the site's own and each link that leads nowhere: just site [--check]
+site *args:
+    python3 -I tools/site.py {{args}}
+
+# The site's words in each language Passenger carries (tools/site-words.py): each language's tools/site-words/site.<lang>.xlf
+# in step with the English pages just site built, untranslated units listed and put, the share cards drawn; --check writes
+# nothing and fails naming each unit or card out of step: just site-words [--check | todo LANG | put LANG FILE | cards]
+site-words *args:
+    python3 -I tools/site-words.py {{args}}
 
 # Retake the first start's pictures of each theme Passenger carries, src/Passenger.App/Assets/FirstStart, after just build
 # (macOS), as the version moves: just first-start-shots

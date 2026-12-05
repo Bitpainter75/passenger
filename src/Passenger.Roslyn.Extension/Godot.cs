@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -5,6 +6,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Extensions;
 using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
+using Passenger.Core;
+using Passenger.Languages.CSharp;
 using Passenger.Workspace;
 using static Passenger.Roslyn.Extension.SyntaxReads;
 
@@ -30,8 +33,7 @@ internal static partial class GodotSource
         IReadOnlyList<(Document Document, Project Project)> documents = await LocalizationSource.DocumentsOfAsync(solution, asked.Path, false, cancel).ConfigureAwait(false);
         if (documents.Count == 0 || await documents[0].Project.GetCompilationAsync(cancel).ConfigureAwait(false) is not { } compilation
             || GodotSharp.ObjectIn(compilation) is not { } godotObject
-            || await documents[0].Document.GetSyntaxRootAsync(cancel).ConfigureAwait(false) is not { } root
-            || await documents[0].Document.GetSemanticModelAsync(cancel).ConfigureAwait(false) is not { } model)
+            || await BoundAsync(documents[0].Document, cancel).ConfigureAwait(false) is not ({ } root, { } model))
         {
             return GodotCodeFound.None;
         }
@@ -387,7 +389,7 @@ internal static partial class GodotSource
         {
             { SpecialType: SpecialType.System_Boolean } => ((int)GodotType.Bool, 0L, string.Empty),
             INamedTypeSymbol { TypeKind: TypeKind.Enum } named => ((int)GodotType.Int, named.GetAttributes().Any(a => a.AttributeClass?.Name == "FlagsAttribute") ? 6L : 2L,
-                string.Join(",", named.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).Select(f => $"{f.Name}:{Convert.ToInt64(f.ConstantValue, System.Globalization.CultureInfo.InvariantCulture)}"))),
+                string.Join(",", named.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).Select(f => string.Create(CultureInfo.InvariantCulture, $"{f.Name}:{Convert.ToInt64(f.ConstantValue, System.Globalization.CultureInfo.InvariantCulture)}")))),
             { SpecialType: SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32
                 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 } => ((int)GodotType.Int, 0L, string.Empty),
             { SpecialType: SpecialType.System_Single or SpecialType.System_Double } => ((int)GodotType.Float, 0L, string.Empty),
@@ -487,7 +489,7 @@ internal static partial class GodotSource
     {
         List<string> parameters = [.. method.Parameters.Select(p => p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat))];
         int required = source ? parameters.Count : method.Parameters.Count(p => !p.HasExplicitDefaultValue && !p.IsParams);
-        IReadOnlyList<string> names = [.. method.Parameters.Select(p => Written(p.Name))];
+        IReadOnlyList<string> names = [.. method.Parameters.Select(p => CSharpNames.Written(p.Name))];
         return declared is not null && Declared(declared) is { } at ? new GodotSignature(name, parameters, required, at.Path, at.At, at.End) { Names = names }
             : new GodotSignature(name, parameters, required, null, null, null) { Names = names };
     }
@@ -502,15 +504,7 @@ internal static partial class GodotSource
                 continue;
             }
             SyntaxNode node = reference.GetSyntax();
-            SyntaxToken name = node switch
-            {
-                BaseTypeDeclarationSyntax type => type.Identifier,
-                DelegateDeclarationSyntax @delegate => @delegate.Identifier,
-                MethodDeclarationSyntax method => method.Identifier,
-                PropertyDeclarationSyntax property => property.Identifier,
-                VariableDeclaratorSyntax variable => variable.Identifier,
-                _ => node.GetFirstToken(),
-            };
+            SyntaxToken name = DeclaredNames.Of(node) ?? node.GetFirstToken();
             SourceText text = reference.SyntaxTree.GetText();
             return (path, PlaceAt(text, name.SpanStart), PlaceAt(text, name.Span.End));
         }

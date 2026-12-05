@@ -249,7 +249,7 @@ public partial class MainWindow
         MenuFlyout menu = new();
         foreach ((WebRoute route, _, _) in RoutesIn(document).Where(r => r.At.Line == line && RouteRequests.Sendable(r.Route)))
         {
-            menu.Items.Add(ToolWindows.ListMenus.Item($"Send {RouteRequests.Title(route)}", () => IdeErrors.Observe(SendRouteAsync(route))));
+            menu.Items.Add(ToolWindows.ListMenus.Item(WindowWords.SendRoute(RouteRequests.Title(route)), () => IdeErrors.Observe(SendRouteAsync(route))));
         }
         if (menu.Items.Count == 0)
         {
@@ -266,13 +266,13 @@ public partial class MainWindow
     /// <summary>Sends a route's request through the Endpoints window, as its Test does: the request of the project's .http
     /// files that calls it, else one written into the project's own .http file for it (one undo step), to the running app's
     /// address, else the file's. Says why when it cannot, and returns that.</summary>
-    public async Task<string?> SendRouteAsync(WebRoute route)
+    public async Task<Words?> SendRouteAsync(WebRoute route)
     {
         UiThread.Check();
         ProjectSession current = session;
         if (!RouteRequests.Sendable(route))
         {
-            return Said($"{RouteRequests.Title(route)} is a gRPC method: it takes a gRPC client, not an HTTP request");
+            return Said(WindowWords.RouteIsGrpc(RouteRequests.Title(route)));
         }
         ShowToolWindow(ToolWindowIds.Endpoints);
         string folder = Path.GetDirectoryName(route.Project)!;
@@ -303,7 +303,7 @@ public partial class MainWindow
         await Endpoints.TestAsync(found.Value.Request, address, found.Value.File);
         return null;
 
-        string Said(string problem)
+        Words Said(Words problem)
         {
             status.Text = problem;
             return problem;
@@ -364,22 +364,22 @@ public partial class MainWindow
         string path = PathNames.Canonical(RouteRequests.FileFor(route.Project));
         string? address = ProfileAddress(route.Project);
         string? body = await RouteBodyAsync(route);
-        (string? now, string was, string? refused) = await AppendRequestsAsync(path, existing => RouteRequests.Entry(route, body, existing, address), "Generate Request");
+        (string? now, string was, Words? refused) = await AppendRequestsAsync(path, existing => RouteRequests.Entry(route, body, existing, address), WindowWords.GenerateRequestCommand);
         if (now is null)
         {
-            status.Text = $"No request could be written for {RouteRequests.Title(route)} in {Path.GetFileName(path)}: {refused}";
+            status.Text = WindowWords.RequestNotWritten(RouteRequests.Title(route), Path.GetFileName(path), refused ?? Words.Verbatim(string.Empty));
             return null;
         }
         HttpFile read = HttpFile.Parse(path, now);
         int from = was.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').Length - 1;
-        status.Text = $"Wrote a request for {RouteRequests.Title(route)} in {PathNames.Shown(path, session.Folder)}";
+        status.Text = WindowWords.RequestWritten(RouteRequests.Title(route), PathNames.Shown(path, session.Folder));
         return read.Requests.FirstOrDefault(r => r.Line >= from && RouteRequests.Calls(r, route)) is { } request ? (request, read) : null;
     }
 
     /// <summary>Requests written at the end of an .http file (made where it is not), what to write made from its text as it
     /// reads (its line ends as '\n'): in the editor as its own undo step when the file is open, else as a command Undo takes
     /// back whole, done once the file has landed. Its text now and before, or null and why not.</summary>
-    private async Task<(string? Now, string Was, string? Refused)> AppendRequestsAsync(string path, Func<string, string> added, string command)
+    private async Task<(string? Now, string Was, Words? Refused)> AppendRequestsAsync(string path, Func<string, string> added, Words command)
     {
         try
         {
@@ -411,7 +411,7 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return (null, string.Empty, error.Message);
+            return (null, string.Empty, RefusedException.Of(error));
         }
     }
 

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -301,7 +302,7 @@ public sealed class StateDocument<T> where T : class, IStateDocument<T>, new()
         }
         catch (Exception error) when (StateFile.DoesNotRead(error))
         {
-            readOnly |= !StateFile.SetAside(file, error, "its defaults stand") && file == Path;
+            readOnly |= !StateFile.SetAside(file, error, StateWords.DefaultsStand) && file == Path;
             return null;
         }
     }
@@ -456,7 +457,7 @@ public sealed class StateDocument<T> where T : class, IStateDocument<T>, new()
         }
         catch (Exception error) when (StateFile.DoesNotRead(error))
         {
-            if (StateFile.SetAside(Path, error, "what this Passenger has in force is written in its place"))
+            if (StateFile.SetAside(Path, error, StateWords.InForceWritten))
             {
                 return ([], 0);
             }
@@ -466,6 +467,7 @@ public sealed class StateDocument<T> where T : class, IStateDocument<T>, new()
     }
 
     /// <summary>A file's text as a document of this build's version and names, with the version it was written at.</summary>
+    [VerbatimWords("a state file read wrongly, set aside as .bad and named in the log")]
     private static (JsonObject Document, int Version) Upgraded(string text)
     {
         if (JsonNode.Parse(text, documentOptions: LenientJson.Document) is not JsonObject document)
@@ -613,11 +615,11 @@ internal static class StateFile
 
     /// <summary>What no window has said yet of the files that did not read (set aside, read again, a value passed over),
     /// each with the file and what a window says of it, and the file a click there shows.</summary>
-    private static readonly List<(string File, string Said, string Kept)> Unsaid = [];
+    private static readonly List<(string File, Words Said, string Kept)> Unsaid = [];
 
     /// <summary>What was last said of each file's values passed over, and of its not reading again, by its path, under
     /// <see cref="Unsaid"/>: each is said once, and again only once it changed or the file read whole between.</summary>
-    private static readonly Dictionary<string, (string? Passed, string? Unread)> LastSaid = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (Words? Passed, Words? Unread)> LastSaid = new(StringComparer.Ordinal);
 
     /// <summary>Raised on any thread once there is something for a window keeping its state there to say.</summary>
     public static event Action? NewsNow;
@@ -625,11 +627,11 @@ internal static class StateFile
     /// <summary>What a window keeping its state in a folder says of the files there that did not read that no window has
     /// said yet, which are then said, with the file each click shows: the person's settings in a .bad file, a hand edit
     /// passed over, are never news only to the log.</summary>
-    public static IReadOnlyList<(string Said, string Kept)> TakeUnsaid(string root)
+    public static IReadOnlyList<(Words Said, string Kept)> TakeUnsaid(string root)
     {
         lock (Unsaid)
         {
-            List<(string File, string Said, string Kept)> taken = [.. Unsaid.Where(u => PathNames.IsUnder(u.File, Path.GetFullPath(root)))];
+            List<(string File, Words Said, string Kept)> taken = [.. Unsaid.Where(u => PathNames.IsUnder(u.File, Path.GetFullPath(root)))];
             Unsaid.RemoveAll(taken.Contains);
             return [.. taken.Select(t => (t.Said, t.Kept))];
         }
@@ -637,19 +639,19 @@ internal static class StateFile
 
     /// <summary>Moves a file that did not read to its <c>.bad</c> name (numbered past one there already), and logs and
     /// says it with what <paramref name="stands"/> in its place; false when it could not be moved.</summary>
-    public static bool SetAside(string file, Exception reason, string stands)
+    public static bool SetAside(string file, Exception reason, Words stands)
     {
         string bad = file + ".bad";
         for (int n = 2; File.Exists(bad); n++)
         {
-            bad = $"{file}.{n}.bad";
+            bad = string.Create(CultureInfo.InvariantCulture, $"{file}.{n}.bad");
         }
-        string why = Why(reason);
+        string why = Why(reason).English;
         try
         {
             File.Move(file, bad);
-            Log($"{file} did not read ({why}): set aside as {Path.GetFileName(bad)}, and {stands}");
-            Tell(file, $"{Path.GetFileName(file)} did not read, so {stands}: what it held is kept as {bad}", bad);
+            Log($"{file} did not read ({why}): set aside as {Path.GetFileName(bad)}, and {stands.English}");
+            Tell(file, StateWords.SetAside(Words.Verbatim(Path.GetFileName(file)), stands, Words.Verbatim(bad)), bad);
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -663,17 +665,17 @@ internal static class StateFile
     /// force stand until it reads.</summary>
     public static void Unread(string file, Exception reason)
     {
-        string said = $"{Path.GetFileName(file)} does not read ({Why(reason)}): the values in force stand until it reads";
+        Words said = StateWords.Unread(Words.Verbatim(Path.GetFileName(file)), Why(reason));
         lock (Unsaid)
         {
-            (string? Passed, string? Unread) last = LastSaid.GetValueOrDefault(file);
+            (Words? Passed, Words? Unread) last = LastSaid.GetValueOrDefault(file);
             if (last.Unread == said)
             {
                 return;
             }
             LastSaid[file] = (last.Passed, said);
         }
-        Log($"{file} does not read as it is read again ({Why(reason)}): the values in force stand");
+        Log($"{file} does not read as it is read again ({Why(reason).English}): the values in force stand");
         Tell(file, said, file);
     }
 
@@ -682,7 +684,7 @@ internal static class StateFile
     {
         lock (Unsaid)
         {
-            if (LastSaid.TryGetValue(file, out (string? Passed, string? Unread) last))
+            if (LastSaid.TryGetValue(file, out (Words? Passed, Words? Unread) last))
             {
                 LastSaid[file] = (last.Passed, null);
             }
@@ -692,9 +694,10 @@ internal static class StateFile
     /// <summary>A document's value read from its JSON, each of its own values whose kind its property cannot take (a hand
     /// edit's "16" where a number goes) passed over alone, its default standing, and said once for the file at
     /// <paramref name="path"/> (none for a document about to be written). What still does not read throws.</summary>
+    [VerbatimWords("a state file read wrongly, set aside as .bad and named in the log")]
     public static T Read<T>(string? path, JsonObject document) where T : class, new()
     {
-        List<string> passed = [];
+        List<Words> passed = [];
         T read;
         try
         {
@@ -714,7 +717,7 @@ internal static class StateFile
                 catch (Exception wrong) when (DoesNotRead(wrong))
                 {
                     Type? type = shape.Properties.FirstOrDefault(p => p.Name == name)?.PropertyType;
-                    passed.Add($"{name} is {Shown(value)}, where {(type is null ? "another kind of value" : KindOf(type))} goes");
+                    passed.Add(StateWords.PassedValue(Words.Verbatim(name), Words.Verbatim(Shown(value)), type is null ? StateWords.AnotherKind : KindOf(type)));
                 }
             }
             if (passed.Count == 0)
@@ -731,12 +734,13 @@ internal static class StateFile
     }
 
     /// <summary>A file's values passed over, logged and said when they differ from those said last.</summary>
-    private static void Passed(string file, List<string> passed)
+    private static void Passed(string file, List<Words> passed)
     {
-        string? said = passed.Count == 0 ? null : $"{Path.GetFileName(file)}'s {string.Join("; ", passed)}: {Plural.Agreeing(passed.Count, "its default stands", "their defaults stand")}";
+        Words? said = passed.Count == 0 ? null
+            : StateWords.Passed(Words.Verbatim(Path.GetFileName(file)), passed.Skip(1).Aggregate(passed[0], Clauses.Then), passed.Count);
         lock (Unsaid)
         {
-            (string? Passed, string? Unread) last = LastSaid.GetValueOrDefault(file);
+            (Words? Passed, Words? Unread) last = LastSaid.GetValueOrDefault(file);
             if (last.Passed == said)
             {
                 return;
@@ -745,13 +749,13 @@ internal static class StateFile
         }
         if (said is not null)
         {
-            Log($"{file}: {said}");
+            Log($"{file}: {said.English}");
             Tell(file, said, file);
         }
     }
 
     /// <summary>Something for a window keeping its state where a file is to say, a click there showing <paramref name="kept"/>.</summary>
-    private static void Tell(string file, string said, string kept)
+    private static void Tell(string file, Words said, string kept)
     {
         lock (Unsaid)
         {
@@ -762,7 +766,7 @@ internal static class StateFile
 
     /// <summary>Why a file did not read in its reader's words, with the line where its text stopped reading when it says
     /// one (a value read from the parsed document has no line of the file's).</summary>
-    public static string Why(Exception error)
+    public static Words Why(Exception error)
     {
         string words = error.Message;
         int place = words.IndexOf(" Path: ", StringComparison.Ordinal) is int path and >= 0 ? path : words.IndexOf(" LineNumber: ", StringComparison.Ordinal);
@@ -771,26 +775,27 @@ internal static class StateFile
             words = words[..place];
         }
         words = words.TrimEnd('.', ' ');
-        return error is JsonException { LineNumber: long line, Path: null } ? $"{words}, at line {line + 1}" : words;
+        return error is JsonException { LineNumber: long line, Path: null }
+            ? StateWords.AtLine(Words.Verbatim(words), Words.Verbatim((line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture))) : Words.Verbatim(words);
     }
 
     /// <summary>A value as the person wrote it, cut short past 40 characters.</summary>
     private static string Shown(JsonNode? value)
     {
         string written = value?.ToJsonString(Options) ?? "null";
-        return written.Length > 40 ? written[..39] + "…" : written;
+        return TextCuts.To(written, 40);
     }
 
     /// <summary>The kind of value a property takes, as a person writing JSON names it.</summary>
-    private static string KindOf(Type type)
+    private static Words KindOf(Type type)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
-        return type == typeof(bool) ? "true or false"
-            : type == typeof(string) ? "text"
-            : type.IsPrimitive || type == typeof(decimal) ? "a number"
-            : typeof(System.Collections.IDictionary).IsAssignableFrom(type) ? "an object"
-            : typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ? "a list"
-            : "an object";
+        return type == typeof(bool) ? StateWords.TrueOrFalse
+            : type == typeof(string) ? StateWords.Text
+            : type.IsPrimitive || type == typeof(decimal) ? StateWords.Number
+            : typeof(System.Collections.IDictionary).IsAssignableFrom(type) ? StateWords.Object
+            : typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ? StateWords.List
+            : StateWords.Object;
     }
 
     /// <summary>Writes a document through a temporary file beside it, flushed to disk and moved over it, so a crash or

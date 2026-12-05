@@ -1,0 +1,842 @@
+using System.Globalization;
+using Passenger.App.Editors;
+using Passenger.App.Settings;
+using Passenger.App.Vcs;
+using Passenger.App.Workspace;
+using Passenger.Core;
+using Passenger.Editor;
+using Passenger.Languages;
+using Passenger.Languages.CSharp;
+using Passenger.Lsp;
+using Passenger.Text;
+using Passenger.Vcs;
+
+namespace Passenger.App.CSharp;
+
+/// <summary>What a signpost's word says, which a press on it shows.</summary>
+internal enum SignpostKind
+{
+    Usages,
+    Inheriting,
+    Authors,
+}
+
+/// <summary>A signpost's word as its row holds it: what it says, the declaration under it by its name and which of the
+/// declarations of that name it is (as its counts are kept), and for its authors the newest commit among them. It holds no
+/// place in the text, so a row an edit only moved is kept as it was.</summary>
+internal sealed record SignpostWord(SignpostKind Kind, string Name, int Nth, BlameLine? Commit = null);
+
+/// <summary>A complexity word: its function by name and which of the functions of that name it is, and its score.</summary>
+internal sealed record ComplexityWord(string Name, int Nth, int Score);
+
+/// <summary>Signposts: a row above each C# type and member of a file shown, saying how many places use it, what implements,
+/// overrides or derives from it, and who changed it most (its file's one blame, <see cref="VcsController.BlameOf"/>), a word
+/// pressed to see them. Once anything is known of a file, a row stands for every declaration its parse finds, so the code
+/// never moves again as counts come; those on screen are counted in one request of the extension as typing and scrolling
+/// pause, a count kept by its declaration's name until counted again. A row's words are kept by its declaration and made
+/// again only where what they say changed, so a pause costs what an edit or an answer reached. A UI-thread object of the
+/// window's.</summary>
+internal sealed class Signposts
+{
+    /// <summary>How many lines past those on screen are counted, so a short scroll finds them counted.</summary>
+    private const int Beyond = 20;
+
+    private readonly EditorArea editors;
+    private readonly Func<CSharpService?> csharp;
+    private readonly Debounce pause;
+    private VcsController vcs;
+    private readonly Dictionary<OpenDocument, Kept> kept = [];
+    private AppSettings settings;
+    private CancellationTokenSource? counting;
+
+    /// <summary>How many times the C# files or the server's projects changed: a count from before a change is asked again.</summary>
+    private int generation;
+
+    /// <summary>How many counts in a row the server cancelled or refused as stale, each asked again at the next pause up to
+    /// <see cref="AskedAgain"/> times.</summary>
+    private int stale;
+
+    /// <summary>How many times in a row a count the server cancelled is asked again before the next change does.</summary>
+    private const int AskedAgain = 5;
+
+    /// <summary>The words of a declaration's row while its counts are on their way.</summary>
+    private static readonly IReadOnlyList<RowAboveWord> Unsaid = [new RowAboveWord("…")];
+
+    /// <summary>The rows a pause sets in the place of a run of those standing.</summary>
+    private readonly List<RowAbove> replacing = [];
+
+    public Signposts(EditorArea editors, Func<CSharpService?> csharp, VcsController vcs, AppSettings settings)
+    {
+        this.editors = editors;
+        this.csharp = csharp;
+        this.vcs = vcs;
+        this.settings = settings;
+        pause = new Debounce(TypingPauses.Signposts, ShowAsync);
+        editors.Opened += (_, document) => Track(document);
+        editors.Closed += (_, document) => Forget(document);
+        editors.ActiveChanged += (_, _) => Soon();
+        editors.ForEachEditor(editor => editor.ScrollChanged += (_, _) => Soon());
+        vcs.Blamed += OnBlamed;
+        foreach (OpenDocument document in editors.Documents)
+        {
+            Track(document);
+        }
+    }
+
+    /// <summary>Follows the Git of the window's session from now, the files it keeps blamed for their authors.</summary>
+    public void Bind(VcsController next)
+    {
+        UiThread.Check();
+        vcs.Blamed -= OnBlamed;
+        vcs = next;
+        vcs.Blamed += OnBlamed;
+        foreach (OpenDocument document in kept.Keys)
+        {
+            vcs.WantBlame(document, IsOn && settings.SignpostAuthors);
+        }
+    }
+
+    private void OnBlamed(object? sender, OpenDocument document)
+    {
+        if (kept.TryGetValue(document, out Kept? known))
+        {
+            known.Blamed++;
+            Set(document, known);
+        }
+    }
+
+    private bool CountsOrAuthors => settings.SignpostUsages || settings.SignpostInheriting || settings.SignpostAuthors;
+
+    /// <summary>Whether any part of a signpost shows.</summary>
+    private bool IsOn => settings.Signposts && (CountsOrAuthors || settings.SignpostComplexity);
+
+    /// <summary>Takes in the settings as they stand: shown again where the signposts' changed, every row gone when off.</summary>
+    public void Follow(AppSettings next)
+    {
+        UiThread.Check();
+        bool same = settings.Signposts == next.Signposts && settings.SignpostUsages == next.SignpostUsages
+            && settings.SignpostInheriting == next.SignpostInheriting && settings.SignpostAuthors == next.SignpostAuthors
+            && settings.SignpostComplexity == next.SignpostComplexity
+            && settings.SignpostComplexityMinimum == next.SignpostComplexityMinimum
+            && settings.SignpostComplexityYellowFrom == next.SignpostComplexityYellowFrom
+            && settings.SignpostComplexityRedFrom == next.SignpostComplexityRedFrom;
+        bool minimumChanged = settings.SignpostComplexityMinimum != next.SignpostComplexityMinimum;
+        settings = next;
+        if (same)
+        {
+            return;
+        }
+        foreach ((OpenDocument document, Kept known) in kept)
+        {
+            vcs.WantBlame(document, IsOn && settings.SignpostAuthors);
+            known.Rows.Clear();
+            if (!settings.Signposts || !settings.SignpostComplexity)
+            {
+                HideComplexity(document, known);
+            }
+            else if (minimumChanged && known.Version == document.Text.Version)
+            {
+                RefreshComplexity(document, known);
+            }
+            if (IsOn)
+            {
+                Set(document, known);
+            }
+            else
+            {
+                document.Decorations.SetRowsAbove([]);
+            }
+        }
+        if (IsOn)
+        {
+            Soon();
+            return;
+        }
+        counting?.Cancel();
+        pause.Stop();
+    }
+
+    /// <summary>Every file's signposts said again in the language put in force, as Settings previews or applies it.</summary>
+    public void FollowLanguage()
+    {
+        UiThread.Check();
+        if (!IsOn)
+        {
+            return;
+        }
+        foreach ((OpenDocument document, Kept known) in kept)
+        {
+            known.Rows.Clear();
+            Set(document, known);
+        }
+    }
+
+    /// <summary>The counts asked again soon, every one of them: the server loaded projects, or a C# file changed.</summary>
+    public void Recount()
+    {
+        generation++;
+        stale = 0;
+        Soon();
+    }
+
+    /// <summary>The counts asked again soon: the text, the scroll or what is shown changed, or the server came to answer for a
+    /// file (ready, or a file opened in it), which a count asked before it was could not be.</summary>
+    public void Soon()
+    {
+        if (IsOn && kept.Count > 0)
+        {
+            pause.Restart();
+        }
+    }
+
+    /// <summary>What a rest over a signpost's word shows.</summary>
+    public static Words? HoverOf(RowAboveWord word) => word.Data switch
+    {
+        SignpostWord { Kind: SignpostKind.Authors, Commit: { IsCommitted: true } commit } =>
+            Clauses.Below(Words.Verbatim($"{commit.Short} {commit.Summary}"), Clauses.Beside(Words.Verbatim(commit.Author), Moments.Words(commit.Time, MomentParts.Long))),
+        ComplexityWord complexity => AssistWords.ComplexityTip(Words.Verbatim(complexity.Name), complexity.Score),
+        _ => null,
+    };
+
+    /// <summary>Shows one function's increments at the ends of its lines, or hides them if it was already chosen; nothing
+    /// while the text changed since its file was last read.</summary>
+    public void ToggleComplexity(TextDocument text, ComplexityWord word)
+    {
+        UiThread.Check();
+        if (!settings.Signposts || !settings.SignpostComplexity
+            || editors.Documents.FirstOrDefault(document => document.Text == text) is not { } document
+            || !kept.TryGetValue(document, out Kept? known) || known.Version != text.Version
+            || FunctionOf(known, word) is not { } function || function.Score < settings.SignpostComplexityMinimum)
+        {
+            return;
+        }
+        bool sameFunction = known.ExpandedComplexity is { } expanded
+            && expanded.Place.Offset == function.Offset && expanded.Name == function.Name;
+        HideComplexity(document, known);
+        if (!sameFunction)
+        {
+            known.ExpandedComplexity = (text.AnchorAt(function.Offset, AnchorGravity.After), function.Name);
+            SetComplexityLines(document, function);
+        }
+    }
+
+    private static void SetComplexityLines(OpenDocument document, FunctionComplexity function) =>
+        document.ComplexityAnnotations = [.. function.Lines.Select(line => new LineAnnotation(line.Line, string.Create(CultureInfo.InvariantCulture, $"+{line.Points}"), LineAnnotationLook.Muted))];
+
+    private static void HideComplexity(OpenDocument document, Kept known)
+    {
+        known.ExpandedComplexity?.Place.Remove();
+        known.ExpandedComplexity = null;
+        document.ComplexityAnnotations = [];
+    }
+
+    /// <summary>Finds the chosen function in the new parse after its name's offset has moved with the text.</summary>
+    private void RefreshComplexity(OpenDocument document, Kept known)
+    {
+        if (known.ExpandedComplexity is not { } expanded)
+        {
+            return;
+        }
+        int offset = expanded.Place.Offset;
+        FunctionComplexity? found = null;
+        foreach (Scored scored in known.Complexity ?? [])
+        {
+            if (scored.Function.Offset == offset && scored.Function.Name == expanded.Name)
+            {
+                found = scored.Function;
+                break;
+            }
+        }
+        if (found is { } function && function.Score >= settings.SignpostComplexityMinimum)
+        {
+            SetComplexityLines(document, function);
+        }
+        else
+        {
+            HideComplexity(document, known);
+        }
+    }
+
+    private void Track(OpenDocument document)
+    {
+        if (document.Language != Language.CSharp || kept.ContainsKey(document))
+        {
+            return;
+        }
+        Kept known = new(() =>
+        {
+            document.ComplexityAnnotations = [];
+            Recount();
+        });
+        kept[document] = known;
+        document.Text.Changed += known.OnChanged;
+        vcs.WantBlame(document, IsOn && settings.SignpostAuthors);
+        Soon();
+    }
+
+    private void Forget(OpenDocument document)
+    {
+        if (kept.Remove(document, out Kept? known))
+        {
+            document.Text.Changed -= known.OnChanged;
+            HideComplexity(document, known);
+            vcs.WantBlame(document, false);
+        }
+    }
+
+    /// <summary>The rows of every C# file shown, from their parse as the text stands, then the counts of the declarations on
+    /// screen not yet counted for it, in one request each; a later pause cancels this one.</summary>
+    private async Task ShowAsync()
+    {
+        counting?.Cancel();
+        if (!IsOn)
+        {
+            return;
+        }
+        CancellationTokenSource mine = counting = new CancellationTokenSource();
+        foreach ((OpenDocument document, Kept known) in kept.ToList())
+        {
+            if (Shown(document) is not { } lines || mine.IsCancellationRequested)
+            {
+                continue;
+            }
+            await ShowAsync(document, known, lines, mine.Token);
+        }
+    }
+
+    private async Task ShowAsync(OpenDocument document, Kept known, (int First, int Last) lines, CancellationToken cancel)
+    {
+        if (document.Syntax is not { } syntax)
+        {
+            return;
+        }
+        int version = document.Text.Version;
+        ParsedText parsed = await syntax.CurrentAsync();
+        if (cancel.IsCancellationRequested || version != document.Text.Version || !ReferenceEquals(parsed.Text, document.Text.Snapshot))
+        {
+            return;
+        }
+        bool withComplexity = settings.SignpostComplexity;
+        if (!ReferenceEquals(known.Parsed, parsed) || (known.Complexity is not null) != withComplexity)
+        {
+            Declared[] declarations;
+            Scored[]? complexity;
+            try
+            {
+                (declarations, complexity) = await BackgroundWork.Run(() => Read(parsed, withComplexity, cancel), cancel);
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            {
+                return;
+            }
+            if (cancel.IsCancellationRequested || version != document.Text.Version || !kept.ContainsKey(document)
+                || !IsOn || withComplexity != settings.SignpostComplexity)
+            {
+                return;
+            }
+            known.Parsed = parsed;
+            known.Declarations = declarations;
+            known.Complexity = complexity;
+            known.Version = version;
+            RefreshComplexity(document, known);
+        }
+        Set(document, known);
+        if (!(settings.SignpostUsages || settings.SignpostInheriting) || csharp() is not { IsReady: true } service || service.For(document)?.Lsp is not { } lsp)
+        {
+            return;
+        }
+        int asking = generation;
+        List<Declared> asked = [];
+        Declared[] declared = known.Declarations;
+        for (int i = Sorted.FirstAtOrAfter(declared.AsSpan(), static d => d.Declaration.Line, lines.First - Beyond);
+            i < declared.Length && declared[i].Declaration.Line <= lines.Last + Beyond; i++)
+        {
+            if (!(known.Counts.TryGetValue(declared[i].Key, out Counted counted) && counted.Generation == asking))
+            {
+                asked.Add(declared[i]);
+            }
+        }
+        if (asked.Count == 0)
+        {
+            return;
+        }
+        IReadOnlyList<Passenger.Roslyn.Extension.SignpostCount> counts;
+        LanguageServer.NobodyWaits();
+        try
+        {
+            counts = await lsp.SignpostsAsync([.. asked.Select(a => a.Declaration.NameOffset)], settings.SignpostUsages, settings.SignpostInheriting, cancel: cancel);
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (LanguageServerFailed failed)
+        {
+            // Gone with the server, its start makes it ready again; made stale by a change the server took in, asked again.
+            if ((failed.Cancelled || failed.Outdated) && stale++ < AskedAgain)
+            {
+                Soon();
+            }
+            return;
+        }
+        if (cancel.IsCancellationRequested || version != document.Text.Version || !kept.ContainsKey(document) || counts.Count != asked.Count)
+        {
+            return;
+        }
+        stale = 0;
+        for (int i = 0; i < asked.Count; i++)
+        {
+            known.Counts[asked[i].Key] = new Counted(counts[i].Usages, counts[i].Inheriting, asking);
+        }
+        Set(document, known);
+    }
+
+    /// <summary>The lines the editors showing a file show between them, or null where none does.</summary>
+    private (int First, int Last)? Shown(OpenDocument document)
+    {
+        (int First, int Last)? shown = null;
+        foreach (EditorGroup group in editors.Groups)
+        {
+            if (group.Editor is { IsVisible: true } editor && editor.Document == document.Text)
+            {
+                (int first, int last) = editor.LinesShown;
+                shown = shown is { } before ? (Math.Min(before.First, first), Math.Max(before.Last, last)) : (first, last);
+            }
+        }
+        return shown;
+    }
+
+    /// <summary>A file's rows above its declarations, each with what is known of it, for the text as it was parsed. Each row's
+    /// words are those kept for its declaration where nothing they say changed, and only the runs of rows that differ from
+    /// those standing are set in their place, so the rows an edit only moved stay as they stand.</summary>
+    private void Set(OpenDocument document, Kept known)
+    {
+        if (known.Version != document.Text.Version || !IsOn)
+        {
+            return;
+        }
+        IReadOnlyList<BlameLine>? blame = settings.SignpostAuthors ? vcs.BlameOf(document) : null;
+        if (blame is null)
+        {
+            // The authors kept are read again from the next blame there is.
+            known.Blamed++;
+        }
+        Wanted wanted = new(CountsOrAuthors ? known.Declarations : [], settings.SignpostComplexity ? known.Complexity ?? [] : []);
+        bool said = blame is not null || AnyCounted(known, wanted.Declarations);
+        int moved = document.Text.Snapshot.LineCount - known.Lines;
+        int stamp = ++known.Sets;
+        RowAboveList standing = document.Decorations.RowsAbove;
+        RowAboveList next = standing;
+        replacing.Clear();
+        // The place in the rows standing of the first of a run of them that differs, and what the runs set so far moved the rest.
+        int from = -1;
+        int shift = 0;
+        int at = 0;
+        using IEnumerator<RowAbove> stood = standing.GetEnumerator();
+        bool standingRow = stood.MoveNext();
+        bool wantedRow = NextWanted(known, ref wanted, blame, said, moved, stamp, out RowAbove row);
+        while (standingRow || wantedRow)
+        {
+            RowAbove was = standingRow ? stood.Current : default;
+            if (standingRow && wantedRow && was.Offset == row.Offset && Alike(was.Words, row.Words))
+            {
+                Replace(at);
+                at++;
+                standingRow = stood.MoveNext();
+                wantedRow = NextWanted(known, ref wanted, blame, said, moved, stamp, out row);
+                continue;
+            }
+            from = from < 0 ? at : from;
+            bool goes = standingRow && (!wantedRow || was.Offset <= row.Offset);
+            bool comes = wantedRow && (!standingRow || row.Offset <= was.Offset);
+            if (goes)
+            {
+                at++;
+                standingRow = stood.MoveNext();
+            }
+            if (comes)
+            {
+                replacing.Add(row);
+                wantedRow = NextWanted(known, ref wanted, blame, said, moved, stamp, out row);
+            }
+        }
+        Replace(at);
+        if (known.Rows.Count > wanted.Rows)
+        {
+            foreach ((RowKey key, KeptRow held) in known.Rows)
+            {
+                if (held.Stamp != stamp)
+                {
+                    known.Rows.Remove(key);
+                }
+            }
+        }
+        known.Touched = null;
+        known.Lines = document.Text.Snapshot.LineCount;
+        if (!ReferenceEquals(next, standing))
+        {
+            document.Decorations.SetRowsAbove(next);
+        }
+
+        // The run of rows standing that differ, up to the one at a place in them, in the place of those wanted there.
+        void Replace(int to)
+        {
+            if (from >= 0)
+            {
+                next = next.Replaced(from + shift, to - from, replacing);
+                shift += replacing.Count - (to - from);
+                replacing.Clear();
+                from = -1;
+            }
+        }
+    }
+
+    /// <summary>The next row the file's rows hold, in offset order: a declaration's and the functions' at one place, those
+    /// saying nothing passed over; false once there are no more.</summary>
+    private bool NextWanted(Kept known, ref Wanted wanted, IReadOnlyList<BlameLine>? blame, bool said, int moved, int stamp, out RowAbove row)
+    {
+        Declared[] declarations = wanted.Declarations;
+        Scored[] functions = wanted.Functions;
+        while (wanted.Declaration < declarations.Length || wanted.Function < functions.Length)
+        {
+            int declaredAt = wanted.Declaration < declarations.Length ? declarations[wanted.Declaration].Declaration.LineCode : int.MaxValue;
+            int scoredAt = wanted.Function < functions.Length ? functions[wanted.Function].Function.RowOffset : int.MaxValue;
+            int offset = Math.Min(declaredAt, scoredAt);
+            Declared? declared = declaredAt == offset ? declarations[wanted.Declaration++] : null;
+            int first = wanted.Function;
+            while (wanted.Function < functions.Length && functions[wanted.Function].Function.RowOffset == offset)
+            {
+                wanted.Function++;
+            }
+            wanted.Rows++;
+            if (WordsOf(known, declared, new ArraySegment<Scored>(functions, first, wanted.Function - first), blame, said, moved, stamp) is { } words)
+            {
+                row = new RowAbove(offset, words);
+                return true;
+            }
+        }
+        row = default;
+        return false;
+    }
+
+    /// <summary>The words of the row at one place, of its declaration and the functions there: those kept for it where what
+    /// they say is as it was, else made again and kept; null where the row says nothing.</summary>
+    private IReadOnlyList<RowAboveWord>? WordsOf(Kept known, Declared? declared, ArraySegment<Scored> functions, IReadOnlyList<BlameLine>? blame,
+        bool said, int moved, int stamp)
+    {
+        RowKey key = declared is { } declaration ? new RowKey(declaration.Declaration.Name, declaration.Nth, Function: false)
+            : new RowKey(functions[0].Function.Name, functions[0].Nth, Function: true);
+        if (!known.Rows.TryGetValue(key, out KeptRow? held))
+        {
+            known.Rows.Add(key, held = new KeptRow());
+        }
+        held.Stamp = stamp;
+        int? usages = null;
+        int? inheriting = null;
+        Heritage heritage = Heritage.None;
+        StretchAuthors? authors = null;
+        if (declared is { } d)
+        {
+            known.Counts.TryGetValue(d.Key, out Counted counted);
+            heritage = d.Declaration.Heritage;
+            usages = settings.SignpostUsages ? counted.Usages : null;
+            inheriting = settings.SignpostInheriting && heritage != Heritage.None ? counted.Inheriting : null;
+            authors = blame is null ? null : AuthorsOf(known, held, d.Declaration, blame, moved);
+        }
+        int minimum = settings.SignpostComplexityMinimum;
+        if (held.Made && held.Usages == usages && held.Inheriting == inheriting && held.Heritage == heritage && Equals(held.Authors, authors)
+            && held.Said == said && held.Shared == functions.Count > 1 && Scores(held, functions, minimum))
+        {
+            return held.Words;
+        }
+        List<RowAboveWord>? words = null;
+        if (declared is { } named)
+        {
+            string name = named.Declaration.Name;
+            if (usages is int used)
+            {
+                (words ??= []).Add(new RowAboveWord(SignpostDeclarations.Usages(used).Shown, new SignpostWord(SignpostKind.Usages, name, named.Nth)));
+            }
+            if (inheriting is int count)
+            {
+                (words ??= []).Add(new RowAboveWord(SignpostDeclarations.Inheriting(heritage, count).Shown, new SignpostWord(SignpostKind.Inheriting, name, named.Nth)));
+            }
+            if (authors is not null)
+            {
+                (words ??= []).Add(new RowAboveWord(authors.Label.Shown, new SignpostWord(SignpostKind.Authors, name, named.Nth, authors.Latest)));
+            }
+        }
+        List<(string Name, int Nth, int Score)>? scores = null;
+        foreach (Scored scored in functions)
+        {
+            if (scored.Function.Score >= minimum)
+            {
+                (words ??= []).Add(ComplexityScore(scored, functions.Count > 1));
+                (scores ??= []).Add((scored.Function.Name, scored.Nth, scored.Function.Score));
+            }
+        }
+        held.Made = true;
+        held.Usages = usages;
+        held.Inheriting = inheriting;
+        held.Heritage = heritage;
+        held.Authors = authors;
+        held.Said = said;
+        held.Shared = functions.Count > 1;
+        held.Scores = scores is null ? [] : [.. scores];
+        held.Words = words is not null ? words : declared is not null && said ? Unsaid : null;
+        return held.Words;
+    }
+
+    /// <summary>Whether two rows' words are the same: the words kept for a row, or those another window showing the file set
+    /// for it, saying the same of the same declaration.</summary>
+    private static bool Alike(IReadOnlyList<RowAboveWord> standing, IReadOnlyList<RowAboveWord> wanted)
+    {
+        if (ReferenceEquals(standing, wanted))
+        {
+            return true;
+        }
+        if (standing.Count != wanted.Count)
+        {
+            return false;
+        }
+        for (int i = 0; i < standing.Count; i++)
+        {
+            if (standing[i] != wanted[i])
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>Whether the scores a row says are those of the functions at its place now, as shown at a minimum.</summary>
+    private static bool Scores(KeptRow held, ArraySegment<Scored> functions, int minimum)
+    {
+        int i = 0;
+        foreach (Scored scored in functions)
+        {
+            if (scored.Function.Score < minimum)
+            {
+                continue;
+            }
+            if (i >= held.Scores.Length || held.Scores[i] != (scored.Function.Name, scored.Nth, scored.Function.Score))
+            {
+                return false;
+            }
+            i++;
+        }
+        return i == held.Scores.Length;
+    }
+
+    /// <summary>A declaration's authors: those read for its row before where the blame is the one they were read from and
+    /// none of the declaration's lines changed since, else read from the blame.</summary>
+    private static StretchAuthors? AuthorsOf(Kept known, KeptRow held, SignpostDeclaration declaration, IReadOnlyList<BlameLine> blame, int moved)
+    {
+        int first = declaration.FirstLine;
+        int last = declaration.LastLine;
+        // Lines before those edited stand where they stood, those after them moved by the lines the edits added.
+        int shift = known.Touched is not { } touched || last < touched.First ? 0 : first > touched.Last ? moved : int.MinValue;
+        bool stood = held.Blamed == known.Blamed && shift != int.MinValue && held.First + shift == first && held.Last + shift == last;
+        if (!stood)
+        {
+            held.Read = BlameAuthors.Of(blame, first, last);
+            held.Blamed = known.Blamed;
+        }
+        held.First = first;
+        held.Last = last;
+        return held.Read;
+    }
+
+    /// <summary>Whether any declaration has a count to show, which keeps a row above each of the others as theirs come.</summary>
+    private bool AnyCounted(Kept known, Declared[] declarations)
+    {
+        if (known.Counts.Count == 0 || !(settings.SignpostUsages || settings.SignpostInheriting))
+        {
+            return false;
+        }
+        foreach (Declared declared in declarations)
+        {
+            if (known.Counts.TryGetValue(declared.Key, out Counted counted)
+                && ((settings.SignpostUsages && counted.Usages is not null)
+                    || (settings.SignpostInheriting && declared.Declaration.Heritage != Heritage.None && counted.Inheriting is not null)))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private RowAboveWord ComplexityScore(Scored scored, bool shared)
+    {
+        FunctionComplexity function = scored.Function;
+        string dotBrush = function.Score switch
+        {
+            int score when score < settings.SignpostComplexityYellowFrom => TokenKeys.Editor_Fine,
+            int score when score < settings.SignpostComplexityRedFrom => TokenKeys.Editor_Warning,
+            _ => TokenKeys.Editor_Error,
+        };
+        Words label = shared ? AssistWords.ComplexitySignpostOf(function.Score, Words.Verbatim(function.Name)) : AssistWords.ComplexitySignpost(function.Score);
+        return new RowAboveWord(label.Shown, new ComplexityWord(function.Name, scored.Nth, function.Score), dotBrush);
+    }
+
+    /// <summary>The function a complexity word says, in the file as last read.</summary>
+    private static FunctionComplexity? FunctionOf(Kept known, ComplexityWord word)
+    {
+        foreach (Scored scored in known.Complexity ?? [])
+        {
+            if (scored.Nth == word.Nth && scored.Function.Name == word.Name)
+            {
+                return scored.Function;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Where the name of the declaration under a signpost's word stands in the text as it stands, read from the
+    /// file's parse; null while the text changed since it was parsed.</summary>
+    public int? NameOffsetOf(TextDocument text, SignpostWord word)
+    {
+        UiThread.Check();
+        if (editors.Documents.FirstOrDefault(document => document.Text == text) is not { } document
+            || !kept.TryGetValue(document, out Kept? known) || known.Version != text.Version)
+        {
+            return null;
+        }
+        foreach (Declared declared in known.Declarations)
+        {
+            if (declared.Nth == word.Nth && declared.Declaration.Name == word.Name)
+            {
+                return declared.Declaration.NameOffset;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>A file's declarations, each with which of those of its name it is, and its functions' complexity in the order
+    /// of the rows they stand on, each told whether another shares its row: read off the window's thread.</summary>
+    private static (Declared[] Declarations, Scored[]? Complexity) Read(ParsedText parsed, bool withComplexity, CancellationToken cancel)
+    {
+        Declared[] declarations = Numbered(SignpostDeclarations.Of(parsed), d => d.Name, (d, nth) => new Declared(d, nth));
+        if (!withComplexity)
+        {
+            return (declarations, null);
+        }
+        FunctionComplexity[] functions = [.. CognitiveComplexity.Of(parsed, cancel).OrderBy(f => f.RowOffset)];
+        return (declarations, Numbered(functions, f => f.Name, (f, nth) => new Scored(f, nth)));
+    }
+
+    /// <summary>Each of <paramref name="items"/> made with which of the items of its name it is, counted in order from zero.</summary>
+    private static TMade[] Numbered<TItem, TMade>(IReadOnlyList<TItem> items, Func<TItem, string> name, Func<TItem, int, TMade> make)
+    {
+        Dictionary<string, int> seen = [];
+        TMade[] made = new TMade[items.Count];
+        for (int i = 0; i < items.Count; i++)
+        {
+            int nth = seen.GetValueOrDefault(name(items[i]));
+            seen[name(items[i])] = nth + 1;
+            made[i] = make(items[i], nth);
+        }
+        return made;
+    }
+
+    /// <summary>A declaration a signpost heads and which of the declarations of its name it is, which its counts are kept by.</summary>
+    private readonly record struct Declared(SignpostDeclaration Declaration, int Nth)
+    {
+        public (string, int) Key => (Declaration.Name, Nth);
+    }
+
+    /// <summary>A function whose complexity a signpost says and which of the functions of its name it is.</summary>
+    private readonly record struct Scored(FunctionComplexity Function, int Nth);
+
+    /// <summary>What a row's words are kept by: its declaration's name and place among those of that name, else its first
+    /// function's.</summary>
+    private readonly record struct RowKey(string Name, int Nth, bool Function);
+
+    /// <summary>The declarations and functions a pause's rows are made from, how far it has come through each, and how many
+    /// rows it has made.</summary>
+    private record struct Wanted(Declared[] Declarations, Scored[] Functions)
+    {
+        public int Declaration { get; set; }
+
+        public int Function { get; set; }
+
+        public int Rows { get; set; }
+    }
+
+    /// <summary>A row's words as last made, what they say, and the pause that last wanted them; and its declaration's authors
+    /// as last read, from which blame and for which lines.</summary>
+    private sealed class KeptRow
+    {
+        public int Stamp { get; set; }
+        public bool Made { get; set; }
+        public int? Usages { get; set; }
+        public int? Inheriting { get; set; }
+        public Heritage Heritage { get; set; }
+        public StretchAuthors? Authors { get; set; }
+        public bool Said { get; set; }
+        public bool Shared { get; set; }
+        public (string Name, int Nth, int Score)[] Scores { get; set; } = [];
+        public IReadOnlyList<RowAboveWord>? Words { get; set; }
+        public StretchAuthors? Read { get; set; }
+        public int Blamed { get; set; } = -1;
+        public int First { get; set; }
+        public int Last { get; set; }
+    }
+
+    /// <summary>What is known of one file: its declarations and functions as last parsed and the text's version then, each
+    /// declaration's counts with when they were counted, each row's words, and what changed since the rows were last set
+    /// (the lines edited, and how many lines the file had).</summary>
+    private sealed class Kept
+    {
+        public Kept(Action changed) => OnChanged = (_, change) =>
+        {
+            Touch(change);
+            changed();
+        };
+
+        public EventHandler<DocumentChangedEventArgs> OnChanged { get; }
+        public Declared[] Declarations { get; set; } = [];
+        public Scored[]? Complexity { get; set; }
+        public (Anchor Place, string Name)? ExpandedComplexity { get; set; }
+        public ParsedText? Parsed { get; set; }
+        public int Version { get; set; } = -1;
+        public Dictionary<(string, int), Counted> Counts { get; } = [];
+        public Dictionary<RowKey, KeptRow> Rows { get; } = [];
+
+        /// <summary>How many times its rows were set.</summary>
+        public int Sets { get; set; }
+
+        /// <summary>How many blames it has had: authors read from an earlier one are read again.</summary>
+        public int Blamed { get; set; }
+
+        /// <summary>The lines the edits since its rows were set reached, from the first to the last, as the text stands.</summary>
+        public (int First, int Last)? Touched { get; set; }
+
+        /// <summary>How many lines the text had when its rows were set.</summary>
+        public int Lines { get; set; }
+
+        /// <summary>Takes in the lines a change reached, those reached before carried through it.</summary>
+        private void Touch(DocumentChangedEventArgs change)
+        {
+            IReadOnlyList<TextEdit> edits = change.Edits;
+            if (edits.Count == 0)
+            {
+                return;
+            }
+            int first = change.Before.GetLineFromOffset(edits[0].Start);
+            int last = change.Before.GetLineFromOffset(edits[^1].End);
+            int moved = change.After.LineCount - change.Before.LineCount;
+            (int First, int Last) reached = (first, Math.Max(first, last + moved));
+            if (Touched is { } was)
+            {
+                int from = was.First < first ? was.First : was.First > last ? was.First + moved : first;
+                int to = was.Last > last ? was.Last + moved : was.Last < first ? was.Last : reached.Last;
+                reached = (Math.Min(reached.First, from), Math.Max(reached.Last, to));
+            }
+            Touched = reached;
+        }
+    }
+
+    /// <summary>A declaration's counts as the extension gave them, and the <see cref="generation"/> they were counted in.</summary>
+    private readonly record struct Counted(int? Usages, int? Inheriting, int Generation);
+}

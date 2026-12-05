@@ -19,8 +19,7 @@ public sealed class ToolkitRenames : IExtensionDocumentMessageHandler<ToolkitAsk
     public async Task<ToolkitFound> ExecuteAsync(ToolkitAsked message, ExtensionDocumentMessageContext context, CancellationToken cancellationToken)
     {
         Document document = context.Document();
-        SourceText text = await document.GetTextAsync(cancellationToken).ConfigureAwait(false);
-        int position = text.Lines.GetPosition(new LinePosition(message.At.Line, message.At.Character));
+        int position = await Changes.OffsetAsync(document, message.At, cancellationToken).ConfigureAwait(false);
         ISymbol? symbol = await SymbolFinder.FindSymbolAtPositionAsync(document, position, cancellationToken).ConfigureAwait(false);
         Solution solution = context.Solution;
         string bare = message.Name.StartsWith('@') ? message.Name[1..] : message.Name;
@@ -58,7 +57,7 @@ public sealed class ToolkitRenames : IExtensionDocumentMessageHandler<ToolkitAsk
                 // Whether the uses the new name leaves without a member are any.
                 if ((await UsesOfAsync(solution, member, seen, string.Empty, cancellationToken).ConfigureAwait(false)).Count > 0)
                 {
-                    return new ToolkitFound([], $"the MVVM Toolkit would make no property of '{bare}' for {member.Name}'s uses");
+                    return new ToolkitFound([], Wordings.ToolkitMakesNoProperty(bare, member.Name));
                 }
                 continue;
             }

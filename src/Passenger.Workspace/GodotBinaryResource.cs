@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 
@@ -165,7 +166,7 @@ public sealed class GodotBinaryResource
     {
         if (externals.Count != Externals.Count)
         {
-            throw new ArgumentException($"{externals.Count} external resources given for the {Externals.Count} written", nameof(externals));
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"{externals.Count} external resources given for the {Externals.Count} written"), nameof(externals));
         }
         MemoryStream written = new(stream.Length + 64);
         written.Write(stream, 0, externalsAt + sizeof(uint));
@@ -262,6 +263,7 @@ public sealed class GodotBinaryResource
     /// <summary>A stream compressed as Godot compresses a resource's: its magic, Zstandard, the block size, the stream's
     /// length and each block's compressed length, then the blocks and the magic again. A block the same as the file's keeps
     /// its compressed bytes.</summary>
+    [VerbatimWords("a call made wrongly, which only a bug reaches and a bug report reads")]
     private byte[] Compress(byte[] bytes)
     {
         int count = bytes.Length / blockSize + 1;

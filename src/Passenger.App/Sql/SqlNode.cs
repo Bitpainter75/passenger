@@ -1,3 +1,4 @@
+using Passenger.Core;
 using Passenger.Sql;
 
 namespace Passenger.App.Sql;
@@ -17,7 +18,7 @@ public enum SqlNodeKind
 public sealed class SqlNode(SqlNodeKind kind, string title, int depth, SqlNode? holder) : Observable, ITreeRow
 {
     private bool isExpanded;
-    private string detail = string.Empty;
+    private Words detail = Words.Verbatim(string.Empty);
 
     public SqlNodeKind Kind { get; } = kind;
 
@@ -41,7 +42,7 @@ public sealed class SqlNode(SqlNodeKind kind, string title, int depth, SqlNode? 
     public IReadOnlyList<SqlNode>? Children { get; set; }
 
     /// <summary>What is said after its title, muted: a column's type, a server's state.</summary>
-    public string Detail
+    public Words Detail
     {
         get => detail;
         set => Set(ref detail, value);

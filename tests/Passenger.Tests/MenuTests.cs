@@ -129,7 +129,7 @@ public sealed class MenuTests : IDisposable
         Ui.Settle();
         MenuItem openIn = tab.ContextMenu!.Items.OfType<MenuItem>().FirstOrDefault(i => (string?)i.Header == "Open In")
             ?? throw new Xunit.Sdk.XunitException("The tab's menu has no Open In");
-        Assert.Equal([window.Actions[AppActions.RevealInFileManager]!.Title, "Open in Terminal"], openIn.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        Assert.Equal([window.Actions[AppActions.RevealInFileManager]!.Title.English, "Open in Terminal"], openIn.Items.OfType<MenuItem>().Select(i => i.Header as string));
         Assert.True(openIn.Items.OfType<MenuItem>().All(i => i.IsEnabled), "Open In's items are greyed on a file shown in a tab");
         tab.ContextMenu.Close();
 
@@ -153,6 +153,9 @@ public sealed class MenuTests : IDisposable
         NativeMenu bar = window.MenuBar;
         Assert.Equal(["File", "Edit", "View", "Navigate", "Code", "Refactor", "Build", "Run", "Tests", "Tools", "Git", "Window", "Help"],
             bar.Items.OfType<NativeMenuItem>().Select(i => i.Header));
+        // Each entry has a place of its own, so a menu reads in its places' order, never the order its actions were added in.
+        string[] shared = [.. MainMenu.SharedPlaces(window.Actions.All).Select(s => $"{s.Place.Path} ({s.Place.Group}, {s.Place.Order}): {string.Join(", ", s.Named)}")];
+        Assert.True(shared.Length == 0, $"Menu entries share a place, so their order is their registration's: {string.Join("; ", shared)}");
 
         NativeMenuItem saveAll = Item(Open(bar, "File"), "Save All");
         Shortcut keys = AppActions.Keymap().ShortcutsFor(AppActions.SaveAll)[0];
@@ -199,7 +202,7 @@ public sealed class MenuTests : IDisposable
         Assert.NotNull(chord.Second);
         MenuItem cleanup = window.OpenContextMenu!.Items.OfType<MenuItem>().First(i => i.Header as string == "Code Cleanup");
         string? shown = cleanup.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Name == "PART_InputGestureText")?.Text;
-        Assert.True(shown == chord.Display(), $"Code Cleanup's item shows '{shown}' for its keys, not {chord.Display()}");
+        Assert.True(shown == chord.Display().Shown, $"Code Cleanup's item shows '{shown}' for its keys, not {chord.Display().Shown}");
         window.OpenContextMenu.Close();
         window.Close();
     }

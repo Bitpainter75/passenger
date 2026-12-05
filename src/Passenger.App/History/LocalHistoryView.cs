@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Passenger.App.ToolWindows;
 using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.History;
 
@@ -19,12 +20,16 @@ public sealed class LocalHistoryView : DockPanel
 
     public LocalHistoryView()
     {
-        empty = new EmptyState();
-        empty.SayWithKeys(AppActions.ShowLocalHistory, keys => $"{ActionTips.Named("Show Local History", keys)} on a file or folder lists its versions here");
+        empty = new EmptyState(HistoryWords.VersionsShownHere);
+        empty.Offer(AppActions.ShowLocalHistory, ActionTitles.ShowLocalHistory);
+        empty.ActionRequested += (_, action) => ActionRequested?.Invoke(this, action);
         body.Content = empty;
         Children.Add(body);
         tabs.Chosen += (_, tab) => Show(tab);
     }
+
+    /// <summary>An action its empty state's link asks the window for.</summary>
+    public event EventHandler<string>? ActionRequested;
 
     /// <summary>The tabs, for the tool window's header.</summary>
     public Control Tabs => tabs;
@@ -91,7 +96,7 @@ public sealed class LocalHistoryView : DockPanel
         tabs.Clear();
         foreach ((string path, string title, HistoryTab tab) in histories)
         {
-            ToolTip.SetTip(tabs.Add(tab, title, () => Close(tab)), path);
+            ShownWords.Set(tabs.Add(tab, Words.Verbatim(title), () => Close(tab)), ToolTip.TipProperty, Words.Verbatim(path));
         }
         if (Shown is not null)
         {

@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Xaml.Features;
 
@@ -40,7 +41,7 @@ public sealed class ColourPicker : Border, CSharp.IGivesWayInHeight, CSharp.IHea
     private bool shown;
 
     /// <param name="alpha">Whether the colour's alpha is chosen too: without, it stays opaque and its bar is hidden.</param>
-    public ColourPicker(Argb start, string? unchangeable = null, bool alpha = true)
+    public ColourPicker(Argb start, Words? unchangeable = null, bool alpha = true)
     {
         chooses = unchangeable is null;
         Classes.Add(StyleClasses.Popup);
@@ -56,12 +57,12 @@ public sealed class ColourPicker : Border, CSharp.IGivesWayInHeight, CSharp.IHea
         after = new Border { Width = 28, Height = 28 };
         before.Bind(Border.CornerRadiusProperty, before.GetResourceObservable(TokenKeys.ControlRadius, r => r is CornerRadius c ? new CornerRadius(c.TopLeft, 0, 0, c.BottomLeft) : default(CornerRadius)));
         after.Bind(Border.CornerRadiusProperty, after.GetResourceObservable(TokenKeys.ControlRadius, r => r is CornerRadius c ? new CornerRadius(0, c.TopRight, c.BottomRight, 0) : default(CornerRadius)));
-        hex = new TextBox { Classes = { StyleClasses.Code }, [AutomationProperties.NameProperty] = "Hex" };
-        Button choose = new() { Content = "Choose", Classes = { StyleClasses.Primary }, IsDefault = chooses, IsEnabled = chooses };
-        ToolTip.SetTip(choose, unchangeable);
+        hex = new TextBox { Classes = { StyleClasses.Code }, [ShownWords.NameProperty] = XamlWords.Hex };
+        Button choose = new() { [ShownWords.ContentProperty] = XamlWords.Choose, Classes = { StyleClasses.Primary }, IsDefault = chooses, IsEnabled = chooses };
+        choose[ShownWords.TipProperty] = unchangeable;
         choose.Click += (_, _) => Chosen?.Invoke(this, Colour);
         StackPanel answers = DialogFooter.Popup(choose, () => Chosen?.Invoke(this, null));
-        hex.TextChanged += (_, _) => FromHex();
+        TypedText.Hear(hex, FromHex);
         Child = new StackPanel
         {
             Spacing = Gaps.Normal,
@@ -85,7 +86,7 @@ public sealed class ColourPicker : Border, CSharp.IGivesWayInHeight, CSharp.IHea
 
     AutomationControlType CSharp.IHeardPopup.Role => AutomationControlType.Group;
 
-    string CSharp.IHeardPopup.Called => "Colour";
+    Passenger.Core.Words CSharp.IHeardPopup.Called => XamlWords.Colour;
 
     /// <summary>The colour chosen, or null when the picker was left.</summary>
     public event EventHandler<Argb?>? Chosen;
@@ -162,7 +163,7 @@ public sealed class ColourPicker : Border, CSharp.IGivesWayInHeight, CSharp.IHea
         after.Background = new SolidColorBrush(ToColor(colour));
         if (!typing)
         {
-            hex.Text = colour.Hex;
+            TypedText.Set(hex, colour.Hex);
         }
         square.InvalidateVisual();
         hue.InvalidateVisual();

@@ -7,8 +7,18 @@ using Passenger.Dap;
 namespace Passenger.App.Debugging;
 
 /// <summary>A .NET frame of a stop in the browser, as .NET's debug proxy gives it: its id for the proxy, its method, its
-/// file and its place there (lines and columns from zero), and the object its locals are read from.</summary>
-public sealed record WebAssemblyFrame(string Id, string Method, string? Path, int Line, int Column, string? Locals);
+/// file and its place there (lines and columns from zero), the object its locals are read from, and the script id of its
+/// source, by which the proxy told its module (<see cref="WebAssemblyModules"/>).</summary>
+public sealed record WebAssemblyFrame(string Id, string Method, string? Path, int Line, int Column, string? Locals, string? Script);
+
+/// <summary>A member of an object as the proxy reads it, by its name and what the proxy says of it; or, where the proxy
+/// lifted the elements of a RootHidden array or collection into the object's members, that member's name and its
+/// elements (<see cref="Run"/>), standing in the place of the first.</summary>
+public sealed record WebAssemblyMember(string Name, JsonElement Property, IReadOnlyList<WebAssemblyElement>? Run = null);
+
+/// <summary>An element the proxy lifted from a RootHidden array or collection: its index as C# writes it between
+/// brackets, its name as the proxy gave it ("Items[4]") and its value.</summary>
+public sealed record WebAssemblyElement(string Index, string Member, JsonElement Value);
 
 /// <summary>What .NET's browser debug proxy says of a stop and a value, read as the Debug window shows it: the frames of the
 /// program's .NET code (the browser's own, of its WebAssembly and JavaScript, passed over), a value's words and C# type,
@@ -18,13 +28,32 @@ public static class WebAssemblyValues
     /// <summary>How the proxy's ids of a .NET frame, scope, object or method begin.</summary>
     private const string DotnetId = "dotnet:";
 
+    /// <summary>How the proxy's address of a .NET source begins, its module after it ("dotnet://Wasm.dll/…").</summary>
+    private const string DotnetSource = "dotnet://";
+
     /// <summary>A stop's .NET frames, the innermost first.</summary>
     public static IReadOnlyList<WebAssemblyFrame> Frames(JsonElement paused) =>
         [.. JsonMembers.Items(paused, "callFrames").Where(f => JsonMembers.Text(f, "callFrameId")?.StartsWith(DotnetId, StringComparison.Ordinal) == true)
             .Select(f => new WebAssemblyFrame(JsonMembers.Text(f, "callFrameId")!, JsonMembers.Text(f, "functionName") ?? string.Empty,
                 PathOf(JsonMembers.Text(f, "url")), JsonMembers.Number(JsonMembers.Object(f, "location"), "lineNumber") ?? 0,
                 JsonMembers.Number(JsonMembers.Object(f, "location"), "columnNumber") ?? 0,
-                JsonMembers.Items(f, "scopeChain").Select(s => JsonMembers.Text(JsonMembers.Object(s, "object"), "objectId")).FirstOrDefault(id => id is not null)))];
+                JsonMembers.Items(f, "scopeChain").Select(s => JsonMembers.Text(JsonMembers.Object(s, "object"), "objectId")).FirstOrDefault(id => id is not null),
+                JsonMembers.Text(JsonMembers.Object(f, "location"), "scriptId")))];
+
+    /// <summary>A .NET source the proxy told of (a scriptParsed): the script id a frame of it names, its module as the
+    /// proxy names it ("Wasm.dll"), and its address, a file's where this machine has it (<see cref="PathOf"/>); null for
+    /// the browser's own scripts, which name no module.</summary>
+    public static (string Script, string Module, string? Url)? SourceOf(JsonElement parsed)
+    {
+        if (JsonMembers.Text(parsed, "scriptId") is not { } script || JsonMembers.Text(parsed, "dotNetUrl") is not { } address
+            || !address.StartsWith(DotnetSource, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        int end = address.IndexOf('/', DotnetSource.Length);
+        string module = end < 0 ? address[DotnetSource.Length..] : address[DotnetSource.Length..end];
+        return module.Length == 0 ? null : (script, module, JsonMembers.Text(parsed, "url"));
+    }
 
     /// <summary>The file a proxy's URL of a source names, canonical; null for one of no file (a <c>dotnet://</c> source
     /// the machine does not have) or another host's, a share's or a device's, never asked (<see cref="FoundPaths"/>).</summary>
@@ -109,9 +138,66 @@ public static class WebAssemblyValues
         JsonMembers.Text(value, "type") == "object" && JsonMembers.Text(value, "subtype") != "null"
             && JsonMembers.Text(value, "objectId") is { } id && id.StartsWith(DotnetId, StringComparison.Ordinal) ? id : null;
 
+    /// <summary>Whether an object the proxy names is an array, whose members it reads are its elements, all of them at once.</summary>
+    public static bool IsArray(string objectId) => objectId.StartsWith(ArrayId, StringComparison.Ordinal);
+
+    /// <summary>How the proxy's id of an array begins.</summary>
+    private const string ArrayId = "dotnet:array:";
+
+    /// <summary>An array's elements in order as the proxy read them (<see cref="IsArray"/>), each by its index as C# writes
+    /// it between brackets ("4", or "1, 2" in an array of two dimensions) and its value.</summary>
+    public static IReadOnlyList<(string Index, JsonElement Value)> Elements(JsonElement read) =>
+        [.. JsonMembers.Items(read, "result").Select(element => (Index: JsonMembers.Text(element, "name"), Value: JsonMembers.Object(element, "value")))
+            .Where(element => element.Index is not null && element.Value is not null).Select(element => (element.Index!, element.Value!.Value))];
+
+    /// <summary>An object's members as the proxy reads them (its result, then its private and internal properties), each
+    /// that has a value or a getter once by its name, in order; the elements it lifted from a RootHidden array or collection
+    /// (<see cref="Lifted"/>) gathered, each member's, into one run in the place of its first.</summary>
+    public static IReadOnlyList<WebAssemblyMember> Members(JsonElement read)
+    {
+        List<WebAssemblyMember> members = [];
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        Dictionary<string, List<WebAssemblyElement>> runs = new(StringComparer.Ordinal);
+        foreach (JsonElement property in JsonMembers.Items(read, "result").Concat(JsonMembers.Items(read, "privateProperties")).Concat(JsonMembers.Items(read, "internalProperties")))
+        {
+            JsonElement? value = JsonMembers.Object(property, "value");
+            if (JsonMembers.Text(property, "name") is not { } name || value is null && JsonMembers.Object(property, "get") is null || !seen.Add(name))
+            {
+                continue;
+            }
+            if (value is { } held && Lifted(name) is ({ } of, { } index))
+            {
+                if (!runs.TryGetValue(of, out List<WebAssemblyElement>? run))
+                {
+                    runs[of] = run = [];
+                    members.Add(new WebAssemblyMember(of, property, run));
+                }
+                run.Add(new WebAssemblyElement(index, name, held));
+                continue;
+            }
+            members.Add(new WebAssemblyMember(name, property));
+        }
+        return members;
+    }
+
+    /// <summary>The member and the index of an element the proxy lifted from a RootHidden array or collection into an
+    /// object's members, which it names by both ("Items[4]", "Grid (Base)[1, 2]"); null for the object's own member, whose
+    /// name holds no index.</summary>
+    public static (string Of, string Index)? Lifted(string member)
+    {
+        int open = member.IndexOf('[', StringComparison.Ordinal);
+        if (open <= 0 || !member.EndsWith(']') || open + 2 > member.Length - 1)
+        {
+            return null;
+        }
+        string index = member[(open + 1)..^1];
+        return char.IsAsciiDigit(index[0]) && index.All(c => char.IsAsciiDigit(c) || c is ',' or ' ') ? (member[..open], index) : null;
+    }
+
     /// <summary>The words of an evaluation the proxy refused, or of an exception the program threw.</summary>
-    public static string Failure(JsonElement details) =>
-        JsonMembers.Text(JsonMembers.Object(details, "exception"), "description") ?? JsonMembers.Text(details, "text") ?? "The expression could not be evaluated";
+    public static Words Failure(JsonElement details) =>
+        (JsonMembers.Text(JsonMembers.Object(details, "exception"), "description") ?? JsonMembers.Text(details, "text")) is { } said ? Words.Verbatim(said)
+        : DebuggerWords.ExpressionNotEvaluated;
 
     private static string Quoted(string text) => $"\"{text.Replace("\\", @"\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)
         .Replace("\n", @"\n", StringComparison.Ordinal).Replace("\r", @"\r", StringComparison.Ordinal).Replace("\t", @"\t", StringComparison.Ordinal)}\"";

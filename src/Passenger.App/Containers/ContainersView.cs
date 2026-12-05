@@ -21,11 +21,11 @@ public sealed record ContainersParts(Func<ContainerEngine> Engine, ActionWork Wo
 
 /// <summary>What a lookup of a .NET service's program in its container came to: its process there and the place Passenger's
 /// tools reach it by (<see cref="Found"/>), or why it was not reached (<see cref="Missing"/>).</summary>
-public sealed record DotnetLookup(int Process, Profiler.ProfilePlace? Place, string? WhyNot)
+public sealed record DotnetLookup(int Process, Profiler.ProfilePlace? Place, Words? WhyNot)
 {
     public static DotnetLookup Found(int process, Profiler.ProfilePlace place) => new(process, place, null);
 
-    public static DotnetLookup Missing(string why) => new(0, null, why);
+    public static DotnetLookup Missing(Words why) => new(0, null, why);
 }
 
 /// <summary>The Containers window: the engine's Compose projects with their services and containers (stopped ones still
@@ -138,8 +138,8 @@ public sealed class ContainersView : DockPanel
             new Separator(),
             Item(AppActions.ContainerRemove),
         ]);
-        empty = new EmptyState { Text = "Reading what the engine holds…" };
-        nothingChosen = new EmptyState { Text = NothingChosen };
+        empty = new EmptyState(ContainerWords.ReadingEngine);
+        nothingChosen = new EmptyState(ContainerWords.ChooseToSeeLog);
 
         tabs = RunWindowFrame.Build(this, tools, new Panel { Children = { list, empty } }, new Panel { Children = { detail, nothingChosen } }, Pages, PageAction,
             "containers", Request);
@@ -200,7 +200,7 @@ public sealed class ContainersView : DockPanel
     private string? metricsOf;
     private int metricsAsked;
     private bool metricsLooking;
-    private string? metricsMissing;
+    private Words? metricsMissing;
     private TimeSpan metricsWait;
     private CancellationTokenSource? metricsLater;
 
@@ -214,10 +214,10 @@ public sealed class ContainersView : DockPanel
     public string ProgramLookup { get; private set; } = string.Empty;
 
     /// <summary>What a .NET service's metrics say while its program is looked for.</summary>
-    public static string Looking(string service) => $"Looking for {service}'s program in its container…";
+    public static Words Looking(string service) => ContainerWords.LookingForProgram(service);
 
     /// <summary>What a .NET service's metrics say once a lookup found no program, <paramref name="why"/>, until the next.</summary>
-    public static string LookingAgain(string why) => $"{why}; looking again…";
+    public static Words LookingAgain(Words why) => ContainerWords.LookingAgain(why);
 
     /// <summary>The Telemetry tab's logs and traces, a log's trace and a span's logs the window's actions.</summary>
     public TelemetryView Telemetry { get; }
@@ -247,10 +247,21 @@ public sealed class ContainersView : DockPanel
     private readonly Dictionary<ContainerEngine, IDisposable> othersFollowed = [];
 
     /// <summary>The engine a row's commands go to: its containers' own where they are another's, else the window's.</summary>
-    private ContainerEngine EngineOf(ContainerRow? row) => row?.Containers.FirstOrDefault(container => container.Engine is not null)?.Engine ?? parts.Engine();
+    public ContainerEngine EngineOf(ContainerRow? row) => row?.Containers.FirstOrDefault(container => container.Engine is not null)?.Engine ?? parts.Engine();
 
     /// <summary><see cref="OtherEngines"/> changed: read again, followed from now, while the window shows.</summary>
     public void OtherEnginesChanged()
+    {
+        UiThread.Check();
+        if (shown)
+        {
+            refreshing.Restart();
+        }
+    }
+
+    /// <summary>The engine's CLI was chosen anew (its events start again through it by themselves): its state and what it
+    /// holds read again, while the window shows.</summary>
+    public void EngineChosen()
     {
         UiThread.Check();
         if (shown)
@@ -361,8 +372,8 @@ public sealed class ContainersView : DockPanel
     }
 
     /// <summary>Why a detail tab cannot be shown now, or null: the row chosen (or none) has no such tab.</summary>
-    public string? WhyNotTab(string name) => tabs[name].IsVisible ? null
-        : Chosen is { } row ? $"{row.Name} has no {name} tab in the Containers window" : $"Nothing chosen in the Containers window has a {name} tab";
+    public Words? WhyNotTab(string name) => tabs[name].IsVisible ? null
+        : Chosen is { } row ? ContainerWords.RowHasNoTab(Words.Verbatim(row.Name), RunWindows.TitleOf(name)) : ContainerWords.NoTab(RunWindows.TitleOf(name));
 
     /// <summary>Shows a detail tab.</summary>
     public void ShowTab(string name)
@@ -420,14 +431,14 @@ public sealed class ContainersView : DockPanel
         int read = ++reads;
         ContainerEngine engine = parts.Engine();
         IReadOnlyList<ContainerEngine> others = FollowOthers();
-        (EngineState state, ContainerSnapshot? snapshot, string? problem, IReadOnlyList<ContainerInfo> elsewhere) = await BackgroundWork.Run(async () =>
+        (EngineState state, ContainerSnapshot? snapshot, Words? problem, IReadOnlyList<ContainerInfo> elsewhere) = await BackgroundWork.Run(async () =>
         {
             Task<IReadOnlyList<ContainerInfo>[]> orchestrated = Task.WhenAll(others.Select(OrchestratedOnAsync));
             EngineState state = await engine.StateAsync(again: true);
             IReadOnlyList<ContainerInfo> elsewhere = [.. (await orchestrated).SelectMany(containers => containers)];
             if (state.Status is not (EngineStatus.Ready or EngineStatus.NoCompose))
             {
-                return (state, (ContainerSnapshot?)null, (string?)null, elsewhere);
+                return (state, (ContainerSnapshot?)null, (Words?)null, elsewhere);
             }
             try
             {
@@ -435,7 +446,7 @@ public sealed class ContainersView : DockPanel
             }
             catch (Exception failed) when (failed is ContainerCommandException or TimeoutException or System.Text.Json.JsonException)
             {
-                return (state, null, failed.Message, elsewhere);
+                return (state, null, RefusedException.Of(failed), elsewhere);
             }
         });
         if (read != reads)
@@ -450,7 +461,7 @@ public sealed class ContainersView : DockPanel
             Snapshot = Snapshot with { Containers = [.. Snapshot.Containers.Concat(elsewhere).OrderBy(c => c.Name, StringComparer.Ordinal)] };
         }
         HasRead = true;
-        empty.Text = state.Problem ?? problem ?? "The engine holds no containers, images, volumes or networks";
+        empty.Say(state.Problem ?? problem ?? ContainerWords.EngineHoldsNothing);
         Fill();
         if (revealing is { } project && Choose(r => r.Key == project))
         {
@@ -469,13 +480,13 @@ public sealed class ContainersView : DockPanel
         ContainerSnapshot snapshot = Snapshot;
         if (snapshot.Projects.Count > 0)
         {
-            Group("Compose", Core.Plural.Of(snapshot.Projects.Count, "project"), () =>
+            Group("Compose", ContainerWords.ProjectsCount(snapshot.Projects.Count), () =>
             {
                 foreach (ComposeProject project in snapshot.Projects)
                 {
                     string key = $"project:{project.Name}";
                     bool open = !collapsed.Contains(key);
-                    rows.Add(new ContainerRow(ContainerRowKind.Project, 1, key, project.Name) { Detail = project.Status, Project = project, Expands = true, Expanded = open });
+                    rows.Add(new ContainerRow(ContainerRowKind.Project, 1, key, project.Name) { Detail = Words.Verbatim(project.Status), Project = project, Expands = true, Expanded = open });
                     if (!open)
                     {
                         continue;
@@ -486,7 +497,7 @@ public sealed class ContainersView : DockPanel
                         bool serviceOpen = !collapsed.Contains(serviceKey) && containers.Count > 1;
                         rows.Add(new ContainerRow(ContainerRowKind.Service, 2, serviceKey, service)
                         {
-                            Detail = containers.Count == 1 ? containers[0].Image : $"{Numbers.Said(containers.Count)} containers",
+                            Detail = containers.Count == 1 ? Words.Verbatim(containers[0].Image) : ContainerWords.ContainersCount(containers.Count),
                             Project = project,
                             Service = service,
                             Container = containers.Count == 1 ? containers[0] : null,
@@ -505,7 +516,7 @@ public sealed class ContainersView : DockPanel
                         {
                             rows.Add(new ContainerRow(ContainerRowKind.Service, 2, $"service:{project.Name}/{service}", service)
                             {
-                                Detail = NotStarted,
+                                Detail = ContainerWords.NotStarted,
                                 Project = project,
                                 Service = service,
                                 LeftUnstarted = true,
@@ -540,7 +551,7 @@ public sealed class ContainersView : DockPanel
         others.RemoveAll(c => orchestrated.Contains(c) || hosts.Any(h => h.Containers.Contains(c)));
         if (hosts.Count + orchestrated.Count > 0)
         {
-            Group("Aspire", hosts.Count > 0 ? Core.Plural.Of(hosts.Count, "AppHost") : Numbers.Said(orchestrated.Count), () =>
+            Group("Aspire", hosts.Count > 0 ? ContainerWords.AppHostsCount(hosts.Count) : Numbers.Words(orchestrated.Count), () =>
             {
                 foreach ((string hostKey, string name, List<ContainerInfo> containers) in hosts.OrderBy(h => h.Name, StringComparer.Ordinal))
                 {
@@ -548,7 +559,8 @@ public sealed class ContainersView : DockPanel
                     bool open = !collapsed.Contains(key);
                     rows.Add(new ContainerRow(ContainerRowKind.AppHost, 1, key, name)
                     {
-                        Detail = string.Join(", ", containers.GroupBy(c => c.State).Select(g => $"{g.Key}({Numbers.Said(g.Count())})")),
+                        // Said as Compose says a project's states, the engine's names of them.
+                        Detail = Words.Verbatim(string.Join(", ", containers.GroupBy(c => c.State).Select(g => $"{g.Key}({Numbers.Said(g.Count())})"))),
                         Grouped = containers,
                         Expands = true,
                         Expanded = open,
@@ -563,20 +575,20 @@ public sealed class ContainersView : DockPanel
         }
         if (others.Count > 0)
         {
-            Group("Containers", Numbers.Said(others.Count), () => rows.AddRange(others.Select(c => ContainerRowOf(c, 1))));
+            Group("Containers", Numbers.Words(others.Count), () => rows.AddRange(others.Select(c => ContainerRowOf(c, 1))));
         }
         List<ContainerInfo> tested = [.. snapshot.Containers.Where(c => c.IsTestcontainers)];
         if (tested.Count > 0)
         {
-            Group("Testcontainers", Numbers.Said(tested.Count), () => rows.AddRange(tested.Select(c => ContainerRowOf(c, 1))));
+            Group("Testcontainers", Numbers.Words(tested.Count), () => rows.AddRange(tested.Select(c => ContainerRowOf(c, 1))));
         }
         foreach ((string name, ContainerRowKind kind, IReadOnlyList<EngineObject> objects) in (ReadOnlySpan<(string, ContainerRowKind, IReadOnlyList<EngineObject>)>)[
             ("Images", ContainerRowKind.Image, snapshot.Images), ("Volumes", ContainerRowKind.Volume, snapshot.Volumes), ("Networks", ContainerRowKind.Network, snapshot.Networks)])
         {
             if (objects.Count > 0)
             {
-                Group(name, Numbers.Said(objects.Count), () => rows.AddRange(objects.Select(o =>
-                    new ContainerRow(kind, 1, $"{o.Kind}:{o.Id}", o.Name) { Detail = o.Detail, Object = o })));
+                Group(name, Numbers.Words(objects.Count), () => rows.AddRange(objects.Select(o =>
+                    new ContainerRow(kind, 1, $"{o.Kind}:{o.Id}", o.Name) { Detail = Words.Verbatim(o.Detail), Object = o })));
             }
         }
         // Rows taken out may choose nothing for a moment, which must not end the chosen row's streams.
@@ -593,7 +605,7 @@ public sealed class ContainersView : DockPanel
         empty.IsVisible = rows.Count == 0;
         ShowChosen();
 
-        void Group(string name, string count, Action fill)
+        void Group(string name, Words count, Action fill)
         {
             string key = $"group:{name}";
             bool open = !collapsed.Contains(key);
@@ -605,13 +617,9 @@ public sealed class ContainersView : DockPanel
         }
     }
 
-    private const string NothingChosen = "Choose a container or a Compose project to see its log and stats";
-
-    /// <summary>How a service its run left unstarted is said, in an AppHost's words.</summary>
-    public const string NotStarted = Aspire.AspireAppRun.NotStarted;
 
     private static ContainerRow ContainerRowOf(ContainerInfo container, int depth) =>
-        new(ContainerRowKind.Container, depth, $"container:{container.Name}", container.Name) { Detail = container.Image, Container = container };
+        new(ContainerRowKind.Container, depth, $"container:{container.Name}", container.Name) { Detail = Words.Verbatim(container.Image), Container = container };
 
 
     /// <summary>Opens every group, project, AppHost and service of several containers.</summary>
@@ -661,7 +669,7 @@ public sealed class ContainersView : DockPanel
         }
         tabs[LogTab].IsVisible = !image;
         tabs[StatsTab].IsVisible = !image;
-        nothingChosen.Text = row is { LeftUnstarted: true } ? ContainerCommands.NotStarted(row) : NothingChosen;
+        nothingChosen.Say(row is { LeftUnstarted: true } ? ContainerCommands.NotStarted(row) : ContainerWords.ChooseToSeeLog);
         TelemetrySource? telemetry = (row?.Project?.Name ?? row?.Container?.Project) is { } project ? TelemetryOf?.Invoke(project) : null;
         tabs[FilesTab].IsVisible = container;
         tabs[DetailsTab].IsVisible = detailed;
@@ -763,7 +771,7 @@ public sealed class ContainersView : DockPanel
             Metered(true);
             if (found.WhyNot is { } why)
             {
-                ProgramLookup = $"not reached: {why}";
+                ProgramLookup = $"not reached: {why.English}";
                 Metrics.Show(null, null, LookingAgain(why));
                 LookLater(project, service);
                 return;
@@ -813,38 +821,38 @@ public sealed class ContainersView : DockPanel
 
     /// <summary>Runs an action's command on a row as the window's one action of that id under way, the status bar saying
     /// its stage and then what came of it; the lists read again after. Null once done, else why it failed or did not run.</summary>
-    public async Task<string?> ActAsync(string id, string action, ContainerRow row, IReadOnlyList<string>? given = null)
+    public async Task<Words?> ActAsync(string id, string action, ContainerRow row, IReadOnlyList<string>? given = null)
     {
         UiThread.Check();
-        (IReadOnlyList<string>? words, string? whyNot) = given is null ? ContainerCommands.For(action, row) : (given, null);
+        (IReadOnlyList<string>? words, Words? whyNot) = given is null ? ContainerCommands.For(action, row, EngineOf(row).Known) : (given, null);
         if (words is null)
         {
-            return whyNot ?? $"{row.Name} cannot {action}";
+            return whyNot ?? ContainerWords.Cannot(row.Name, action);
         }
         if (parts.Work.Begin(id, ContainerCommands.Stage(action, row)) is not { } working)
         {
-            return ActionWork.Busy(parts.Work.Of(id)!);
+            return parts.Work.Busy(id);
         }
         using (working)
         {
             ContainerEngine engine = EngineOf(row);
-            string? problem = await BackgroundWork.Run(async () =>
+            Words? problem = await BackgroundWork.Run(async () =>
             {
                 try
                 {
                     Core.ChildResult result = await engine.RunAsync(words, ContainerEngine.AskLimit * 15, working.Stopping);
-                    return result.Succeeded ? null : ContainerEngine.Said(result);
+                    return result.Succeeded ? null : Words.Verbatim(ContainerEngine.Said(result));
                 }
                 catch (OperationCanceledException)
                 {
-                    return "Stopped";
+                    return ContainerWords.Stopped;
                 }
                 catch (Exception failed) when (ChildFailures.Of(failed))
                 {
-                    return failed.Message;
+                    return RefusedException.Of(failed);
                 }
             });
-            parts.Say(problem is null ? $"{ContainerEngine.Words(words)}: done" : $"{ContainerEngine.Words(words)} failed: {problem}");
+            parts.Say(problem is null ? ContainerWords.CommandDone(ContainerEngine.Words(words)) : ContainerWords.CommandFailed(ContainerEngine.Words(words), problem));
             if (shown)
             {
                 await RefreshAsync();
@@ -866,21 +874,33 @@ public sealed class ContainersView : DockPanel
         bool runs = row.Kind is ContainerRowKind.Project or ContainerRowKind.AppHost or ContainerRowKind.Service or ContainerRowKind.Container;
         bool serves = row.Kind is ContainerRowKind.Service or ContainerRowKind.Container;
         bool trailing = row.Kind is ContainerRowKind.Project or ContainerRowKind.AppHost or ContainerRowKind.Group;
-        return new RunRow(row.Depth, row.Label)
+        return new RunRow(row.Depth, row.Kind == ContainerRowKind.Group ? Heading(row.Label) : Words.Verbatim(row.Label))
         {
             Heading = row.Kind == ContainerRowKind.Group,
             Expands = row.Expands,
             Expanded = row.Expanded,
             State = runs ? StateOf(containers) : RunState.None,
-            StateTip = row.LeftUnstarted ? $"{NotStarted}: {Refusals.DontStart}; {ContainerRun.StartsService}" : string.Join(", ", containers.Select(c => $"{c.Name}: {c.Status}")),
+            StateTip = row.LeftUnstarted ? ContainerWords.NotStartedTip(Refusals.DontStart, ContainerRun.StartsService)
+                : containers.Select(c => ContainerWords.NamedStatus(Words.Verbatim(c.Name), Words.Verbatim(c.Status))).Aggregate((Words?)null, (said, next) => said is null ? next : Clauses.Beside(said, next)),
             Health = serves ? containers.Select(c => c.Health).FirstOrDefault(h => h is not null) : null,
             Links = serves ? [.. containers.SelectMany(c => c.Ports).Distinct().Take(3).Select(port =>
                 new RunLink(port.ToString(), containers.Any(c => c.IsRunning) ? port.LinkOn(State?.Endpoint) : null))] : [],
             Detail = trailing ? null : row.Detail,
-            Trailing = trailing ? row.Detail ?? string.Empty : null,
-            Tip = row.Container is { } one ? $"{one.Name} ({one.Id})\n{one.Image}\n{one.Status}" : row.Object is { } thing ? $"{thing.Name}\n{thing.Id}" : row.Name,
+            Trailing = trailing ? row.Detail ?? Words.Verbatim(string.Empty) : null,
+            Tip = row.Container is { } one ? ContainerWords.ContainerTip(Words.Verbatim(one.Name), Words.Verbatim(one.Id), Words.Verbatim(one.Image), Words.Verbatim(one.Status))
+                : Words.Verbatim(row.Object is { } thing ? $"{thing.Name}\n{thing.Id}" : row.Name),
         };
     }
+
+    /// <summary>A heading's words: the engine's kinds of object in the person's language, the tools' own names as written.</summary>
+    private static Words Heading(string name) => name switch
+    {
+        "Containers" => ContainerWords.ContainersHeading,
+        "Images" => ContainerWords.ImagesHeading,
+        "Volumes" => ContainerWords.VolumesHeading,
+        "Networks" => ContainerWords.NetworksHeading,
+        _ => Words.Verbatim(name),
+    };
 
     /// <summary>The state dot's: failed (one restarting after each crash, or ended with an error) first, then running
     /// (unhealthy while its health check fails), paused between states, the rest stopped.</summary>

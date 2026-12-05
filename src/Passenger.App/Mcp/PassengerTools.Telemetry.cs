@@ -35,7 +35,7 @@ public sealed partial class PassengerTools
         (ITelemetryRun run, TelemetrySource? source, string? filter) = await TelemetryOfAsync(current, appHost, resource, cancel);
         if (source is null)
         {
-            throw new InvalidOperationException(TelemetrySource.NoDashboard(run.Name));
+            throw new InvalidOperationException(TelemetrySource.NoDashboard(run.Name).English);
         }
         IReadOnlyList<AspireStructuredLog> logs;
         IReadOnlyList<AspireTrace> traces;
@@ -47,7 +47,7 @@ public sealed partial class PassengerTools
         catch (Exception unread) when (TelemetrySource.Said(unread) && !cancel.IsCancellationRequested)
         {
             // What the dashboard answered or failed to, said as the Telemetry view says it, never reported as Passenger's fault.
-            throw new InvalidOperationException($"{run.Name}: {source.Unread(unread)}", unread);
+            throw new InvalidOperationException($"{run.Name}: {source.Unread(unread).English}", unread);
         }
         if (Session != current || current.IsEnded || run.IsStopped)
         {
@@ -119,7 +119,7 @@ public sealed partial class PassengerTools
         }
         if (app.Telemetry is null)
         {
-            throw new InvalidOperationException(TelemetrySource.NoDashboard(app.Name));
+            throw new InvalidOperationException(TelemetrySource.NoDashboard(app.Name).English);
         }
         return (app, app.Telemetry, selected?.Resource.Name);
     }
@@ -136,7 +136,7 @@ public sealed partial class PassengerTools
         await When(() => game.Monitors is not null && !ReferenceEquals(game.Monitors, before), Waits.Of(TimeSpan.FromSeconds(3)), cancel,
             On(h => game.MonitorsChanged += h, h => game.MonitorsChanged -= h));
         GodotMonitors monitors = game.Monitors ?? throw new InvalidOperationException($"{game.Name} sent no monitors in 3 s: it sends them once a second as it runs");
-        MetricInfo[] heard = [.. MetricsPane.Combined(monitors.Readings()).Select(v => new MetricInfo(v.Meter, v.Instrument, v.Unit, v.Shown))];
+        MetricInfo[] heard = [.. MetricsPane.Combined(monitors.Readings()).Select(v => new MetricInfo(v.Meter, v.Instrument, v.Unit, v.Said.English))];
         (IReadOnlyList<MetricInfo> kept, string? more) = AgentAnswers.Listed(heard, Math.Max(1, limit), "monitor", "a larger limit gives them");
         return new TelemetryInfo([], []) { Metrics = kept, More = more };
     }
@@ -173,7 +173,7 @@ public sealed partial class PassengerTools
             throw new InvalidOperationException("The workspace or its run changed");
         }
         MetricInfo[] heard = [.. latest.Values.OrderBy(v => LiveMetrics.Shipped.Contains(v.Meter) ? 0 : 1).ThenBy(v => v.Meter, StringComparer.Ordinal)
-            .ThenBy(v => v.Instrument, StringComparer.Ordinal).Select(v => new MetricInfo(v.Meter, v.Instrument, v.Unit, v.Shown))];
+            .ThenBy(v => v.Instrument, StringComparer.Ordinal).Select(v => new MetricInfo(v.Meter, v.Instrument, v.Unit, v.Said.English))];
         (IReadOnlyList<MetricInfo> kept, string? more) = AgentAnswers.Listed(heard, Math.Max(1, limit), "instrument", "a larger limit gives them");
         return new TelemetryInfo([], []) { Metrics = kept, More = more, Waited = waited };
 
@@ -208,15 +208,15 @@ public sealed partial class PassengerTools
             }, why => enough.TrySetException(new InvalidOperationException($"{selected.Resource.DisplayName}: {why}")));
             if (current.Debug.Debugging(program) is { State: DebugState.Paused })
             {
-                throw new InvalidOperationException(Refusals.PausedInDebugger(selected.Resource.DisplayName, "read its metrics"));
+                throw new RefusedException(Refusals.PausedInDebugger(selected.Resource.DisplayName, "metrics"));
             }
             LiveMetrics live;
             try
             {
                 live = await LiveMetrics.AttachAsync(program, meters, listened, wait =>
                 {
-                    AgentCall.Say(wait.Saying(selected.Resource.DisplayName, "reading its metrics"));
-                    string said = wait.Said(selected.Resource.DisplayName, "reading its metrics");
+                    AgentCall.Say(wait.Saying(selected.Resource.DisplayName, ProfilerWords.ReadingMetrics).English);
+                    string said = wait.Said(selected.Resource.DisplayName, ProfilerWords.ReadingMetrics).English;
                     waited = waited is null ? said : $"{waited}; {said}";
                 }, cancel);
                 AgentCall.Say(null);
@@ -238,7 +238,7 @@ public sealed partial class PassengerTools
 
     /// <summary>What a run that collects no logs or traces says to an agent: what to turn on.</summary>
     private static string Uncollected(string name) =>
-        $"{name} collects no logs or traces: run it again with run's telemetry true (Edit Configurations' {RunConfigurationsDialog.TelemetryWords})";
+        $"{name} collects no logs or traces: run it again with run's telemetry true (Edit Configurations' {RunConfigurationsDialog.TelemetryWords.English})";
 }
 
 public sealed record TraceInfo(string TraceId, JsonElement Summary, IReadOnlyList<JsonElement> Spans);

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -116,7 +117,7 @@ public sealed partial class MSBuildSchema
         {
             items.TryAdd(own.Name, own);
         }
-        Project = project ?? throw new InvalidDataException("MSBuild's schema declares no Project element");
+        Project = project ?? throw new UnreachableException("MSBuild's schema declares no Project element");
         Dictionary<string, SchemaElement> structure = new(StringComparer.OrdinalIgnoreCase) { ["Project"] = Project };
         Queue<SchemaElement> walking = new([Project]);
         while (walking.TryDequeue(out SchemaElement? element))
@@ -135,6 +136,7 @@ public sealed partial class MSBuildSchema
         Tasks = tasks;
     }
 
+    [VerbatimWords("a table or grammar the app carries gone, which only a broken build reaches and a bug report reads")]
     private static XElement Load(string name)
     {
         using Stream stream = typeof(MSBuildSchema).Assembly.GetManifestResourceStream($"MSBuild/{name}")
@@ -271,7 +273,7 @@ public sealed partial class MSBuildSchema
         SchemaAttribute label = new("Label", "Optional expression. Used to identify or order system and user elements", []);
         SchemaAttribute update = new("Update", "Semi-colon separated list of packages to be updated with the metadata contained in this element", []);
         SchemaAttribute remove = new("Remove", "Semi-colon separated list of packages to remove from the existing list contents", []);
-        SchemaElement Item(string name, string documentation, params SchemaAttribute[] own) =>
+        SchemaElement Item(string name, [VerbatimWords("an item's documentation beside MSBuild's schema's own, in its language")] string documentation, params SchemaAttribute[] own) =>
             new(name, documentation, [condition, .. own, label], [], () => ([], false, false, false));
         yield return Item("PackageVersion", "A package's version under central package management (Directory.Packages.props), which the projects' PackageReference items take", include, version, update, remove);
         yield return Item("GlobalPackageReference", "A package every project under central package management references, as a development dependency", include, version, update, remove);

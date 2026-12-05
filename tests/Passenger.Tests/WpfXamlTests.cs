@@ -27,8 +27,8 @@ public sealed class WpfXamlTests : IClassFixture<WpfXamlTests.Gallery>
 
     /// <summary>WPF's XAML as a person writes it: completion of controls, properties, events, values, resources and a
     /// design-time binding's path; marks where its compiler would refuse it and after a build; Go to Declaration into
-    /// the C#; and renames from the C# and of an x:Name reaching it, a user control of no code-behind a class of its
-    /// own.</summary>
+    /// the C#; renames from the C# and of an x:Name reaching it, a user control of no code-behind a class of its own; and
+    /// an x:Code block's C# served as C#.</summary>
     [AvaloniaFact]
     public void WPF_xaml_completes_checks_goes_to_and_renames_as_its_compiler_and_the_csharp_read_it()
     {
@@ -40,6 +40,29 @@ public sealed class WpfXamlTests : IClassFixture<WpfXamlTests.Gallery>
         Flow.StepApart("renaming a bound property, a command and a handler in C# renames the WPF XAML using them", () => new WpfXamlTests(app), t => t.Renaming_a_property_bound_under_a_design_time_data_context_a_command_and_a_handler_in_csharp_renames_the_wpf_xaml_using_them());
         Flow.StepApart("an element's x:Name renames with its code-behind's uses, and Go to Declaration from the code lands on it", () => new WpfXamlTests(app), t => t.An_elements_x_name_renames_with_its_code_behinds_uses_and_go_to_declaration_from_the_code_lands_on_it());
         Flow.StepApart("a user control with no code-behind is a class, its uses unmarked, and Go to Declaration reaches its XAML", () => new WpfXamlTests(app), t => t.A_user_control_with_no_code_behind_is_a_class_its_x_class_and_its_uses_are_not_marked_and_go_to_declaration_reaches_its_xaml());
+        Flow.StepApart("an x:Code block's C# completes the window's members, is checked where it is written and leads to its declarations", () => new WpfXamlTests(app), t => t.An_x_code_blocks_csharp_completes_the_windows_members_is_checked_where_it_is_written_and_leads_to_its_declarations());
+        Flow.StepApart("XAML Preview in a folder not trusted starts no previewer on Windows until trusted and elsewhere says WPF previews only there", () => new WpfXamlTests(app), t => t.Xaml_preview_in_a_folder_not_trusted_starts_no_previewer_on_windows_until_trusted_and_elsewhere_says_wpf_previews_only_there());
+    }
+
+    /// <summary>XAML Preview of a WPF window in a folder not trusted starts no previewer, which would run the project's
+    /// build: on Windows it says the folder is not trusted until Trust Folder starts it; elsewhere, where WPF draws nothing
+    /// trusted or not, it says that WPF previews only on Windows.</summary>
+    private void Xaml_preview_in_a_folder_not_trusted_starts_no_previewer_on_windows_until_trusted_and_elsewhere_says_wpf_previews_only_there()
+    {
+        using IDisposable asked = WorkspaceTrust.Ask(app.Folder);
+        MainWindow window = app.Open(app.PathOf("MainWindow.xaml"), languageServer: false);
+        Ui.WaitFor(() => window.AskingTrust is { IsVisible: true }, "the trust question");
+        Ui.ClickButton(window.AskingTrust!, WorkspaceTrustDialog.Untrusted);
+        OpenDocument document = window.EditorArea.Active!;
+        Assert.True(window.Perform(AppActions.XamlPreview), $"XAML Preview was refused: {window.Status}");
+        string why = (OperatingSystem.IsWindows() ? Refusals.Untrusted : Passenger.App.Xaml.XamlWords.WpfOnWindows).Shown;
+        Ui.WaitFor(() => window.PreviewOf(document)?.Status.Shown == why, () => $"the preview to say \"{why}\", not \"{window.PreviewOf(document)?.Status.Shown}\"");
+        if (OperatingSystem.IsWindows())
+        {
+            Ui.ClickButton(window, window.Actions[AppActions.TrustFolder]!.Title.English);
+            Ui.WaitFor(() => window.PreviewOf(document)?.Status.Shown is { } now && now != why, () => $"the preview to start once the folder is trusted, where it still says \"{window.PreviewOf(document)?.Status.Shown}\"");
+        }
+        window.Close();
     }
 
     private void Typing_a_tag_offers_wpfs_controls_then_a_controls_properties_and_events_and_then_the_values_of_the_one_chosen()
@@ -262,10 +285,13 @@ public sealed class WpfXamlTests : IClassFixture<WpfXamlTests.Gallery>
         Ui.WaitFor(() => window.Assist.HoverText is not null, "the card describing the tag's type");
         Assert.Equal("class System.Windows.Controls.TextBlock : FrameworkElement", window.Assist.HoverText);
         Ui.Press(window, "ESCAPE");
+        // A library's type is the language server's to show, as from C#, once it has loaded the gallery.
+        Ui.WaitFor(() => window.CSharpService?.IsReady == true, "the language server to load the gallery");
         Ui.Run(window, AppActions.GoToDeclaration);
         Ui.Settle();
         OpenDocument library = window.EditorArea.Active!;
-        Assert.Equal("System.Windows.Controls.TextBlock.cs", library.Name);
+        Assert.True(library.Name == "TextBlock.cs" && !PathNames.IsUnder(library.Path, PathNames.Canonical(Passenger.App.Xaml.LibrarySources.Folder)),
+            $"Go to Declaration from WPF's XAML at a library type opened {library.Path}, not the language server's code of it, which it reads on from");
         Assert.True(library.IsReadOnly, "the library's code opened editable");
         Assert.Contains("class |TextBlock", CaretLine(window.EditorArea.CodeEditor), StringComparison.Ordinal);
 
@@ -414,6 +440,74 @@ public sealed class WpfXamlTests : IClassFixture<WpfXamlTests.Gallery>
         </Window>
 
         """;
+
+    /// <summary>An x:Code block's C#, which WPF's markup compiler puts in the window's class, served as C# at its places in
+    /// the XAML: completion offers the window's members, a member it names that is not there is marked where it is written,
+    /// Parameter Info shows the signature of a call in it, and Go to Declaration leads to a method the block declares, in
+    /// the block, and to the code-behind's handler; once a build has copied the block into the window's class, a method it
+    /// declares renamed from its use in the code-behind is renamed in the block.</summary>
+    private void An_x_code_blocks_csharp_completes_the_windows_members_is_checked_where_it_is_written_and_leads_to_its_declarations()
+    {
+        MainWindow window = app.Open(app.PathOf("MainWindow.xaml"));
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        OpenDocument document = window.EditorArea.Active!;
+        Replace(editor, "Title=\"Gallery\" Height=\"450\" Width=\"800\">\n", """
+            Title="Gallery" Height="450" Width="800">
+                <x:Code><![CDATA[
+                    private string Shout() => Title.ToUpperInvariant();
+
+                    private int Twice() => Shout().Length * 2 + Missing;
+
+                    private void Again() => OnGo(this, new System.Windows.RoutedEventArgs());
+                ]]></x:Code>
+
+            """);
+        Ui.WaitFor(() => document.Markers.Any(m => m.Message.Contains("Missing", StringComparison.Ordinal)),
+            () => $"C#'s error for a name the window lacks, marked in the x:Code: {string.Join("; ", document.Markers.Select(m => m.Message))}");
+        string text = editor.Document.Snapshot.ToString();
+        Marker missing = document.Markers.First(m => m.Message.Contains("Missing", StringComparison.Ordinal));
+        Assert.True(text[missing.Range.Start..missing.Range.End] == "Missing", $"The error is marked on \"{text[missing.Range.Start..missing.Range.End]}\", not the name it is for");
+
+        Ui.PlaceAfter(editor, "=> OnG");
+        Ui.Run(window, AppActions.Complete);
+        Ui.WaitFor(() => window.Assist.CompletionLabels.Contains("OnGo"),
+            () => $"the window's code-behind's handler offered in the x:Code: {string.Join(", ", window.Assist.CompletionLabels.Take(30))}");
+        Ui.Press(window, "ESCAPE");
+
+        Ui.PlaceAfter(editor, "=> OnGo(");
+        Ui.Run(window, AppActions.ParameterInfo);
+        Ui.WaitFor(() => window.Assist.SignatureText is { } said && said.Contains("MainWindow.OnGo(object sender, ", StringComparison.Ordinal)
+            && said.Contains("RoutedEventArgs e)", StringComparison.Ordinal),
+            () => $"the code-behind handler's signature over a call of it in the x:Code, where Parameter Info says {window.Assist.SignatureText ?? "nothing"}");
+        Ui.Press(window, "ESCAPE");
+
+        Ui.PlaceAfter(editor, "=> Sho");
+        Ui.Run(window, AppActions.GoToDeclaration);
+        Ui.Settle();
+        Assert.True(window.EditorArea.Active?.Name == "MainWindow.xaml" && CaretLine(editor).Contains("private string |Shout()", StringComparison.Ordinal),
+            $"Go to Declaration from a call of the x:Code's own method went to {window.EditorArea.Active?.Name}: {CaretLine(window.EditorArea.CodeEditor)}");
+        Ui.PlaceAfter(editor, "=> OnG");
+        Ui.Run(window, AppActions.GoToDeclaration);
+        Ui.Settle();
+        Assert.True(window.EditorArea.Active?.Name == "MainWindow.xaml.cs" && CaretLine(window.EditorArea.CodeEditor).Contains("private void |OnGo(", StringComparison.Ordinal),
+            $"Go to Declaration from the code-behind's handler went to {window.EditorArea.Active?.Name}: {CaretLine(window.EditorArea.CodeEditor)}");
+
+        // Built, the code-behind's use of a method the block declares binds to the build's copy of it, and a rename there reaches the block.
+        Replace(window.EditorArea.CodeEditor, "Go.Content = \"Start\";", "Go.Content = \"Start\";\n        Title = Twice().ToString();");
+        Assert.Null(window.OpenFile(app.PathOf("MainWindow.xaml")));
+        Ui.Settle();
+        Replace(window.EditorArea.CodeEditor, " + Missing", string.Empty);
+        Ui.Run(window, AppActions.Build);
+        Ui.Settle();
+        Assert.DoesNotContain(window.BottomPanel.Problems.Problems, p => p.Severity == ProblemSeverity.Error);
+        Assert.Null(window.OpenFile(app.PathOf("MainWindow.xaml.cs")));
+        Ui.Settle();
+        XamlTests.RenameInCode(window, "Title = Twi", "Doubled");
+        Ui.WaitFor(() => document.Text.Snapshot.ToString().Contains("private int Doubled() => Shout().Length * 2;", StringComparison.Ordinal),
+            () => $"the x:Code's method renamed with its use in the code-behind ({window.Status}):\n{document.Text.Snapshot}");
+        Assert.Contains("Title = Doubled().ToString();", window.EditorArea.Active?.Text.Snapshot.ToString(), StringComparison.Ordinal);
+        window.Close();
+    }
 
     /// <summary>The app: WPF's template with a view model its window names through <c>d:DataContext</c>, brushes merged in
     /// by App.xaml, and a button style whose template's triggers set its parts.</summary>

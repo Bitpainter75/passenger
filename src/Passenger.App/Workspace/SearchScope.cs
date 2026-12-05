@@ -22,11 +22,11 @@ public enum SearchScopeKind
 public sealed record SearchScope(SearchScopeKind Kind, string? Project, string? Directory, bool Recursive, string? Named, string? Mask)
 {
     /// <summary>Why the scope cannot be searched as it stands, or null.</summary>
-    public string? Problem() => Kind switch
+    public Words? Problem() => Kind switch
     {
-        SearchScopeKind.Project when string.IsNullOrEmpty(Project) => "No project to search",
-        SearchScopeKind.Directory when string.IsNullOrWhiteSpace(Directory) || !System.IO.Directory.Exists(Directory) => "Directory is not found",
-        SearchScopeKind.Scope when string.IsNullOrEmpty(Named) => "No scope to search",
+        SearchScopeKind.Project when string.IsNullOrEmpty(Project) => WorkspaceWords.NoProjectToSearch,
+        SearchScopeKind.Directory when string.IsNullOrWhiteSpace(Directory) || !System.IO.Directory.Exists(Directory) => WorkspaceWords.DirectoryNotFound,
+        SearchScopeKind.Scope when string.IsNullOrEmpty(Named) => WorkspaceWords.NoScopeToSearch,
         _ => Mask is null ? null : FileMask.Problem(Mask),
     };
 }
@@ -45,9 +45,9 @@ public sealed class FileMask
     }
 
     /// <summary>Why a mask does not read, or null.</summary>
-    public static string? Problem(string mask) =>
-        mask.Trim().Length == 0 ? "Empty file mask"
-        : mask.Contains(';', StringComparison.Ordinal) ? "File masks should be comma-separated"
+    public static Words? Problem(string mask) =>
+        mask.Trim().Length == 0 ? WorkspaceWords.EmptyFileMask
+        : mask.Contains(';', StringComparison.Ordinal) ? WorkspaceWords.FileMasksCommas
         : null;
 
     /// <summary>The mask written, or null for one with nothing in it.</summary>
@@ -103,7 +103,8 @@ public sealed class FileMask
 /// the open folder or in one it passes over (node_modules, bin), is walked for its files.</summary>
 public sealed record SearchPlace(bool All, IReadOnlyList<string> Folders, bool Recursive, IReadOnlyList<string> LeftOut, IEnumerable<string> Files, FileMask? Mask)
 {
-    public static SearchPlace Everything(FileMask? mask) => new(true, [], true, [], [], mask);
+    /// <summary>Every file of the folder's index, and <paramref name="beside"/> (those its projects hold from elsewhere).</summary>
+    public static SearchPlace Everything(FileMask? mask, IEnumerable<string> beside) => new(true, [], true, [], beside, mask);
 
     /// <summary>The paths to read, canonical and each once: the index's first, in its order. Each says whether a link
     /// listed inside the open folder (or inside a folder walked outside it) leads out of it, as a walk of the folders never
@@ -127,6 +128,11 @@ public sealed record SearchPlace(bool All, IReadOnlyList<string> Folders, bool R
             yield return (file, PathNames.IsUnder(file, root) && !PathNames.IsUnder(PathNames.Canonical(file), root));
         }
     }
+
+    /// <summary>Whether a file lies in a build's output (obj, bin) below the folder searched: the directory chosen that holds
+    /// it, else the open folder <paramref name="root"/> (<see cref="IgnoredFolders.InBuildOutput"/>), so a directory chosen
+    /// inside one is the person's to replace in.</summary>
+    internal bool Generated(string path, string root) => IgnoredFolders.InBuildOutput(path, Folders.FirstOrDefault(f => PathNames.IsUnder(path, f)) ?? root);
 
     private bool Holds(string path) =>
         Folders.Any(f => Recursive ? PathNames.IsUnder(path, f) : PathNames.Same(Path.GetDirectoryName(path) ?? string.Empty, f))

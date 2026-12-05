@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Sockets;
 using System.Text.Json;
 using Passenger.App.State;
@@ -9,18 +10,18 @@ using Passenger.Workspace;
 namespace Passenger.App.Aspire;
 
 /// <summary>What an AppHost's pipeline read came to: its steps, or why none were read.</summary>
-public sealed record AppHostStepsRead(IReadOnlyList<AppHostStep> Steps, string? Problem);
+public sealed record AppHostStepsRead(IReadOnlyList<AppHostStep> Steps, Words? Problem);
 
 /// <summary>A deploy step Publish offers: its name and words as the AppHost declares them, what it needs, and what is missing
-/// here for it to run, a login ("needs the Azure CLI's login, …"); null when nothing is.</summary>
-public sealed record DeployStep(string Name, string? Description, DeployNeeds Needs, string? Missing)
+/// here for it to run, a login; null when nothing is.</summary>
+public sealed record DeployStep(string Name, string? Description, DeployNeeds Needs, DeployMissing? Missing)
 {
     /// <summary>Why it cannot run here, its name first; null when it can.</summary>
-    public string? WhyNot => Missing is null ? null : $"{Name} {Missing}";
+    public Words? WhyNot => Missing is null ? null : DeployLoginWords.Of([Name], Missing);
 }
 
 /// <summary>The deploy steps Publish offers for an AppHost, or why it offers none.</summary>
-public sealed record DeployOffer(IReadOnlyList<DeployStep> Steps, string? Problem);
+public sealed record DeployOffer(IReadOnlyList<DeployStep> Steps, Words? Problem);
 
 /// <summary>An AppHost's steps read from the AppHost itself, as Aspire's CLI reads them for <c>aspire do --list-steps</c>:
 /// run with <see cref="AppHostPipeline.ListArguments"/> and a backchannel socket of Passenger's (<see
@@ -56,11 +57,11 @@ public static class AppHostSteps
         IReadOnlyList<AppHostStep> deploy = AppHostPipeline.DeploySteps(read.Steps);
         if (deploy.Count == 0)
         {
-            return new DeployOffer([], "its code adds nothing to deploy to (AddDockerComposeEnvironment, an Azure environment or AddKubernetesEnvironment adds one)");
+            return new DeployOffer([], AspireWords.NothingToDeploy);
         }
         DeployNeeds[] needs = [.. deploy.Select(step => AppHostPipeline.Needs(step.Name, read.Steps))];
-        string? engineProblem = needs.Any(n => n.HasFlag(DeployNeeds.ContainerEngine)) && await engine.StateAsync(cancel: cancel) is { IsReady: false } state
-            ? state.Problem ?? $"{state.EngineName} does not answer"
+        Words? engineProblem = needs.Any(n => n.HasFlag(DeployNeeds.ContainerEngine)) && await engine.StateAsync(cancel: cancel) is { IsReady: false } state
+            ? state.Problem ?? Containers.ContainerWords.EngineDoesNotAnswer(state.EngineName)
             : null;
         return new DeployOffer([.. deploy.Select((step, i) => new DeployStep(step.Name, step.Description, needs[i], DeployLogins.Missing(needs[i], engineProblem)))], null);
     }
@@ -86,17 +87,17 @@ public static class AppHostSteps
         string socket;
         try
         {
-            socket = Path.Combine(SocketFolders.Own(StateStore.DefaultRoot), $"{Environment.ProcessId}-{Interlocked.Increment(ref made)}.backchannel");
+            socket = Path.Combine(SocketFolders.Own(StateStore.DefaultRoot), string.Create(CultureInfo.InvariantCulture, $"{Environment.ProcessId}-{Interlocked.Increment(ref made)}.backchannel"));
             // Only a dead Passenger that had this process's number leaves one by this name.
             File.Delete(socket);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return new AppHostStepsRead([], $"its steps cannot be asked for: {error.Message}");
+            return new AppHostStepsRead([], AspireWords.StepsNotAsked(RefusedException.Of(error)));
         }
         if (!SocketFolders.Fits(socket))
         {
-            return new AppHostStepsRead([], $"its steps cannot be asked for: the backchannel's socket is too long, as {SocketFolders.TooLong(socket)}");
+            return new AppHostStepsRead([], AspireWords.StepsSocketTooLong(SocketFolders.TooLong(socket)));
         }
         Queue<string> said = new();
         void Heard(string line)
@@ -110,12 +111,12 @@ public static class AppHostSteps
                 }
             }
         }
-        string Said()
+        string? Said()
         {
             lock (said)
             {
-                return said.Count == 0 ? string.Empty
-                    : $": {Containers.ContainerSecrets.InSaid(string.Join(' ', said.Select(line => line.Trim()).Where(line => line.Length > 0).TakeLast(3)), Path.GetDirectoryName(project))}";
+                return said.Count == 0 ? null
+                    : $"{Containers.ContainerSecrets.InSaid(string.Join(' ', said.Select(line => line.Trim()).Where(line => line.Length > 0).TakeLast(3)), Path.GetDirectoryName(project))}";
             }
         }
         Process host;
@@ -132,7 +133,7 @@ public static class AppHostSteps
         }
         catch (Exception error) when (ChildFailures.Of(error))
         {
-            return new AppHostStepsRead([], $"it did not start: {error.Message}");
+            return new AppHostStepsRead([], AspireWords.StepsHostNotStarted(RefusedException.Of(error)));
         }
         ChildProcesses.HoldFamily(host);
         Task heard = ChildProcesses.Hear(host, Heard, Heard, longest: 2000);
@@ -147,7 +148,7 @@ public static class AppHostSteps
             string[]? can = await peer.AskAsync<string[]>(AppHostPipeline.CapabilitiesRequest, new Dictionary<string, object?>(), tellCanceled: false, limit.Token);
             if (can is null || !can.Contains(AppHostPipeline.ListsSteps))
             {
-                return new AppHostStepsRead([], "it does not list its steps over Aspire's backchannel");
+                return new AppHostStepsRead([], AspireWords.StepsNotListed);
             }
             JsonElement answer = await peer.AskAsync<JsonElement>(AppHostPipeline.StepsRequest, new Dictionary<string, object?> { ["request"] = null },
                 tellCanceled: false, limit.Token);
@@ -157,20 +158,20 @@ public static class AppHostSteps
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
         {
-            return new AppHostStepsRead([], $"it gave no steps within {Durations.Said(Waits.Of(ReadLimit))}{Said()}");
+            return new AppHostStepsRead([], Said() is { } last ? AspireWords.StepsNotWithinSaying(Durations.Words(Waits.Of(ReadLimit)), last) : AspireWords.StepsNotWithin(Durations.Words(Waits.Of(ReadLimit))));
         }
         catch (JsonRpcFailed failed)
         {
-            return new AppHostStepsRead([], $"its backchannel said: {failed.Message}");
+            return new AppHostStepsRead([], AspireWords.StepsBackchannelSaid(RefusedException.Of(failed)));
         }
         catch (AppHostEnded)
         {
             await heard.Ended();
-            return new AppHostStepsRead([], $"it ended before it listed its steps{Said()}");
+            return new AppHostStepsRead([], Said() is { } words ? AspireWords.StepsHostEndedSaying(words) : AspireWords.StepsHostEnded);
         }
         catch (Exception error) when (error is SocketException or IOException)
         {
-            return new AppHostStepsRead([], $"its backchannel failed: {error.Message}");
+            return new AppHostStepsRead([], AspireWords.StepsBackchannelFailed(RefusedException.Of(error)));
         }
         finally
         {

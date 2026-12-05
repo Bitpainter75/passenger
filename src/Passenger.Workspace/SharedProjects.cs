@@ -123,7 +123,7 @@ public static class SharedProjects
     public static bool Follow(string projitems, IReadOnlyList<(string From, string To)> moves, Func<string, IEnumerable<string>> came)
     {
         string folder = Path.GetDirectoryName(projitems)!;
-        string was = moves.FirstOrDefault(m => PathNames.Within(projitems, m.To)) is { To: not null } back ? PathNames.Moved(folder, back.To, back.From) : folder;
+        string was = PathNames.BeforeMoves(folder, moves);
         bool changed = ProjectEdits.MoveItems(projitems, moves);
         List<string> left = [.. moves.Where(m => PathNames.IsUnder(m.From, was) && !PathNames.IsUnder(m.To, folder)).Select(m => m.To)];
         List<string> come = [.. moves.Where(m => !PathNames.IsUnder(m.From, was) && PathNames.IsUnder(m.To, folder)).SelectMany(m => came(m.To))];
@@ -227,7 +227,7 @@ public static class SharedProjects
             }
             if (Taking(xml.Text, projitems, file).FirstOrDefault() is { } still)
             {
-                throw new IOException($"{System.IO.Path.GetFileName(projitems)} would still take {System.IO.Path.GetFileName(file)} as {still.Type}");
+                throw new DiskRefusedException(ProjectWords.SharedStillTakes(Words.Verbatim(System.IO.Path.GetFileName(projitems)), Words.Verbatim(System.IO.Path.GetFileName(file)), Words.Verbatim(still.Type)));
             }
         }
         return xml.Text;
@@ -322,7 +322,7 @@ public static class SharedProjects
         }
         catch (XmlException error)
         {
-            throw new IOException($"{System.IO.Path.GetFileName(projitems)} does not read as XML: {error.Message}", error);
+            throw new DiskRefusedException(ProjectWords.SharedNotXml(Words.Verbatim(System.IO.Path.GetFileName(projitems)), SystemFailures.Of(error)), error);
         }
         if (changed == file.Text)
         {

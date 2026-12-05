@@ -1,3 +1,4 @@
+using System.Globalization;
 using static Passenger.App.ThemeColours;
 
 namespace Passenger.App;
@@ -113,6 +114,13 @@ public static class VsCodeColours
         ("ControlKeyword", ["controlKeyword"], [["source.cs", "keyword.control"]], "Keyword"),
         ("Comment", ["comment"], [["source.cs", "comment.line.double-slash"], ["source.cs", "comment"]], null),
         ("DocComment", [], [["source.cs", "comment.block.documentation"], ["source.cs", "comment.documentation"]], "Comment"),
+        // A documentation comment's markup by the scopes the C# extension gives Roslyn's kinds of it, then the grammar's.
+        ("DocCommentTag", ["xmlDocCommentName", "xmlDocCommentDelimiter"], [["source.cs", "comment.documentation.name"], ["source.cs", "comment.documentation.delimiter"],
+            ["source.cs", "comment.block.documentation", "entity.name.tag"]], "DocComment"),
+        ("DocCommentAttributeName", ["xmlDocCommentAttributeName"], [["source.cs", "comment.documentation.attribute.name"],
+            ["source.cs", "comment.block.documentation", "entity.other.attribute-name"]], "DocComment"),
+        ("DocCommentAttributeValue", ["xmlDocCommentAttributeValue"], [["source.cs", "comment.documentation.attribute.value"],
+            ["source.cs", "comment.block.documentation", "string.quoted.double"]], "DocComment"),
         ("String", ["string"], [["source.cs", "string.quoted.double"], ["source.cs", "string"]], null),
         ("StringEscape", ["stringEscapeCharacter"], [["source.cs", "string.quoted.double", "constant.character.escape"]], "String"),
         ("Number", ["number"], [["source.cs", "constant.numeric"]], null),
@@ -181,13 +189,13 @@ public static class VsCodeColours
             uint before = brace1;
             for (int level = 1; level <= 6; level++)
             {
-                uint? named = Colour(colors, $"editorBracketHighlight.foreground{level}") is { } own && own >> 24 != 0 ? own : null;
+                uint? named = Colour(colors, string.Create(CultureInfo.InvariantCulture, $"editorBracketHighlight.foreground{level}")) is { } own && own >> 24 != 0 ? own : null;
                 if (level > 3 && named is null)
                 {
                     break;
                 }
                 before = named ?? before;
-                syntax[$"Brace{level}"] = Over(before, ground);
+                syntax[string.Create(CultureInfo.InvariantCulture, $"Brace{level}")] = Over(before, ground);
             }
         }
         if (Colour(colors, "textLink.foreground") is { } link)

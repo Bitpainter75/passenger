@@ -1,0 +1,638 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Passenger.App.Containers;
+using Passenger.App.ToolWindows;
+using Passenger.Core;
+using Passenger.Editor;
+
+namespace Passenger.App.Database;
+
+public enum DatabaseNodeKind
+{
+    Connection,
+    Database,
+    Schema,
+    Group,
+    Table,
+    View,
+    Routine,
+    Column,
+    Key,
+    Index,
+    Trigger,
+    Note,
+}
+
+/// <summary>A row of the explorer: a connection, a database, a schema, a group of a schema's tables, views or routines or
+/// of a table's columns, keys, indexes or triggers, one of those, or a note (none, or why a read failed). What is under it
+/// is read as it is first opened.</summary>
+public sealed class DatabaseNode(DatabaseNodeKind kind, string title, int depth, DatabaseSource source) : Observable, ITreeRow
+{
+    private bool expanded;
+    private DatabaseMark mark = source.Mark;
+
+    public DatabaseNodeKind Kind { get; } = kind;
+    public string Title { get; } = title;
+    public int Depth { get; } = depth;
+    /// <summary>The connection it reads through, its mark as the connection's stands (<see cref="DatabaseExplorer"/>).</summary>
+    public DatabaseSource Source { get; internal set; } = source;
+
+    /// <summary>The database it stands in, its schema and its table or view, as far as it has them.</summary>
+    public string Database { get; init; } = string.Empty;
+    public string Schema { get; init; } = string.Empty;
+    public string Object { get; init; } = string.Empty;
+
+    /// <summary>Words its row shows in place of its title, in the person's language: a group's or a note's, whose title
+    /// is their English.</summary>
+    public Words? Said { get; init; }
+
+    /// <summary>Words shown muted after its title: a column's type, a routine's kind.</summary>
+    public Words Detail { get; init; } = Words.Verbatim(string.Empty);
+
+    /// <summary>A column's, index's or trigger's own name, and a column's type.</summary>
+    public string Member { get; init; } = string.Empty;
+    public string Type { get; init; } = string.Empty;
+
+    public List<DatabaseNode>? Children { get; set; }
+
+    /// <summary>Whether it opens to rows under it: a Redis key opens its value among the editors instead.</summary>
+    public bool Expands => Kind is not (DatabaseNodeKind.Column or DatabaseNodeKind.Key or DatabaseNodeKind.Index or DatabaseNodeKind.Routine or DatabaseNodeKind.Trigger
+        or DatabaseNodeKind.Note) && !(Kind == DatabaseNodeKind.Table && Source.Kind == DatabaseKind.Redis);
+    public bool IsExpanded { get => expanded; set => Set(ref expanded, value); }
+
+    /// <summary>A connection's mark as it stands, which its row shows.</summary>
+    public DatabaseMark Mark { get => mark; set => Set(ref mark, value); }
+
+    /// <summary>The table or view it names, for a table's or view's row.</summary>
+    public DatabaseTable? Table => Kind is DatabaseNodeKind.Table or DatabaseNodeKind.View ? new DatabaseTable(Schema, Object) : null;
+
+    /// <summary>The object its row names, whose definition it shows and whose scripts it makes; null for a connection, a
+    /// database, a schema, a group, a key or a note.</summary>
+    public DatabaseObjectRef? Target => Kind switch
+    {
+        DatabaseNodeKind.Table => new DatabaseObjectRef(DatabaseObjectKind.Table, Schema, Object),
+        DatabaseNodeKind.View => new DatabaseObjectRef(DatabaseObjectKind.View, Schema, Object),
+        DatabaseNodeKind.Routine => new DatabaseObjectRef(DatabaseObjectKind.Routine, Schema, Object, Detail: Detail.English),
+        DatabaseNodeKind.Trigger => new DatabaseObjectRef(DatabaseObjectKind.Trigger, Schema, Member, Object),
+        DatabaseNodeKind.Index => new DatabaseObjectRef(DatabaseObjectKind.Index, Schema, Member, Object),
+        DatabaseNodeKind.Column => new DatabaseObjectRef(DatabaseObjectKind.Column, Schema, Member, Object, Type),
+        _ => null,
+    };
+
+    public string IconKey => Kind switch
+    {
+        DatabaseNodeKind.Connection or DatabaseNodeKind.Database => IconKeys.Database,
+        DatabaseNodeKind.Schema => IconKeys.DatabaseSchema,
+        DatabaseNodeKind.Group => IconKeys.SolutionFolder,
+        DatabaseNodeKind.Table => IconKeys.DatabaseTable,
+        DatabaseNodeKind.View => IconKeys.DatabaseView,
+        DatabaseNodeKind.Routine => IconKeys.DatabaseRoutine,
+        DatabaseNodeKind.Column => IconKeys.DatabaseColumn,
+        DatabaseNodeKind.Key => IconKeys.DatabaseKey,
+        DatabaseNodeKind.Index => IconKeys.DatabaseIndex,
+        DatabaseNodeKind.Trigger => IconKeys.DatabaseTrigger,
+        _ => IconKeys.Info,
+    };
+}
+
+/// <summary>DB Deck: every connection, found or made by hand, as a tree read as it is opened, down to each
+/// table's columns, keys and indexes; a table or view opens its data among the editors, and a connection a console.
+/// Typing in the tree, or in its filter, narrows the rows read so far to those whose names hold the words.</summary>
+public sealed class DatabaseExplorer : DockPanel
+{
+    private readonly DatabaseController controller;
+    private readonly Func<DatabaseSource, Words?> refused;
+    private readonly TextBox search = SearchBox.Finding(DatabaseWords.FilterObjects);
+    private readonly TreeList list = new() { Name = "DatabaseTree", Classes = { StyleClasses.Tree } };
+    private readonly TreeRows<DatabaseNode> rows = [];
+    private readonly EmptyState empty = new();
+    private readonly Banner signingIn = new() { Name = "DatabaseSignInCode" };
+    private readonly CopyButton copyCode;
+    private readonly Button stop;
+    private readonly Func<string, MenuItem> item;
+    private readonly Func<string, Words?> whyNot;
+    private List<DatabaseNode> roots = [];
+
+    /// <param name="refused">Why a connection may not be opened, or null where it may.</param>
+    /// <param name="item">A row menu's item for one of the window's actions, as it runs on the chosen row.</param>
+    /// <param name="whyNot">Why one of the window's actions cannot run on the chosen row now, or null where it can.</param>
+    public DatabaseExplorer(DatabaseController controller, Func<DatabaseSource, Words?> refused, Func<string, MenuItem> item, Func<string, Words?> whyNot)
+    {
+        this.controller = controller;
+        this.refused = refused;
+        this.item = item;
+        this.whyNot = whyNot;
+        search.Name = "DatabaseSearch";
+        stop = ToolButtons.Of(AppActions.DatabaseCancel, IconKeys.Stop, ActionTitles.DatabaseCancel, Request);
+        // After the tip's own words are said again as it is shown, so its why stays.
+        stop.AttachedToVisualTree += (_, _) => GreyStop();
+        Border side = ToolBars.Side(
+            ToolButtons.Of(AppActions.DatabaseAdd, IconKeys.Add, ActionTitles.DatabaseAdd, Request),
+            ToolButtons.Of(AppActions.DatabaseRefresh, IconKeys.Rerun, ActionTitles.DatabaseRefresh, Request),
+            ToolButtons.Of(AppActions.DatabaseConsole, IconKeys.SqlConsole, ActionTitles.DatabaseConsole, Request),
+            ToolButtons.Of(AppActions.DatabaseOpenTable, IconKeys.DatabaseTable, ActionTitles.DatabaseOpenTable, Request),
+            ToolBars.Gap(),
+            stop);
+        Border top = ToolBars.Filter(search);
+        copyCode = signingIn.Copy(DatabaseWords.CopyCode);
+        Children.Add(side);
+        Children.Add(top);
+        Children.Add(signingIn);
+        Children.Add(new Panel { Children = { list, empty } });
+        empty.ActionRequested += (_, action) => Request(action);
+        list.ItemsSource = rows;
+        ReusedRows.Use(list, Row);
+        TreeKeys.Attach<DatabaseNode>(list, node => IdeErrors.Observe(ToggleAsync(node)), node =>
+        {
+            if (node.Table is not null)
+            {
+                Request(AppActions.DatabaseOpenTable);
+                return true;
+            }
+            if (node.Target is not null && !node.Expands)
+            {
+                Request(AppActions.DatabaseShowDdl);
+                return true;
+            }
+            return false;
+        }, new ListActs
+        {
+            // A connection's own, as its menu shows them: never a table's or a column's, which F2 and Delete leave be.
+            Edit = () => OnConnection(AppActions.DatabaseConnectionEdit),
+            Remove = () => OnConnection(AppActions.DatabaseConnectionRemove),
+        });
+        ListMenus.Attach(list, Menu);
+        TypedText.Hear(search, Filter);
+        ListFilter.Over(search, list);
+        controller.Changed += (_, _) => Show();
+        Show();
+    }
+
+    /// <summary>An action asked of the window by a button, a menu or the keys.</summary>
+    public event EventHandler<string>? ActionRequested;
+
+    /// <summary>The row chosen, whose connection, table or view the window's actions act on.</summary>
+    public DatabaseNode? Chosen => list.SelectedItem as DatabaseNode;
+
+    /// <summary>The rows shown, for a test or an agent to find a row by.</summary>
+    public IReadOnlyList<DatabaseNode> Rows => rows;
+
+    private void Request(string action) => ActionRequested?.Invoke(this, action);
+
+    private void OnConnection(string action)
+    {
+        if (Chosen is { Kind: DatabaseNodeKind.Connection })
+        {
+            Request(action);
+        }
+    }
+
+    /// <summary>Stop greyed with why while no operation runs, as its action is.</summary>
+    private void GreyStop() => ToolButtons.Grey(stop, whyNot(AppActions.DatabaseCancel), ActionTips.Of(stop));
+
+    /// <summary>Shows what a sign-in in the browser asks of the person over the tree, with its code to copy, while it waits
+    /// for them; null takes it away.</summary>
+    public void SayCode(Words? asked, string? code)
+    {
+        signingIn.Say(asked);
+        copyCode.Text = code;
+    }
+
+    /// <summary>Chooses a row.</summary>
+    public void Choose(DatabaseNode node)
+    {
+        list.SelectedItem = node;
+        list.ScrollIntoView(node);
+    }
+
+    /// <summary>Opens or closes a row, reading what is under it as it first opens; a connection opens only as the person asks.</summary>
+    public async Task ToggleAsync(DatabaseNode node)
+    {
+        if (!node.Expands)
+        {
+            return;
+        }
+        if (controller.Busy)
+        {
+            controller.Refuse(Refusals.DatabaseBusy);
+            return;
+        }
+        list.SelectedItem = node;
+        if (!node.IsExpanded && node.Kind == DatabaseNodeKind.Connection && refused(node.Source) is { } why)
+        {
+            controller.Refuse(why);
+            return;
+        }
+        if (node.IsExpanded)
+        {
+            node.IsExpanded = false;
+            rows.Close(node);
+            return;
+        }
+        if (node.Children is null && await ReadUnderAsync(node) is { } children)
+        {
+            node.Children = children;
+        }
+        if (node.Children is null || !rows.Contains(node))
+        {
+            return;
+        }
+        node.IsExpanded = true;
+        rows.Open(node, TreeRows<DatabaseNode>.Shown(node.Children, n => n.Children));
+    }
+
+    /// <summary>Reads again what is under a connection, forgetting what was read.</summary>
+    public void Forget(DatabaseSource source)
+    {
+        if (roots.FirstOrDefault(r => r.Source.Id == source.Id) is { } root)
+        {
+            if (root.IsExpanded)
+            {
+                root.IsExpanded = false;
+                rows.Close(root);
+            }
+            root.Children = null;
+        }
+    }
+
+    /// <summary>Reads again what a connection's database holds where the tree read it (a table made in it since): its row
+    /// closed, forgotten and opened again with the rows under it that were open; one not read yet is left to be read as it opens.</summary>
+    public async Task ReadAgainAsync(DatabaseSource source, string database)
+    {
+        DatabaseNode? found = Find(roots);
+        if (found is not { Children: not null })
+        {
+            return;
+        }
+        HashSet<string> open = [];
+        Opened(found.Children);
+        bool shown = found.IsExpanded;
+        if (shown)
+        {
+            found.IsExpanded = false;
+            rows.Close(found);
+        }
+        found.Children = null;
+        if (!shown)
+        {
+            return;
+        }
+        await ToggleAsync(found);
+        await OpenAgainAsync(found.Children ?? []);
+
+        DatabaseNode? Find(IEnumerable<DatabaseNode> nodes)
+        {
+            foreach (DatabaseNode node in nodes)
+            {
+                if (node.Source.Id == source.Id && (node.Kind == DatabaseNodeKind.Database && node.Database == database
+                    || node.Kind == DatabaseNodeKind.Connection && DatabaseKinds.IsFile(node.Source.Kind)))
+                {
+                    return node;
+                }
+                if (Find(node.Children ?? []) is { } under)
+                {
+                    return under;
+                }
+            }
+            return null;
+        }
+
+        void Opened(IEnumerable<DatabaseNode> nodes)
+        {
+            foreach (DatabaseNode node in nodes.Where(n => n.IsExpanded))
+            {
+                open.Add(Key(node));
+                Opened(node.Children ?? []);
+            }
+        }
+
+        async Task OpenAgainAsync(IReadOnlyList<DatabaseNode> nodes)
+        {
+            foreach (DatabaseNode node in nodes.Where(n => n.Expands && !n.IsExpanded && open.Contains(Key(n))).ToList())
+            {
+                await ToggleAsync(node);
+                await OpenAgainAsync(node.Children ?? []);
+            }
+        }
+
+        static string Key(DatabaseNode node) => $"{node.Kind}|{node.Schema}|{node.Object}|{node.Title}";
+    }
+
+    private async Task<List<DatabaseNode>?> ReadUnderAsync(DatabaseNode node)
+    {
+        DatabaseSource source = node.Source;
+        int depth = node.Depth + 1;
+        switch (node.Kind)
+        {
+            case DatabaseNodeKind.Connection when DatabaseKinds.IsFile(source.Kind):
+                return await ObjectsAsync(node, source.Database, depth);
+            case DatabaseNodeKind.Connection:
+                IReadOnlyList<string>? databases = await controller.ReadAsync(source, DatabaseWords.Opening(source.Named), cancel => DatabaseClient.DatabasesAsync(source, cancel));
+                return databases is null ? null : Notes(depth, [.. databases.OrderBy(d => d != source.Database).Select(d =>
+                    new DatabaseNode(DatabaseNodeKind.Database, d, depth, source) { Database = d, Detail = d == source.Database ? DatabaseWords.DefaultDatabase : Words.Verbatim(string.Empty) })],
+                    DatabaseWords.NoDatabases, source);
+            case DatabaseNodeKind.Database:
+                return await ObjectsAsync(node, node.Database, depth);
+            case DatabaseNodeKind.Table or DatabaseNodeKind.View:
+                DatabaseSource within = source.In(node.Database);
+                DatabaseTable table = node.Table!;
+                DatabaseSchema? schema = await controller.ReadAsync(source, DatabaseWords.ReadingWhat(table.ToString()), cancel => DatabaseClient.SchemaAsync(within, table, cancel));
+                if (schema is null)
+                {
+                    return null;
+                }
+                List<DatabaseNode> parts =
+                [
+                    Group(source.Kind == DatabaseKind.DynamoDb ? (DatabaseWords.AttributesGroup, DatabaseWords.NoAttributes) : DatabaseKinds.HoldsDocuments(source.Kind)
+                        ? (DatabaseWords.FieldsGroup, DatabaseWords.NoFields) : (DatabaseWords.ColumnsGroup, DatabaseWords.NoColumns), depth, node,
+                        [.. schema.Columns.Select(c => Part(DatabaseNodeKind.Column, c.Name, c.Name,
+                            DatabaseWords.ColumnDetail(c.Type, c.Nullable ? "yes" : "no", c.Primary ? "yes" : "no", c.Generated ? "yes" : "no"), c.Type))]),
+                ];
+                if (node.Kind == DatabaseNodeKind.Table)
+                {
+                    parts.Add(Group((DatabaseWords.KeysGroup, DatabaseWords.NoKeys), depth, node,
+                        [.. schema.Keys.Select((k, at) => Part(DatabaseNodeKind.Key, k, string.Empty, said: schema.KeysSaid?[at]))]));
+                    parts.Add(Group((DatabaseWords.IndexesGroup, DatabaseWords.NoIndexes), depth, node, [.. schema.Indexes.DistinctBy(i => i.Said).Select(i => Part(DatabaseNodeKind.Index, i.Said, i.Name))]));
+                }
+                if (node.Kind == DatabaseNodeKind.Table && DatabaseKinds.SpeaksSql(source.Kind) || schema.Triggers.Count > 0)
+                {
+                    parts.Add(Group((DatabaseWords.TriggersGroup, DatabaseWords.NoTriggers), depth, node, [.. schema.Triggers.Select(t => Part(DatabaseNodeKind.Trigger, t.Name, t.Name, t.Said))]));
+                }
+                return parts;
+
+                DatabaseNode Part(DatabaseNodeKind kind, string title, string member, Words? detail = null, string type = "", Words? said = null) => new(kind, title, depth + 1, source)
+                {
+                    Database = node.Database, Schema = node.Schema, Object = node.Object, Member = member, Detail = detail ?? Words.Verbatim(string.Empty), Type = type,
+                    Said = said,
+                };
+            default:
+                return node.Children ?? [];
+        }
+    }
+
+    /// <summary>A database's schemas, each with its tables, views and routines grouped; SQLite's and MySQL's one schema is left
+    /// out, its groups standing under the database itself.</summary>
+    private async Task<List<DatabaseNode>?> ObjectsAsync(DatabaseNode node, string database, int depth)
+    {
+        DatabaseSource source = node.Source;
+        IReadOnlyList<(string Schema, IReadOnlyList<DatabaseObject> Objects)>? read = await controller.ReadAsync(source, DatabaseWords.ReadingWhat(database),
+            cancel => DatabaseClient.ObjectsAsync(source.In(database), cancel));
+        if (read is null)
+        {
+            return null;
+        }
+        if (source.Kind == DatabaseKind.Redis)
+        {
+            // A Redis database's keys stand under their types, each with its time to live.
+            return Notes(depth, [.. read.Where(t => t.Objects.Count > 0).Select(t => Group((RedisClient.GroupSaid(t.Schema), DatabaseWords.NoKeys), depth, node, [.. t.Objects.Select(k =>
+                new DatabaseNode(DatabaseNodeKind.Table, k.Name, depth + 1, source) { Database = database, Object = k.Name, Detail = k.DetailSaid ?? k.Detail })])),
+                .. read.Where(t => t.Schema == RedisClient.KeysUnlisted).Select(t => new DatabaseNode(DatabaseNodeKind.Note, t.Schema, depth, source)
+                {
+                    Said = DatabaseWords.KeysUnlisted(RedisClient.MostKeys),
+                })], DatabaseWords.NoKeys, source);
+        }
+        bool flat = source.Kind == DatabaseKind.Sqlite || DatabaseKinds.SchemaIsDatabase(source.Kind);
+        List<DatabaseNode> shown = [];
+        foreach ((string schema, IReadOnlyList<DatabaseObject> objects) in read)
+        {
+            int level = flat ? depth : depth + 1;
+            List<DatabaseNode> groups = [];
+            // A document database's tables are its collections, Cosmos DB's its containers.
+            (Words, Words) tables = source.Kind switch
+            {
+                DatabaseKind.MongoDb => (DatabaseWords.CollectionsGroup, DatabaseWords.NoCollections),
+                DatabaseKind.CosmosDb => (DatabaseWords.ContainersGroup, DatabaseWords.NoContainers),
+                _ => (DatabaseWords.TablesGroup, DatabaseWords.NoTables),
+            };
+            foreach ((DatabaseObjectKind kind, (Words, Words) title) in new[] { (DatabaseObjectKind.Table, tables), (DatabaseObjectKind.View, (DatabaseWords.ViewsGroup, DatabaseWords.NoViews)),
+                (DatabaseObjectKind.Routine, (DatabaseWords.RoutinesGroup, DatabaseWords.NoRoutines)), (DatabaseObjectKind.File, (DatabaseWords.FilesGroup, DatabaseWords.NoFiles)) })
+            {
+                // A folder's file reads as a view does.
+                List<DatabaseNode> members = [.. objects.Where(o => o.Kind == kind).Select(o => new DatabaseNode(kind switch
+                {
+                    DatabaseObjectKind.Table => DatabaseNodeKind.Table,
+                    DatabaseObjectKind.View or DatabaseObjectKind.File => DatabaseNodeKind.View,
+                    _ => DatabaseNodeKind.Routine,
+                }, o.Name, level + 1, source) { Database = database, Schema = o.Schema, Object = o.Name, Detail = o.Detail })];
+                if (members.Count > 0 || kind == DatabaseObjectKind.Table && objects.Any(o => o.Kind != DatabaseObjectKind.File))
+                {
+                    groups.Add(Group(title, level, node, members));
+                }
+            }
+            if (flat)
+            {
+                shown.AddRange(groups);
+            }
+            else
+            {
+                shown.Add(new DatabaseNode(DatabaseNodeKind.Schema, schema, depth, source)
+                {
+                    Said = source.Kind == DatabaseKind.DuckDb && schema == DuckDbFiles.Schema ? DatabaseWords.FolderFiles : null, Database = database, Schema = schema,
+                    Children = groups,
+                });
+            }
+        }
+        return Notes(depth, shown, DatabaseWords.NoSchemas, source);
+    }
+
+    /// <summary>A group's row, titled by the first of <paramref name="named"/>, a note of the second under it where it holds none.</summary>
+    private static DatabaseNode Group((Words Title, Words None) named, int depth, DatabaseNode under, List<DatabaseNode> members) =>
+        new(DatabaseNodeKind.Group, named.Title.English, depth, under.Source)
+        {
+            Said = named.Title, Database = under.Database, Schema = under.Schema, Object = under.Object, Detail = Numbers.Words(members.Count, 0),
+            Children = Notes(depth + 1, members, named.None, under.Source),
+        };
+
+    /// <summary>The rows of a level, or a note saying it has none.</summary>
+    private static List<DatabaseNode> Notes(int depth, List<DatabaseNode> members, Words none, DatabaseSource source) =>
+        members.Count > 0 ? members : [new DatabaseNode(DatabaseNodeKind.Note, none.English, depth, source) { Said = none }];
+
+    /// <summary>The chosen row's menu, each item its action's (<see cref="item"/>): titled, keyed and greyed with why as the
+    /// window's menus have it, the list's own key beside what Enter, F2 and Delete do on the row.</summary>
+    private IReadOnlyList<Control> Menu()
+    {
+        if (Chosen is not { } node)
+        {
+            return [];
+        }
+        List<Control> items = [];
+        if (node.Table is not null)
+        {
+            items.Add(ListMenus.OnKey(item(AppActions.DatabaseOpenTable), ListKeys.OpenKey));
+            if (node.Source.Kind == DatabaseKind.Redis)
+            {
+                items.Add(item(AppActions.DatabaseExpire));
+            }
+            items.Add(item(AppActions.DatabaseExport));
+        }
+        if (node.Kind is DatabaseNodeKind.Connection or DatabaseNodeKind.Database or DatabaseNodeKind.Schema or DatabaseNodeKind.Table
+            || node.Kind == DatabaseNodeKind.Group && node.Said == DatabaseWords.TablesGroup)
+        {
+            items.Add(item(AppActions.DatabaseImport));
+        }
+        if (node.Kind is DatabaseNodeKind.Connection or DatabaseNodeKind.Database or DatabaseNodeKind.Schema)
+        {
+            items.Add(item(AppActions.DatabaseDiagram));
+            items.Add(item(AppActions.DatabaseCompare));
+        }
+        if (node.Target is not null)
+        {
+            items.Add(item(AppActions.DatabaseShowDdl));
+            items.Add(ListMenus.Sub(DatabaseWords.SqlScripts, item(AppActions.DatabaseScriptCreate), item(AppActions.DatabaseScriptAlter), item(AppActions.DatabaseScriptDrop)));
+        }
+        items.Add(item(AppActions.DatabaseConsole));
+        if (node.Kind == DatabaseNodeKind.Connection)
+        {
+            items.Add(new Separator());
+            items.Add(item(AppActions.DatabaseReadOnly));
+            items.Add(item(AppActions.DatabaseProduction));
+            items.Add(new Separator());
+            if (CloudSignIns.ProfileOf(node.Source) is not null || CloudSignIns.SignsInToEntra(node.Source))
+            {
+                items.Add(item(AppActions.DatabaseSignIn));
+                items.Add(item(AppActions.DatabaseSignOut));
+            }
+            items.Add(ListMenus.OnKey(item(AppActions.DatabaseConnectionEdit), ListKeys.EditKey));
+            items.Add(item(AppActions.DatabaseConnectionRename));
+            items.Add(ListMenus.OnKey(item(AppActions.DatabaseConnectionRemove), ListKeys.RemoveKey));
+        }
+        if (node.Kind is not (DatabaseNodeKind.Note or DatabaseNodeKind.Group))
+        {
+            items.Add(ListMenus.Item(DatabaseWords.CopyName, () => IdeErrors.Observe(ClipboardText.CopyAsync(list, node.Title))));
+        }
+        return items;
+    }
+
+    private void Show()
+    {
+        List<DatabaseNode> wanted = [.. controller.Sources.Select(s => roots.FirstOrDefault(r => r.Source with { Mark = s.Mark } == s)
+            ?? new DatabaseNode(DatabaseNodeKind.Connection, s.Name, 0, s)
+            {
+                Said = s.IsFolderFiles ? s.Named : null, Database = s.Database, Detail = s.Tunnel is { } tunnel ? DatabaseWords.ThroughTunnel(s.FoundWhere ?? DatabaseKinds.Title(s.Kind), tunnel.Host)
+                    : s.FoundWhere ?? DatabaseKinds.Title(s.Kind),
+            })];
+        foreach ((DatabaseNode root, DatabaseSource source) in wanted.Zip(controller.Sources))
+        {
+            root.Mark = source.Mark;
+            if (root.Source.Mark != source.Mark)
+            {
+                Remark(root, source.Mark);
+            }
+        }
+        if (!wanted.SequenceEqual(roots))
+        {
+            roots = wanted;
+            Filter();
+        }
+        GreyStop();
+        SayEmpty();
+    }
+
+    /// <summary>What the tree says in place of rows: that the filter leaves none, else that there is no connection yet.</summary>
+    private void SayEmpty()
+    {
+        bool narrowed = roots.Count > 0 && rows.Count == 0;
+        empty.Say(narrowed ? DatabaseWords.NothingReadFits : controller.Discovered ? DatabaseWords.NoConnections : DatabaseWords.FindingFolderConnections);
+        empty.Offer(!narrowed && controller.Discovered ? AppActions.DatabaseAdd : null, ActionTitles.DatabaseAdd);
+        empty.IsVisible = roots.Count == 0 || narrowed;
+    }
+
+    /// <summary>A connection's rows read since marked otherwise read through it as it is marked now, a read-only one's held so.</summary>
+    private static void Remark(DatabaseNode node, DatabaseMark mark)
+    {
+        node.Source = node.Source with { Mark = mark };
+        foreach (DatabaseNode under in node.Children ?? [])
+        {
+            Remark(under, mark);
+        }
+    }
+
+    /// <summary>The rows read so far whose names hold the filter's words, with the rows they stand under; all of them where
+    /// it is empty.</summary>
+    private void Filter()
+    {
+        string query = search.Text?.Trim() ?? string.Empty;
+        DatabaseNode? chosen = Chosen;
+        if (query.Length == 0)
+        {
+            rows.Show([.. TreeRows<DatabaseNode>.Shown(roots, n => n.Children)]);
+        }
+        else
+        {
+            List<DatabaseNode> matched = [];
+            foreach (DatabaseNode root in roots)
+            {
+                Match(root, matched);
+            }
+            rows.Show(matched);
+        }
+        if (chosen is not null && rows.Contains(chosen))
+        {
+            list.SelectedItem = chosen;
+        }
+        else if (query.Length > 0)
+        {
+            list.SelectedItem = rows.FirstOrDefault(r => Named(r).Contains(query, StringComparison.OrdinalIgnoreCase));
+        }
+        SayEmpty();
+
+        bool Match(DatabaseNode node, List<DatabaseNode> into)
+        {
+            int at = into.Count;
+            into.Add(node);
+            bool any = node.Kind != DatabaseNodeKind.Note && Named(node).Contains(query, StringComparison.OrdinalIgnoreCase);
+            foreach (DatabaseNode child in node.Children ?? [])
+            {
+                any |= Match(child, into);
+            }
+            if (!any)
+            {
+                into.RemoveRange(at, into.Count - at);
+            }
+            return any;
+        }
+
+        // A group's name as its row shows it, a table's as it is.
+        static string Named(DatabaseNode node) => node.Said?.Shown ?? node.Title;
+    }
+
+    private Control Row()
+    {
+        RowGlyphs glyphs = new();
+        TextBlock text = new() { VerticalAlignment = VerticalAlignment.Center };
+        TextBlock detail = ListRow.BesideText();
+        Border production = Tags.Said(DatabaseWords.ProductionTag, TokenKeys.Error);
+        Border readOnly = Tags.Said(DatabaseWords.ReadOnlyTag);
+        production.Margin = readOnly.Margin = new Thickness(Gaps.Normal, 0, 0, 0);
+        // Narrowed, the detail gives way first, then the name; the mark stays whole.
+        foreach (Control kept in (Control[])[glyphs, production, readOnly])
+        {
+            ShrinkingRow.SetKeepsWidth(kept, true);
+        }
+        ShrinkingRow line = new() { Height = ListRow.Height, Children = { glyphs, text, production, readOnly, detail } };
+        glyphs.ChevronPressed += (_, e) =>
+        {
+            if (line.DataContext is DatabaseNode node)
+            {
+                IdeErrors.Observe(ToggleAsync(node));
+                e.Handled = true;
+            }
+        };
+        return line.Showing<DatabaseNode>(node =>
+        {
+            line.Margin = ListRow.Indent(node.Depth);
+            glyphs.HasChevron = node.Expands;
+            glyphs.Turned = node.IsExpanded;
+            glyphs.IconKey = node.IconKey;
+            ShownWords.Set(text, TextBlock.TextProperty, node.Said ?? Words.Verbatim(ContainerSecrets.InSaid(node.Title)));
+            ShownWords.Set(detail, TextBlock.TextProperty, ContainerSecrets.InSaid(node.Detail));
+            detail.IsVisible = !node.Detail.IsEmpty;
+            production.IsVisible = node.Kind == DatabaseNodeKind.Connection && node.Mark == DatabaseMark.Production;
+            readOnly.IsVisible = node.Kind == DatabaseNodeKind.Connection && node.Mark == DatabaseMark.ReadOnly;
+        });
+    }
+}

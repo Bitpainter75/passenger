@@ -1,15 +1,16 @@
-using Avalonia.Platform.Storage;
 using Passenger.App.Godot;
 using Passenger.App.Run;
 using Passenger.Core;
+using Passenger.Text;
 using Passenger.Workspace;
 
 namespace Passenger.App;
 
 /// <summary>Publish of a Godot project: its export presets in the Export dialog (<see cref="GodotExportDialog"/>), the one
-/// chosen exported by Godot headless in the Run window (<see cref="BuildRunController.ExportGodotAsync"/>), and the export
+/// chosen exported by Godot headless in the Run window (<see cref="BuildRunController.ExportGodotAsync"/>), the export
 /// templates of the Godot found installed from a .tpz the person picks, into the user folders the window's Godots keep,
-/// only those the project's presets take, once asked; nothing is downloaded.</summary>
+/// only those the project's presets take, once asked, nothing downloaded; and a C# game's own solution made where Godot's
+/// exports would take its C# from none.</summary>
 public partial class MainWindow
 {
     /// <summary>The Export dialog of a Godot project open over the window, or null.</summary>
@@ -17,13 +18,63 @@ public partial class MainWindow
 
     private void AddGodotExport()
     {
-        actions!.Add(new IdeAction(AppActions.InstallGodotTemplates, "Install Godot Export Templates…", "Godot",
+        actions!.Add(new IdeAction(AppActions.InstallGodotTemplates, ActionTitles.InstallGodotTemplates, ActionGroups.Godot,
             c => IdeErrors.Observe(InstallGodotTemplatesAsync(GodotProjectOf(c)!, GodotExports.ReadIn(GodotProjectOf(c)!))))
         {
             WhyNot = c => Folder is null ? Refusals.NoFolder : GodotProjectOf(c) is null ? Refusals.NoGodotProject : null,
             Words = ["Export Templates", ".tpz", "Godot"],
             Works = AppActions.InstallGodotTemplates,
         });
+        actions.Add(new IdeAction(AppActions.GodotSolution, ActionTitles.GodotSolution, ActionGroups.Godot, c => IdeErrors.Observe(MakeGodotSolutionAsync(GodotProjectOf(c)!)))
+        {
+            WhyNot = c => Folder is null ? Refusals.NoFolder : GodotProjectOf(c) is null ? Refusals.NoGodotProject : null,
+            Words = ["Solution", ".sln", "Export", "C#", "Godot"],
+            Works = AppActions.GodotSolution,
+        });
+    }
+
+    /// <summary>Make Godot's Solution: a C# game's own solution, as Godot's editor writes one (<see cref="GodotGames.Solution"/>),
+    /// where the Godot found would export its C# from none (<see cref="GodotProject.SolutionTaken"/>), one command of Undo;
+    /// says what it came to, a solution Godot takes left as it is.</summary>
+    private async Task MakeGodotSolutionAsync(string folder)
+    {
+        UiThread.Check();
+        if (this.work.Begin(AppActions.GodotSolution, GodotWording.ReadingSolutions, stoppable: false) is not { } work)
+        {
+            status.Text = this.work.Busy(AppActions.GodotSolution);
+            return;
+        }
+        using (work)
+        {
+            string? version = (await ExportGodotAsync(folder)).Version;
+            (GodotProject? game, bool csharp, string? taken) = await BackgroundWork.Run(() =>
+            {
+                GodotProject? read = GodotProject.Read(folder);
+                bool built = read is not null && File.Exists(read.CSharpProject);
+                return (read, built, built ? read!.SolutionTaken(GodotExecutables.FindsSolutionByProject(version)) : null);
+            });
+            if (game is null)
+            {
+                Told(work, false, GodotWording.NotRead(PathNames.Shown(Path.Combine(folder, GodotProject.FileName), Folder)));
+                return;
+            }
+            if (!csharp)
+            {
+                Told(work, false, GodotWording.NoCSharpToExport(PathNames.Shown(folder, Folder), PathNames.Shown(game.CSharpProject, Folder)));
+                return;
+            }
+            if (taken is not null)
+            {
+                Told(work, true, GodotWording.ExportsFromAlready(game.CSharpName, PathNames.Shown(taken, Folder)));
+                return;
+            }
+            string solution = Path.Combine(game.SolutionFolder, game.CSharpName + ".sln");
+            string text = GodotGames.Solution(game.CSharpName, PathNames.Route(game.CSharpProject, game.SolutionFolder), Guid.NewGuid());
+            Words? refused = await ChangeFileAsync(ActionTitles.GodotSolution, [solution],
+                () => FileText.SaveNewOnly(solution, text) is null ? GodotWording.MadeMeanwhile : null);
+            Told(work, refused is null, refused is null ? GodotWording.SolutionMade(PathNames.Shown(solution, Folder), game.CSharpName)
+                : GodotWording.SolutionNotMade(PathNames.Shown(solution, Folder), refused));
+        }
     }
 
     /// <summary>The Godot project Publish exports: the project chosen where it builds a game, else, nothing chosen and no
@@ -88,7 +139,7 @@ public partial class MainWindow
     }
 
     /// <summary>The Godot found as a project's export takes it: its templates' version and folder in the window's Godot user
-    /// folders and why its editor would build no C# of the project, or why none runs the project.</summary>
+    /// folders and why its export would build no C# of the project, or why none runs the project.</summary>
     private async Task<GodotExportGodot> ExportGodotAsync(string folder)
     {
         string? setting = settings.GodotExecutable;
@@ -98,21 +149,21 @@ public partial class MainWindow
         {
             if (GodotLaunch.Found(setting) is not { } found)
             {
-                return new GodotExportGodot(null, null, $"It cannot be exported: {GodotLaunch.NotFound}");
+                return new GodotExportGodot(null, null, GodotWording.CannotExport(GodotLaunch.NoGodot));
             }
             if ((scripts ? found.WhyNotScripts : found.WhyNot) is { } why)
             {
-                return new GodotExportGodot(null, null, $"It cannot be exported: {why}");
+                return new GodotExportGodot(null, null, GodotWording.CannotExport(why));
             }
             if (await GodotExecutables.AnswerAsync(found) is not { } answer || GodotExports.TemplatesVersion(answer) is not { } version)
             {
-                return new GodotExportGodot(null, null, $"The Godot at {found.Executable} did not say its version, which names its export templates");
+                return new GodotExportGodot(null, null, GodotWording.VersionUnsaid(Words.Verbatim(found.Executable)));
             }
             string? templates = GodotExports.TemplatesFolder(found.Executable, version, OperatingSystem.IsWindows(), OperatingSystem.IsMacOS(),
                 name => GodotUserFolders.Variable(folders, name), File.Exists);
-            return new GodotExportGodot(version, templates, templates is null ? "No folder for Godot's export templates is known: HOME (APPDATA on Windows) is not set" : null)
+            return new GodotExportGodot(version, templates, templates is null ? GodotWording.TemplatesFolderUnknown : null)
             {
-                Unbuilt = GodotExportPlan.BuildsOf(found, folder, scripts, folders).WhyNot,
+                Unbuilt = GodotExportPlan.UnbuiltOf(found, folder, scripts, GodotExportPlan.BuildsOf(found, folder, scripts, folders)),
             };
         });
     }
@@ -123,14 +174,14 @@ public partial class MainWindow
     private async Task<bool> InstallGodotTemplatesAsync(string folder, IReadOnlyList<GodotPreset> presets)
     {
         UiThread.Check();
-        IReadOnlyList<string> picked = await PickFiles("Godot Export Templates", [new FilePickerFileType("Godot export templates") { Patterns = [$"*{GodotExports.Archive}"] }], false);
+        IReadOnlyList<string> picked = await PickFiles(WindowWords.GodotExportTemplates, [Pickers.Type(WindowWords.GodotExportTemplatesKind, [$"*{GodotExports.Archive}"])], false);
         if (picked is not [{ } archive])
         {
             return false;
         }
-        if (this.work.Begin(AppActions.InstallGodotTemplates, $"Reading {Path.GetFileName(archive)}…") is not { } work)
+        if (this.work.Begin(AppActions.InstallGodotTemplates, GodotWording.ReadingArchive(Path.GetFileName(archive))) is not { } work)
         {
-            status.Text = ActionWork.Busy(this.work.Of(AppActions.InstallGodotTemplates)!);
+            status.Text = this.work.Busy(AppActions.InstallGodotTemplates);
             return false;
         }
         using (work)
@@ -138,30 +189,31 @@ public partial class MainWindow
             GodotExportGodot godot = await ExportGodotAsync(folder);
             if (godot is not { Problem: null, Version: { } version, Templates: { } templates })
             {
-                return Failed($"The templates cannot be installed: {godot.Problem}");
+                return Failed(GodotWording.TemplatesNotInstallable(godot.Problem ?? Words.Verbatim(string.Empty)));
             }
             IReadOnlySet<string>? needed = GodotExports.NeededBy(presets);
             (string? holds, IReadOnlyList<(string Name, long Size)> chosen, string? unread) = await BackgroundWork.Run(() => Listed(archive, needed));
             if (unread is not null)
             {
-                return Failed($"{Path.GetFileName(archive)} could not be read: {unread}");
+                return Failed(GodotWording.ArchiveUnread(Path.GetFileName(archive), unread));
             }
             if (holds != version)
             {
-                return Failed(holds is null ? $"{Path.GetFileName(archive)} is not an archive of Godot's export templates"
-                    : $"{Path.GetFileName(archive)} holds the templates of Godot {holds}, and the Godot found is {version}");
+                return Failed(holds is null ? GodotWording.NotTemplatesArchive(Path.GetFileName(archive))
+                    : GodotWording.TemplatesOfOtherGodot(Path.GetFileName(archive), holds, version));
             }
             string[] names = [.. chosen.Select(c => c.Name).Where(n => n != GodotExports.VersionFile)];
-            work.Say("Asking to install the templates");
-            if (!await ConfirmAsync("Install Export Templates?",
-                $"Passenger installs {Plural.Listed(names)} ({Sizes.Said(chosen.Sum(c => c.Size))}) from {Path.GetFileName(archive)} into {PathNames.Shown(templates, null)}, "
-                + $"where Godot {version} finds its export templates{(needed is null ? string.Empty : ": those the project's presets take")}.",
-                "Install", null))
+            work.Say(GodotWording.AskingToInstallTemplates);
+            if (!await ConfirmAsync(GodotWording.InstallTemplatesAsked,
+                GodotWording.InstallTemplatesQuestion(Plural.Listed(Words.Names(names)), Sizes.Words(chosen.Sum(c => c.Size)), Path.GetFileName(archive), PathNames.Shown(templates, null),
+                    version, needed is null ? "false" : "true"),
+                GodotWording.Install, null))
             {
-                return Failed("The export templates were left as they were");
+                return Failed(GodotWording.TemplatesLeftAsWere);
             }
             string? failed;
             bool ended = false;
+            bool stopped = false;
             try
             {
                 // Each stage said on the window's thread, none once the install has ended.
@@ -175,19 +227,20 @@ public partial class MainWindow
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException)
             {
-                failed = error is OperationCanceledException ? "stopped" : error.Message;
+                stopped = error is OperationCanceledException;
+                failed = stopped ? string.Empty : error.Message;
             }
             ended = true;
             if (failed is not null)
             {
-                return Failed($"The export templates were not installed: {failed}");
+                return Failed(GodotWording.TemplatesNotInstalled(stopped ? GodotWording.Stopped : failed));
             }
             Editors.GodotPages?.Refresh();
-            Told(work, true, $"Installed {Plural.Of(names.Length, "export template")} of Godot {version} into {PathNames.Shown(templates, null)}");
+            Told(work, true, GodotWording.TemplatesInstalledInto(names.Length, version, PathNames.Shown(templates, null)));
             return true;
         }
 
-        bool Failed(string said)
+        bool Failed(Words said)
         {
             Told(work!, false, said);
             return false;

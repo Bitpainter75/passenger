@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Microsoft.CodeAnalysis.CSharp;
 using Passenger.App.Docking;
+using Passenger.App.State;
 using Passenger.App.ToolWindows;
 using Passenger.App.Workspace;
 using Passenger.Core;
@@ -45,13 +46,14 @@ public sealed partial class EditorArea : UserControl
         emptyTitle = new TextBlock
         {
             Classes = { StyleClasses.HeroTitle },
-            Text = "Passenger",
+            [ShownWords.TextProperty] = Words.Verbatim("Passenger"),
             HorizontalAlignment = HorizontalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(Gaps.Group, 0),
         };
         emptyTitle.Bind(TextBlock.ForegroundProperty, emptyTitle.GetResourceObservable(TokenKeys.Text));
-        emptyHint = new EmptyState("Open a solution, project or folder to start.");
+        emptyHint = new EmptyState(EditorWords.OpenToStart);
+        emptyHint.ActionRequested += (_, action) => ActionRequested?.Invoke(this, action);
         folderHint = new StackPanel { Spacing = Gaps.Normal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { emptyTitle, emptyHint } };
         emptyState.Content = folderHint;
         main = NewFrame(new EditorFrame.Leaf(activeGroup), activeGroup, emptyState);
@@ -79,17 +81,20 @@ public sealed partial class EditorArea : UserControl
     public event EventHandler? CaretMoved;
 
     /// <summary>A file that could not be written, and why: it stays open with its edits.</summary>
-    public event EventHandler<string>? SaveFailed;
+    public event EventHandler<Words>? SaveFailed;
 
     /// <summary>An image or font whose first decode, off the UI thread, failed, and why: its tabs have closed, as a file
     /// <see cref="Open"/> could not read never opens.</summary>
-    public event EventHandler<string>? OpenFailed;
+    public event EventHandler<Words>? OpenFailed;
+
+    /// <summary>An action its empty area's link asks the window for (Go to File).</summary>
+    public event EventHandler<string>? ActionRequested;
 
     /// <summary>Raised with why a change asked of a view in a group's place (a table's cell written) was not made.</summary>
-    public event EventHandler<string>? Refused;
+    public event EventHandler<Words>? Refused;
 
     /// <summary>Says why a change asked of a group's view was not made.</summary>
-    internal void Refuse(string why) => Refused?.Invoke(this, why);
+    internal void Refuse(Words why) => Refused?.Invoke(this, why);
 
     /// <summary>A file not written because something else changed it on disk since it was last loaded or saved: which
     /// to keep is the person's question (File Cache Conflict), never settled by writing over the disk's.</summary>
@@ -146,19 +151,66 @@ public sealed partial class EditorArea : UserControl
         }
     }
 
-    private bool showsMarkdownPreview = true;
+    private PaneLayout markdownLayout;
 
-    /// <summary>Whether a Markdown file shows its preview beside its editor, in every group showing one.</summary>
+    /// <summary>Whether a Markdown file shows its preview, beside its editor or alone, in every group showing one; turned on,
+    /// the preview stands beside the editor.</summary>
     public bool ShowsMarkdownPreview
     {
-        get => showsMarkdownPreview;
+        get => MarkdownLayout.View != PaneView.Editor;
         set
         {
-            showsMarkdownPreview = value;
+            if (value != ShowsMarkdownPreview)
+            {
+                MarkdownLayout = MarkdownLayout with { View = value ? PaneView.Split : PaneView.Editor };
+            }
+        }
+    }
+
+    /// <summary>Another Markdown layout was chosen (<see cref="MarkdownLayout"/>).</summary>
+    internal event EventHandler? MarkdownLayoutChanged;
+
+    /// <summary>What a Markdown file shows, its editor, its preview or both, and how both stand, in every group showing one.</summary>
+    internal PaneLayout MarkdownLayout
+    {
+        get => markdownLayout;
+        set
+        {
+            if (markdownLayout == value)
+            {
+                return;
+            }
+            markdownLayout = value;
             foreach (EditorGroup group in AllGroups)
             {
                 group.FollowSidePreview();
             }
+            MarkdownLayoutChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private PaneLayout formLayout = new(OperatingSystem.IsWindows() ? PaneView.Preview : PaneView.Editor);
+
+    /// <summary>Another form's layout was chosen (<see cref="FormLayout"/>).</summary>
+    internal event EventHandler? FormLayoutChanged;
+
+    /// <summary>What a Windows Forms form's file shows, its code, its design or both, and how both stand, in every group showing
+    /// one.</summary>
+    public PaneLayout FormLayout
+    {
+        get => formLayout;
+        set
+        {
+            if (formLayout == value)
+            {
+                return;
+            }
+            formLayout = value;
+            foreach (EditorGroup group in AllGroups)
+            {
+                group.FollowSidePreview();
+            }
+            FormLayoutChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -242,16 +294,27 @@ public sealed partial class EditorArea : UserControl
     /// <summary>Whether a file is an SVG, which shows its picture beside its text.</summary>
     public static bool IsSvg(OpenDocument document) => document.Path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>A group's preview toggle pressed, for the window to run the preview's action: nothing outside the group
-    /// holds the toggle, so a closed split goes with it.</summary>
-    public event EventHandler<EditorGroup>? PreviewToggleClicked;
+    /// <summary>A button on a group's tab strip pressed (its preview toggle, a Markdown file's layouts), for the window to
+    /// run the button's action in that group: nothing outside the group holds the button, so a closed split goes with it.</summary>
+    public event EventHandler<string>? ActionAsked;
 
-    internal void PreviewToggled(EditorGroup group) => PreviewToggleClicked?.Invoke(this, group);
+    internal void Ask(EditorGroup group, string action)
+    {
+        SetActiveGroup(group);
+        ActionAsked?.Invoke(this, action);
+    }
 
     /// <summary>A group's list of the tabs its strip hides asked for, for the window to show it under the strip's button.</summary>
     public event EventHandler<EditorGroup>? HiddenTabsRequested;
 
     internal void HiddenTabsAsked(EditorGroup group) => HiddenTabsRequested?.Invoke(this, group);
+
+    /// <summary>A group's tabs changed: what tells each tab apart from another of its name may have too.</summary>
+    internal void TabsChanged()
+    {
+        NamesChanged?.Invoke(this, EventArgs.Empty);
+        TitleWindows();
+    }
 
     /// <summary>Whether the window's previewer draws an open XAML file.</summary>
     public Func<OpenDocument, bool> HasXamlPreview { get; set; } = _ => false;
@@ -278,8 +341,66 @@ public sealed partial class EditorArea : UserControl
     /// <summary>The active group's editor: the one keys and the IDE's actions go to.</summary>
     public CodeEditor CodeEditor => activeGroup.Editor;
 
-    /// <summary>The file the active group shows.</summary>
+    /// <summary>What the active group shows: a file's tab, or one of no file.</summary>
     public OpenDocument? Active => activeGroup.Active;
+
+    /// <summary>The file the active group shows; null where its tab is of no file (<see cref="OpenDocument.OfNoFile"/>).</summary>
+    public OpenDocument? ActiveFile => Active is { OfNoFile: false } file ? file : null;
+
+    /// <summary>The console a SQL file is, whose results stand under it, or null for a file run against no connection.</summary>
+    public Func<OpenDocument, Database.SqlConsole?>? ConsoleOf { get; set; }
+
+    /// <summary>Makes a group's view of a console's results.</summary>
+    public Func<Database.SqlConsoleView>? MakeConsoleView { get; set; }
+
+    /// <summary>The design of a file that is a Windows Forms form's (its code or designer file), made as it is first asked for;
+    /// null for any other file.</summary>
+    public Func<OpenDocument, WinForms.FormDesignPane?>? DesignOf { get; set; }
+
+    /// <summary>Whether a file is a Windows Forms form's, whose group shows its design by <see cref="FormLayout"/>.</summary>
+    public Func<OpenDocument, bool> Designs { get; set; } = _ => false;
+
+    /// <summary>The mark of the database connection a tab works on (a table's data, a console), which its tab shows.</summary>
+    public Func<OpenDocument, Database.DatabaseMark>? MarkOf { get; set; }
+
+    /// <summary>The name of the project a file is in, as the window's session reads its projects; null for a file in none.</summary>
+    public Func<string, string?>? ProjectNameOf { get; set; }
+
+    /// <summary>Raised as what tells a file's tab apart from another of its name may have changed (<see cref="ToldApart"/>):
+    /// a tab opened, closed or moved to another group, a file moved, or the projects read again.</summary>
+    public event EventHandler? NamesChanged;
+
+    /// <summary>The projects were read again, which may name another project for an open file.</summary>
+    public void ProjectsChanged() => NamesChanged?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>A file's name as a window's title names it, told apart from another tab's of its name (<see cref="ToldApart"/>):
+    /// "Program.cs (Shop.Web)".</summary>
+    public Words NameOf(OpenDocument document) =>
+        ToldApart(document) is { } apart ? EditorWords.FileToldApart(Words.Verbatim(document.Name), Words.Verbatim(apart)) : Words.Verbatim(document.Name);
+
+    /// <summary>A tab's title as a list of the tabs names it (the Switcher, the tabs a strip has no room for), told apart from
+    /// another tab's of its name as the window's title tells it (<see cref="ToldApart"/>): "Program.cs (Shop.Web)".</summary>
+    public string ListedTitle(OpenDocument document) =>
+        ToldApart(document) is { } apart ? EditorWords.FileToldApart(Words.Verbatim(document.Title), Words.Verbatim(apart)).Shown : document.Title;
+
+    /// <summary>What tells a file's tab apart from the other tabs of files of its name, as its tab, the window's title and an
+    /// editor window's name it (<see cref="NamesApart"/>). Null where no other tab shows a file of its name.</summary>
+    public string? ToldApart(OpenDocument document) => document.OfNoFile
+        ? null
+        : NamesApart.Of(document.Path, TabDocuments.Where(d => !d.OfNoFile && d != document).Select(d => d.Path), ProjectNameOf);
+
+    /// <summary>Whether a tab's close waits on a question of its own (a table's changes not submitted, a console's open
+    /// transaction), which closes the tab again once answered: true where it does.</summary>
+    public Func<EditorGroup, OpenDocument, bool>? AsksBeforeClosing { get; set; }
+
+    /// <summary>Each group shows its file's own pane again, as a SQL file becomes a console.</summary>
+    public void FollowSidePanes()
+    {
+        foreach (EditorGroup group in AllGroups)
+        {
+            group.FollowSidePreview();
+        }
+    }
 
     /// <summary>The file the main window's editors show (their group last worked in), whichever window is in front.</summary>
     public OpenDocument? ShownInMain => main.Current.Active;
@@ -290,7 +411,6 @@ public sealed partial class EditorArea : UserControl
     /// <summary>Every diff's tab open (<see cref="OpenDocument.Diff"/>), in any group, once each: none of them a file's.</summary>
     public IReadOnlyList<OpenDocument> Diffs => [.. AllGroups.SelectMany(g => g.Tabs).Select(t => t.Document).Where(d => d.Diff is not null).Distinct()];
 
-    /// <summary>Every group of tabs: the main window's, then each editor window's.</summary>
     /// <summary>Every frame's groups, in order: the list made last while the frames' groups stay those, so what asks at
     /// every key and caret move makes none.</summary>
     public IReadOnlyList<EditorGroup> Groups
@@ -326,7 +446,11 @@ public sealed partial class EditorArea : UserControl
     /// <summary>The layer over the active group's window of editors that completion and the code actions' popups sit on.</summary>
     public Canvas AssistLayer => ActiveFrame.Assist;
 
+    /// <summary>Every group of tabs: the main window's, then each editor window's.</summary>
     private IEnumerable<EditorGroup> AllGroups => frames.SelectMany(f => f.Groups);
+
+    /// <summary>What every tab of every editor window shows, each once: files, diffs, tool windows and tables.</summary>
+    public IEnumerable<OpenDocument> TabDocuments => AllGroups.SelectMany(g => g.Tabs).Select(t => t.Document).Distinct();
 
     private EditorFrame ActiveFrame => FrameOf(activeGroup) ?? main;
 
@@ -335,7 +459,8 @@ public sealed partial class EditorArea : UserControl
     /// <summary>The drag of a group's tabs, which its frame's surface measures.</summary>
     internal DragGesture<(EditorGroup Group, OpenDocument Document)>? TabDragOf(EditorGroup group) => FrameOf(group)?.TabDrag;
 
-    /// <summary>Runs for every editor there is and every one a split makes, as wiring for its events.</summary>
+    /// <summary>Runs for every editor there is and every one a split makes, as wiring for its events: the hook is kept for
+    /// the window's life, with all it holds, so a question of the editors there are now reads <see cref="Groups"/>.</summary>
     public void ForEachEditor(Action<CodeEditor> hook)
     {
         editorHooks.Add(hook);
@@ -364,23 +489,34 @@ public sealed partial class EditorArea : UserControl
     }
 
     /// <summary>The empty area's words once a folder is open: it has files now, just none showing.</summary>
-    public void ShowFolderHint(string folder)
+    public void ShowFolderHint()
     {
-        folderName = Path.GetFileName(folder);
-        emptyTitle.Text = folderName;
-        emptyHint.SayWithKeys(AppActions.GoToFile, keys => $"Open a file from the Explorer or with {ActionTips.Named("Go to File", keys)}.");
+        emptyHint.Say(EditorWords.OpenFromExplorer);
+        emptyHint.Offer(AppActions.GoToFile, ActionTitles.GoToFile);
         emptyState.Content = folderHint;
+    }
+
+    /// <summary>Names the open folder as the window names it (its solution's name), over the empty area's words and in its
+    /// editor windows' titles.</summary>
+    public void NameFolder(string named)
+    {
+        folderName = named;
+        ShownWords.Set(emptyTitle, TextBlock.TextProperty, Words.Verbatim(named));
         TitleWindows();
     }
+
+    /// <summary>The name shown over the empty area's words, the open folder's as the window names it; null while it shows
+    /// no folder's (the Welcome screen).</summary>
+    public string? FolderNamed => ReferenceEquals(emptyState.Content, folderHint) ? emptyTitle.Text : null;
 
     /// <summary>Opens text, a read-only asset, or a binary file with no view of its own as its bytes' text, read-only
     /// (<see cref="FileText.Bytes"/>), in the active group (or shows its tab if open), returning why not when the file
     /// cannot be read; an asset whose decode fails once its tab shows it loading says so through <see cref="OpenFailed"/>.</summary>
-    public string? Open(string path) => Open(path, focus: true);
+    public Words? Open(string path) => Open(path, focus: true);
 
     /// <summary>Opens a file as <see cref="Open(string)"/> does, its editor given the keys only with <paramref name="focus"/>:
     /// without, shown for what another program said (Godot's editor's selection), the keys staying where they are.</summary>
-    public string? Open(string path, bool focus)
+    public Words? Open(string path, bool focus)
     {
         string full = PathNames.Canonical(path);
         if (Find(full) is { } open)
@@ -395,7 +531,7 @@ public sealed partial class EditorArea : UserControl
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return error.Message;
+            return RefusedException.Of(error);
         }
         document.PreviewFailed += OnPreviewFailed;
         Opened?.Invoke(this, document);
@@ -501,12 +637,12 @@ public sealed partial class EditorArea : UserControl
 
     /// <summary>The window's answer to a write of files held elsewhere (<see cref="HeldElsewhere"/>): null where the person
     /// lets it go over them, else why not, an agent's always refused (<see cref="Refusals.HeldInGodot"/>).</summary>
-    public Func<IReadOnlyList<string>, Task<string?>> WritingOver { get; set; } = _ => Task.FromResult<string?>(null);
+    public Func<IReadOnlyList<string>, Task<Words?>> WritingOver { get; set; } = _ => Task.FromResult<Words?>(null);
 
     /// <summary>The one gate every write of files takes first (a command's files, open or not, Undo's and Redo's, the IDE's
     /// own writes, a save asked for), where an autosave, a build's save and a close pass a held file by unwritten: null to
     /// write them, else why not. An open file the person lets a write go over is saved over it once.</summary>
-    public async Task<string?> ClearAsync(IReadOnlyCollection<string> paths)
+    public async Task<Words?> ClearAsync(IReadOnlyCollection<string> paths)
     {
         List<string> holding = [.. paths.Distinct(PathNames.Comparer).Where(p => HeldElsewhere(p) is not null)];
         if (holding.Count == 0)
@@ -527,7 +663,7 @@ public sealed partial class EditorArea : UserControl
         {
             if (HeldElsewhere(document.Path) is not null)
             {
-                SaveFailed?.Invoke(this, $"{document.Name} stays open, unsaved: {unsaved}");
+                SaveFailed?.Invoke(this, EditorWords.StaysUnsaved(document.Name, unsaved));
             }
             return false;
         }
@@ -565,8 +701,8 @@ public sealed partial class EditorArea : UserControl
     /// lands, then closes; one that never lands comes back in a tab, its edits unsaved again, saying why once it is shown.</summary>
     private async Task KeptUntilLandedAsync(OpenDocument document, Task<bool> landing, IDisposable hold)
     {
-        string? why = null;
-        EventHandler<string> failed = (_, said) => why = said;
+        Words? why = null;
+        EventHandler<Words> failed = (_, said) => why = said;
         document.WriteFailed += failed;
         try
         {
@@ -630,6 +766,10 @@ public sealed partial class EditorArea : UserControl
         ClosedTab closing = new(document.Path, new WeakReference<EditorGroup>(group), group.Tabs.Select(t => t.Document).ToList().IndexOf(document),
             document.Text.Snapshot.GetPosition(Math.Min(group.SelectionsOf(document).Primary.Caret, document.Text.Snapshot.Length)),
             group.ScrollOf(document), group.IsPinned(document));
+        if (AllGroups.Count(g => g.Has(document)) == 1 && AsksBeforeClosing?.Invoke(group, document) == true)
+        {
+            return false;
+        }
         if (AllGroups.Count(g => g.Has(document)) > 1)
         {
             group.Remove(document);
@@ -640,8 +780,8 @@ public sealed partial class EditorArea : UserControl
         {
             return false;
         }
-        // A tool window's tab opens again as the window does, never from a file.
-        if (document.Tool is null)
+        // A tool window's tab opens again as the window does, never from a file, and a table's from its connection.
+        if (!document.OfNoFile || document.Diff is not null)
         {
             closedTabs.Add(document.Diff is { } diff ? closing with { Diff = diff.Shown.Kept } : closing);
         }
@@ -742,7 +882,7 @@ public sealed partial class EditorArea : UserControl
     /// (else the active one), pinned if it was, its caret and scroll as they were; a diff's opened afresh, at the versions as
     /// they are now (<see cref="ReopenDiff"/>). Null once one is open, else why not:
     /// none was closed, or none of those closed can be read any more.</summary>
-    public string? ReopenClosedTab()
+    public Words? ReopenClosedTab()
     {
         while (closedTabs.Count > 0)
         {
@@ -775,7 +915,7 @@ public sealed partial class EditorArea : UserControl
             ActiveChanged?.Invoke(this, EventArgs.Empty);
             return null;
         }
-        return "No closed tab can be opened again";
+        return EditorWords.NoClosedTab;
     }
 
     /// <summary>Opens a file in a new group beside one (right for horizontal, below for vertical); with
@@ -896,14 +1036,14 @@ public sealed partial class EditorArea : UserControl
 
     /// <summary>Saves every changed file as <see cref="SaveAll"/> does: null once each was written, else why the first that
     /// could not be was not, naming it.</summary>
-    public string? SaveAllSaying()
+    public Words? SaveAllSaying()
     {
-        string? unsaved = null;
+        Words? unsaved = null;
         foreach (OpenDocument document in documents.Where(d => d.IsModified).ToList())
         {
             if (TrySave(document) is { } why)
             {
-                unsaved ??= $"{document.Name} could not be saved: {why}";
+                unsaved ??= EditorWords.CouldNotBeSaved(document.Name, why);
             }
         }
         return unsaved;
@@ -912,16 +1052,16 @@ public sealed partial class EditorArea : UserControl
     /// <summary>Saves every changed file, then waits for the saves still landing (<see cref="LandedAsync"/>): what the IDE
     /// does before it hands the files to another program. Null once each is on disk, else why not: a file that could not be
     /// saved at once is named as one whose save never landed is, nothing waited for.</summary>
-    public Task<string?> SaveAllLandedAsync(Working? work, CancellationToken stopping) =>
-        SaveAllSaying() is { } unsaved ? Task.FromResult<string?>(unsaved) : LandedAsync(work, stopping);
+    public Task<Words?> SaveAllLandedAsync(Working? work, CancellationToken stopping) =>
+        SaveAllSaying() is { } unsaved ? Task.FromResult<Words?>(unsaved) : LandedAsync(work, stopping);
 
     /// <summary>Waits off the window's thread for every save still landing (<see cref="FileText.Landed(string)"/>), so the
     /// program the IDE hands the files to next (a build, Git, a restore, an agent's shell) reads what was saved, never the
     /// file before it: <paramref name="work"/> says which file meanwhile, and <paramref name="stopping"/> gives the wait
     /// up. Null once each has landed, else why not: the file that could not be saved and why, or the stop.</summary>
-    public static async Task<string?> LandedAsync(Working? work, CancellationToken stopping)
+    public static async Task<Words?> LandedAsync(Working? work, CancellationToken stopping)
     {
-        string? stage = null;
+        Words? stage = null;
         foreach ((string path, Task<Exception?> landing) in FileText.Landings())
         {
             string name = Path.GetFileName(path);
@@ -937,11 +1077,11 @@ public sealed partial class EditorArea : UserControl
             }
             catch (OperationCanceledException) when (stopping.IsCancellationRequested)
             {
-                return $"Stopped while {name} was being saved";
+                return EditorWords.StoppedWhileSaving(name);
             }
             if (refused is not null)
             {
-                return $"{name} could not be saved: {refused.Message}";
+                return EditorWords.CouldNotBeSaved(name, RefusedException.Of(refused));
             }
         }
         if (stage is not null && work is { IsStopped: false })
@@ -954,7 +1094,7 @@ public sealed partial class EditorArea : UserControl
     /// <summary>Waits for the saves still landing of the files a change of several wrote (<see cref="FileText.Landed(string)"/>),
     /// so what the change then says it did is what the disk holds: <paramref name="waiting"/> is told meanwhile which, in
     /// <see cref="Waiting"/>'s words. Each file whose save never landed, with why; none once every one has.</summary>
-    public static async Task<IReadOnlyList<(string Path, Exception Refused)>> LandedAsync(IEnumerable<string> paths, Action<string>? waiting)
+    public static async Task<IReadOnlyList<(string Path, Exception Refused)>> LandedAsync(IEnumerable<string> paths, Action<Words>? waiting)
     {
         List<(string Path, Task<Exception?> Last)> landing = [];
         foreach (string path in paths.Distinct(PathNames.Comparer))
@@ -980,7 +1120,7 @@ public sealed partial class EditorArea : UserControl
     }
 
     /// <summary>What the status bar says while saves of these files are still landing.</summary>
-    public static string Waiting(IReadOnlyCollection<string> paths) => $"Waiting for {string.Join(", ", paths.Select(Path.GetFileName))} to be saved…";
+    public static Words Waiting(IReadOnlyCollection<string> paths) => EditorWords.WaitingToBeSaved(string.Join(", ", paths.Select(Path.GetFileName)));
 
     /// <summary>Writes a file even over a version on disk newer than its own, for Keep Memory Changes.</summary>
     public bool SaveOver(OpenDocument document) => TrySave(document, overDisk: true) is null;
@@ -989,16 +1129,16 @@ public sealed partial class EditorArea : UserControl
     public bool Save(OpenDocument document) => TrySave(document) is null;
 
     /// <summary>Writes a file as <see cref="Save"/> does: null once it was written, else why not.</summary>
-    public string? SaveSaying(OpenDocument document) => TrySave(document);
+    public Words? SaveSaying(OpenDocument document) => TrySave(document);
 
     /// <summary>Moves a file or folder on disk with its open files, which keep their tabs in every split, their undo
     /// and carets: each is saved first, so what moves is what the editor shows. Null when it moved, else why not, with
     /// nothing moved.</summary>
-    public string? MoveFile(string from, string to) => MoveFile(from, to, out _);
+    public Words? MoveFile(string from, string to) => MoveFile(from, to, out _);
 
     /// <summary>Moves a file or folder as <see cref="MoveFile(string, string)"/> does, <paramref name="made"/> the move as
     /// <see cref="Moved"/> told it, null when nothing moved.</summary>
-    public string? MoveFile(string from, string to, out FileMove? made)
+    public Words? MoveFile(string from, string to, out FileMove? made)
     {
         made = null;
         string source = PathNames.Canonical(from);
@@ -1007,7 +1147,7 @@ public sealed partial class EditorArea : UserControl
         {
             if (document.IsModified && TrySave(document) is not null)
             {
-                return $"{document.Name} could not be saved before it moved";
+                return EditorWords.SavedBeforeMove(document.Name);
             }
         }
         try
@@ -1023,7 +1163,7 @@ public sealed partial class EditorArea : UserControl
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return error.Message;
+            return RefusedException.Of(error);
         }
         made = new FileMove(source, PathNames.Canonical(to), moving);
         Relocate(made, Moved);
@@ -1048,6 +1188,7 @@ public sealed partial class EditorArea : UserControl
             document.MoveTo(PathNames.Moved(document.Path, move.From, move.To));
         }
         told?.Invoke(this, move);
+        NamesChanged?.Invoke(this, EventArgs.Empty);
         TitleWindows();
         if (Active is { } shown && move.Documents.Contains(shown))
         {
@@ -1058,7 +1199,7 @@ public sealed partial class EditorArea : UserControl
     /// <summary>Saves text, keeping edits on failure or a disk conflict: null once written, else why not. Assets need no
     /// save and never reach serialization.</summary>
     /// <param name="asked">The person's own Save, which makes a folder moved or deleted elsewhere again.</param>
-    private string? TrySave(OpenDocument document, bool overDisk = false, bool asked = false)
+    private Words? TrySave(OpenDocument document, bool overDisk = false, bool asked = false)
     {
         if (document.Asset is not null)
         {
@@ -1067,12 +1208,12 @@ public sealed partial class EditorArea : UserControl
         // Over what another program holds only as the person asked, or let it (ClearAsync).
         if (!writtenOver.Remove(document.Path) && !asked && HeldElsewhere(document.Path) is { } elsewhere)
         {
-            return elsewhere;
+            return Words.Verbatim(elsewhere);
         }
         if (!overDisk && document.ChangedOnDisk())
         {
             SaveConflicted?.Invoke(this, document);
-            return "it changed on disk since it was last loaded or saved";
+            return EditorWords.ChangedOnDisk;
         }
         try
         {
@@ -1083,8 +1224,8 @@ public sealed partial class EditorArea : UserControl
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            SaveFailed?.Invoke(this, $"{document.Name} could not be saved: {error.Message}");
-            return error.Message;
+            SaveFailed?.Invoke(this, EditorWords.CouldNotBeSaved(document.Name, RefusedException.Of(error)));
+            return RefusedException.Of(error);
         }
     }
 
@@ -1110,7 +1251,7 @@ public sealed partial class EditorArea : UserControl
         }
         EditorGroup group = ((EditorFrame.Leaf)node).Group;
         // A diff's tab is not kept: what it compared may be gone by the next time, and the folder opens on its files.
-        List<EditorTab> kept = [.. group.Tabs.Where(t => t.Document.Diff is null && t.Document.Tool is null)];
+        List<EditorTab> kept = [.. group.Tabs.Where(t => !t.Document.OfNoFile)];
         return new EditorLayout
         {
             Tabs = [.. kept.Select(t =>
@@ -1243,7 +1384,7 @@ public sealed partial class EditorArea : UserControl
 
     /// <summary>An asset whose first decode failed closes, its tabs with it, as a file that could not be read never
     /// opens, and the window says why.</summary>
-    private void OnPreviewFailed(object? sender, string why)
+    private void OnPreviewFailed(object? sender, Words why)
     {
         if (sender is OpenDocument document && documents.Contains(document))
         {
@@ -1257,6 +1398,10 @@ public sealed partial class EditorArea : UserControl
     /// the folder's.</summary>
     public bool CloseAll()
     {
+        foreach (OpenDocument table in AllGroups.SelectMany(g => g.Tabs).Select(t => t.Document).Where(d => d.DatabaseTab is not null).Distinct().ToList())
+        {
+            Close(table, forGood: true);
+        }
         foreach (OpenDocument diff in Diffs)
         {
             Close(diff, forGood: true);

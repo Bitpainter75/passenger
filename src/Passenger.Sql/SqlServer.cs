@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using System.Data.Common;
 using System.Diagnostics;
 using Microsoft.Data.SqlClient;
@@ -8,7 +9,10 @@ using Passenger.Core;
 namespace Passenger.Sql;
 
 /// <summary>What a server refused or could not be reached for, in its own words.</summary>
-public sealed class SqlFailure(string message, Exception? inner = null) : Exception(message, inner);
+public sealed class SqlFailure(Words why, Exception? inner = null) : Exception(why.English, inner), IWordedFailure
+{
+    public Words Why { get; } = why;
+}
 
 /// <summary>A SQL Server the person is connected to: what it holds, scripts run on it and rows changed, each call on a
 /// connection of the client's pool to the database it names, so nothing is held between calls and a server that went
@@ -63,7 +67,7 @@ public sealed class SqlServer(SqlConnectionInfo info, string? password)
         }
         catch (Exception error) when (IsTheServers(error) && !cancel.IsCancellationRequested)
         {
-            throw new SqlFailure(error.Message, error);
+            throw new SqlFailure(SystemFailures.Of(error), error);
         }
     }
 
@@ -159,7 +163,7 @@ public sealed class SqlServer(SqlConnectionInfo info, string? password)
                     failed = true;
                     lock (messages)
                     {
-                        messages.AddRange(error.Errors.Cast<SqlError>().Select(e => new SqlMessage($"Msg {e.Number}, Level {e.Class}, State {e.State}: {e.Message}", IsError: true, e.LineNumber > 0 ? e.LineNumber + batch.Line - 1 : null)));
+                        messages.AddRange(error.Errors.Cast<SqlError>().Select(e => new SqlMessage(string.Create(CultureInfo.InvariantCulture, $"Msg {e.Number}, Level {e.Class}, State {e.State}: {e.Message}"), IsError: true, e.LineNumber > 0 ? e.LineNumber + batch.Line - 1 : null)));
                     }
                     // A connection the error broke runs nothing more.
                     if (connection.State != ConnectionState.Open)
@@ -171,7 +175,7 @@ public sealed class SqlServer(SqlConnectionInfo info, string? password)
         }
         catch (Exception error) when (IsTheServers(error) && !cancel.IsCancellationRequested)
         {
-            throw new SqlFailure(error.Message, error);
+            throw new SqlFailure(SystemFailures.Of(error), error);
         }
         catch (Exception stopped) when (cancel.IsCancellationRequested && (stopped is OperationCanceledException || IsTheServers(stopped)))
         {
@@ -308,7 +312,7 @@ public sealed class SqlServer(SqlConnectionInfo info, string? password)
             lock (messages)
             {
                 // What the framework told as it failed is not said twice.
-                for (Exception? said = cancel.IsCancellationRequested ? new OperationCanceledException("Stopped") : error; said is not null; said = said.InnerException)
+                for (Exception? said = cancel.IsCancellationRequested ? new RefusedOperationException(SqlWords.Stopped) : error; said is not null; said = said.InnerException)
                 {
                     if (!messages.Any(m => m.IsError && said.Message.Contains(m.Text, StringComparison.Ordinal)))
                     {
@@ -346,7 +350,7 @@ public sealed class SqlServer(SqlConnectionInfo info, string? password)
         if (rows is { } wanted && changed != wanted)
         {
             await change.RollbackAsync(cancel).ConfigureAwait(false);
-            throw new SqlFailure(changed == 0 ? "The row is no longer there as it was read: read the table again" : $"{Numbers.Said(changed)} rows would have changed, so nothing was");
+            throw new SqlFailure(changed == 0 ? SqlWords.RowGone : SqlWords.RowsWouldChange(changed));
         }
         await change.CommitAsync(cancel).ConfigureAwait(false);
         return true;

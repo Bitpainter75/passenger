@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
 using Passenger.App.Settings;
 using Passenger.App.Workspace;
 using Passenger.Core;
@@ -40,7 +42,7 @@ public enum WebServerKind
 
 /// <summary>A web language server lost, as the status bar says it, with what starts it again when it was left stopped for
 /// ending too often; null when it was started again at once.</summary>
-public sealed record WebServerLost(string Said, Action? StartAgain);
+public sealed record WebServerLost(Words Said, Action? StartAgain);
 
 /// <summary>JavaScript, TypeScript, HTML, CSS, JSON, Dockerfiles, YAML and GDScript for the open folder: each kind's
 /// language server (the npm packages carried under <c>web/</c>, run through ChildProcesses on the runtime its lockfile
@@ -85,8 +87,14 @@ public sealed class WebLanguages : IAsyncDisposable
     /// <summary>Whether the folder is trusted as the servers know it, which its trust given or taken back later starts TypeScript's again for.</summary>
     private bool trusted;
 
-    /// <summary>Whether TypeScript's server last started on the project's own TypeScript (<see cref="OwnTsserver"/>).</summary>
-    private bool ownTypeScript;
+    /// <summary>The project's own TypeScript as TypeScript's server last started (<see cref="OwnTypeScript"/>): what it runs,
+    /// or, where it cannot serve (<see cref="ProjectTypeScript.Unserved"/>), why the carried one does; null where the
+    /// carried one serves a project with none, or a folder not trusted.</summary>
+    private ProjectTypeScript? ownTypeScript;
+
+    /// <summary>The settings of the project's TypeScript 7 where its own server is TypeScript's (<see cref="NativeStarting"/>),
+    /// which each of its files tells how it indents; null otherwise.</summary>
+    private NativeTypeScriptSettings? nativeSettings;
 
     /// <summary>The variable that shortens how long GDScript's server waits, no GDScript open, before it is let go.</summary>
     [IdentifierHome]
@@ -133,7 +141,7 @@ public sealed class WebLanguages : IAsyncDisposable
     public event EventHandler<WebServerLost>? Stopped;
 
     /// <summary>Something else for the status bar: ESLint's word on a file, an install's end. Raised on the UI thread.</summary>
-    public event EventHandler<string>? Message;
+    public event EventHandler<Words>? Message;
 
     public JsonSchemas Schemas { get; }
 
@@ -185,28 +193,46 @@ public sealed class WebLanguages : IAsyncDisposable
         Path.Combine(".pnpm", "sdks", "typescript", "lib"),
     ];
 
-    /// <summary>The project's own tsserver.js, looked for from the folder up as TypeScript's server would, but in the person's
-    /// folders alone (<see cref="FoldersUp"/>), and named to it so it looks no further: the nearest folder's TypeScript, where
-    /// it has a tsserver.js and says its version, else the typescript package a Yarn Plug'n'Play project places for the
-    /// folder (in its archive, which the server reads through its .pnp.cjs); null where there is none, which the carried one
-    /// serves.</summary>
-    internal static string? OwnTsserver(string folder)
+    /// <summary>The project's own TypeScript, looked for from the folder up as TypeScript's server would, but in the person's
+    /// folders alone (<see cref="FoldersUp"/>), and named to it so it looks no further: the nearest folder's, where it says its
+    /// version, by its tsserver.js, or from TypeScript 7 by its own server (<see cref="ProjectTypeScript.Native"/>), unserved
+    /// without its program for the system <paramref name="node"/> runs as; else the typescript a Yarn Plug'n'Play project places
+    /// (read through its .pnp.cjs), unserved from TypeScript 7; null where there is none, which the carried one serves.</summary>
+    internal static ProjectTypeScript? OwnTypeScript(string folder, NodeRuntime node)
     {
         foreach (string at in FoldersUp.From(folder))
         {
-            if (TypeScriptFolders.FirstOrDefault(f => Directory.Exists(Path.Join(at, f))) is { } lib)
+            if (TypeScriptFolders.FirstOrDefault(f => Directory.Exists(Path.Join(at, f))) is not { } lib)
             {
-                return FoldersUp.Found(at, Path.Combine(lib, "tsserver.js")) is { } server && File.Exists(server)
-                    && FoldersUp.Found(at, Path.Combine(Path.GetDirectoryName(lib)!, "package.json")) is { } package
-                    && ProjectPackages.Version(Path.GetDirectoryName(package)!) is not null
-                    ? server
-                    : null;
+                continue;
             }
+            if (FoldersUp.Found(at, Path.Combine(Path.GetDirectoryName(lib)!, "package.json")) is not { } package
+                || Path.GetDirectoryName(package) is not { } installed || ProjectPackages.Version(installed) is not { } version)
+            {
+                return null;
+            }
+            if (FoldersUp.Found(at, Path.Combine(lib, "tsserver.js")) is { } server && File.Exists(server))
+            {
+                return new ProjectTypeScript(server, version, Native: false);
+            }
+            if (ProjectTypeScript.LanguageServerOf(installed, version) is not { } native)
+            {
+                return null;
+            }
+            return ProjectTypeScript.ProgramMissing(installed, node) is { } missing
+                ? new ProjectTypeScript(native, version, Native: true)
+                {
+                    Unserved = WebWords.TypeScriptProgramMissing(version, missing),
+                    Installs = File.Exists(Path.Combine(at, NodeProjects.ManifestName)) ? at : null,
+                }
+                : new ProjectTypeScript(native, version, Native: true);
         }
-        return YarnPnp.Resolve(Path.Combine(folder, NodeProjects.ManifestName), "typescript") is { } placed
-            && ProjectPackages.Version(placed) is not null
-            && YarnPnp.Exists(Path.Combine(placed, "lib", "tsserver.js"))
-            ? Path.Combine(placed, "lib", "tsserver.js")
+        if (YarnPnp.Resolve(Path.Combine(folder, NodeProjects.ManifestName), "typescript") is not { } placed || ProjectPackages.Version(placed) is not { } pnpVersion)
+        {
+            return null;
+        }
+        return YarnPnp.Exists(Path.Combine(placed, "lib", "tsserver.js")) ? new ProjectTypeScript(Path.Combine(placed, "lib", "tsserver.js"), pnpVersion, Native: false)
+            : ProjectTypeScript.HasOwnServer(pnpVersion) ? new ProjectTypeScript(placed, pnpVersion, Native: true) { Unserved = WebWords.TypeScriptPlugAndPlay(pnpVersion) }
             : null;
     }
 
@@ -249,7 +275,11 @@ public sealed class WebLanguages : IAsyncDisposable
     };
 
     /// <summary>Gives an open file its server's features, now or once the server has started (starting it if it has not).</summary>
-    public void Attach(OpenDocument document)
+    public void Attach(OpenDocument document) => Attach(document, CarriedMarks.None);
+
+    /// <summary><see cref="Attach(OpenDocument)"/>, the marks of Passenger's own reading its last server had shown as that one
+    /// showed them (<see cref="WebDocument.Carried"/>): beside the new one's, and a GDScript's until the new one speaks.</summary>
+    private void Attach(OpenDocument document, CarriedMarks before)
     {
         UiThread.Check();
         if (disposed || documents.ContainsKey(document) || LanguageOf(document.Path) is not { } language)
@@ -257,7 +287,7 @@ public sealed class WebLanguages : IAsyncDisposable
             return;
         }
         ServerPlace place = new(language.Kind, language.Kind == WebServerKind.GDScript ? Godot.GodotScripts.ProjectOf(document.Path) : null);
-        WebDocument features = new(document, language.Kind, language.LanguageId)
+        WebDocument features = new(document, language.Kind, language.LanguageId, before)
         {
             Stylesheets = Stylesheets, GodotProject = place.Project, AskServer = language.Kind == WebServerKind.GDScript ? () => AskGodot(document) : null,
         };
@@ -269,7 +299,7 @@ public sealed class WebLanguages : IAsyncDisposable
         NodeServer server = ServerFor(place);
         if (server.Session is { } running)
         {
-            features.Connect(running);
+            features.Connect(running, Tsserver(place), NativeOf(place));
         }
         else if (server.Problem is not null)
         {
@@ -397,7 +427,20 @@ public sealed class WebLanguages : IAsyncDisposable
         {
             ServerPlace place = PlaceOf(features);
             document.Notice = Notice(Language.ForPath(document.Path), problem);
-            document.NoticeAction = server.LeftStopped ? new NoticeAction("Start it again", () => StartAgain(place)) : null;
+            document.NoticeAction = server.LeftStopped ? new NoticeAction(WebWords.StartItAgain, () => StartAgain(place)) : null;
+            return;
+        }
+        // A script the project's TypeScript cannot check says which does, and why; an install offered where it brings what is missing.
+        if (features.Kind == WebServerKind.TypeScript && trusted && ownTypeScript is { Unserved: { } why } own && ServerOf(document)?.Session is not null)
+        {
+            if (own.Installs is not { } at)
+            {
+                document.Notice = why;
+                document.NoticeAction = null;
+                return;
+            }
+            document.Notice = installing.Contains(at) ? WebWords.RunningInstall(InstallOf(at), Shown(at)) : why;
+            document.NoticeAction = installing.Contains(at) ? null : new NoticeAction(WebWords.RunInstall(InstallOf(at)), () => InstallAsked?.Invoke(this, EventArgs.Empty));
             return;
         }
         List<string> tools = [];
@@ -425,19 +468,43 @@ public sealed class WebLanguages : IAsyncDisposable
             return;
         }
         string where = Path.GetDirectoryName(manifest)!;
-        string install = $"{NodeProjects.ProgramOf(ManagerOf(where))} install";
+        string install = InstallOf(where);
         if (installing.Contains(where))
         {
-            document.Notice = $"Running {install} in {Shown(where)}…";
+            document.Notice = WebWords.RunningInstall(install, Shown(where));
             document.NoticeAction = null;
             return;
         }
         string holder = YarnPnp.ManifestFor(where) is null ? "node_modules" : YarnPnp.ManifestName;
-        document.Notice = tools.Count == 1
-            ? $"{tools[0]} is not installed: {Shown(manifest)} lists {packages[0]}, which is not in {holder}."
-            : $"{Plural.Listed(tools)} are not installed: {Shown(manifest)} lists {Plural.Listed(packages)}, which are not in {holder}.";
-        document.NoticeAction = new NoticeAction($"Run '{install}'", () => IdeErrors.Observe(InstallAsync(where)));
+        document.Notice = (tools.Count == 1
+            ? WebWords.ToolNotInstalled(tools[0], Shown(manifest), packages[0], holder)
+            : WebWords.ToolsNotInstalled(Plural.Listed(Words.Names(tools)), Shown(manifest), Plural.Listed(Words.Names(packages)), holder));
+        document.NoticeAction = new NoticeAction(WebWords.RunInstall(install), () => InstallAsked?.Invoke(this, EventArgs.Empty));
     }
+
+    /// <summary>A banner's install asked for: the window's Install Node Packages runs it, as its keys, Find Action and an
+    /// agent's ide_action do.</summary>
+    public event EventHandler? InstallAsked;
+
+    /// <summary>The folder of the package.json whose install brings what an open file's tools lack (its banner offers it),
+    /// null where it lacks nothing an install brings, or one runs there already.</summary>
+    public string? InstallFolderOf(OpenDocument document)
+    {
+        if (!documents.TryGetValue(document, out WebDocument? features) || ServerOf(document) is { Problem: not null })
+        {
+            return null;
+        }
+        if (features.Kind == WebServerKind.TypeScript && trusted && ownTypeScript is { Unserved: not null } own && ServerOf(document)?.Session is not null)
+        {
+            return own.Installs is { } at && !installing.Contains(at) ? at : null;
+        }
+        string? manifest = Tools.EslintMissing(document.Path) ?? Prettier.Missing(document.Path)
+            ?? WebTool.Installed.Select(t => t.Missing(document.Path)).FirstOrDefault(m => m is not null);
+        return manifest is not null && Path.GetDirectoryName(manifest) is { } where && !installing.Contains(where) ? where : null;
+    }
+
+    /// <summary>The install a folder's package manager runs ("npm install"), as its lockfile or packageManager field says.</summary>
+    public string InstallOf(string where) => $"{NodeProjects.ProgramOf(ManagerOf(where))} install";
 
     /// <summary>The package manager that installs a package's folder, as its lockfile or packageManager field says.</summary>
     private NodeManager ManagerOf(string where) => PackageIn(where)?.Manager ?? NodeManager.Npm;
@@ -457,7 +524,8 @@ public sealed class WebLanguages : IAsyncDisposable
     private string Shown(string path) => PathNames.Shown(path, folder);
 
     /// <summary>The packages looked for again, a package.json or its lock changed (npm install run in the terminal):
-    /// ESLint checks the files it covers now, and each banner says what is still missing.</summary>
+    /// ESLint checks the files it covers now, TypeScript's server starts again where the project's TypeScript is now
+    /// another, and each banner says what is still missing.</summary>
     public void Recheck()
     {
         UiThread.Check();
@@ -469,7 +537,25 @@ public sealed class WebLanguages : IAsyncDisposable
         {
             Tools.Attach(document, features);
         }
+        FollowTypeScript();
         AnnounceAll();
+    }
+
+    /// <summary>TypeScript's running server started again where the project's TypeScript is not what it started on: an
+    /// install brought the program its TypeScript 7 lacked, or another version.</summary>
+    private void FollowTypeScript()
+    {
+        ServerPlace place = new(WebServerKind.TypeScript, null);
+        if (!trusted || servers.GetValueOrDefault(place) is not { Session: not null } server || Node is not { } node)
+        {
+            return;
+        }
+        ProjectTypeScript? now = OwnTypeScript(folder, node);
+        if ((now?.Path, now?.Version, now?.Native, now?.Unserved is null) != (ownTypeScript?.Path, ownTypeScript?.Version, ownTypeScript?.Native, ownTypeScript?.Unserved is null))
+        {
+            IdeErrors.Write($"TypeScript's language server starts again for {folder}: the project's TypeScript is now {now?.Version ?? "none"}{(now?.Unserved is null ? string.Empty : ", which cannot serve it")}");
+            Replace(place, server);
+        }
     }
 
     /// <summary>Files changed on disk: a package.json, lock file, Yarn's .pnp.cjs or a tool's configuration (a biome.json
@@ -526,10 +612,11 @@ public sealed class WebLanguages : IAsyncDisposable
         Recheck();
     }
 
-    /// <summary>"Run 'npm install'": the install of the package manager of the folder of the package.json that lists what
-    /// is missing (<see cref="ScriptRuns.Install"/>: npm, pnpm, Yarn or Bun, as its lockfile says), through ChildProcesses;
-    /// the banners say so meanwhile, and once it is done ESLint checks the files it covers and the banners go.</summary>
-    public async Task InstallAsync(string where)
+    /// <summary>Install Node Packages: the install by the package manager of the package.json listing what is missing, read
+    /// and started as a run's Install part is (<see cref="ScriptRuns.ReadAsync"/>, <see cref="ScriptRuns.Install"/>), held by
+    /// the action's work, which says its stage, ends it at Stop and tells what it came to; once it is done ESLint checks the
+    /// files it covers and the banners go.</summary>
+    public async Task InstallAsync(string where, Working work)
     {
         UiThread.Check();
         if (disposed || !installing.Add(where))
@@ -537,35 +624,40 @@ public sealed class WebLanguages : IAsyncDisposable
             return;
         }
         AnnounceAll();
-        string install = $"{NodeProjects.ProgramOf(ManagerOf(where))} install";
-        Message?.Invoke(this, $"Running {install} in {Shown(where)}…");
+        string install = InstallOf(where);
+        work.Say(WebWords.RunningInstall(install, Shown(where)));
+        using CancellationTokenSource stopping = CancellationTokenSource.CreateLinkedTokenSource(ending.Token, work.Stopping);
         try
         {
-            string? asked = configured;
-            (NodePackage? package, NodeRuntime node) = await BackgroundWork.Run(async () => (PackageIn(where), await NodeRuntime.FindAsync(asked)));
+            (NodePackage? package, NodeRuntime node, IReadOnlyList<Words> needs) = await ScriptRuns.ReadAsync(folder, PathNames.Canonical(Path.Combine(where, NodeProjects.ManifestName)), configured, null);
             if (package is null)
             {
-                Message?.Invoke(this, $"{install} cannot run: {Shown(Path.Combine(where, NodeProjects.ManifestName))} does not read as a package.json");
+                work.Tell(false, WebWords.InstallUnreadManifest(install, Shown(Path.Combine(where, NodeProjects.ManifestName))));
                 return;
             }
-            (ProcessStartInfo? start, string? problem) = ScriptRuns.Install(package, node);
+            (ProcessStartInfo? start, Words? problem) = ScriptRuns.Install(package, node);
             if (start is null)
             {
-                Message?.Invoke(this, $"{install} cannot run: {problem}");
+                work.Tell(false, WebWords.InstallCannotRun(install, problem!));
                 return;
             }
-            ChildResult result = await BackgroundWork.Run(() => ChildProcesses.RunAsync(start, cancel: ending.Token), ending.Token);
+            work.Say(needs.Aggregate(WebWords.RunningInstall(install, Shown(where)), Clauses.Then));
+            ChildResult result = await BackgroundWork.Run(() => ChildProcesses.RunAsync(start, cancel: stopping.Token), stopping.Token);
             if (result.Succeeded)
             {
-                Message?.Invoke(this, $"{install} finished in {Shown(where)}");
+                work.Tell(true, WebWords.InstallFinished(install, Shown(where)));
             }
             else
             {
                 IdeErrors.Write($"{install} in {where} failed with {ExitCodes.Said(result.ExitCode)}:\n{result.Error}{result.Output}");
-                string said = (result.Error + "\n" + result.Output).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .FirstOrDefault(l => l.Contains("error", StringComparison.OrdinalIgnoreCase)) ?? "the IDE's log has what it said";
-                Message?.Invoke(this, $"{install} failed in {Shown(where)} ({ExitCodes.Said(result.ExitCode)}): {said}");
+                Words said = (result.Error + "\n" + result.Output).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .FirstOrDefault(l => l.Contains("error", StringComparison.OrdinalIgnoreCase)) is { } error ? Words.Verbatim(error) : WebWords.LogHasIt;
+                work.Tell(false, WebWords.InstallFailed(install, Shown(where), ExitCodes.Words(result.ExitCode), said));
             }
+        }
+        catch (OperationCanceledException) when (work.IsStopped)
+        {
+            work.Tell(false, WebWords.InstallStopped(install, Shown(where)));
         }
         catch (OperationCanceledException)
         {
@@ -573,7 +665,7 @@ public sealed class WebLanguages : IAsyncDisposable
         }
         catch (Exception error) when (ChildFailures.Of(error))
         {
-            Message?.Invoke(this, $"{install} could not run in {Shown(where)}: {error.Message}");
+            work.Tell(false, WebWords.InstallCouldNotRun(install, Shown(where), RefusedException.Of(error)));
         }
         finally
         {
@@ -595,23 +687,30 @@ public sealed class WebLanguages : IAsyncDisposable
     }
 
     /// <summary>What the status bar says of a file's server while it cannot answer (starting, no Node.js); null once it can.</summary>
-    public string? StateOf(OpenDocument document) => ServerOf(document) is { Session: null } server ? server.State : null;
+    public string? StateOf(OpenDocument document) => ServerOf(document) is { Session: null } server ? server.State.Shown : null;
 
     /// <summary>What the status bar says of a file's running server worth saying: for a script, the TypeScript it runs,
     /// the project's own or, marked so, the one Passenger carries; null otherwise.</summary>
     public string? DetailOf(OpenDocument document) =>
-        LanguageOf(document.Path) is { Kind: WebServerKind.TypeScript } && ServerOf(document)?.Session?.Server.TypeScript is { } typescript
-            ? $"TypeScript {typescript.Version}{(typescript.Source == "bundled" || !trusted || !ownTypeScript ? " (Passenger's)" : string.Empty)}"
+        LanguageOf(document.Path) is not { Kind: WebServerKind.TypeScript } || ServerOf(document)?.Session is not { } running ? null
+        : trusted && ownTypeScript is { Native: true, Unserved: null } native ? $"TypeScript {native.Version}"
+        : running.Server.TypeScript is { } typescript
+            ? typescript.Source == "bundled" || !trusted || ownTypeScript is not { Unserved: null } ? WebWords.TypeScriptCarried(typescript.Version).Shown : $"TypeScript {typescript.Version}"
             : null;
 
     /// <summary>Whether a file's server cannot start (no Node.js, one too old, a server missing), so none will answer for it.</summary>
     public bool CannotStart(OpenDocument document) => ServerOf(document) is { Problem: not null };
 
     /// <summary>What the status bar says when a command (<paramref name="what"/>) asks a file's server before it can answer.</summary>
-    public string Unready(string what, OpenDocument document) =>
+    public Words Unready(Words what, OpenDocument document) =>
         LanguageOf(document.Path) is { } language
-            ? $"{what} needs the {Name(language.Kind)} language server: {ServerOf(document) switch { { Problem: { } problem } => problem, { State.Length: > 0 } server => $"it is {server.State}", _ => "it has not started" }}"
-            : $"{what} needs a language server, and none reads {document.Name}";
+            ? WebWords.NeedsServer(what, Name(language.Kind), ServerOf(document) switch
+            {
+                { Problem: { } problem } => problem,
+                { State.IsEmpty: false } server => server.State,
+                _ => WebWords.ServerNotStarted,
+            })
+            : WebWords.NeedsAnyServer(what, document.Name);
 
     /// <summary>The HTML server, started if it has not been (Razor's HTML asks it), once it can answer; null without a
     /// Node.js to run it, or once it has stopped. Called on any thread.</summary>
@@ -797,7 +896,7 @@ public sealed class WebLanguages : IAsyncDisposable
         {
             IReadOnlyList<(string Path, string? Infos)> projects = await asked();
             IdeErrors.Write($"Visual Basic's language server given {Plural.Of(projects.Count, "project")} for {folder}"
-                + $"{(projects.Any(p => p.Infos is null) ? $", {projects.Count(p => p.Infos is null)} of them not built" : string.Empty)}");
+                + $"{(projects.Any(p => p.Infos is null) ? $", {Numbers.Said(projects.Count(p => p.Infos is null))} of them not built" : string.Empty)}");
             await server.NotifyAsync(VisualBasicProjectsMethod, new { projects = projects.Select(p => new { path = p.Path, infos = p.Infos }).ToArray() });
             foreach (WebDocument features in Of(new ServerPlace(WebServerKind.VisualBasic, null)))
             {
@@ -842,12 +941,19 @@ public sealed class WebLanguages : IAsyncDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Whether a place's server runs a tsserver (<see cref="WebDocument.Tsserver"/>): TypeScript's, but on a project's
+    /// TypeScript 7, its own server.</summary>
+    private bool Tsserver(ServerPlace place) => place.Kind == WebServerKind.TypeScript && nativeSettings is null;
+
+    /// <summary>The settings of a place's server where it is a project's TypeScript 7's own, which its files tell how they indent.</summary>
+    private NativeTypeScriptSettings? NativeOf(ServerPlace place) => place.Kind == WebServerKind.TypeScript ? nativeSettings : null;
+
     /// <summary>A place's server started: its files connected to it, their banners said again.</summary>
     private void Started(ServerPlace place, LanguageSession started)
     {
         foreach (WebDocument features in Of(place))
         {
-            features.Connect(started);
+            features.Connect(started, Tsserver(place), NativeOf(place));
         }
         foreach (OpenDocument open in Open(place))
         {
@@ -863,10 +969,10 @@ public sealed class WebLanguages : IAsyncDisposable
 
     /// <summary>Why a server cannot start that this build is to blame for: its package, or Passenger's preload for the
     /// Dockerfile or YAML server, is not beside the app.</summary>
-    private static string? Missing(WebServerKind kind) =>
+    private static Words? Missing(WebServerKind kind) =>
         kind is WebServerKind.GDScript or WebServerKind.VisualBasic ? null
-        : !File.Exists(Script(kind)) ? $"its language server is missing from the app's folder ({Script(kind)})"
-        : Preload(kind) is { } preload && !File.Exists(preload) ? $"Passenger's part of its language server is missing from the app's folder ({preload})"
+        : !File.Exists(Script(kind)) ? WebWords.ServerMissingFromApp(Script(kind))
+        : Preload(kind) is { } preload && !File.Exists(preload) ? WebWords.PartMissingFromApp(preload)
         : null;
 
     /// <summary>Passenger's preload a server runs with, null for none: the Dockerfile server's, which keeps it from Docker Hub
@@ -881,10 +987,8 @@ public sealed class WebLanguages : IAsyncDisposable
 
     /// <summary>Why a server cannot run on a runtime that runs its script: the YAML server's preload has its imports
     /// resolved through <c>module.registerHooks</c>, which Bun lacks.</summary>
-    private static string? Refused(WebServerKind kind, NodeRuntime node) =>
-        kind == WebServerKind.Yaml && node.Kind == ScriptRuntime.Bun
-            ? $"Passenger's part of the YAML language server needs Node.js's module.registerHooks, which Bun lacks: choose Node.js or Deno in {NodeRuntime.SettingsPlace}"
-            : null;
+    private static Words? Refused(WebServerKind kind, NodeRuntime node) =>
+        kind == WebServerKind.Yaml && node.Kind == ScriptRuntime.Bun ? WebWords.YamlNeedsHooks(NodeRuntime.SettingsPlace) : null;
 
     /// <summary>A server that cannot run: its files keep their colours and say why in their banner, the status bar in a
     /// few words.</summary>
@@ -909,8 +1013,8 @@ public sealed class WebLanguages : IAsyncDisposable
     }
 
     /// <summary>The banner over a file whose server cannot run, in the file's own language.</summary>
-    private static string Notice(Language language, string problem) =>
-        $"{(language == Language.Dockerfile ? "A Dockerfile" : language.Name)} has its colours only: {problem}.";
+    private static Words Notice(Language language, Words problem) =>
+        language == Language.Dockerfile ? WebWords.DockerfileColoursOnly(problem) : WebWords.ColoursOnly(language.Name, problem);
 
     /// <summary>The npm package a server is, whose package.json says which Node.js it needs.</summary>
     private static string Package(WebServerKind kind) => kind switch
@@ -937,19 +1041,24 @@ public sealed class WebLanguages : IAsyncDisposable
     /// and its preload (<see cref="Preload"/>), TypeScript's in a trusted Plug'n'Play project with its .pnp.cjs. TypeScript's
     /// never installs type packages from npm (automatic type acquisition) behind the person's back, and renames a name where
     /// it is declared and everywhere it is used from any of them (an import's too, else renamed alone, aliased), answering
-    /// from its project once loaded rather than from the open files alone.</summary>
+    /// from its project once loaded rather than from the open files alone; a trusted project's TypeScript 7 is its own server.</summary>
     private ServerStart Starting(WebServerKind kind, NodeRuntime node)
     {
+        ProjectTypeScript? own = kind == WebServerKind.TypeScript && trusted ? OwnTypeScript(folder, node) : null;
+        if (kind == WebServerKind.TypeScript)
+        {
+            ownTypeScript = own;
+            nativeSettings = own is { Native: true, Unserved: null } ? new NativeTypeScriptSettings() : null;
+        }
+        if (own is { Native: true, Unserved: null } native && nativeSettings is { } settings)
+        {
+            return NativeStarting(native, node, settings);
+        }
         string? pnp = kind == WebServerKind.TypeScript && trusted ? YarnPnp.ManifestFor(folder) : null;
         ProcessStartInfo process = node.Start(Script(kind), ["--stdio"], folder, Preload(kind), pnp);
         if (kind == WebServerKind.Dockerfile && DockerHubTags.Told(asksDockerHub, DockerHub) is { } told)
         {
             process.Environment[DockerHubTags.Variable] = told;
-        }
-        string? own = kind == WebServerKind.TypeScript && trusted ? OwnTsserver(folder) : null;
-        if (kind == WebServerKind.TypeScript)
-        {
-            ownTypeScript = own is not null;
         }
         object? options = kind switch
         {
@@ -958,7 +1067,7 @@ public sealed class WebLanguages : IAsyncDisposable
                 hostInfo = "Passenger",
                 disableAutomaticTypingAcquisition = true,
                 // One tsserver (a second would answer from the open files alone), the project's own only in a folder trusted.
-                tsserver = new { logVerbosity = "off", useSyntaxServer = "never", path = own ?? CarriedTsserver },
+                tsserver = new { logVerbosity = "off", useSyntaxServer = "never", path = own is { Native: false } tsserver ? tsserver.Path : CarriedTsserver },
                 preferences = new { includeCompletionsForModuleExports = true, includeCompletionsForImportStatements = true, providePrefixAndSuffixTextForRename = false },
             },
             WebServerKind.Html => new { provideFormatter = true, embeddedLanguages = new { css = true, javascript = true } },
@@ -982,6 +1091,16 @@ public sealed class WebLanguages : IAsyncDisposable
             },
         };
     }
+
+    /// <summary>A project's TypeScript 7 started as its own language server, the script its package runs its compiler by
+    /// given <c>--lsp --stdio</c> on the folder's runtime in the folder: it reads its settings from
+    /// <c>workspace/configuration</c> and what its files tell it (<see cref="NativeTypeScriptSettings"/>), and its
+    /// diagnostics are asked for (<see cref="WebDocument.Tsserver"/>).</summary>
+    private ServerStart NativeStarting(ProjectTypeScript native, NodeRuntime node, NativeTypeScriptSettings settings) =>
+        new(node.Start(native.Path, ["--lsp", "--stdio"], folder), folder, LogFolder, ClientCapabilities.Web)
+        {
+            Configuration = settings.Answer,
+        };
 
     /// <summary>What a server's <c>workspace/configuration</c> is answered: the CSS server's validation on for each of its
     /// languages, the HTML server's for its styles and scripts, the YAML server's settings (<see cref="YamlSettings"/>),
@@ -1085,7 +1204,7 @@ public sealed class WebLanguages : IAsyncDisposable
 
     /// <summary>A server gone: started again with its files, unless servers in its place have gone too often to be worth it,
     /// when it is left stopped until a person starts it again (<see cref="StartAgain"/>).</summary>
-    private void Lost(ServerPlace place, NodeServer server, string what)
+    private void Lost(ServerPlace place, NodeServer server, Words what)
     {
         if (server.Restarts.Again())
         {
@@ -1093,7 +1212,7 @@ public sealed class WebLanguages : IAsyncDisposable
             Stopped?.Invoke(this, new WebServerLost(ServerRestarts.StartedAgain(what), null));
             return;
         }
-        Replace(place, server, stopped: $"its language server stopped {ServerRestarts.Often}");
+        Replace(place, server, stopped: WebWords.StoppedOften(ServerRestarts.Often));
         Stopped?.Invoke(this, new WebServerLost(ServerRestarts.LeftStopped(what), () => StartAgain(place)));
     }
 
@@ -1108,16 +1227,17 @@ public sealed class WebLanguages : IAsyncDisposable
         }
         server.Restarts.Forget();
         IdeErrors.Write($"The {Name(place.Kind)} language server is started again for {place.Project ?? folder}, as asked");
-        Message?.Invoke(this, $"Starting the {Name(place.Kind)} language server again");
+        Message?.Invoke(this, WebWords.StartingAgain(Name(place.Kind)));
         Replace(place, server);
     }
 
     /// <summary>Ends a server (or its start) and lets its files go, then gives them a new one: started, or left stopped for
     /// the reason given, which their banners say.</summary>
-    private void Replace(ServerPlace place, NodeServer server, string? stopped = null)
+    private void Replace(ServerPlace place, NodeServer server, Words? stopped = null)
     {
         IdeErrors.Observe(server.End());
         List<OpenDocument> open = Open(place);
+        Dictionary<OpenDocument, CarriedMarks> carried = open.ToDictionary(document => document, document => documents[document].Carried);
         foreach (OpenDocument document in open)
         {
             Detach(document);
@@ -1130,7 +1250,7 @@ public sealed class WebLanguages : IAsyncDisposable
         }
         foreach (OpenDocument document in open)
         {
-            Attach(document);
+            Attach(document, carried[document]);
         }
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1159,5 +1279,102 @@ public sealed class WebLanguages : IAsyncDisposable
         servers.Clear();
         // Done at once with nothing running, so the folder opened next opens as the call that left this one returns.
         return closing.All(t => t.IsCompleted) ? ValueTask.CompletedTask : new ValueTask(Task.WhenAll(closing));
+    }
+}
+
+/// <summary>A project's own TypeScript (<see cref="WebLanguages.OwnTypeScript"/>): its tsserver.js, which the carried
+/// typescript-language-server runs, or, from TypeScript 7 (<see cref="Native"/>), which carries none, the script its package
+/// runs its compiler by, whose <c>--lsp</c> is its own language server.</summary>
+internal sealed record ProjectTypeScript(string Path, string Version, bool Native)
+{
+    /// <summary>Why it cannot serve the project's files, which the TypeScript Passenger carries then checks, as a script's
+    /// banner says it: TypeScript 7 without its program for this system, or in a Yarn Plug'n'Play project; null where it serves.</summary>
+    public Words? Unserved { get; init; }
+
+    /// <summary>The folder whose install brings what it lacks (the one holding its node_modules and a package.json); null
+    /// where it serves, or no install would.</summary>
+    public string? Installs { get; init; }
+
+    /// <summary>The package of the program a TypeScript package of 7 or later runs for the system and processor a runtime runs
+    /// as (<c>@typescript/typescript-darwin-arm64</c>), where its package.json lists it and no node_modules the runtime would
+    /// look in from it holds the program: so named by the package's own optional dependencies, found as Node.js finds a
+    /// package, from the folder it truly lies in; null where it is there, or the package names none for this system.</summary>
+    public static string? ProgramMissing(string package, NodeRuntime node)
+    {
+        if (NodeSystem(node) is not { } system || $"@typescript/typescript-{system}" is var program && !ListsOptional(package, program))
+        {
+            return null;
+        }
+        string file = OperatingSystem.IsWindows() ? "tsc.exe" : "tsc";
+        foreach (string at in FoldersUp.From(System.IO.Path.Combine(PathNames.Canonical(package), "lib")))
+        {
+            if (System.IO.Path.GetFileName(at) != "node_modules"
+                && FoldersUp.Found(at, System.IO.Path.Combine("node_modules", program, "lib", file)) is { } found && File.Exists(found))
+            {
+                return null;
+            }
+        }
+        return program;
+    }
+
+    /// <summary>Whether a package's package.json lists a package among its optional dependencies.</summary>
+    private static bool ListsOptional(string package, string name)
+    {
+        try
+        {
+            using JsonDocument read = JsonDocument.Parse(File.ReadAllText(System.IO.Path.Combine(package, "package.json")));
+            return JsonMembers.Object(read.RootElement, "optionalDependencies") is { } optional && JsonMembers.Value(optional, name) is not null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The system and processor a runtime runs as, as Node.js names them (<c>darwin-arm64</c>, <c>win32-x64</c>): its
+    /// program's one processor, else this machine's; null for a system or processor Node.js has no name for here.</summary>
+    private static string? NodeSystem(NodeRuntime node)
+    {
+        string? system = OperatingSystem.IsMacOS() ? "darwin" : OperatingSystem.IsWindows() ? "win32" : OperatingSystem.IsLinux() ? "linux"
+            : OperatingSystem.IsFreeBSD() ? "freebsd" : null;
+        Architecture processor = node.Path is { } program && ProgramProcessors.Of(program) is [var only] ? only : RuntimeInformation.OSArchitecture;
+        string? named = processor switch
+        {
+            Architecture.X64 => "x64",
+            Architecture.Arm64 => "arm64",
+            Architecture.Arm or Architecture.Armv6 => "arm",
+            Architecture.X86 => "ia32",
+            Architecture.LoongArch64 => "loong64",
+            Architecture.RiscV64 => "riscv64",
+            Architecture.S390x => "s390x",
+            Architecture.Ppc64le => "ppc64",
+            _ => null,
+        };
+        return system is null || named is null ? null : $"{system}-{named}";
+    }
+
+    /// <summary>Whether a TypeScript of a version runs its own language server, as TypeScript 7 and later do, carrying no tsserver.js.</summary>
+    public static bool HasOwnServer(string version) =>
+        int.TryParse(version.AsSpan(0, version.IndexOf('.') is var dot and > 0 ? dot : version.Length), out int major) && major >= 7;
+
+    /// <summary>The script a TypeScript package of 7 or later runs its compiler by (its package.json's <c>bin</c>, <c>tsc</c>),
+    /// null for an earlier one or one without it.</summary>
+    public static string? LanguageServerOf(string package, string version)
+    {
+        if (!HasOwnServer(version))
+        {
+            return null;
+        }
+        try
+        {
+            using JsonDocument read = JsonDocument.Parse(File.ReadAllText(System.IO.Path.Combine(package, "package.json")));
+            JsonElement? bin = JsonMembers.Value(read.RootElement, "bin");
+            string? script = bin is { ValueKind: JsonValueKind.String } named ? named.GetString() : bin is { } listed ? JsonMembers.Text(listed, "tsc") : null;
+            return script is { Length: > 0 } && System.IO.Path.GetFullPath(script, package) is var full && PathNames.IsUnder(full, package) && File.Exists(full) ? full : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
     }
 }

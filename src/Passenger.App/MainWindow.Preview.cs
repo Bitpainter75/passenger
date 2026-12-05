@@ -20,18 +20,11 @@ public partial class MainWindow
     /// <summary>How long typing pauses before the previewer is sent the text.</summary>
     private static readonly TimeSpan PreviewSettle = TimeSpan.FromMilliseconds(400);
 
-    /// <summary>How many previews not shown keep their previewers, the last shown first, so a look at the code-behind and
-    /// back finds the preview live; each other one's previewer ends, to start again as it is shown.</summary>
-    private const int KeptHidden = 1;
-
     private readonly Dictionary<OpenDocument, ShownPreview> previews = [];
     private bool previewing;
 
     /// <summary>What the last MAUI page's preview was chosen to be drawn as, which each MAUI preview opened since starts as.</summary>
     private MauiLook mauiLook = MauiLook.AsBuilt;
-
-    /// <summary>Counts the times the previews shown were followed, which says the preview shown last.</summary>
-    private long previewsFollowed;
 
     /// <summary>The preview of a file while it is kept: shown, or hidden since.</summary>
     public XamlPreview? PreviewOf(OpenDocument document) => previews.TryGetValue(document, out ShownPreview? shown) ? shown.Preview : null;
@@ -41,22 +34,22 @@ public partial class MainWindow
 
     private void AddPreview()
     {
-        actions!.Add(new IdeAction(A.XamlPreview, "XAML Preview", "Editor", _ => TogglePreview())
+        actions!.Add(new IdeAction(A.XamlPreview, ActionTitles.XamlPreview, ActionGroups.Editor, _ => TogglePreview())
         {
             WhyNot = context => context.File is null ? Refusals.NoFile
-                : session.Xaml.For(context.File) is null ? "The previewer is for the XAML of an Avalonia, WPF or .NET MAUI project" : null,
+                : session.Xaml.For(context.File) is not { IsLibrary: false } ? WindowWords.XamlPreviewOnly : null,
             IsChecked = _ => previewing,
             Menus = [new MenuPlace("View", 4, 0)],
         });
-        actions.Add(new IdeAction(A.BuildForPreview, XamlPreviewPane.BuildForPreviewTitle, "Editor", context => IdeErrors.Observe(BuildForPreviewAsync(context.File!)))
+        actions.Add(new IdeAction(A.BuildForPreview, ActionTitles.BuildForPreview, ActionGroups.Editor, context => IdeErrors.Observe(BuildForPreviewAsync(context.File!)))
         {
             WhyNot = context => context.File is null ? Refusals.NoFile
-                : session.Xaml.For(context.File) is null || ProjectModel.Owning(session.Projects, context.File.Path) is null ? "The previewer is for the XAML of an Avalonia, WPF or .NET MAUI project"
-                : null,
+                : session.Xaml.For(context.File) is not { IsLibrary: false } || ProjectModel.Owning(session.Projects, context.File.Path) is null ? WindowWords.XamlPreviewOnly
+                : Untrusted(),
             Words = ["preview", "build", "framework"],
         });
-        Editors.HasXamlPreview = document => session.Xaml.For(document) is not null;
-        Editors.PreviewToggleClicked += (_, group) => Request(group.PreviewAction ?? A.XamlPreview);
+        Editors.HasXamlPreview = document => session.Xaml.For(document) is { IsLibrary: false };
+        Editors.ActionAsked += (_, action) => Request(action);
         Editors.ActiveChanged += (_, _) => FollowPreviews();
         Editors.Closed += (_, document) => EndPreview(document);
         Editors.ForEachEditor(editor => editor.SelectionChanged += (_, _) => OutlineAtCaret(editor));
@@ -77,25 +70,16 @@ public partial class MainWindow
         {
             EndPreview(document);
         }
-        next.Xaml.ProjectChanged += (_, _) =>
+        next.Xaml.ProjectChanged += (_, _) => WhileBound(next, () =>
         {
-            if (session == next)
+            FollowPreviews();
+            // A preview with no previewer may have read the project before its restore landed, or seen its previewer end.
+            foreach (XamlPreview preview in previews.Values.Select(p => p.Preview).Where(p => !p.Running))
             {
-                FollowPreviews();
-                // A preview with no previewer may have read the project before its restore landed, or seen its previewer end.
-                foreach (XamlPreview preview in previews.Values.Select(p => p.Preview).Where(p => !p.Running))
-                {
-                    IdeErrors.Observe(preview.RestartAsync());
-                }
+                IdeErrors.Observe(preview.RestartAsync());
             }
-        };
-        buildRun.BuildFinished += (_, outcome) =>
-        {
-            if (session == next)
-            {
-                PreviewsBuilt(outcome);
-            }
-        };
+        });
+        buildRun.BuildFinished += (_, outcome) => WhileBound(next, () => PreviewsBuilt(outcome));
         buildRun.LettingGo = () => Task.WhenAll(previews.Values.Select(shown => shown.Preview.LetGoForBuildAsync()));
         FollowPreviews();
     }
@@ -122,6 +106,7 @@ public partial class MainWindow
             }
         }
         FollowPreviews();
+        FollowXamlValues();
     }
 
     /// <summary>Each editor group shows the preview of its XAML file while previews are on, and none otherwise; a Markdown
@@ -131,7 +116,7 @@ public partial class MainWindow
         foreach (EditorGroup group in Editors.Groups)
         {
             group.FollowPreviewToggle();
-            if (previewing && group.Active is { } shown && session.Xaml.For(shown) is { } document)
+            if (previewing && group.Active is { } shown && session.Xaml.For(shown) is { IsLibrary: false } document)
             {
                 group.Side = PaneFor(shown, document);
             }
@@ -143,20 +128,13 @@ public partial class MainWindow
         FollowPreviewers();
     }
 
-    /// <summary>The previewers run for the previews shown and the last <see cref="KeptHidden"/> hidden; every other one rests.</summary>
-    private void FollowPreviewers()
-    {
-        long now = ++previewsFollowed;
-        foreach (ShownPreview shown in previews.Values.Where(p => Shows(p.Pane)))
-        {
-            shown.Seen = now;
-            IdeErrors.Observe(shown.Preview.WakeAsync());
-        }
-        foreach (ShownPreview hidden in previews.Values.Where(p => p.Seen != now).OrderByDescending(p => p.Seen).Skip(KeptHidden))
-        {
-            hidden.Preview.Rest();
-        }
-    }
+    /// <summary>The previewers and designers run as the one policy of the views beside the editor says (<see cref="RestingViews"/>):
+    /// those of the previews and designs shown, and the last hidden; every other one rests.</summary>
+    private void FollowPreviewers() => restingViews.Follow([.. previews.Values.Select(p => ((IRestingView)p.Preview, Shows(p.Pane))),
+        .. designs.Values.Select(d => ((IRestingView)d.Design, Editors.Groups.Any(g => g.Side == d.Pane)))]);
+
+    /// <summary>Which previews and designs keep their programs while hidden.</summary>
+    private readonly RestingViews restingViews = new();
 
     /// <summary>Whether an editor group shows a preview's pane beside its file.</summary>
     private bool Shows(XamlPreviewPane pane) => Editors.Groups.Any(g => g.Side == pane);
@@ -239,9 +217,9 @@ public partial class MainWindow
         if (session.Xaml.For(document)?.Loading.Builder is { IsCompletedSuccessfully: true } loaded && loaded.Result?.Dialect is Passenger.Xaml.Dialects.MauiDialect
             && MauiPreviewHost.PlainBuild(owning) is { } plain)
         {
-            if (work.Begin(A.BuildForPreview, $"Building {owning.Name} for no platform, which its preview draws…") is not { } plainWork)
+            if (work.Begin(A.BuildForPreview, WindowWords.BuildingForNoPlatform(owning.Name)) is not { } plainWork)
             {
-                Say(ActionWork.Busy(work.Of(A.BuildForPreview)!));
+                Say(work.Busy(A.BuildForPreview));
                 return;
             }
             using (plainWork)
@@ -254,10 +232,10 @@ public partial class MainWindow
         // A library's views are drawn in a program that runs them, whose build builds the library too.
         ProjectModel project = owning.IsRunnable ? owning : ProgramsOf(owning).FirstOrDefault() ?? owning;
         string? framework = session.Frameworks.Of(project);
-        if (work.Begin(A.BuildForPreview, framework is null ? $"Building {project.Name} for its preview…" : $"Building {project.Name} for {framework}, which its preview draws…")
+        if (work.Begin(A.BuildForPreview, framework is null ? WindowWords.BuildingForPreview(project.Name) : WindowWords.BuildingForFramework(project.Name, framework))
             is not { } working)
         {
-            Say(ActionWork.Busy(work.Of(A.BuildForPreview)!));
+            Say(work.Busy(A.BuildForPreview));
             return;
         }
         using (working)
@@ -306,9 +284,5 @@ public partial class MainWindow
 
     /// <summary>A file's preview while it is kept: its pane, the pause in typing that sends the previewer the text, and
     /// the handler of the text's changes that restarts it.</summary>
-    private sealed record ShownPreview(XamlPreview Preview, XamlPreviewPane Pane, Debounce Typing, EventHandler<DocumentChangedEventArgs> Changed)
-    {
-        /// <summary>When it was last shown, in <see cref="previewsFollowed"/>'s count.</summary>
-        public long Seen { get; set; }
-    }
+    private sealed record ShownPreview(XamlPreview Preview, XamlPreviewPane Pane, Debounce Typing, EventHandler<DocumentChangedEventArgs> Changed);
 }

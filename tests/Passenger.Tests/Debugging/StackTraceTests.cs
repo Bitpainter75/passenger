@@ -55,11 +55,11 @@ public class StackTraceTests(ITestOutputHelper testOutputHelper)
         // TODO: Handle formatting generic methods (and fully qualifying them), e.g. System.Linq.dll!System.Linq.Enumerable.RangeSelectIterator<int, int>.Fill() instead of System.Linq.dll!RangeSelectIterator`2.Fill()
         List<DapStackFrame> expectedStackFrames =
         [
-            new() { Id = 1, Column = 3, EndColumn =   16, Line = Selected, EndLine = Selected, Name = "DebuggableConsoleApp.dll!DebuggableConsoleApp.ClassWithBclCall.Selector(int x)",   Source = new DapSource { Name = "ClassWithBclCall.cs", SourceReference = 0, Path = breakpointedFilePath } },
-            new() { Id = 2, Column = 0, EndColumn = null, Line =  0, EndLine = null, Name = "System.Linq.dll!System.Linq.Enumerable.RangeSelectIterator<int, int>.Fill(System.Span<int> results, int start, System.Func<int, int> func)",    Source = null, PresentationHint = FrameHints.Subtle },
+            new() { Id = 1, Column = 3, EndColumn =   16, Line = Selected, EndLine = Selected, Name = "DebuggableConsoleApp.dll!DebuggableConsoleApp.ClassWithBclCall.Selector(int x)",   Source = new DapSource { Name = "ClassWithBclCall.cs", SourceReference = 0, Path = breakpointedFilePath, Assembly = "DebuggableConsoleApp" } },
+            new() { Id = 2, Column = 0, EndColumn = null, Line =  0, EndLine = null, Name = "System.Linq.dll!System.Linq.Enumerable.RangeSelectIterator<int, int>.Fill(Span<int> results, int start, Func<int, int> func)",    Source = null, PresentationHint = FrameHints.Subtle },
             new() { Id = 3, Column = 0, EndColumn = null, Line =  0, EndLine = null, Name = "System.Linq.dll!System.Linq.Enumerable.RangeSelectIterator<int, int>.ToArray()",   Source = null, PresentationHint = FrameHints.Subtle },
-            new() { Id = 4, Column = 3, EndColumn =   67, Line = Ranged, EndLine = Ranged, Name = "DebuggableConsoleApp.dll!DebuggableConsoleApp.ClassWithBclCall.Test(int myParam)", Source = new DapSource { Name = "ClassWithBclCall.cs", SourceReference = 0, Path = breakpointedFilePath } },
-            new() { Id = 5, Column = 4, EndColumn =   29, Line = BclCalled, EndLine = BclCalled, Name = "DebuggableConsoleApp.dll!DebuggableConsoleApp.Program.Main(string[] args)",        Source = new DapSource { Name = "Program.cs",          SourceReference = 0, Path = Debuggees.Source("DebuggableConsoleApp", "Program.cs") } },
+            new() { Id = 4, Column = 3, EndColumn =   67, Line = Ranged, EndLine = Ranged, Name = "DebuggableConsoleApp.dll!DebuggableConsoleApp.ClassWithBclCall.Test(int myParam)", Source = new DapSource { Name = "ClassWithBclCall.cs", SourceReference = 0, Path = breakpointedFilePath, Assembly = "DebuggableConsoleApp" } },
+            new() { Id = 5, Column = 4, EndColumn =   29, Line = BclCalled, EndLine = BclCalled, Name = "DebuggableConsoleApp.dll!DebuggableConsoleApp.Program.Main(string[] args)",        Source = new DapSource { Name = "Program.cs",          SourceReference = 0, Path = Debuggees.Source("DebuggableConsoleApp", "Program.cs"), Assembly = "DebuggableConsoleApp" } },
 			// TODO: Return internal frames (thread.ActiveInternalFrames), such as a subtle "[Native to Managed Transition]".
 		];
 
@@ -84,8 +84,8 @@ public class StackTraceTests(ITestOutputHelper testOutputHelper)
         // Numbered on from the first stop's five frames, so an id from that stop never names one of these.
         List<DapStackFrame> expectedStackFrames2 =
         [
-            new() { Id = 6, Column = 4, EndColumn =   5, Line = NestedGenericBody, EndLine = NestedGenericBody, Name = "DebuggableConsoleApp.dll!DebuggableConsoleApp.MyGenericClassContainingAnotherGenericClass<int, string>.MyNestedGenericClass<double, bool>.Test()", Source = new DapSource { Name = "MyClassContainingAnotherClass.cs", SourceReference = 0, Path = breakpointedFilePath2 } },
-            new() { Id = 7, Column = 4, EndColumn = 103, Line = NestedGenericCalled, EndLine = NestedGenericCalled, Name = "DebuggableConsoleApp.dll!DebuggableConsoleApp.Program.Main(string[] args)", Source = new DapSource { Name = "Program.cs", SourceReference = 0, Path = Debuggees.Source("DebuggableConsoleApp", "Program.cs") } },
+            new() { Id = 6, Column = 4, EndColumn =   5, Line = NestedGenericBody, EndLine = NestedGenericBody, Name = "DebuggableConsoleApp.dll!DebuggableConsoleApp.MyGenericClassContainingAnotherGenericClass<int, string>.MyNestedGenericClass<double, bool>.Test()", Source = new DapSource { Name = "MyClassContainingAnotherClass.cs", SourceReference = 0, Path = breakpointedFilePath2, Assembly = "DebuggableConsoleApp" } },
+            new() { Id = 7, Column = 4, EndColumn = 103, Line = NestedGenericCalled, EndLine = NestedGenericCalled, Name = "DebuggableConsoleApp.dll!DebuggableConsoleApp.Program.Main(string[] args)", Source = new DapSource { Name = "Program.cs", SourceReference = 0, Path = Debuggees.Source("DebuggableConsoleApp", "Program.cs"), Assembly = "DebuggableConsoleApp" } },
         ];
 
         StackTraceResponse? stackTraceResponse2 = await debugProtocolHost.StackTraceAsync(stoppedEvent2.ThreadId!.Value, null);
@@ -126,7 +126,7 @@ public class StackTraceTests(ITestOutputHelper testOutputHelper)
 
         List<string> all = [.. (await host.StackTraceAsync(thread, levels: null)).StackFrames.Select(frame => frame.Name)];
         List<string> zero = [.. (await host.StackTraceAsync(thread, levels: 0)).StackFrames.Select(frame => frame.Name)];
-        Assert.True(all.Count >= 3 && all[^1].Contains("<Main>$", StringComparison.Ordinal), $"The stack at Add was not down to Main: {string.Join(" < ", all)}");
+        Assert.True(all.Count >= 3 && all[^1].Contains("Program (top-level statements)", StringComparison.Ordinal), $"The stack at Add was not down to Main: {string.Join(" < ", all)}");
         Assert.True(zero.SequenceEqual(all), $"A stack asked for with levels 0 listed [{string.Join(" < ", zero)}], where every frame is [{string.Join(" < ", all)}]");
         Assert.Single((await host.StackTraceAsync(thread, levels: 1)).StackFrames);
     }
@@ -211,7 +211,7 @@ public class StackTraceTests(ITestOutputHelper testOutputHelper)
         int thread = stop.ThreadId!.Value;
         StackTraceResponse stack = await host.StackTraceAsync(thread, levels: null);
         List<string> names = [.. stack.StackFrames.Select(frame => frame.Name)];
-        Assert.True(names.Contains("PassengerCases.dll!Program.<Main>$(string[] args)"), $"The stack ended before Main: {string.Join(" < ", names)}");
+        Assert.True(names.Contains("PassengerCases.dll!Program (top-level statements)"), $"The stack ended before Main: {string.Join(" < ", names)}");
         Assert.Equal("PassengerCases.dll!Emitted.CalledBack(int value)", names[0]);
         Assert.EndsWith("!EmittedCaller.CallBack(int)", names[1], StringComparison.Ordinal);
         Assert.Equal("PassengerCases.dll!Emitted.Run()", names[2]);
@@ -241,7 +241,7 @@ public class StackTraceTests(ITestOutputHelper testOutputHelper)
             StoppedEvent stop = await host.WaitForStoppedEvent();
             Assert.Equal(line, stop.ReadStopInfo().line);
             List<string> names = [.. (await host.StackTraceAsync(stop.ThreadId!.Value, levels: null)).StackFrames.Select(frame => frame.Name)];
-            Assert.True(names[0] == $"{MinimalApi}.dll!Program.<Main>$.{handler}",
+            Assert.True(names[0] == $"{MinimalApi}.dll!{handler} in top-level statements",
                 $"The handler at line {line} is shown as {names[0]}, not by the code it is written in: {string.Join(" < ", names)}");
             await host.ContinueAsync();
         }

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Passenger.App.Theme;
 using Passenger.Core;
 
 namespace Passenger.App;
@@ -28,11 +29,15 @@ public sealed record VsCodeContribution(string Label, string UiTheme, string Pat
 
 /// <summary>An extension as its <c>package.json</c> names it: <c>publisher.name</c>, its version and name for a person, and the
 /// colour themes it contributes.</summary>
-public sealed record VsCodeExtension(string Id, string Version, string DisplayName, IReadOnlyList<VsCodeContribution> Themes);
+public sealed record VsCodeExtension(string Id, string Version, string DisplayName, IReadOnlyList<VsCodeContribution> Themes)
+{
+    /// <summary>The file icon themes it contributes.</summary>
+    public IReadOnlyList<VsCodeIconContribution> IconThemes { get; init; } = [];
+}
 
 /// <summary>A VS Code colour theme's files taken from its extension: the manifest and the files the theme was read from,
 /// by their paths in the extension, its version, and the theme as read.</summary>
-public sealed record VsCodeTaken(IReadOnlyDictionary<string, byte[]> Files, string Version, VsCodeTheme Theme, IReadOnlyList<string> Problems);
+public sealed record VsCodeTaken(IReadOnlyDictionary<string, byte[]> Files, string Version, VsCodeTheme Theme, IReadOnlyList<Words> Problems);
 
 /// <summary>Reads VS Code colour themes as data: a theme's JSON with comments and trailing commas as VS Code allows, the files
 /// it <c>include</c>s, and a <c>.vsix</c> read as a zip for its <c>extension/package.json</c> and the theme files it names.
@@ -59,21 +64,21 @@ public static partial class VsCodeThemes
 
     private const int Deepest = 32;
     private const int MostRules = 5000;
-    private const int MostThemes = 100;
-    private const int LongestLabel = 128;
+    internal const int MostThemes = 100;
+    internal const int LongestLabel = 128;
 
     /// <summary>A file of an extension by its path inside it (<c>theme/dark.json</c>), or why not.</summary>
-    public delegate (byte[]? Bytes, string? Why) ExtensionFile(string path);
+    public delegate (byte[]? Bytes, Words? Why) ExtensionFile(string path);
 
     /// <summary>An extension's manifest: its id, version, name and the colour themes it contributes (none where it
     /// contributes only other things).</summary>
-    public static ThemeRead<VsCodeExtension> ReadManifest(string file, ReadOnlyMemory<byte> bytes) => Parse(file, bytes, (root, problems) =>
+    public static ThemeRead<VsCodeExtension> ReadManifest(Words file, ReadOnlyMemory<byte> bytes) => Parse(file, bytes, (root, problems) =>
     {
         string? publisher = JsonMembers.Text(root, "publisher");
         string? name = JsonMembers.Text(root, "name");
         if (publisher is null || name is null || !IdWord().IsMatch(publisher) || !IdWord().IsMatch(name))
         {
-            throw new FormatException("names no publisher and name an extension's id is made of");
+            throw new ThemeRefusedException(ThemeWords.ManifestNoId);
         }
         string version = JsonMembers.Text(root, "version") is { } given && ThemeFiles.IsVersion(given) ? given : "0.0.0";
         string display = JsonMembers.Text(root, "displayName") is { Length: > 0 and <= LongestLabel } shown && !shown.Any(char.IsControl) && !shown.StartsWith('%') ? shown : name;
@@ -81,7 +86,7 @@ public static partial class VsCodeThemes
         IReadOnlyList<JsonElement> contributed = JsonMembers.Items(JsonMembers.Value(root, "contributes"), "themes");
         if (contributed.Count > MostThemes)
         {
-            throw new FormatException($"contributes {Numbers.Said(contributed.Count)} colour themes, more than the {Numbers.Said(MostThemes)} Passenger reads of one extension");
+            throw new ThemeRefusedException(ThemeWords.TooManyColourThemes(contributed.Count, MostThemes));
         }
         foreach (JsonElement theme in contributed)
         {
@@ -91,12 +96,12 @@ public static partial class VsCodeThemes
             if (label is not { Length: > 0 and <= LongestLabel } || label.Any(char.IsControl) || path is null || Inside(path, ".") is null
                 || ui is not ("vs" or "vs-dark" or "hc-black" or "hc-light"))
             {
-                problems.Add($"{file}: a colour theme it contributes ({ThemeJson.Shown(theme)}) names no label, path inside the extension or kind Passenger reads, so it was passed over");
+                problems.Add(ThemeWords.ContributedThemePassedOver(file, ThemeJson.Shown(theme)));
                 continue;
             }
             themes.Add(new VsCodeContribution(label, ui, Inside(path, ".")!));
         }
-        return new VsCodeExtension($"{publisher}.{name}", version, display, themes);
+        return new VsCodeExtension($"{publisher}.{name}", version, display, themes) { IconThemes = VsCodeIconThemes.Contributed(file, root, problems) };
     });
 
     /// <summary>A theme an extension contributes, read from its file and those it includes, each through
@@ -112,18 +117,18 @@ public static partial class VsCodeThemes
         Dictionary<string, uint> colors = new(StringComparer.Ordinal);
         List<VsCodeRule> rules = [];
         Dictionary<string, VsCodeStyle> semantic = new(StringComparer.Ordinal);
-        List<string> problems = [];
+        List<Words> problems = [];
         bool? semanticHighlighting = null;
         string? ownName = null;
         string? type = null;
         int read = 0;
-        string? Load(string file, int depth)
+        Words? Load(string file, int depth)
         {
             if (++read > MostIncludes)
             {
-                return $"{path} includes more than the {Numbers.Said(MostIncludes)} files Passenger reads of one theme";
+                return ThemeWords.TooManyIncludes(path, MostIncludes);
             }
-            (byte[]? bytes, string? why) = files(file);
+            (byte[]? bytes, Words? why) = files(file);
             if (bytes is null)
             {
                 return why;
@@ -138,7 +143,7 @@ public static partial class VsCodeThemes
             {
                 if (Inside(include, Folder(file)) is not { } included)
                 {
-                    return $"{file} includes {include}, which is not a file inside the extension";
+                    return ThemeWords.IncludesOutside(file, include);
                 }
                 if (Load(included, depth + 1) is { } refused)
                 {
@@ -160,19 +165,19 @@ public static partial class VsCodeThemes
                 }
                 else
                 {
-                    problems.Add($"{file}: colors' {colour.Name} is {ThemeJson.Shown(colour.Value)}, no colour Passenger reads, so it was passed over");
+                    problems.Add(ThemeWords.ColourPassedOver(file, colour.Name, ThemeJson.Shown(colour.Value)));
                 }
             }
             JsonElement? tokens = JsonMembers.Value(root, "tokenColors");
             if (tokens is { ValueKind: JsonValueKind.String })
             {
-                return $"{file} takes its token colours from {tokens.Value.GetString()}, a TextMate theme file, which Passenger does not read";
+                return ThemeWords.TextMateTokens(file, tokens.Value.GetString()!);
             }
             foreach (JsonElement rule in tokens is { ValueKind: JsonValueKind.Array } list ? list.EnumerateArray() : [])
             {
                 if (rules.Count == MostRules)
                 {
-                    return $"{file} gives more than the {Numbers.Said(MostRules)} token colours Passenger reads of one theme";
+                    return ThemeWords.TooManyRules(file, MostRules);
                 }
                 if (Rule(rule) is { } taken)
                 {
@@ -194,7 +199,7 @@ public static partial class VsCodeThemes
         }
         if (colors.Count == 0 && rules.Count == 0)
         {
-            return new ThemeRead<VsCodeTheme>(null, $"{path} gives no colors and no tokenColors: it is no VS Code colour theme", problems);
+            return new ThemeRead<VsCodeTheme>(null, ThemeWords.NoColours(path), problems);
         }
         string name = label ?? (ownName is { Length: > 0 and <= LongestLabel } own && !own.Any(char.IsControl) ? own : System.IO.Path.GetFileNameWithoutExtension(path));
         bool isDark = dark ?? type is not ("light" or "hcLight");
@@ -203,36 +208,36 @@ public static partial class VsCodeThemes
 
     /// <summary>A theme of a <c>.vsix</c> by its label, with the files it was read from; why not where the <c>.vsix</c>, its
     /// manifest or the theme cannot be read or it contributes no theme of that label.</summary>
-    public static (VsCodeTaken? Taken, string? Why) FromVsix(byte[] vsix, string label)
+    public static (VsCodeTaken? Taken, Words? Why) FromVsix(byte[] vsix, string label)
     {
-        if (Vsix(vsix, out string? unzipped) is not { } files)
+        if (Vsix(vsix, out Words? unzipped) is not { } files)
         {
             return (null, unzipped);
         }
         Dictionary<string, byte[]> read = new(StringComparer.Ordinal);
-        (byte[]? Bytes, string? Why) Kept(string path)
+        (byte[]? Bytes, Words? Why) Kept(string path)
         {
-            (byte[]? bytes, string? why) = files(path);
+            (byte[]? bytes, Words? why) = files(path);
             if (bytes is not null)
             {
                 read[path] = bytes;
             }
             return (bytes, why);
         }
-        (byte[]? manifest, string? unread) = Kept(Manifest);
+        (byte[]? manifest, Words? unread) = Kept(Manifest);
         if (manifest is null)
         {
             return (null, unread);
         }
-        ThemeRead<VsCodeExtension> extension = ReadManifest(Manifest, manifest);
+        ThemeRead<VsCodeExtension> extension = ReadManifest(Words.Verbatim(Manifest), manifest);
         if (extension.Read is not { } named)
         {
             return (null, extension.Refused);
         }
         if (named.Themes.FirstOrDefault(t => t.Label == label) is not { } contributed)
         {
-            return (null, $"{named.Id} {named.Version} contributes no colour theme labelled {label}"
-                + (named.Themes.Count == 0 ? string.Empty : $": it contributes {string.Join(", ", named.Themes.Select(t => t.Label))}"));
+            return (null, named.Themes.Count == 0 ? ThemeWords.NoThemeLabelled(named.Id, named.Version, label)
+                : ThemeWords.NoThemeLabelledOf(named.Id, named.Version, label, string.Join(", ", named.Themes.Select(t => t.Label))));
         }
         ThemeRead<VsCodeTheme> theme = ReadContributed(contributed, Kept);
         return theme.Read is { } whole ? (new VsCodeTaken(read, named.Version, whole, [.. extension.Problems, .. theme.Problems]), null) : (null, theme.Refused);
@@ -240,12 +245,12 @@ public static partial class VsCodeThemes
 
     /// <summary>A <c>.vsix</c>'s files, read from its zip by their paths inside its extension folder, each held to the most a
     /// theme file may be; null with why where it is no zip Passenger reads.</summary>
-    public static ExtensionFile? Vsix(byte[] bytes, out string? why)
+    public static ExtensionFile? Vsix(byte[] bytes, out Words? why)
     {
         why = null;
         if (bytes.Length > MostVsixBytes)
         {
-            why = $"the .vsix is {Sizes.Said(bytes.Length)}, more than the {Sizes.Said(MostVsixBytes)} Passenger reads";
+            why = ThemeWords.VsixTooLarge(Sizes.Words(bytes.Length), Sizes.Words(MostVsixBytes));
             return null;
         }
         Dictionary<string, ZipArchiveEntry> entries = new(StringComparer.Ordinal);
@@ -254,7 +259,7 @@ public static partial class VsCodeThemes
             ZipArchive zip = new(new MemoryStream(bytes, writable: false), ZipArchiveMode.Read);
             if (zip.Entries.Count > MostEntries)
             {
-                why = $"the .vsix holds {Numbers.Said(zip.Entries.Count)} files, more than the {Numbers.Said(MostEntries)} Passenger reads";
+                why = ThemeWords.VsixTooManyFiles(zip.Entries.Count, MostEntries);
                 return null;
             }
             foreach (ZipArchiveEntry entry in zip.Entries)
@@ -267,12 +272,12 @@ public static partial class VsCodeThemes
         }
         catch (InvalidDataException error)
         {
-            why = $"the .vsix is no zip Passenger reads: {error.Message}";
+            why = ThemeWords.VsixNoZip(SystemFailures.Of(error));
             return null;
         }
         if (!entries.ContainsKey(Manifest))
         {
-            why = $"the .vsix holds no {ExtensionFolder}{Manifest}: it is no VS Code extension";
+            why = ThemeWords.VsixNoManifest(ExtensionFolder + Manifest);
             return null;
         }
         return path =>
@@ -283,12 +288,12 @@ public static partial class VsCodeThemes
                 entry = entries.FirstOrDefault(e => e.Key.Equals(path, StringComparison.OrdinalIgnoreCase)).Value;
                 if (entry is null)
                 {
-                    return (null, $"the .vsix holds no {path}");
+                    return (null, ThemeWords.VsixLacks(path));
                 }
             }
             if (entry.Length > ThemeFiles.MostBytes)
             {
-                return (null, $"the .vsix's {path} is {Sizes.Said(entry.Length)}, more than the {Sizes.Said(ThemeFiles.MostBytes)} a theme file may hold");
+                return (null, ThemeWords.VsixFileTooLarge(path, Sizes.Words(entry.Length), Sizes.Words(ThemeFiles.MostBytes)));
             }
             try
             {
@@ -297,12 +302,12 @@ public static partial class VsCodeThemes
                     using Stream stream = entry.Open();
                     return Streams.Bounded(stream, ThemeFiles.MostBytes) is { } read
                         ? (read, null)
-                        : (null, $"the .vsix's {path} is more than the {Sizes.Said(ThemeFiles.MostBytes)} a theme file may hold");
+                        : (null, ThemeWords.VsixFilePastMost(path, Sizes.Words(ThemeFiles.MostBytes)));
                 }
             }
             catch (InvalidDataException error)
             {
-                return (null, $"the .vsix's {path} could not be read: {error.Message}");
+                return (null, ThemeWords.VsixFileUnread(path, SystemFailures.Of(error)));
             }
         };
     }
@@ -319,13 +324,14 @@ public static partial class VsCodeThemes
     /// format. Read as VS Code reads it.</summary>
     public static bool IsVsCode(byte[] bytes)
     {
-        ThemeRead<Parsed> parsed = Parse("file", bytes, (root, _) => new Parsed(root.Clone()));
+        ThemeRead<Parsed> parsed = Parse(Words.Verbatim("file"), bytes, (root, _) => new Parsed(root.Clone()));
         return parsed.Read is { Root: var root } && JsonMembers.Value(root, "format") is null;
     }
 
     /// <summary>A path inside an extension from one a file names, beside <paramref name="folder"/> (its folders joined by
-    /// <c>/</c>, <c>./</c> and <c>../</c> taken as they go), or null where it leaves the extension or is no theme's file.</summary>
-    public static string? Inside(string path, string folder)
+    /// <c>/</c>, <c>./</c> and <c>../</c> taken as they go), or null where it leaves the extension or is no file of the
+    /// <paramref name="type"/> asked for (a theme's JSON, else an icon's SVG).</summary>
+    public static string? Inside(string path, string folder, string type = ".json")
     {
         if (path.Length is 0 or > 260 || path.Any(char.IsControl) || path.Contains(':') || path.StartsWith('/') || path.StartsWith('\\'))
         {
@@ -347,7 +353,7 @@ public static partial class VsCodeThemes
                 parts.Add(part);
             }
         }
-        return parts.Count > 0 && parts[^1].EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? string.Join('/', parts) : null;
+        return parts.Count > 0 && parts[^1].EndsWith(type, StringComparison.OrdinalIgnoreCase) ? string.Join('/', parts) : null;
     }
 
     /// <summary>A VS Code colour, <c>#RGB</c>, <c>#RGBA</c>, <c>#RRGGBB</c> or <c>#RRGGBBAA</c>, as <c>0xAARRGGBB</c>.</summary>
@@ -412,13 +418,18 @@ public static partial class VsCodeThemes
         return foreground is null && bold is null && italic is null ? null : new VsCodeStyle(foreground, bold, italic);
     }
 
-    private static ThemeRead<T> Parse<T>(string file, ReadOnlyMemory<byte> bytes, Func<JsonElement, List<string>, T> read) where T : class =>
-        ThemeJson.Read(file, bytes, LenientJson.Document with { MaxDepth = Deepest }, "VS Code", null, read);
+    /// <summary>A file of VS Code's JSON read as VS Code reads it, comments and trailing commas allowed.</summary>
+    internal static ThemeRead<T> Parse<T>(Words file, ReadOnlyMemory<byte> bytes, Func<JsonElement, List<Words>, T> read) where T : class =>
+        ThemeJson.Read(file, bytes, LenientJson.Document with { MaxDepth = Deepest }, Words.Verbatim("VS Code"), null, read);
 
     /// <summary>A file's JSON, its own copy apart from the document it was read from.</summary>
     private sealed record Parsed(JsonElement Root);
 
-    private static string Folder(string file) => file.LastIndexOf('/') is >= 0 and var slash ? file[..slash] : string.Empty;
+    /// <summary>The folder a file of an extension is in, by its path there.</summary>
+    internal static string Folder(string file) => file.LastIndexOf('/') is >= 0 and var slash ? file[..slash] : string.Empty;
+
+    /// <summary>Whether a word is a publisher's or an extension's name as VS Code takes them.</summary>
+    internal static bool IsIdWord(string word) => IdWord().IsMatch(word);
 
     // A publisher's or an extension's name as VS Code takes them: letters, digits, '-' and '_'.
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")]

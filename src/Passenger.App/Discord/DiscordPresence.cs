@@ -22,7 +22,7 @@ public sealed class DiscordPresence(DiscordIpc ipc, Action<string> log)
     /// <summary>The application's art asset of Passenger's 1024-pixel icon.</summary>
     public const string LargeImage = "passenger-1024";
 
-    // Passenger's own words, wherever the activity names nothing of the work.
+    // Passenger's own words, wherever the activity names nothing of the work: English, as other people read them on Discord.
 
     /// <summary>The icon's hover text, whatever the activity names.</summary>
     public const string LargeText = "Passenger: an IDE for C# and .NET, open to your coding agent";
@@ -280,5 +280,5 @@ public sealed class DiscordPresence(DiscordIpc ipc, Action<string> log)
     }
 
     private static string Line(string text) =>
-        text.Length > 128 ? text[..127] + "…" : text.Length < 2 ? text + "​" : text;
+        text.Length > 128 ? TextCuts.To(text, 128) : text.Length < 2 ? text + "​" : text;
 }

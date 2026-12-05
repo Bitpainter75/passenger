@@ -1,25 +1,25 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Passenger.App.Run;
 using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App.ToolWindows;
 
 /// <summary>The Problems window over its <see cref="ProblemsModel"/>, built as the window is first shown: a tab for each
-/// list with its count, the shown tab's rows, errors before warnings and messages, and on the right a toggle for each
-/// severity with its count and the filter by text; a double-click or Enter goes to a problem, and the web address in its
-/// message is a link.</summary>
+/// list with its count, in the window's header (<see cref="Tabs"/>), the shown tab's rows, errors before warnings and
+/// messages, and above them the filter by text and a toggle for each severity with its count; a double-click or Enter
+/// goes to a problem, and the web address in its message is a link.</summary>
 public sealed class ProblemsView : DockPanel
 {
-    private static readonly (ProblemSeverity Severity, string Name, string Icon, string Brush)[] Severities =
+    private static readonly (ProblemSeverity Severity, Words Tip, string Icon, string Brush)[] Severities =
     [
-        (ProblemSeverity.Error, "Errors", IconKeys.Error, TokenKeys.Error),
-        (ProblemSeverity.Warning, "Warnings", IconKeys.Problems, TokenKeys.Warning),
-        (ProblemSeverity.Message, "Messages", IconKeys.Info, TokenKeys.Editor_Info),
+        (ProblemSeverity.Error, ToolWindowWords.ShowErrors, IconKeys.Error, TokenKeys.Error),
+        (ProblemSeverity.Warning, ToolWindowWords.ShowWarnings, IconKeys.Problems, TokenKeys.Warning),
+        (ProblemSeverity.Message, ToolWindowWords.ShowMessages, IconKeys.Info, TokenKeys.Editor_Info),
     ];
 
     private readonly ProblemsModel model;
@@ -33,26 +33,25 @@ public sealed class ProblemsView : DockPanel
     public ProblemsView(ProblemsModel model)
     {
         this.model = model;
-        ToolFlow bar = new() { Margin = new Thickness(Gaps.Normal, Gaps.Hair) };
+        ToolFlow bar = ToolBars.Flow();
         foreach (ProblemsTab tab in Enum.GetValues<ProblemsTab>())
         {
-            tabs.Add(tab, string.Empty);
+            tabs.Add(tab, Words.Verbatim(string.Empty));
         }
         tabs.Chosen += (_, tab) => model.Shown = tab;
-        bar.Children.Add(tabs);
-        search = SearchBox.Finding("Filter problems");
+        search = SearchBox.Finding(ToolWindowWords.FilterProblems);
         search.Text = model.Filter.Text;
-        search.TextChanged += (_, _) => model.Filter = model.Filter with { Text = (search.Text ?? string.Empty).Trim() };
-        search.KeyDown += OnSearchKey;
+        TypedText.Hear(search, () => model.Filter = model.Filter with { Text = (search.Text ?? string.Empty).Trim() });
         StackPanel shown = new() { Orientation = Orientation.Horizontal, Spacing = Gaps.Hair, VerticalAlignment = VerticalAlignment.Center };
-        foreach ((ProblemSeverity severity, string name, string icon, string brush) in Severities)
+        foreach ((ProblemSeverity severity, Words tip, string icon, string brush) in Severities)
         {
-            ToggleButton button = ToolButtons.Counted(icon, brush, $"Show {name}", out TextBlock count);
+            ToggleButton button = ToolButtons.Counted(icon, brush, tip, out TextBlock count);
             button.Click += (_, _) => model.Filter = model.Filter.Showing(severity, button.IsChecked == true);
             severities[severity] = (button, count);
             shown.Children.Add(button);
         }
-        bar.Children.AddRange([ToolFlow.Spring(), shown, search]);
+        // The filter first and the toggles at the end, as a property list's filter and its Defaults stand.
+        bar.Children.AddRange([search, ToolFlow.Spring(), shown]);
         Border topBar = ToolBars.Top(bar);
         list = new TreeList
         {
@@ -60,6 +59,7 @@ public sealed class ProblemsView : DockPanel
             ItemsSource = model.ShownRows,
         };
         ReusedRows.Use(list, Row);
+        ListFilter.Over(search, list, () => model.Rows.FirstOrDefault(r => r.Problem is not null));
         empty = new EmptyState();
         // The list comes first among the parts, so the window's action gives it the keys and Find's give them the filter.
         Grid.SetRow(topBar, 0);
@@ -75,10 +75,10 @@ public sealed class ProblemsView : DockPanel
         ListMenus.Attach(list, () => list.SelectedItem is not ProblemRow { Problem: { } problem } ? [] :
         [
             ListMenus.Source(Choose, problem.Path is null ? Refusals.ProblemNamesNoFile : null),
-            ListMenus.Item("Copy Message", () => IdeErrors.Observe(ListMenus.CopyAsync(this, problem.Message))),
-            ListMenus.Item("Open Link", () => model.Open(problem.Link!), problem.Link is null ? Refusals.ProblemHasNoLink : null),
+            ListMenus.Item(ToolWindowWords.CopyMessage, () => IdeErrors.Observe(ClipboardText.CopyAsync(this, problem.Shown))),
+            ListMenus.Item(ToolWindowWords.OpenLink, () => model.Open(problem.Link!), problem.Link is null ? Refusals.ProblemHasNoLink : null),
             new Separator(),
-            ListMenus.Item("Show Context Actions", () => model.Fix(problem), model.WhyNotFix(problem)),
+            ListMenus.Item(ActionTitles.QuickFix, () => model.Fix(problem), model.WhyNotFix(problem)),
         ]);
         model.TabsChanged += (_, _) => Titles();
         model.ChosenRowChanged += (_, reveal) => Follow(reveal);
@@ -93,6 +93,9 @@ public sealed class ProblemsView : DockPanel
             }
         };
     }
+
+    /// <summary>The tab of each list, for the tool window's header.</summary>
+    public Control Tabs => tabs;
 
     /// <summary>The list's choice made the model's, scrolled to when the model reveals it.</summary>
     private void Follow(bool reveal)
@@ -117,21 +120,21 @@ public sealed class ProblemsView : DockPanel
     {
         foreach (ProblemsTab tab in tabs.Keys)
         {
-            tabs[tab].Content = model.TitleWithCount(tab);
+            ShownWords.Set(tabs[tab], ContentControl.ContentProperty, model.TitleWithCount(tab));
             tabs[tab].IsVisible = model.HasTab(tab);
         }
         tabs.Choice = model.Shown;
-        empty.Text = model.EmptyText;
+        empty.Say(model.EmptyText);
         empty.IsVisible = model.Rows.Count == 0;
         // The filter taken away for a problem revealed.
         if ((search.Text ?? string.Empty).Trim() != model.Filter.Text)
         {
-            search.Text = model.Filter.Text;
+            TypedText.Set(search, model.Filter.Text);
         }
         (int errors, int warnings, int messages) = model.SeverityCounts();
         foreach ((ProblemSeverity severity, (ToggleButton button, TextBlock count)) in severities)
         {
-            count.Text = Numbers.Said(severity switch { ProblemSeverity.Error => errors, ProblemSeverity.Warning => warnings, _ => messages });
+            ShownWords.SetText(count, Numbers.Words(severity switch { ProblemSeverity.Error => errors, ProblemSeverity.Warning => warnings, _ => messages }));
             button.IsChecked = model.Filter.Shows(severity);
         }
     }
@@ -141,27 +144,6 @@ public sealed class ProblemsView : DockPanel
     {
         search.Focus();
         search.SelectAll();
-    }
-
-    /// <summary>The filter's keys: Escape empties it, then gives the list the keys, as Down and Enter do, on the row chosen
-    /// or the first.</summary>
-    private void OnSearchKey(object? sender, KeyEventArgs e)
-    {
-        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Down or Key.Enter or Key.Escape))
-        {
-            return;
-        }
-        e.Handled = true;
-        if (e.Key == Key.Escape && !string.IsNullOrEmpty(search.Text))
-        {
-            search.Text = string.Empty;
-            return;
-        }
-        if (list.SelectedItem is null && model.Rows.FirstOrDefault(r => r.Problem is not null) is { } first)
-        {
-            list.SelectedItem = first;
-        }
-        ListKeys.Hold(list);
     }
 
     private void Choose()
@@ -180,8 +162,7 @@ public sealed class ProblemsView : DockPanel
         TextBlock text = new() { VerticalAlignment = VerticalAlignment.Center };
         Button open = new() { Classes = { StyleClasses.Link }, VerticalAlignment = VerticalAlignment.Center };
         TextBlock after = new() { VerticalAlignment = VerticalAlignment.Center };
-        TextBlock detail = new() { Classes = { StyleClasses.Caption }, Margin = new Thickness(Gaps.Wide, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        detail.Classes.Add(StyleClasses.Muted);
+        TextBlock detail = ListRow.BesideText();
         ShrinkingRow panel = new() { Height = ListRow.Height, Children = { icon, text, open, after, detail } };
         open.Click += (_, e) =>
         {
@@ -199,24 +180,24 @@ public sealed class ProblemsView : DockPanel
                 drawn = row;
                 Draw(row);
             }
-            detail.Text = row.Problem?.Code is { Length: > 0 } code ? $"{row.Detail}  {code}" : row.Detail;
+            ShownWords.Set(detail, TextBlock.TextProperty, row.Problem?.Code is { Length: > 0 } code ? Words.Verbatim($"{row.Detail}  {code}") : row.DetailSaid);
         });
 
         void Draw(ProblemRow row)
         {
-            panel.Margin = new Thickness(Gaps.Normal + (row.Depth * Gaps.Indent), 0, Gaps.Normal, 0);
+            panel.Margin = ListRow.Indent(row.Depth);
             Problem? problem = row.Problem;
             icon.IsVisible = problem is not null;
             int kind = problem is null ? -1 : Array.FindIndex(Severities, s => s.Severity == problem.Severity);
             icon.DataKey = kind < 0 ? null : Severities[kind].Icon;
             icon.ForegroundKey = kind < 0 ? null : Severities[kind].Brush;
-            ToolTip.SetTip(panel, problem is null ? null : row.Label);
+            ShownWords.Set(panel, ToolTip.TipProperty, problem is null ? null : row.Said);
             text.Classes.Set(StyleClasses.Strong, problem is null && row.Depth == 0);
             text.TextTrimming = problem is null ? TextTrimming.None : TextTrimming.CharacterEllipsis;
             open.IsVisible = after.IsVisible = false;
             if (problem is null)
             {
-                text.Text = row.Label;
+                ShownWords.Set(text, TextBlock.TextProperty, row.Said);
                 text.MaxWidth = double.PositiveInfinity;
                 return;
             }
@@ -232,17 +213,17 @@ public sealed class ProblemsView : DockPanel
                 : label.IndexOf(named.OriginalString, StringComparison.Ordinal);
             if (problem.Link is not { } link || at < 0)
             {
-                text.Text = label;
+                ShownWords.Set(text, TextBlock.TextProperty, Words.Verbatim(label));
                 text.MaxWidth = 900;
                 return;
             }
             // The link's words in the link colour, the words around them as they are.
             string address = problem.LinkText ?? link.OriginalString;
-            text.Text = label[..at];
+            ShownWords.Set(text, TextBlock.TextProperty, Words.Verbatim(label[..at]));
             text.MaxWidth = 700;
             open.Content = address;
             open.IsVisible = true;
-            ToolTip.SetTip(open, $"Open {link.OriginalString} in the browser");
+            ShownWords.Set(open, ToolTip.TipProperty, ToolWindowWords.OpenInBrowser(link.OriginalString));
             after.Text = label[(at + address.Length)..];
             after.IsVisible = after.Text.Length > 0;
         }

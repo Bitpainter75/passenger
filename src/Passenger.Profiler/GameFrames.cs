@@ -156,10 +156,10 @@ public sealed class GameProfile
     public const string EngineRoot = "Godot's own work in its frames";
 
     /// <summary>Where a script function is, as a row says it: its file's name and its line ("wander.gd:10").</summary>
-    public static string Placed(ScriptFunction function) => function.Line > 0 ? $"{Path.GetFileName(function.File)}:{function.Line}" : Path.GetFileName(function.File);
+    public static string Placed(ScriptFunction function) => function.Line > 0 ? string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(function.File)}:{function.Line}") : Path.GetFileName(function.File);
 
     /// <summary>A function by its number, or one standing for a number the frames name that no signature told.</summary>
-    public ScriptFunction FunctionAt(int number) => number >= 0 && number < Functions.Count ? Functions[number] : new ScriptFunction(string.Empty, 0, $"function #{number}");
+    public ScriptFunction FunctionAt(int number) => number >= 0 && number < Functions.Count ? Functions[number] : new ScriptFunction(string.Empty, 0, string.Create(CultureInfo.InvariantCulture, $"function #{number}"));
 
     /// <summary>The servers' functions' time over some frames, by server then function in the order Godot gave them.</summary>
     public static IReadOnlyList<ServerWork> Servers(IEnumerable<GameFrame> frames)
@@ -194,7 +194,18 @@ public sealed class GameProfile
     }
 
     /// <summary>Why the frames kept beside the trace could not be read, where they could not; the profile then has none.</summary>
-    public string? Why { get; private init; }
+    public Words? Why { get; private init; }
+
+    /// <summary>A list the profile writes as its count, then each item.</summary>
+    private static T[] Items<T>(BinaryReader reader, Func<BinaryReader, T> item)
+    {
+        T[] items = new T[reader.ReadInt32()];
+        for (int i = 0; i < items.Length; i++)
+        {
+            items[i] = item(reader);
+        }
+        return items;
+    }
 
     /// <summary>The frames kept beside a trace (<see cref="GameRecording.Write"/>) read back, each placed on the trace's clock
     /// (<paramref name="traceMs"/> turning a time into milliseconds from its start; null for a run of frames alone, timed from
@@ -212,7 +223,7 @@ public sealed class GameProfile
         }
         catch (Exception unread) when (unread is IOException or UnauthorizedAccessException or ArgumentException or FormatException)
         {
-            return new GameProfile("Godot", string.Empty, false, null, [], []) { Why = $"The game's frames kept in {Path.GetFileName(path)} could not be read: {unread.Message}" };
+            return new GameProfile("Godot", string.Empty, false, null, [], []) { Why = ProfilerWords.GameFramesUnread(Path.GetFileName(path), SystemFailures.Of(unread)) };
         }
     }
 
@@ -221,7 +232,7 @@ public sealed class GameProfile
         using BinaryReader reader = new(File.OpenRead(path));
         if (reader.ReadString() != Magic || reader.ReadInt32() != Version)
         {
-            throw new IOException($"{Path.GetFileName(path)} is not a game's frames Passenger wrote");
+            throw new ProfilerFileMisread(ProfilerWords.NotGameFrames(Path.GetFileName(path)));
         }
         string engine = reader.ReadString();
         string folder = reader.ReadString();
@@ -243,21 +254,9 @@ public sealed class GameProfile
             double physicsMs = reader.ReadDouble();
             double stepMs = reader.ReadDouble();
             double scriptMs = reader.ReadDouble();
-            ServerWork[] servers = new ServerWork[reader.ReadInt32()];
-            for (int s = 0; s < servers.Length; s++)
-            {
-                servers[s] = new ServerWork(reader.ReadString(), reader.ReadString(), reader.ReadDouble());
-            }
-            ScriptWork[] scripts = new ScriptWork[reader.ReadInt32()];
-            for (int s = 0; s < scripts.Length; s++)
-            {
-                scripts[s] = new ScriptWork(reader.ReadInt32(), reader.ReadInt32(), reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble());
-            }
-            RenderArea[] rendered = new RenderArea[reader.ReadInt32()];
-            for (int r = 0; r < rendered.Length; r++)
-            {
-                rendered[r] = new RenderArea(reader.ReadString(), reader.ReadDouble(), reader.ReadDouble());
-            }
+            ServerWork[] servers = Items(reader, static r => new ServerWork(r.ReadString(), r.ReadString(), r.ReadDouble()));
+            ScriptWork[] scripts = Items(reader, static r => new ScriptWork(r.ReadInt32(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble()));
+            RenderArea[] rendered = Items(reader, static r => new RenderArea(r.ReadString(), r.ReadDouble(), r.ReadDouble()));
             frames.Add((new GameFrame(number, 0, frameMs, processMs, physicsMs, stepMs, scriptMs, servers, scripts) { Rendered = rendered }, received));
         }
         // A run of frames alone begins as its first frame to arrive did.

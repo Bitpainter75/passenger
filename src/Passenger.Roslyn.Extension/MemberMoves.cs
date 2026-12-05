@@ -23,7 +23,7 @@ internal static class MemberMoves
         (INamedTypeSymbol? type, _) = await Changes.TypeAtAsync(document, offset, cancel).ConfigureAwait(false);
         if (type is null || type.TypeKind != TypeKind.Class || type.IsRecord)
         {
-            return new Hierarchy("Pull Members Up and Push Members Down move a class's members: put the caret on one", string.Empty, [], [], []);
+            return new Hierarchy(Wordings.NoClassForMembers, string.Empty, [], [], []);
         }
         List<Member> bases = [];
         for (INamedTypeSymbol? up = type.BaseType; up is not null && InSource(up); up = up.BaseType)
@@ -40,9 +40,7 @@ internal static class MemberMoves
     public static async Task<MemberPull> LackingAsync(Document document, Place at, CancellationToken cancel)
     {
         int offset = await Changes.OffsetAsync(document, at, cancel).ConfigureAwait(false);
-        SyntaxNode root = (await document.GetSyntaxRootAsync(cancel).ConfigureAwait(false))!;
-        SemanticModel model = (await document.GetSemanticModelAsync(cancel).ConfigureAwait(false))!;
-        SyntaxToken token = Changes.TokenAt(root, offset);
+        (SyntaxNode root, SemanticModel model, SyntaxToken token) = await Changes.TokenAtAsync(document, offset, cancel).ConfigureAwait(false);
         SyntaxToken name = token.Parent switch
         {
             MethodDeclarationSyntax method => method.Identifier,
@@ -64,7 +62,7 @@ internal static class MemberMoves
 
     public static async Task<Refactored> PullUpAsync(Document document, MembersMove move, CancellationToken cancel)
     {
-        (INamedTypeSymbol? type, string? problem) = await SourceAsync(document, move, cancel).ConfigureAwait(false);
+        (INamedTypeSymbol? type, Wording? problem) = await SourceAsync(document, move, cancel).ConfigureAwait(false);
         if (type is null)
         {
             return Changes.Refused(problem!);
@@ -72,7 +70,7 @@ internal static class MemberMoves
         Compilation compilation = (await document.Project.GetCompilationAsync(cancel).ConfigureAwait(false))!;
         if (Bases(type).Concat(type.AllInterfaces).FirstOrDefault(b => InSource(b) && TypeId(b) == move.Target) is not { } target)
         {
-            return Changes.Refused($"Choose a base type of '{type.Name}' in this solution to pull members up to");
+            return Changes.Refused(Wordings.ChooseBaseType(type.Name));
         }
         INamedTypeSymbol declaring = target.OriginalDefinition;
         Dictionary<ITypeParameterSymbol, ITypeParameterSymbol> named = NamedBy(type, target);
@@ -109,7 +107,7 @@ internal static class MemberMoves
             }
             if (replaced is not null && NamesOtherwise(replaced, target, named))
             {
-                return Changes.Refused($"'{member.Name}' overrides {Interfaces.Text(replaced.OriginalDefinition)} as '{Shown(target)}' gives it, so it cannot take the place of that declaration in '{target.Name}'");
+                return Changes.Refused(Wordings.OverridesAsGiven(member.Name, Interfaces.Text(replaced.OriginalDefinition), Shown(target), target.Name));
             }
             if (target.TypeKind != TypeKind.Interface && (makeAbstract || member.IsAbstract)
                 && await UnimplementedAsync(solution, member, type, declaring, makeAbstract, cancel).ConfigureAwait(false) is { } lacking)
@@ -143,13 +141,9 @@ internal static class MemberMoves
             }
             Remove(sourceEditor, declared);
         }
-        if (needsAbstract && !target.IsAbstract)
+        if (needsAbstract && !target.IsAbstract && await MadeAbstractAsync(solution, declaring, targetEditor, into, cancel).ConfigureAwait(false) is { } made)
         {
-            if (await ConstructedAsync(solution, declaring, cancel).ConfigureAwait(false) is { } made)
-            {
-                return Changes.Refused(made);
-            }
-            targetEditor.ReplaceNode(into, (current, generator) => generator.WithModifiers(current, generator.GetModifiers(current).WithIsAbstract(true)));
+            return Changes.Refused(made);
         }
         Solution changed = await editors.ChangedAsync(sources).ConfigureAwait(false);
         if (target.TypeKind == TypeKind.Interface && await UnimplementedInterfaceAsync(solution, changed, declaring, cancel).ConfigureAwait(false) is { } unimplemented)
@@ -161,7 +155,7 @@ internal static class MemberMoves
 
     public static async Task<Refactored> PushDownAsync(Document document, MembersMove move, CancellationToken cancel)
     {
-        (INamedTypeSymbol? type, string? problem) = await SourceAsync(document, move, cancel).ConfigureAwait(false);
+        (INamedTypeSymbol? type, Wording? problem) = await SourceAsync(document, move, cancel).ConfigureAwait(false);
         if (type is null)
         {
             return Changes.Refused(problem!);
@@ -198,7 +192,7 @@ internal static class MemberMoves
             bool keepAbstract = move.Abstract.Contains(Id(member));
             if (keepAbstract && (member is IFieldSymbol || member.IsStatic || Explicit(member)))
             {
-                return Changes.Refused($"'{member.Name}' cannot be made abstract");
+                return Changes.Refused(Wordings.NotAbstractable(member.Name));
             }
             if (await PushProblemAsync(solution, member, type, targets, pushed, keepAbstract, cancel).ConfigureAwait(false) is { } wrong)
             {
@@ -240,25 +234,21 @@ internal static class MemberMoves
                 Remove(sourceEditor, declared);
             }
         }
-        if (needsAbstract && !type.IsAbstract)
+        if (needsAbstract && !type.IsAbstract && await MadeAbstractAsync(solution, type, sourceEditor, from, cancel).ConfigureAwait(false) is { } made)
         {
-            if (await ConstructedAsync(solution, type, cancel).ConfigureAwait(false) is { } made)
-            {
-                return Changes.Refused(made);
-            }
-            sourceEditor.ReplaceNode(from, (current, generator) => generator.WithModifiers(current, generator.GetModifiers(current).WithIsAbstract(true)));
+            return Changes.Refused(made);
         }
         Solution changed = await editors.ChangedAsync([solution.GetDocument(from.SyntaxTree)!]).ConfigureAwait(false);
         return await Changes.BetweenAsync(solution, changed, cancel).ConfigureAwait(false);
     }
 
     /// <summary>The class at the caret, when it is one whose members can move.</summary>
-    private static async Task<(INamedTypeSymbol? Type, string? Problem)> SourceAsync(Document document, MembersMove move, CancellationToken cancel)
+    private static async Task<(INamedTypeSymbol? Type, Wording? Problem)> SourceAsync(Document document, MembersMove move, CancellationToken cancel)
     {
         int offset = await Changes.OffsetAsync(document, move.At, cancel).ConfigureAwait(false);
         (INamedTypeSymbol? type, _) = await Changes.TypeAtAsync(document, offset, cancel).ConfigureAwait(false);
         return type is null || type.TypeKind != TypeKind.Class || type.IsRecord
-            ? (null, "Pull Members Up and Push Members Down move a class's members: put the caret on one")
+            ? (null, Wordings.NoClassForMembers)
             : (type, null);
     }
 
@@ -349,7 +339,7 @@ internal static class MemberMoves
     /// class not chosen, or an interface the base or a class not chosen implements with it would not build; kept abstract
     /// in the base, a base. call or a class left without it would not. What an override overrides stays, reached by all
     /// but a base. call; where that is abstract, the base, unless abstract, or a class left without it would not build.</summary>
-    private static async Task<string?> PushProblemAsync(Solution solution, ISymbol member, INamedTypeSymbol type, IReadOnlyList<INamedTypeSymbol> targets,
+    private static async Task<Wording?> PushProblemAsync(Solution solution, ISymbol member, INamedTypeSymbol type, IReadOnlyList<INamedTypeSymbol> targets,
         IReadOnlyList<SyntaxNode> pushed, bool keepAbstract, CancellationToken cancel)
     {
         bool Gets(ITypeSymbol? holder) => holder switch
@@ -359,12 +349,12 @@ internal static class MemberMoves
             _ => false,
         };
         string text = Interfaces.Text(member);
-        string Hint(IEnumerable<INamedTypeSymbol> lacking)
+        Wording Hint(IEnumerable<INamedTypeSymbol> lacking)
         {
             INamedTypeSymbol[] those = [.. lacking.Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default)];
             return those.Length > 0 && those.All(l => l.BaseType is { } up && Same(up, type))
-                ? $": push it down to {Plural.Listed([.. those.Select(l => $"'{l.Name}'")])} too"
-                : string.Empty;
+                ? Wordings.PushDownToo(Wordings.Listed([.. those.Select(l => Wordings.Quoted(l.Name))]))
+                : None;
         }
         List<INamedTypeSymbol> overriding = [];
         foreach (ISymbol over in await SymbolFinder.FindOverridesAsync(member, solution, cancellationToken: cancel).ConfigureAwait(false))
@@ -372,7 +362,7 @@ internal static class MemberMoves
             overriding.Add(over.ContainingType);
             if (!keepAbstract && !member.IsOverride && !Gets(over.ContainingType))
             {
-                return $"'{over.ContainingType.Name}' overrides {text}, which it would no longer have{Hint([over.ContainingType])}";
+                return Wordings.OverriderLoses(over.ContainingType.Name, text, Hint([over.ContainingType]));
             }
         }
         IEnumerable<INamedTypeSymbol> below = await SymbolFinder.FindDerivedClassesAsync(type, solution, transitive: true, cancellationToken: cancel).ConfigureAwait(false);
@@ -382,30 +372,30 @@ internal static class MemberMoves
             {
                 if (Implementing(holder, member) is { } implemented)
                 {
-                    string hint = !Same(holder, type) ? Hint([holder])
-                        : member.IsStatic || Explicit(member) ? string.Empty
-                        : $": keep it abstract in '{type.Name}'";
-                    return $"'{holder.Name}' implements {implemented.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)} with {text}, which it would no longer have{hint}";
+                    Wording hint = !Same(holder, type) ? Hint([holder])
+                        : member.IsStatic || Explicit(member) ? None
+                        : Wordings.KeepAbstractIn(type.Name);
+                    return Wordings.ImplementerLoses(holder.Name, implemented.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat), text, hint);
                 }
             }
         }
         ISymbol? above = !keepAbstract && Overridden(member) is { IsAbstract: true } overridden ? overridden : null;
         if (above is not null && !type.IsAbstract)
         {
-            return $"'{type.Name}' would not implement {text}, abstract in '{above.ContainingType.Name}': keep it abstract in '{type.Name}'";
+            return Wordings.WouldNotImplement(Wordings.Quoted(type.Name), text, Wordings.AbstractIn(above.ContainingType.Name), Wordings.KeepAbstractIn(type.Name));
         }
         if ((keepAbstract && !member.IsAbstract) || above is not null)
         {
-            string abstractIn = above is not null ? $"abstract in '{above.ContainingType.Name}'" : $"kept abstract in '{type.Name}'";
+            Wording abstractIn = above is not null ? Wordings.AbstractIn(above.ContainingType.Name) : Wordings.KeptAbstractIn(type.Name);
             foreach (INamedTypeSymbol derived in below)
             {
                 if (!derived.IsAbstract && !Gets(derived) && !Bases(derived).Prepend(derived).TakeWhile(b => !Same(b, type)).Any(b => overriding.Any(o => Same(o, b))))
                 {
-                    return $"'{derived.Name}' would not implement {text}, {abstractIn}{Hint([derived])}";
+                    return Wordings.WouldNotImplement(Wordings.Quoted(derived.Name), text, abstractIn, Hint([derived]));
                 }
             }
         }
-        List<(string Who, INamedTypeSymbol? Through)> left = [];
+        List<(Wording Who, INamedTypeSymbol? Through)> left = [];
         foreach (ReferencedSymbol referenced in await SymbolFinder.FindReferencesAsync(member, solution, cancel).ConfigureAwait(false))
         {
             if (!SymbolEqualityComparer.Default.Equals(referenced.Definition.OriginalDefinition, member.OriginalDefinition))
@@ -432,7 +422,7 @@ internal static class MemberMoves
                 };
                 if (breaks)
                 {
-                    left.Add(($"{User(model, node, cancel)} in {Path.GetFileName(location.Document.FilePath ?? location.Document.Name)}", through as INamedTypeSymbol));
+                    left.Add((Wordings.UseIn(User(model, node, cancel), Path.GetFileName(location.Document.FilePath ?? location.Document.Name)), through as INamedTypeSymbol));
                 }
             }
         }
@@ -440,10 +430,10 @@ internal static class MemberMoves
         {
             return null;
         }
-        string Item((string Who, INamedTypeSymbol? Through) use) => use.Through is { } via ? $"{use.Who}, through '{via.Name}'" : use.Who;
-        string uses = string.Join("; ", left.Take(3).Select(Item)) + (left.Count > 3 ? $"; and {left.Count - 3} more" : string.Empty);
-        return $"'{member.Name}' would be gone from code still using it: {uses}"
-            + (left.All(l => l.Through is not null) ? Hint(left.Select(l => l.Through!)) : string.Empty);
+        Wording Item((Wording Who, INamedTypeSymbol? Through) use) => use.Through is { } via ? Wordings.UseThrough(use.Who, via.Name) : use.Who;
+        Wording named = Wordings.Apart([.. left.Take(3).Select(Item)]);
+        Wording uses = left.Count > 3 ? Wordings.AndMore(named, left.Count - 3) : named;
+        return Wordings.GoneFromCode(member.Name, uses, left.All(l => l.Through is not null) ? Hint(left.Select(l => l.Through!)) : None);
     }
 
     /// <summary>How a name reaches its member: as the code's own (alone, or through this), through base, or through a
@@ -506,7 +496,7 @@ internal static class MemberMoves
     }
 
     /// <summary>The member whose code a place is in, as Type.Member, or its type's name outside any member.</summary>
-    private static string User(SemanticModel model, SyntaxNode node, CancellationToken cancel)
+    private static Wording User(SemanticModel model, SyntaxNode node, CancellationToken cancel)
     {
         ISymbol? symbol = model.GetEnclosingSymbol(node.SpanStart, cancel);
         while (symbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction })
@@ -516,9 +506,9 @@ internal static class MemberMoves
         symbol = symbol is IMethodSymbol { AssociatedSymbol: { } associated } ? associated : symbol;
         return symbol switch
         {
-            INamedTypeSymbol type => type.Name,
-            { ContainingType: { } type } => $"{type.Name}.{symbol.Name}",
-            _ => symbol?.Name ?? "code",
+            INamedTypeSymbol type => Wordings.Verbatim(type.Name),
+            { ContainingType: { } type } => Wordings.Verbatim($"{type.Name}.{symbol.Name}"),
+            _ => symbol?.Name is { } name ? Wordings.Verbatim(name) : Wordings.SomeCode,
         };
     }
 
@@ -542,7 +532,7 @@ internal static class MemberMoves
     /// <summary>Why a member declared abstract in the target class, kept abstract or abstract already, would leave classes
     /// below it that are not abstract without it, naming each whose bases up to the target pass neither the class it comes
     /// from nor one overriding what it overrides; null when none would.</summary>
-    private static async Task<string?> UnimplementedAsync(Solution solution, ISymbol member, INamedTypeSymbol type, INamedTypeSymbol target, bool keptAbstract,
+    private static async Task<Wording?> UnimplementedAsync(Solution solution, ISymbol member, INamedTypeSymbol type, INamedTypeSymbol target, bool keptAbstract,
         CancellationToken cancel)
     {
         List<INamedTypeSymbol> overriding = [];
@@ -552,14 +542,15 @@ internal static class MemberMoves
         }
         IEnumerable<INamedTypeSymbol> below = await SymbolFinder.FindDerivedClassesAsync(target, solution, transitive: true, cancellationToken: cancel).ConfigureAwait(false);
         string[] lacking = [.. below.Where(d => !d.IsAbstract && !Bases(d).Prepend(d).TakeWhile(b => !Same(b, target)).Any(b => Same(b, type) || overriding.Any(o => Same(o, b))))
-            .Select(d => $"'{d.Name}'").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
-        return lacking.Length == 0 ? null : $"{Names(lacking)} would not implement {Interfaces.Text(member)}, {(keptAbstract ? "kept abstract" : "abstract")} in '{target.Name}'";
+            .Select(d => d.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        return lacking.Length == 0 ? null
+            : Wordings.WouldNotImplement(Names(lacking), Interfaces.Text(member), keptAbstract ? Wordings.KeptAbstractIn(target.Name) : Wordings.AbstractIn(target.Name), None);
     }
 
     /// <summary>Why members a pull declared in an interface would leave types implementing it without them, naming each
     /// class or struct listing it, or an interface below it, that neither declares nor inherits a member implementing one,
     /// an abstract member counting; null when none would.</summary>
-    private static async Task<string?> UnimplementedInterfaceAsync(Solution solution, Solution changed, INamedTypeSymbol contract, CancellationToken cancel)
+    private static async Task<Wording?> UnimplementedInterfaceAsync(Solution solution, Solution changed, INamedTypeSymbol contract, CancellationToken cancel)
     {
         async Task<Compilation?> NowAsync(ISymbol symbol) => solution.GetProject(symbol.ContainingAssembly, cancel) is { } project && changed.GetProject(project.Id) is { } now
             ? await now.GetCompilationAsync(cancel).ConfigureAwait(false)
@@ -582,10 +573,10 @@ internal static class MemberMoves
         foreach (ISymbol member in declared.GetMembers().Where(m => m is IMethodSymbol { MethodKind: MethodKind.Ordinary } or IPropertySymbol or IEventSymbol && !had.Contains(Id(m))))
         {
             string[] lacking = [.. listing.Where(l => !Implements(l.Type, DocumentationCommentId.GetFirstSymbolForDeclarationId(Id(member), l.Compilation)))
-                .Select(l => $"'{l.Type.Name}'").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+                .Select(l => l.Type.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
             if (lacking.Length > 0)
             {
-                return $"{Names(lacking)} would not implement {Interfaces.Text(member)}, declared in '{contract.Name}'";
+                return Wordings.WouldNotImplement(Names(lacking), Interfaces.Text(member), Wordings.DeclaredIn(contract.Name), None);
             }
         }
         return null;
@@ -598,11 +589,22 @@ internal static class MemberMoves
             .SelectMany(m => m is IPropertySymbol property ? [property.GetMethod, property.SetMethod] : new ISymbol?[] { m })
             .All(m => m is null || type.FindImplementationForInterfaceMember(m) is not null);
 
+    /// <summary>A type's declaration made abstract for the abstract members it takes; why not where code constructs it.</summary>
+    private static async Task<Wording?> MadeAbstractAsync(Solution solution, INamedTypeSymbol type, DocumentEditor editor, SyntaxNode declaration, CancellationToken cancel)
+    {
+        if (await ConstructedAsync(solution, type, cancel).ConfigureAwait(false) is { } made)
+        {
+            return made;
+        }
+        editor.ReplaceNode(declaration, (current, generator) => generator.WithModifiers(current, generator.GetModifiers(current).WithIsAbstract(true)));
+        return null;
+    }
+
     /// <summary>Why a class made abstract would leave code that makes one failing, naming each member that does, by its
     /// file: an object made of it, or it given as a type argument that must be constructed; null where nothing makes one.</summary>
-    private static async Task<string?> ConstructedAsync(Solution solution, INamedTypeSymbol type, CancellationToken cancel)
+    private static async Task<Wording?> ConstructedAsync(Solution solution, INamedTypeSymbol type, CancellationToken cancel)
     {
-        SortedSet<string> places = new(StringComparer.Ordinal);
+        SortedDictionary<string, Wording> places = new(StringComparer.Ordinal);
         foreach (ReferencedSymbol referenced in await SymbolFinder.FindReferencesAsync(type, solution, cancel).ConfigureAwait(false))
         {
             bool made = referenced.Definition is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor && Same(constructor.ContainingType, type);
@@ -617,11 +619,12 @@ internal static class MemberMoves
                 SemanticModel model = (await location.Document.GetSemanticModelAsync(cancel).ConfigureAwait(false))!;
                 if (!node.AncestorsAndSelf().Any(n => n is CrefSyntax) && (made ? Creates(model, node, type, cancel) : Constructed(model, node, cancel)))
                 {
-                    places.Add($"{User(model, node, cancel)} in {Path.GetFileName(location.Document.FilePath ?? location.Document.Name)}");
+                    Wording place = Wordings.UseIn(User(model, node, cancel), Path.GetFileName(location.Document.FilePath ?? location.Document.Name));
+                    places.TryAdd(place.English, place);
                 }
             }
         }
-        return places.Count == 0 ? null : $"'{type.Name}' would be made abstract, but code makes one: {string.Join("; ", places)}";
+        return places.Count == 0 ? null : Wordings.MadeAbstractButMade(type.Name, Wordings.Apart([.. places.Values]));
     }
 
     /// <summary>Whether a reference to a constructor is an object made of a type.</summary>
@@ -651,46 +654,49 @@ internal static class MemberMoves
     }
 
     /// <summary>Names quoted, joined as a list is read.</summary>
-    private static string Names(string[] names) => names.Length == 1 ? names[0] : $"{string.Join(", ", names[..^1])} and {names[^1]}";
+    private static Wording Names(string[] names) => Wordings.Listed([.. names.Select(Wordings.Quoted)]);
+
+    /// <summary>Nothing to add, where a refusal has no hint of what would do.</summary>
+    private static Wording None => Wordings.Verbatim(string.Empty);
 
     /// <summary>Why a member cannot be pulled up into a target; null when it can. The target or a class between already
     /// declaring it (but an abstract declaration the member overrides, which it replaces), code that goes with it using
     /// what the target would not reach, or a type parameter of its own named as one it renames (<paramref name="named"/>),
     /// each would leave code that does not build.</summary>
-    private static string? PullProblem(SemanticModel model, ISymbol member, SyntaxNode declared, INamedTypeSymbol type, INamedTypeSymbol target,
+    private static Wording? PullProblem(SemanticModel model, ISymbol member, SyntaxNode declared, INamedTypeSymbol type, INamedTypeSymbol target,
         IReadOnlySet<INamedTypeSymbol> below, IReadOnlySet<ISymbol> moving, IReadOnlyDictionary<ITypeParameterSymbol, ITypeParameterSymbol> named,
         bool makeAbstract, bool replaces, CancellationToken cancel)
     {
         bool contract = target.TypeKind == TypeKind.Interface;
         if (contract && member is IFieldSymbol)
         {
-            return $"'{member.Name}' is a field, which an interface cannot declare";
+            return Wordings.FieldInInterface(member.Name);
         }
         if (contract && (member.DeclaredAccessibility != Accessibility.Public || member.IsStatic))
         {
-            return $"'{member.Name}' is not a public instance member, which an interface could declare";
+            return Wordings.NotPublicInstance(member.Name);
         }
         if (makeAbstract && (member is IFieldSymbol || member.IsStatic))
         {
-            return $"'{member.Name}' cannot be made abstract";
+            return Wordings.NotAbstractable(member.Name);
         }
         if (below.FirstOrDefault(b => !Same(b, type) && Declares(b, member)) is { } between)
         {
-            return $"'{between.Name}', between '{type.Name}' and '{target.Name}', also declares {Interfaces.Text(member)}";
+            return Wordings.BetweenDeclares(between.Name, type.Name, target.Name, Interfaces.Text(member));
         }
         if (!replaces && Declares(target, member))
         {
-            return $"'{target.Name}' already declares {Interfaces.Text(member)}";
+            return Wordings.AlreadyDeclares(target.Name, Interfaces.Text(member));
         }
         if (member is IMethodSymbol method && method.TypeParameters.FirstOrDefault(p => named.Any(n => n.Key.Name != n.Value.Name && (n.Key.Name == p.Name || n.Value.Name == p.Name))) is { } clash)
         {
-            return $"'{member.Name}' declares its own {clash.Name}, which '{target.Name}' would read as another type parameter";
+            return Wordings.OwnTypeParameter(member.Name, clash.Name, target.Name);
         }
         (List<ISymbol> left, ISymbol? unmoved, ISymbol? based) = Reaches(model, contract || makeAbstract ? Signature(declared) : Code(declared), target, below, moving, named, cancel);
         if (unmoved is not null)
         {
-            string whose = unmoved is ITypeParameterSymbol ? $"a type parameter of '{unmoved.ContainingType.Name}'" : $"a parameter of the primary constructor of '{unmoved.ContainingType.Name}'";
-            return $"'{member.Name}' uses {unmoved.Name}, {whose}, which '{target.Name}' does not have";
+            Wording whose = unmoved is ITypeParameterSymbol ? Wordings.TypeParameterOf(unmoved.ContainingType.Name) : Wordings.PrimaryParameterOf(unmoved.ContainingType.Name);
+            return Wordings.UsesUnmoved(member.Name, unmoved.Name, whose, target.Name);
         }
         if (contract)
         {
@@ -698,18 +704,17 @@ internal static class MemberMoves
         }
         if (based is not null)
         {
-            return $"'{member.Name}' uses base.{based.Name}, which in '{target.Name}' would be another member";
+            return Wordings.UsesBase(member.Name, based.Name, target.Name);
         }
         if (left.Count == 0)
         {
             return null;
         }
-        bool one = left.Count == 1;
-        string names = one ? $"'{left[0].Name}'" : string.Join(", ", left.SkipLast(1).Select(l => $"'{l.Name}'")) + $" and '{left[^1].Name}'";
+        Wording names = Wordings.Listed([.. left.Select(l => Wordings.Quoted(l.Name))]);
         string[] holders = [.. left.Select(l => l.ContainingType.Name).Distinct(StringComparer.Ordinal)];
         bool movable = left.All(l => l is not INamedTypeSymbol && Same(l.ContainingType, type));
-        return $"'{member.Name}' uses {names}, which {(one ? "stays" : "stay")} in {(holders.Length == 1 ? $"'{holders[0]}'" : $"the classes below '{target.Name}'")}"
-            + (movable ? $": pull {(one ? "it" : "them")} up with '{member.Name}'" : string.Empty);
+        return Wordings.UsesStaying(member.Name, names, left.Count, holders.Length == 1 ? Wordings.Quoted(holders[0]) : Wordings.ClassesBelow(target.Name),
+            movable ? Wordings.PullUpWith(left.Count, member.Name) : None);
     }
 
     /// <summary>What code moved into the target would no longer reach: the members and nested types of the classes below
@@ -931,7 +936,7 @@ internal static class MemberMoves
     /// the usings of the files they came from that they need, and formatted where members went in.</summary>
     private sealed class Editors(Solution solution, CancellationToken cancel)
     {
-        private readonly Dictionary<DocumentId, DocumentEditor> editors = [];
+        private readonly DocumentEditors editors = new(cancel);
         private readonly Dictionary<SyntaxNode, int> added = [];
 
         /// <summary>A member added at the end of a type, a blank line before it unless it is the type's first, with its
@@ -945,25 +950,12 @@ internal static class MemberMoves
             editor.AddMember(into, member.WithLeadingTrivia(leading.AddRange(comment)).WithTrailingTrivia(SyntaxFactory.EndOfLine("\n")).WithAdditionalAnnotations(Formatter.Annotation));
         }
 
-        public async Task<DocumentEditor> OfAsync(SyntaxNode node)
-        {
-            Document document = solution.GetDocument(node.SyntaxTree)!;
-            if (!editors.TryGetValue(document.Id, out DocumentEditor? editor))
-            {
-                editor = await DocumentEditor.CreateAsync(document, cancel).ConfigureAwait(false);
-                editors[document.Id] = editor;
-            }
-            return editor;
-        }
+        public Task<DocumentEditor> OfAsync(SyntaxNode node) => editors.OfAsync(solution.GetDocument(node.SyntaxTree)!);
 
         public async Task<Solution> ChangedAsync(IEnumerable<Document> sources)
         {
-            Solution changed = solution;
-            foreach ((DocumentId id, DocumentEditor editor) in editors)
-            {
-                changed = changed.WithDocumentSyntaxRoot(id, editor.GetChangedRoot());
-            }
-            foreach (DocumentId id in editors.Keys)
+            Solution changed = editors.Into(solution);
+            foreach (DocumentId id in editors.Edited.Keys)
             {
                 Document document = changed.GetDocument(id)!;
                 document = await WithUsingsOfAsync(document, sources.Where(s => s.Id != id).Select(s => solution.GetDocument(s.Id)!), cancel).ConfigureAwait(false);

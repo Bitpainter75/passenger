@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Threading;
@@ -57,13 +58,20 @@ public static partial class McpHost
         "Passenger is a C# IDE (with XAML, MSBuild files and the web languages). These tools act on its open workspace as its user would. " +
         "Lines and columns count from 1; relative paths are the open folder's; a file outside it, but in a project a trusted solution or AppHost names beside it, is read only where definition and usages lead (a package's file, generated or decompiled code) and never changed. Parameters several tools share: configuration, a run " +
         "configuration (the chosen one by default); arguments, a command line in place of its own; waitSeconds, how long a call " +
-        "waits for the program to stop, end or show its UI; session, a debugged program as debug_state's sessions name it (by " +
-        "default the one paused, else the only one); resource, an Aspire resource (name or AppHostPath::name) or a compose " +
-        "service of the run, as workspace lists them; terminal, true to start it in a Terminal tab from now on (false: the Run " +
-        "and Debug windows), as Edit Configurations' Use external console; symbol, in place of path, line and column, a C# symbol of the solution's " +
+        "waits for the program to stop or end, or to be up: its UI shown (an AppHost's, its resources), its host listening, or " +
+        "its app started on a device; session, a debugged program as debug_state's sessions name it (by " +
+        "default the one paused, else the only one); resource, an Aspire resource (name or AppHostPath::name), a compose " +
+        "service of the run, or a part of a run of several parts by its Run window tab's name, as workspace lists them, which run " +
+        "and profile start alone, its configuration started if no run has it, and debug_start restarts; terminal, true to start it in a Terminal tab from now on (false: the Run " +
+        "and Debug windows), as Edit Configurations' Use external console; project, a project by its file's name, its name as " +
+        "workspace lists it, or its path; symbol, in place of path, line and column, a C# symbol of the solution's " +
         "own code by name: Name, Type.Member or Namespace.Type, an overload as Member(string, int), or its documentation id " +
-        "(M:Namespace.Type.Member(System.String)); within, a folder or file whose places alone usages or hierarchy lists, or whose projects, run configurations, open files and routes workspace; from, the line " +
-        "editor_text, outline, a file's diagnostics, its local_history or usages within it reads on from (editor_text's column, the column of a line cut short). An answer that would run past 40,000 characters keeps what comes first " +
+        "(M:Namespace.Type.Member(System.String)); app, an app_ tool's app: run, debug, profile, a debugged program's or an AppHost " +
+        "service's name, or ide for Passenger's own windows, by default the one running; window, its window: @N, type or \"title\", by " +
+        "default the first; control (and filter), an element of it: @N, an id app_tree shows, or a query: a type (or one it derives " +
+        "from), #name, .class and \"text\" it shows (Button#Save, \"Save\", TextBlock.title), steps joined by / for one inside another " +
+        "(#Panel/Button), [n] for the nth match, a template's part only by its #name or @N; modifiers, keys held as app_key names them; within, a folder or file whose places alone usages or hierarchy lists, whose C# alone clones looks through (a project file: its project's), or whose projects, run configurations, open files and routes workspace; from, the line " +
+        "editor_text, outline, a file's diagnostics, its local_history or usages within it reads on from (editor_text's column, the column of a line cut short), or for clones the group, counted from 1. An answer that would run past 40,000 characters keeps what comes first " +
         "(usages: every file it can, counted, the first files' places listed) and says how many it left out and how to ask for them, in its " +
         "more or, after a list, in words; a place's line is shown around its column, 200 characters at most.\n\n" +
         "Begin with workspace: the folder and solution open, their projects, run configurations and open files (open opens another folder, " +
@@ -79,17 +87,19 @@ public static partial class McpHost
         "options to send back, changing nothing. Each change is one step of the IDE's Undo.\n\n" +
         "build, run, tests_list and tests_run build (and publish), run and test. To debug: breakpoint_set, then debug_start (or debug_attach), debug_step, " +
         "debug_evaluate, debug_state and debug_continue, each waiting for the program to stop and saying where, with the locals " +
-        "where it stopped. An Avalonia, WPF or MAUI app that run or debug_start starts is looked at and used as a person tests it: app_windows, app_tree, " +
+        "where it stopped. An Avalonia 12 app, a WPF, WinUI or Windows Forms one on Windows, or a MAUI one on Android, an iOS " +
+        "simulator or Mac Catalyst, that run or debug_start starts is looked at and used as a person tests it: app_windows, app_tree, " +
         "app_screenshot, app_click, app_type, app_key, app_scroll, app_binding_errors. A Godot game the same, Passenger its remote debugger: its " +
         "nodes are the elements, input reaching it through a helper node Passenger adds under its root; ide_action app.godot.pauseLoop " +
         "and app.godot.nextFrame pause its loop and step it a frame, and with app.liveTree.selectElement on, app_click picks the node at " +
         "a point. Also version control (vcs_status, " +
         "vcs_commit), NuGet (nuget_search, nuget_install), Problems and Local History (diagnostics with no path, local_history), the settings (settings, " +
-        "settings_set), the container engine (containers, container_exec, container_action) and Passenger's own " +
+        "settings_set), the container engine (containers, container_exec, container_action), DB Deck's connections, read " +
+        "alone (database), and Passenger's own " +
         "window (the app_ tools with app ide, ide_action).\n\n" +
         "Attached to a person's Passenger (--mcp-attach), the first call joins the Passenger window open on the agent's folder (the folder " +
         "after --mcp-attach, else the agent's working folder). With none open, it has the running Passenger open that folder, or starts " +
-        "Passenger on it, in a window the person sees, and waits for it. Unless the person has turned on Enable MCP Server, or let agents " +
+        "Passenger on it, in a window the person sees, and waits for it. Unless the person has turned on Enable MCP server, or let agents " +
         "into that folder always, the window asks them to let the agent in. The person is also asked before a call of a tool that " +
         "changes something (edit, rename, build, run, debug_start, breakpoint_set, debug_evaluate, vcs_commit, the app_ tools' input and the " +
         "like; reading, save_all, stop and stepping never ask), allowing that call alone or the tool until the agent disconnects, an app_ " +
@@ -118,8 +128,13 @@ public static partial class McpHost
         typeof(PassengerTools).GetMethods(BindingFlags.Public | BindingFlags.Instance).Where(m => m.GetCustomAttribute<McpServerToolAttribute>() is not null);
 
     /// <summary>How a tool's answer is written as JSON: its text as written, quotes, angle brackets and the rest left as
-    /// they are rather than as \u0022s, so code in an answer reads as code and costs an agent no more than it should.</summary>
-    internal static readonly JsonSerializerOptions AnswerJson = new(McpJsonUtilities.DefaultOptions) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    /// they are rather than as \u0022s, so code in an answer reads as code, and a member with no value left out, so an
+    /// answer costs an agent no more than it should.</summary>
+    internal static readonly JsonSerializerOptions AnswerJson = new(McpJsonUtilities.DefaultOptions)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
 
     /// <summary>How every connection and <c>--mcp-attach</c> create a tool of the build's: its answer as <see cref="AnswerJson"/>
     /// writes it, its schema the same in both.</summary>
@@ -294,7 +309,10 @@ public static partial class McpHost
         }));
         using System.Runtime.InteropServices.PosixSignalRegistration? terminated = EndOnSignal(() => ended.TrySetResult());
 
-        Program.SetUpHeadless(launch);
+        if (!Program.SetUpHeadless(launch))
+        {
+            return 2;
+        }
 
         // The agent's own IDE, which no other agent joins.
         MainWindow window = new() { Width = 1600, Height = 1000, AgentsAllowed = false, AgentsOwn = true, TakesLaunches = false, StartsLanguageServer = StartsLanguageServer, HeadStart = ahead };
@@ -323,7 +341,10 @@ public static partial class McpHost
     {
         // Its starter reads nothing of its output or error: the console goes to the log.
         IdeLog.TakeConsole();
-        Program.SetUpHeadless(launch);
+        if (!Program.SetUpHeadless(launch))
+        {
+            return 2;
+        }
 
         MainWindow window = new() { Width = 1600, Height = 1000, AgentsAllowed = launch.ListenForAgents };
         window.SetRenderScaling(2);

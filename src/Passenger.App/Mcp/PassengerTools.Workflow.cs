@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using ModelContextProtocol.Server;
+using Passenger.App.Database;
 using Passenger.App.Migrations;
 using Passenger.App.Packages;
 using Passenger.App.Profiling;
@@ -23,7 +25,7 @@ public sealed partial class PassengerTools
 
     [McpServerTool(Name = McpTools.VcsStatus, Title = "Changed files", ReadOnly = true), Description(
         "The branch (its upstream, and the commits it is ahead and behind as last fetched) and the files changed since the last commit (modified, added, deleted, renamed, unversioned, conflicted), " +
-        "a folder of untracked files as one entry with how many it holds (files), as git status shows it; at most 200, more saying the rest. " +
+        "a folder of untracked files as one entry with how many it holds (files); at most 200, more saying the rest. " +
         "While a merge, rebase, unstash or cherry-pick is stopped for conflicts, conflicts says what is under way, which " +
         "branches yours and theirs are (in a rebase yours is the branch being rebased) and whether each side modified or " +
         "deleted each file in conflict; vcs_resolve resolves them. underWay names a merge, rebase, cherry-pick or revert still " +
@@ -36,7 +38,7 @@ public sealed partial class PassengerTools
         await vcs.Opened;
         // Read now, so a rename made a moment ago is measured from where the file was.
         await vcs.RefreshAsync();
-        Git repository = vcs.Repository ?? throw new InvalidOperationException(vcs.NoRepository);
+        Git repository = vcs.Repository ?? throw new InvalidOperationException(vcs.NoRepository.English);
         if (path is null)
         {
             return await VcsChangesAsync(vcs, repository, repository.Root);
@@ -63,11 +65,11 @@ public sealed partial class PassengerTools
         IReadOnlyList<FileChange> changes = vcs.Changes;
         IReadOnlyList<string> untracked = changes.Any(c => c.Kind == ChangeKind.Unversioned) ? await repository.UntrackedFoldersAsync() : [];
         ConflictSides sides = vcs.Sides;
-        VcsConflicts? conflicts = vcs.Conflicts.Count == 0 ? null : new VcsConflicts(sides.Description, sides.Yours, sides.Theirs,
+        VcsConflicts? conflicts = vcs.Conflicts.Count == 0 ? null : new VcsConflicts(sides.Description.English, sides.Yours, sides.Theirs,
             [.. vcs.Conflicts.Select(c => new VcsConflict(Relative(c.Path), sides.YoursHas(c) ? "modified" : "deleted", sides.TheirsHas(c) ? "modified" : "deleted"))]);
         (IReadOnlyList<ListedChange> listed, string? more) = AgentAnswers.Listed(AgentAnswers.Gathered(changes, untracked, scope), AgentAnswers.MostFiles,
             "change", "vcs_status with a folder's path lists its own");
-        return new VcsStatus(vcs.Branch, [.. listed.Select(Listed)], conflicts, vcs.Merge.UnderWay)
+        return new VcsStatus(vcs.Branch, [.. listed.Select(Listed)], conflicts, vcs.Merge.UnderWay?.English)
         {
             More = more,
             Upstream = vcs.Upstream,
@@ -77,7 +79,7 @@ public sealed partial class PassengerTools
 
         VcsChange Listed(ListedChange c) => c.Files is { } files
             ? new VcsChange(Relative(c.Change.Path) + Path.DirectorySeparatorChar, "unversioned", null) { Files = files }
-            : new VcsChange(Relative(c.Change.Path), c.Change.Kind.ToString().ToLowerInvariant(), c.Change.From is { } from ? Relative(from) : null, c.Change.Uncommittable)
+            : new VcsChange(Relative(c.Change.Path), c.Change.Kind.ToString().ToLowerInvariant(), c.Change.From is { } from ? Relative(from) : null, c.Change.Uncommittable?.English)
             {
                 Staged = c.Change.HoldsStaged ? c.Change.Staged.ToString().ToLowerInvariant() : null,
             };
@@ -104,7 +106,7 @@ public sealed partial class PassengerTools
         };
         if (done.Problem is { } failed)
         {
-            throw new InvalidOperationException(failed);
+            throw new InvalidOperationException(failed.English);
         }
         int left = vcs.Conflicts.Count;
         return left == 0 ? $"{Relative(full)} resolved; no conflicts are left" : $"{Relative(full)} resolved; {Plural.Of(left, "file")} {Plural.Agreeing(left, "is", "are")} still in conflict";
@@ -125,14 +127,14 @@ public sealed partial class PassengerTools
         }
         // A side with no file (one new since the last commit, or one deleted) is /dev/null, as git names it.
         string? head = await Session.Vcs.HeadTextAsync(full);
-        string? encoding = await Session.Vcs.EncodingChangeAsync(full);
+        string? encoding = (await Session.Vcs.EncodingChangeAsync(full))?.English;
         bool breaksAlike = await Session.Vcs.BreaksStoredAlikeAsync(full);
         Passenger.App.Editors.OpenTexts texts = Editors.Texts();
         // Reading and comparing a large file would hold the person's window: the thread pool does both.
         (string diff, string? separators) = await BackgroundWork.Run(() =>
         {
             string? mine = texts.Text(full) ?? (File.Exists(full) ? string.Empty : null);
-            return (LineDiff.Unified(head, mine, name, from, carriageReturns: !breaksAlike), LineDiff.SeparatorChanges(head ?? string.Empty, mine ?? string.Empty, breaksAlike));
+            return (LineDiff.Unified(head, mine, name, from, carriageReturns: !breaksAlike), LineDiff.SeparatorChanges(head ?? string.Empty, mine ?? string.Empty, breaksAlike)?.English);
         }, cancel);
         // What git's index holds of it, where it holds a change the person or a tool staged.
         string? staged = change is { HoldsStaged: true } && await Session.Vcs.IndexTextAsync(full) is { } index
@@ -146,11 +148,10 @@ public sealed partial class PassengerTools
 
     [McpServerTool(Name = McpTools.VcsCommit, Title = "Commit", Destructive = true), Description(
         "Commits the paths given (a folder's, every change under it, new files too), else what git's index holds where it holds staged changes, else every changed file but the unversioned (saved first), with message; amend changes the " +
-        "last commit (with paths [], its message alone), push pushes after; signed as git's config says and signed off as the Commit window's Sign-off is, " +
-        "as the window commits. lines maps a modified file to its lines to commit (\"3,12-14\", as vcs_status's diff " +
+        "last commit (with paths [], its message alone), push pushes after; signed and signed off as the Commit window does. lines maps a modified file to its lines to commit (\"3,12-14\", as vcs_status's diff " +
         "numbers it now), each changed line they name (a deletion beside one whole), the rest left uncommitted; with lines and no paths, only its files. " +
         "stage true stages the paths and lines given into git's index instead (false unstages them), each one Undo in the window. With movesFirst, where git would no " +
-        "longer see a moved file as moved once committed with its edits, the moves go first in a commit of their own with that message, as the Commit window offers. " +
+        "longer see a moved file as moved once committed with its edits, the moves go first in a commit of their own with that message. " +
         "Returns the commit (the moves' before it, where made) and how the push went; a push the remote refuses is an error with git's reason, the commit made all the same.")]
     public Task<string> VcsCommit(string? message = null, IReadOnlyList<string>? paths = null, Dictionary<string, string>? lines = null, bool amend = false, bool push = false,
         string? movesFirst = null, bool? stage = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
@@ -188,14 +189,14 @@ public sealed partial class PassengerTools
         passed = [.. passed.Distinct()];
         Dictionary<string, PartialCommit> partial = new(PathNames.Comparer);
         Dictionary<FileChange, PartialCommit> parts = [];
-        List<string> left = [.. passed.Select(c => $"{Relative(c.Path)} ({c.Uncommittable})")];
+        List<string> left = [.. passed.Select(c => $"{Relative(c.Path)} ({c.Uncommittable?.English})")];
         foreach ((string given, string ranges) in lines ?? [])
         {
             string full = Resolve(given);
             FileChange change = vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, full)) ?? throw new ArgumentException($"{Relative(full)} has no changes to commit");
             if (change.Uncommittable is { } uncommittable)
             {
-                throw new ArgumentException(uncommittable);
+                throw new ArgumentException(uncommittable.English);
             }
             if (!chosen.Contains(change))
             {
@@ -230,7 +231,7 @@ public sealed partial class PassengerTools
             // A rebase stopped for conflicts goes on by its own action, which an agent runs by its id.
             throw new InvalidOperationException(vcs.Merge is { Operation: MergeOperation.Rebase, Stop: null }
                 ? $"{result.Commit.Message} (ide_action {AppActions.ContinueRebase} and {AppActions.AbortRebase})"
-                : chosen.Count == 0 && passed.Count > 0 && result.Commit.Message == Refusals.NoFilesChosenToCommit ? $"{result.Commit.Message}: {Plural.Listed(left)}"
+                : chosen.Count == 0 && passed.Count > 0 && result.Commit.Message == Refusals.NoFilesChosenToCommit.English ? $"{result.Commit.Message}: {Plural.Listed(left)}"
                 : result.Commit.Message);
         }
         string made = result.Made is { } head ? $"{head.Short} {head.Subject}" : result.Commit.Message;
@@ -256,19 +257,20 @@ public sealed partial class PassengerTools
     {
         if (vcs.WhyNotStage([.. whole, .. parts.Keys]) is { } refused)
         {
-            throw new ArgumentException(refused);
+            throw new ArgumentException(refused.English);
         }
         string verb = stage ? "Stage" : "Unstage";
         List<string> said = [];
         if (whole.Count > 0)
         {
             string[] paths = [.. whole.SelectMany(c => c.From is { } from ? new[] { c.Path, from } : [c.Path])];
-            said.Add(Done(await window.IndexChangedAsync($"{verb} {Plural.Listed([.. whole.Select(c => c.Name)])}", paths, () => vcs.StageAsync(whole, stage))));
+            said.Add(Done(await window.IndexChangedAsync(Core.Words.Verbatim($"{verb} {Plural.Listed([.. whole.Select(c => c.Name)])}"), paths, () => vcs.StageAsync(whole, stage))));
         }
         foreach ((FileChange change, PartialCommit chosen) in parts)
         {
             string[] paths = change.From is { } from ? [change.Path, from] : [change.Path];
-            said.Add(Done(await window.IndexChangedAsync($"{verb} {VcsController.Said(chosen.Diff, chosen.Hunks)} of {change.Name}", paths,
+            Core.Words part = VcsController.Said(chosen.Diff, chosen.Hunks);
+            said.Add(Done(await window.IndexChangedAsync(stage ? VcsWords.StageChangesOf(part, Core.Words.Verbatim(change.Name)) : VcsWords.UnstageChangesOf(part, Core.Words.Verbatim(change.Name)), paths,
                 () => stage ? vcs.StageChangesAsync(change.Path, chosen) : vcs.UnstageChangesAsync(change, chosen.Diff, chosen.Hunks))));
         }
         return string.Join("; ", said);
@@ -310,7 +312,7 @@ public sealed partial class PassengerTools
         string? before = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
         await Session.Vcs.Opened;
-        Git repository = Session.Vcs.Repository ?? throw new InvalidOperationException(Session.Vcs.NoRepository);
+        Git repository = Session.Vcs.Repository ?? throw new InvalidOperationException(Session.Vcs.NoRepository.English);
         if (count < 1)
         {
             throw new ArgumentException($"count is {Numbers.Said(count)}: vcs_log lists 1 or more", nameof(count));
@@ -337,7 +339,7 @@ public sealed partial class PassengerTools
             && (Editors.Find(full) is { HoldsText: true } open ? open.Text.Snapshot : Passenger.App.Editors.EditorArea.Read(full)) is { } text
             && lastAsked >= text.LineCount)
         {
-            throw new ArgumentException($"{Relative(full)} has {Plural.Of(text.LineCount, "line")}, as editor_text numbers them: endLine {lastAsked + 1} is past its end", nameof(endLine));
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"{Relative(full)} has {Plural.Of(text.LineCount, "line")}, as editor_text numbers them: endLine {lastAsked + 1} is past its end"), nameof(endLine));
         }
         // Read now, so a rename made a moment ago is followed to where the last commit has the file.
         await Session.Vcs.RefreshAsync();
@@ -365,7 +367,7 @@ public sealed partial class PassengerTools
                     return [.. read.Skip(at + 1).Take(most)];
                 }
             }
-            throw new ArgumentException($"{before} is no commit of the history vcs_log lists{(path is null ? string.Empty : $" of {path}{(lines is null ? string.Empty : $" lines {startLine} to {endLine}")}")}", nameof(before));
+            throw new ArgumentException($"{before} is no commit of the history vcs_log lists{(path is null ? string.Empty : $" of {path}{(lines is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" lines {startLine} to {endLine}"))}")}", nameof(before));
         }
 
         static string ReadOn(VcsCommit last) => $"before {last.Hash} reads on";
@@ -375,11 +377,11 @@ public sealed partial class PassengerTools
             (IReadOnlyList<FileChange> listed, string? more) = changes is null ? ([], null)
                 : AgentAnswers.Listed(changes, MostCommitFiles, "file", "vcs_log with a path within lists its own");
             return new(commit.Short, commit.Subject, commit.Author,
-                commit.Time.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+                Moments.Said(commit.Time),
                 commit.Refs,
                 changes is null ? null : [.. listed.Select(c => new VcsChange(Relative(c.Path), c.Kind.ToString().ToLowerInvariant(), c.From is { } from ? Relative(from) : null))])
             {
-                Signature = signatures.GetValueOrDefault(commit.Hash)?.Said,
+                Signature = signatures.GetValueOrDefault(commit.Hash)?.Said.English,
                 More = more,
             };
         }
@@ -389,9 +391,14 @@ public sealed partial class PassengerTools
     private const int MostCommitFiles = 20;
 
     [McpServerTool(Name = McpTools.VcsCheckout, Title = "Check out a branch", Destructive = true), Description(
-        "Checks out a branch (with create, a new one from the head), as the branch menu does; open files take what is on disk after.")]
-    public Task<string> VcsCheckout(string branch, bool create = false, CancellationToken cancel = default) => OnUi(cancel, async () =>
+        "Checks out a branch (with create, a new one from the head), as the branch menu does; open files take what is on disk after. " +
+        "changes: bring (uncommitted changes go along, as git carries them) or stash (put away first, new files too; vcs_stash pops them).")]
+    public Task<string> VcsCheckout(string branch, bool create = false, string changes = "bring", CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
+        if (changes is not ("bring" or "stash"))
+        {
+            throw new ArgumentException($"No changes '{changes}'; there are bring and stash", nameof(changes));
+        }
         VcsController vcs = Session.Vcs;
         await vcs.Opened;
         // A branch named that git has not, nor a remote's of that name it would track, is said in words an agent goes on from.
@@ -404,15 +411,25 @@ public sealed partial class PassengerTools
         // Refused before anything is saved: a checkout writing out a file git stores through a filter that cannot run here.
         if (!create && await vcs.WhyNotCheckoutAsync(branch) is { } refused)
         {
-            throw new InvalidOperationException(refused);
+            throw new InvalidOperationException(refused.English);
         }
         AgentCall.Say($"Checking out {branch}");
-        VcsOutcome switched = create ? await vcs.NewBranchAsync(branch) : await vcs.CheckoutAsync(branch);
+        Func<Task<VcsOutcome>> checkout = create ? () => vcs.NewBranchAsync(branch) : () => vcs.CheckoutAsync(branch);
+        StashInfo? stashed = null;
+        VcsOutcome switched;
+        if (changes == "stash" && (await vcs.ChangesSavedAsync()).Changes.Count > 0)
+        {
+            (switched, stashed) = await vcs.StashedCheckoutAsync(branch, checkout);
+        }
+        else
+        {
+            switched = await checkout();
+        }
         if (switched.Problem is { } failed)
         {
-            throw new InvalidOperationException(failed);
+            throw new InvalidOperationException(failed.English);
         }
-        return $"On {vcs.Branch}";
+        return stashed is null ? $"On {vcs.Branch}" : $"On {vcs.Branch}; the changes were stashed as stash@{{0}} ({stashed.Message})";
     });
 
     [McpServerTool(Name = McpTools.VcsStash, Title = "Stash or unstash changes", Destructive = true), Description(
@@ -434,7 +451,7 @@ public sealed partial class PassengerTools
         await vcs.Opened;
         if (vcs.Repository is null)
         {
-            throw new InvalidOperationException(vcs.NoRepository);
+            throw new InvalidOperationException(vcs.NoRepository.English);
         }
         if (action != "list")
         {
@@ -447,7 +464,7 @@ public sealed partial class PassengerTools
             {
                 throw new InvalidOperationException(byCommit
                     ? $"No stash in the list has commit {commit}: it was popped or dropped since the list was read, or never was a stash"
-                    : $"No stash {index}; there are {Numbers.Said(before.Count)}");
+                    : string.Create(CultureInfo.InvariantCulture, $"No stash {index}; there are {Numbers.Said(before.Count)}"));
             }
             // Refused before anything is saved: a stash or unstash of a file stored through a filter that cannot run here.
             if (action == "push")
@@ -456,7 +473,7 @@ public sealed partial class PassengerTools
             }
             if ((action == "push" ? vcs.WhyNotStash : action is "pop" or "apply" ? await vcs.WhyNotUnstashAsync(stash!) : null) is { } refused)
             {
-                throw new InvalidOperationException(refused);
+                throw new InvalidOperationException(refused.English);
             }
             await SaveLandedAsync(cancel);
             VcsOutcome done = action switch
@@ -468,7 +485,7 @@ public sealed partial class PassengerTools
             };
             if (done.Problem is { } failed)
             {
-                throw new InvalidOperationException(failed);
+                throw new InvalidOperationException(failed.English);
             }
         }
         return [.. (await vcs.StashesAsync()).Select(s => new StashSummary(s.Index, GitHashes.Short(s.Commit), s.Message, s.Time))];
@@ -550,8 +567,8 @@ public sealed partial class PassengerTools
             + (advisories.Count > 1 ? $" (and {Plural.Of(advisories.Count - 1, "more advisory", "more advisories")})" : string.Empty);
 
     /// <summary>A deprecated version's word, as the package tools say it: why, what to use instead and its owner's words.</summary>
-    private static string Deprecated(Deprecation deprecation) => deprecation.Why
-        + (deprecation.Instead is { } instead ? $"; use {instead} instead" : string.Empty)
+    private static string Deprecated(Deprecation deprecation) => deprecation.Why.English
+        + (deprecation.Instead is { } instead ? $"; use {instead.English} instead" : string.Empty)
         + (deprecation.Message.Length > 0 ? $"; {deprecation.Message}" : string.Empty);
 
     /// <summary>The feeds that could not say whether a version is vulnerable or deprecated; null where all said.</summary>
@@ -570,9 +587,9 @@ public sealed partial class PassengerTools
     }
 
     [McpServerTool(Name = McpTools.NugetInstall, Title = "Install or remove a package", Destructive = true), Description(
-        "Adds a package to a project (its name or .csproj) at a version (else the newest on the folder's enabled feeds their minimum publish age lets be chosen), or " +
-        "moves it to that version, through dotnet add package as the NuGet window does, restoring from the folder's " +
-        "nuget.config feeds; with remove, takes it out through dotnet remove package. Answers the version installed, the " +
+        "Adds a package to project at a version (else the newest on the folder's enabled feeds their minimum publish age lets be chosen), or " +
+        "moves it to that version, as the NuGet window does, restoring from the folder's nuget.config feeds; with remove, takes " +
+        "it out. Answers the version installed, the " +
         "files it changed (the project, its packages.lock.json, and Directory.Packages.props under central package management), " +
         "and as nuget_search says them whether that version is vulnerable, with the version that fixes it, or deprecated. " +
         "Moving one of EF Core's packages moves the project's others with it (with); another maker's provider it leaves behind " +
@@ -598,7 +615,7 @@ public sealed partial class PassengerTools
         IReadOnlyList<string>? offered = found?.Chosen;
         string at = version ?? offered?.FirstOrDefault()
             ?? (found?.Versions.FirstOrDefault() is { } young
-                ? throw new ArgumentException($"{id} {young} {found.TooNew[young]}, and so is every version of it: name the version to take it")
+                ? throw new ArgumentException($"{id} {young} {found.TooNew[young].English}, and so is every version of it: name the version to take it")
                 : throw new ArgumentException($"{feeds.Name} has no package {id}"));
         AgentCall.Say(null);
         AgentCall.Follow(window.Actions.Work, FolderPackages.Changing);
@@ -608,9 +625,9 @@ public sealed partial class PassengerTools
         }
         EfUpdate weighed = await window.Migrations.UpdateAsync(chosen, id, at, null, cancel);
         PackageChange done = weighed.AsAsked
-            ? new PackageChange(id, at, chosen.Name, Changed(await Session.Packages.InstallAsync(chosen, id, at))) { Said = weighed.Said }
-            : weighed.Outcome is { } made ? new PackageChange(id, at, chosen.Name, Changed(made)) { With = weighed.With.Count > 0 ? weighed.With : null, Said = weighed.Said }
-            : throw new InvalidOperationException(weighed.Said ?? Refusals.SolutionClosed);
+            ? new PackageChange(id, at, chosen.Name, Changed(await Session.Packages.InstallAsync(chosen, id, at))) { Said = weighed.Said?.English }
+            : weighed.Outcome is { } made ? new PackageChange(id, at, chosen.Name, Changed(made)) { With = weighed.With.Count > 0 ? weighed.With : null, Said = weighed.Said?.English }
+            : throw new RefusedException(weighed.Said ?? Refusals.SolutionClosed);
         return await WarnedAsync(done, feeds, offered, cancel);
     });
 
@@ -652,9 +669,9 @@ public sealed partial class PassengerTools
     /// editors and read the projects again); one refused, or that dotnet failed, is an error saying why and what became of
     /// the files it wrote.</summary>
     private IReadOnlyList<string> Changed(PackageOutcome outcome) =>
-        outcome.Refused is { } why ? throw new InvalidOperationException(why)
+        outcome.Refused is { } why ? throw new RefusedException(why)
         : outcome.Done ? [.. outcome.Changed.Select(Relative)]
-        : throw new InvalidOperationException(string.Join('\n', [.. outcome.Said.TakeLast(15), .. outcome.Left is { } left ? [left] : Array.Empty<string>()]));
+        : throw new InvalidOperationException(string.Join('\n', [.. outcome.Said.TakeLast(15).Select(s => s.English), .. outcome.Left is { } left ? [left.English] : Array.Empty<string>()]));
 
     // The profiler
 
@@ -668,8 +685,7 @@ public sealed partial class PassengerTools
         "thread's hot path, and for an Avalonia app its frames: the UI thread's median and longest, measure, arrange, render " +
         "and compositor totals, the layout table by control type with the heaviest controls and their XAML lines, and the " +
         "longest frame's breakdown (or 0 and why). With attach, Attach Profiler instead, from now, left running: the debugged " +
-        "program, else Run's, or container's .NET program (debug_state of processes lists them). With resource, that one, its " +
-        "configuration started if none runs it.")]
+        "program, else Run's, or container's .NET program (debug_state of processes lists them).")]
     public Task<ProfileInfo> Profile(
         string? configuration = null,
         string? arguments = null,
@@ -715,13 +731,13 @@ public sealed partial class PassengerTools
         AgentCall.Follow(window.Actions.Work, AppActions.Profile, AppActions.Build, AppActions.AttachProfiler, AppActions.RunProgram, AppActions.MemorySnapshot);
         using (LaunchBuild built = new(Builds))
         {
-            Task<string?> started = resource is not null ? ProfileResource()
+            Task<Words?> started = resource is not null ? ProfileResource()
                 : !attach ? window.ProfileAsync(arguments)
                 : container is null ? window.AttachProfilerAsync()
                 : window.AttachProfilerAsync(await ProfiledIn(container));
             if (await started.WaitAsync(cancel) is { } problem)
             {
-                throw new InvalidOperationException(WithBuildErrors(problem, built.Ended));
+                throw new InvalidOperationException(WithBuildErrors(problem.English, built.Ended));
             }
         }
         choice?.Began = true;
@@ -729,7 +745,7 @@ public sealed partial class PassengerTools
         {
             throw new InvalidOperationException("The workspace changed while starting the resource profiler");
         }
-        AgentCall.Say(seconds is { } lasting ? $"Profiling for {Math.Clamp(lasting, 1, 3600)} s" : "Profiling until the program ends (10 minutes at most)");
+        AgentCall.Say(seconds is { } lasting ? string.Create(CultureInfo.InvariantCulture, $"Profiling for {Math.Clamp(lasting, 1, 3600)} s") : "Profiling until the program ends (10 minutes at most)");
         Passenger.Profiler.ProfilingSession running = Session.Profiling!;
         // An Avalonia app's inspector, which records its frames; null for any other program.
         LiveTree.LiveApp? inspected = Session.ProfiledApp;
@@ -761,11 +777,11 @@ public sealed partial class PassengerTools
         // A program paused in the debugger ends its recording only as it goes on, which the agent waiting here cannot ask for.
         if (window.LetGoHeldProfile() is { } held)
         {
-            throw new InvalidOperationException(held);
+            throw new InvalidOperationException(held.English);
         }
         SnapshotRead read = await window.SnapshotAsync();
         CheckProfileTarget(snapshotCompleted: true);
-        Passenger.Profiler.Snapshot snapshot = read.Snapshot ?? throw new InvalidOperationException(read.Message);
+        Passenger.Profiler.Snapshot snapshot = read.Snapshot ?? throw new InvalidOperationException(read.Message.English);
         List<ProfileFrame> path = [];
         if (snapshot.Threads.FirstOrDefault() is { } busiest)
         {
@@ -791,14 +807,14 @@ public sealed partial class PassengerTools
             heap)
         {
             HeapNote = heapNote,
-            CutShort = snapshot.CutShort is null ? null : read.Message,
+            CutShort = snapshot.CutShort is null ? null : read.Message.English,
             Frames = snapshot.Place is { } elsewhere && Passenger.Profiler.UiFrames.RanAvalonia(snapshot.HotSpots)
-                ? new UiFramesInfo(0, 0, 0, 0, 0, []) { Why = Profiling.FramesView.InContainer(elsewhere.Where) }
+                ? new UiFramesInfo(0, 0, 0, 0, 0, []) { Why = Profiling.FramesView.InContainer(elsewhere.Where).English }
                 : UiFramesOf(snapshot.UiFrames, Math.Clamp(top, 1, 200), inspected),
             Godot = GameFramesOf(snapshot, Math.Clamp(top, 1, 200)),
             // A program Profile started that said it needs a terminal, as the Profiler window offers one.
             NeedsTerminal = Builds.RunNeed is { Profiled: true } need && !attach
-                ? $"{need.Said}: {McpTools.Profile} with terminal true profiles it in a Terminal tab" : null,
+                ? $"{need.Said.English}: {McpTools.Profile} with terminal true profiles it in a Terminal tab" : null,
         };
 
         ProfileFrame Frame(string method, int total, int self) =>
@@ -813,12 +829,12 @@ public sealed partial class PassengerTools
             string file = PathNames.Canonical(at.File);
             // The PDB's line is its compiler's, counted apart from the editor's in a file holding a break only it counts.
             return PathNames.IsUnder(file, folder)
-                ? $"{Relative(file)}:{CSharp.ServerPlaces.PositionOfCompiled(file, texts(file), new Lsp.LspPosition(at.Line - 1, 0)).Line + 1}"
+                ? string.Create(CultureInfo.InvariantCulture, $"{Relative(file)}:{CSharp.ServerPlaces.PositionOfCompiled(file, texts(file), new Lsp.LspPosition(at.Line - 1, 0)).Line + 1}")
                 : null;
         }
 
         // A compose service as it runs, else its configuration started for it profiled; else an Aspire resource.
-        async Task<string?> ProfileResource()
+        async Task<Words?> ProfileResource()
         {
             if (await ComposeTargetAsync(resource!, configuration, starts: !attach, cancel) is { } compose)
             {
@@ -829,7 +845,7 @@ public sealed partial class PassengerTools
             return await ProfileAspireTarget();
         }
 
-        Task<string?> ProfileRunningServiceAsync(ComposeTarget compose)
+        Task<Words?> ProfileRunningServiceAsync(ComposeTarget compose)
         {
             Debuggable(compose, global::Passenger.App.Run.RunStart.Profile);
             return window.ServiceActionAsync(AppActions.ServiceProfile, compose.Service);
@@ -860,7 +876,7 @@ public sealed partial class PassengerTools
         return reachable switch
         {
             [{ } only] => only,
-            [] when there.Count > 0 => throw new InvalidOperationException($"No program in {container} can be profiled: {there[0].WhyNot}"),
+            [] when there.Count > 0 => throw new InvalidOperationException($"No program in {container} can be profiled: {there[0].WhyNot?.English}"),
             [] => throw new InvalidOperationException($"No .NET program runs in a container named {container}; debug_state of processes lists those there are"),
             _ => throw new InvalidOperationException($"{Numbers.Said(reachable.Count)} .NET programs run in {container} ({string.Join(", ", reachable.Select(p => p.Program))}): "
                 + "attach the debugger to the one to profile (debug_attach), then profile with attach alone"),
@@ -878,13 +894,13 @@ public sealed partial class PassengerTools
         IReadOnlyList<Passenger.Profiler.GameFrame> frames = snapshot.GameFrames;
         if (frames.Count == 0)
         {
-            return new GameFramesInfo(0, 0, 0, 0, 0, 0, [], []) { Why = game.Why ?? "Godot sent no frames while the game was profiled" };
+            return new GameFramesInfo(0, 0, 0, 0, 0, 0, [], []) { Why = game.Why?.English ?? "Godot sent no frames while the game was profiled" };
         }
         Passenger.Profiler.GameJoin joined = snapshot.Joined(frames);
         double[] times = [.. frames.Select(f => f.FrameMs).Order()];
         return new GameFramesInfo(frames.Count, Math.Round(Passenger.Profiler.UiFrames.Percentile(times, 0.5), 2), Math.Round(times[^1], 2),
             Math.Round(frames.Sum(f => Math.Max(0, f.FrameMs - f.ProcessMs)), 1), Math.Round(frames.Sum(f => f.ScriptMs), 1), Math.Round(joined.FrameMs.Sum(), 1),
-            [.. game.Spots(frames).Take(top).Select(s => new ScriptFunctionInfo(s.Function.Name, s.Function.IsEngineCall ? null : $"{s.Function.File}:{s.Function.Line}",
+            [.. game.Spots(frames).Take(top).Select(s => new ScriptFunctionInfo(s.Function.Name, s.Function.IsEngineCall ? null : string.Create(CultureInfo.InvariantCulture, $"{s.Function.File}:{s.Function.Line}"),
                 s.Calls, Math.Round(s.SelfMs, 2), Math.Round(s.TotalMs, 2)))],
             [.. joined.CSharp.Take(top).Select(m => new ProfileFrame(m.Name, (int)Math.Round(m.Total * joined.SampleMs), (int)Math.Round(m.Self * joined.SampleMs)))])
         {
@@ -903,7 +919,7 @@ public sealed partial class PassengerTools
             .. game.CallRoots(within.GameFrames, within.Samples > 0 ? within.Joined(within.GameFrames).FrameMs : [], period)];
         Passenger.Profiler.CallNode? costliest = Profiling.ProfilerView.Costliest(roots);
         return new SlowFrameInfo(frame.Number, Math.Round(frame.FrameMs, 2), costliest?.Name, costliest is null ? null : costliest.Script is not null ? "GDScript" : "C#",
-            costliest is null ? 0 : Math.Round(costliest.Self * period, 2), costliest?.Script is { } function ? $"{function.File}:{function.Line}" : null);
+            costliest is null ? 0 : Math.Round(costliest.Self * period, 2), costliest?.Script is { } function ? string.Create(CultureInfo.InvariantCulture, $"{function.File}:{function.Line}") : null);
     }
 
     /// <summary>An Avalonia app's frames as the profile tool says them, the heaviest controls first; for an app the
@@ -942,7 +958,7 @@ public sealed partial class PassengerTools
 
         ControlLayoutInfo Layout(Passenger.Profiler.LayoutCost c) => new(c.Name, c.Work.Measures, Math.Round(c.Work.MeasureMs, 1),
             c.Work.Arranges, Math.Round(c.Work.ArrangeMs, 1), Math.Round(c.Work.SelfMs, 1),
-            c.Control?.File is { } file ? $"{Relative(file)}:{LiveTree.AppPlaces.LineOf(c.Control, texts)}" : null);
+            c.Control?.File is { } file ? string.Create(CultureInfo.InvariantCulture, $"{Relative(file)}:{LiveTree.AppPlaces.LineOf(c.Control, texts)}") : null);
     }
 
     // The terminal
@@ -954,15 +970,47 @@ public sealed partial class PassengerTools
     public Task<string> TerminalRun(string command, int waitSeconds = 15, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
         (TerminalSession shell, SemaphoreSlim turn) = await TerminalTurnAsync(cancel);
+        IAsyncDisposable? running = null;
         try
         {
-            return Masked(await TypedAsync(shell, command, waitSeconds, atShell: shell == window.TerminalPanel.AgentShell, cancel));
+            if (Session.Folder is { } folder)
+            {
+                string[] projects = [.. Session.Projects.Select(p => p.Folder).Distinct(PathNames.Comparer)];
+                IReadOnlyCollection<string> found = window.Database.FoundFiles;
+                running = await AgentReach.CommandAsync(PathNames.Canonical(folder), () => [.. found, .. DatabaseDiscovery.SettingsIn(projects)], cancel);
+            }
+            (string printed, bool ended) = await TypedAsync(shell, command, waitSeconds, atShell: shell == window.TerminalPanel.AgentShell, cancel);
+            if (!ended && running is not null)
+            {
+                EndsWith(shell, running);
+                running = null;
+            }
+            return Masked(printed);
         }
         finally
         {
+            if (running is not null)
+            {
+                await running.DisposeAsync();
+            }
             turn.Release();
         }
     });
+
+    /// <summary>An agent's command still running as its call answers is its own until the terminal marks it ended, or ends
+    /// (one marking no command's end, until it ends).</summary>
+    private static void EndsWith(TerminalSession shell, IAsyncDisposable running)
+    {
+        EventHandler<int>? ended = null;
+        ended = (_, _) =>
+        {
+            shell.CommandEnded -= ended;
+            shell.Exited -= ended;
+            IdeErrors.Observe(running.DisposeAsync().AsTask());
+        };
+        shell.CommandEnded += ended;
+        shell.Exited += ended;
+    }
 
     /// <summary>Each terminal's turns: one agent's command typed and answered at a time, by whichever agent, so no
     /// answer holds another's output.</summary>
@@ -996,9 +1044,9 @@ public sealed partial class PassengerTools
 
     /// <summary>Types a command into a terminal and presses Enter, then answers what it printed once it has ended (the
     /// terminal prompts again, or its program ended), or once <paramref name="waitSeconds"/> have passed, saying then that it
-    /// still runs. A shell (<paramref name="atShell"/>) prompting otherwise than it did (a cd's new folder) has ended the
-    /// command once quiet with nothing it started in front of it (<see cref="DotnetProcesses.ShellInFront"/>).</summary>
-    private static async Task<string> TypedAsync(TerminalSession shell, string command, int waitSeconds, bool atShell, CancellationToken cancel)
+    /// still runs, and whether it ended. A shell (<paramref name="atShell"/>) prompting otherwise than it did (a cd's new
+    /// folder) has ended the command once quiet with nothing it started in front of it (<see cref="DotnetProcesses.ShellInFront"/>).</summary>
+    private static async Task<(string Printed, bool Ended)> TypedAsync(TerminalSession shell, string command, int waitSeconds, bool atShell, CancellationToken cancel)
     {
         TerminalScreen screen = shell.Screen;
         // By its number, which stays the line's own as the scrollback's oldest drop past its limit.
@@ -1046,8 +1094,8 @@ public sealed partial class PassengerTools
             lines.Add(screen.LineAt(line).Text());
         }
         string printed = string.Join('\n', lines).TrimEnd();
-        return ended || !shell.IsRunning ? printed
-            : $"{printed}\nStill running after {Durations.Said(limit)}: {McpTools.Output} of terminal shows what it prints from here, and the next {McpTools.TerminalRun}'s line goes to it";
+        return ended || !shell.IsRunning ? (printed, true)
+            : ($"{printed}\nStill running after {Durations.Said(limit)}: {McpTools.Output} of terminal shows what it prints from here, and the next {McpTools.TerminalRun}'s line goes to it", false);
     }
 
     /// <summary>The shell of the agents' own (<see cref="ToolWindows.TerminalPanel.AgentShell"/>) at its first prompt, one
@@ -1076,33 +1124,32 @@ public sealed partial class PassengerTools
         return problem is null ? shell : throw new InvalidOperationException(problem);
     }
 
-    /// <summary>One of the folder's projects, by its name, else by its path.</summary>
+    /// <summary>One of the folder's projects as an agent names it (<see cref="NamedProject"/>).</summary>
     private ProjectModel Project(string project)
     {
-        IReadOnlyList<ProjectModel> projects = Session.Projects;
-        if (projects.FirstOrDefault(p => p.Name.Equals(project, StringComparison.OrdinalIgnoreCase)) is { } named)
-        {
-            return named;
-        }
-        string full = Resolve(project);
-        return projects.FirstOrDefault(p => p.Path == full)
-            ?? throw new ArgumentException($"No project {project}; the folder has {string.Join(", ", projects.Select(p => p.Name))}");
+        string named = NamedProject(project);
+        return Session.Projects.First(p => p.Path == named);
     }
 
-    /// <summary>The project file find_in_files' project scope names: one of the folder's projects, else one of the solution's
-    /// shared projects, by its name, else by its path.</summary>
-    private string SearchedProject(string project)
+    /// <summary>The project file an agent names, as a person would (<see cref="NamedProjects.Of"/>), else by its path: one
+    /// of the folder's projects or, with <paramref name="shared"/>, of the solution's shared projects. Every tool taking a
+    /// project looks it up here, refused naming the choices where the name is none of theirs or several's.</summary>
+    private string NamedProject(string project, bool shared = false)
     {
-        IReadOnlyList<string> shared = Session.Workspace?.SharedProjects ?? [];
-        if ((Session.Projects.FirstOrDefault(p => p.Name.Equals(project, StringComparison.OrdinalIgnoreCase))?.Path
-            ?? shared.FirstOrDefault(p => Path.GetFileNameWithoutExtension(p).Equals(project, StringComparison.OrdinalIgnoreCase))) is { } named)
+        List<(string Path, string Shown)> projects = [.. Session.Projects.Select(p => (p.Path, p.Name)),
+            .. (shared ? Session.Workspace?.SharedProjects ?? [] : []).Select(p => (p, Path.GetFileNameWithoutExtension(p)))];
+        IReadOnlyList<string> named = NamedProjects.Of(projects, project);
+        if (named.Count == 0)
         {
-            return named;
+            string full = Resolve(project);
+            named = [.. projects.Where(p => PathNames.Same(p.Path, full)).Select(p => p.Path)];
         }
-        string full = Resolve(project);
-        return Session.Projects.FirstOrDefault(p => p.Path == full)?.Path
-            ?? shared.FirstOrDefault(p => p == full)
-            ?? throw new ArgumentException($"No project {project}; the folder has {string.Join(", ", [.. Session.Projects.Select(p => p.Name), .. shared.Select(Path.GetFileNameWithoutExtension)])}");
+        return named switch
+        {
+            [string only] => only,
+            [] => throw new ArgumentException($"No project {project}; the folder has {string.Join(", ", projects.Select(p => p.Shown))}"),
+            _ => throw new ArgumentException($"{project} names several projects, {string.Join(", ", named.Select(Relative))}: name one by its path"),
+        };
     }
 }
 
@@ -1180,7 +1227,7 @@ public sealed record GameFramesInfo(int Count, double MedianMs, double LongestMs
     IReadOnlyList<ScriptFunctionInfo> GDScript, IReadOnlyList<ProfileFrame> CSharp)
 {
     /// <summary>How the two languages are joined: by frame, not by call.</summary>
-    public string Joined => Profiling.GameFramesView.Joining;
+    public string Joined => Profiling.GameFramesView.Joining.English;
 
     /// <summary>Why there are none, when there are none.</summary>
     public string? Why { get; init; }

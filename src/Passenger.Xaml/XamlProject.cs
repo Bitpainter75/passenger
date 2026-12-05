@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.Core;
 using Passenger.Text;
 using Passenger.Xaml.Dialects;
@@ -40,7 +41,7 @@ public sealed record XamlFileSummary(string Path, string? Class, IReadOnlyList<R
 
     /// <summary>What the summary says, as one string, to tell whether a new one says anything new.</summary>
     public string Signature => signature ??= string.Join('|', [Class ?? string.Empty, Root?.ToString() ?? string.Empty, IsApplication.ToString(), ForeignIncludes.ToString(),
-        .. Resources.Select(r => $"{r.Key}:{r.ElementName}:{r.Variant}:{r.Colour}:{r.KeyRange.Start}:{r.ElementRange.End}"),
+        .. Resources.Select(r => string.Create(CultureInfo.InvariantCulture, $"{r.Key}:{r.ElementName}:{r.Variant}:{r.Colour}:{r.KeyRange.Start}:{r.ElementRange.End}")),
         .. Includes, .. Names.Select(n => $"{n.Name}:{n.Element}"), .. StyleClasses, .. ThemeGroups.Select(g => string.Join(',', g.Variants))]);
 
     private string? signature;
@@ -180,6 +181,11 @@ public sealed record XamlFileSummary(string Path, string? Class, IReadOnlyList<R
 /// <summary>A <c>ThemeDictionaries</c> property element: where it stands and the variants its dictionaries are keyed by.</summary>
 public sealed record ThemeGroup(TextRange Range, IReadOnlyList<string> Variants);
 
+/// <summary>A file of the project a library's assembly was built from, as an include or asset path names it: the assembly
+/// by its name and by the file a project compiles against, and the file's path in that project, from its folder
+/// (<c>/Controls/Button.xaml</c>), as the library's Source Link gives it.</summary>
+public sealed record LibraryFile(string AssemblyName, string Assembly, string Path);
+
 /// <summary>A project's XAML as a whole: its types, its dialect, every XAML file's summary, the assets it embeds
 /// (<c>AvaloniaResource</c>), and the resource keys its themes compile in. Immutable; a change makes a new one.</summary>
 public sealed class XamlProject
@@ -229,6 +235,12 @@ public sealed class XamlProject
 
     private bool? compiles;
 
+    /// <summary>Whether a compiled binding's <c>?.</c> after a <c>Nullable&lt;T&gt;</c> reads <c>T</c>'s members alone, as
+    /// Avalonia's compiler does from 12.2.1 (an earlier one read the nullable's own); where no Avalonia version is known, as
+    /// the newest reads it.</summary>
+    public bool ConditionalReadsValue => !Inputs.PackageVersions.TryGetValue("Avalonia", out string? version)
+        || !Version.TryParse(new string([.. version.TakeWhile(c => char.IsAsciiDigit(c) || c == '.')]), out Version? read) || read >= new Version(12, 2, 1);
+
     /// <summary>A project with the file of <paramref name="summary"/> summarised afresh (an open file's text as it stands).</summary>
     public XamlProject With(XamlFileSummary summary)
     {
@@ -250,10 +262,58 @@ public sealed class XamlProject
     }
 
     /// <summary>The file an include's or asset's <c>Source</c> names from a file: <c>avares://Assembly/path</c> of this
-    /// project or one it references, WPF's <c>pack://application:,,,/</c> and <c>/Assembly;component/path</c> likewise, a
-    /// path from the project's folder (<c>/Theme/Tokens.axaml</c>), or one from the file's own folder. Null for one in no
-    /// project here, or an assembly's own resource.</summary>
+    /// project or one it references, WPF's <c>pack://application:,,,/</c> and <c>/Assembly;component/path</c> likewise,
+    /// WinUI's <c>ms-appx:///path</c> of the app's package, a path from the project's folder (<c>/Theme/Tokens.axaml</c>),
+    /// or one from the file's own folder. Null for one in no project here, an assembly's own resource, or a path the disk is
+    /// never asked of however the value reaches it (a share's, a device's, one under an automount root: <see cref="FoundPaths"/>).</summary>
     public string? ResolveSource(string source, string fromFile)
+    {
+        if (SourceNamed(source) is not { } named)
+        {
+            return null;
+        }
+        string? folder = named.FromFile ? Path.GetDirectoryName(fromFile)!
+            : named.Assembly is not { } assembly || string.Equals(assembly, AssemblyName, named.Compared) ? Folder
+            : Referenced.FirstOrDefault(r => string.Equals(r.AssemblyName, assembly, named.Compared)).Folder;
+        return folder is not null && Path.GetFullPath(Path.Combine(folder, named.Inside)) is var path && FoundPaths.Askable(path) ? path : null;
+    }
+
+    /// <summary>The library's file an include's or asset's <c>Source</c> names from a file, which no project here builds and
+    /// the library's Source Link gives (<see cref="LibraryFile"/>): in a library's own XAML (<see cref="ProjectInputs.ReadFor"/>)
+    /// one of its own, named as <see cref="ResolveSource"/> names a project's; anywhere, one of an assembly the project
+    /// references. Its path is left as written, so one that climbs out of the library's folder is refused where it is had.
+    /// Null for any other.</summary>
+    public LibraryFile? LibraryFileOf(string source, string fromFile)
+    {
+        if (SourceNamed(source) is not { } named)
+        {
+            return null;
+        }
+        string? inside = !named.FromFile ? named.Inside
+            : PathNames.Relative(Path.GetDirectoryName(fromFile)!, Folder) is { } folder ? (folder == "." ? string.Empty : folder + "/") + named.Inside
+            : null;
+        if (inside is null)
+        {
+            return null;
+        }
+        string path = "/" + inside.TrimStart('/');
+        if (named.Assembly is not { } assembly || string.Equals(assembly, AssemblyName, named.Compared))
+        {
+            return Inputs.LibraryAssembly is { } own ? new LibraryFile(AssemblyName, own, path) : null;
+        }
+        if (Referenced.Any(r => string.Equals(r.AssemblyName, assembly, named.Compared)))
+        {
+            return null;
+        }
+        return Inputs.References.FirstOrDefault(r => string.Equals(Path.GetFileNameWithoutExtension(r), assembly, named.Compared)) is { } reference
+            ? new LibraryFile(Path.GetFileNameWithoutExtension(reference), reference, path)
+            : null;
+    }
+
+    /// <summary>What an include's or asset's <c>Source</c> names, as written: a file of an assembly by its name (compared as
+    /// its kind of URI compares it) and its path there, the project's own where it names none, or a path from the file's own
+    /// folder; null for a URI of another scheme, or nothing.</summary>
+    private static (string? Assembly, StringComparison Compared, string Inside, bool FromFile)? SourceNamed(string source)
     {
         string value = source.Trim();
         const string Pack = "pack://application:,,,";
@@ -261,46 +321,27 @@ public sealed class XamlProject
         {
             value = "/" + value[Pack.Length..].TrimStart('/');
         }
+        else if (value.StartsWith(WinUIDialect.AppScheme, StringComparison.OrdinalIgnoreCase))
+        {
+            value = "/" + Uri.UnescapeDataString(value[WinUIDialect.AppScheme.Length..].TrimStart('/'));
+        }
         int component = value.StartsWith('/') ? value.IndexOf(";component/", StringComparison.OrdinalIgnoreCase) : -1;
         if (component > 0)
         {
             // /Assembly[;Version][;Key];component/path
-            string named = value[1..component].Split(';')[0];
-            string inside = Uri.UnescapeDataString(value[(component + ";component/".Length)..]);
-            string? folder = string.Equals(named, AssemblyName, StringComparison.OrdinalIgnoreCase) ? Folder
-                : Referenced.FirstOrDefault(r => string.Equals(r.AssemblyName, named, StringComparison.OrdinalIgnoreCase)).Folder;
-            return folder is null ? null : Path.GetFullPath(Path.Combine(folder, inside));
+            return (value[1..component].Split(';')[0], StringComparison.OrdinalIgnoreCase, Uri.UnescapeDataString(value[(component + ";component/".Length)..]), false);
         }
         if (value.StartsWith("avares://", StringComparison.Ordinal))
         {
             string rest = value["avares://".Length..];
             int slash = rest.IndexOf('/');
-            if (slash < 0)
-            {
-                return null;
-            }
-            string assembly = rest[..slash];
-            string relative = Uri.UnescapeDataString(rest[(slash + 1)..]);
-            if (assembly == AssemblyName)
-            {
-                return Path.GetFullPath(Path.Combine(Folder, relative));
-            }
-            foreach ((string name, string folder) in Referenced)
-            {
-                if (name == assembly)
-                {
-                    return Path.GetFullPath(Path.Combine(folder, relative));
-                }
-            }
-            return null;
+            return slash < 0 ? null : (rest[..slash], StringComparison.Ordinal, Uri.UnescapeDataString(rest[(slash + 1)..]), false);
         }
         if (value.Contains("://", StringComparison.Ordinal) || value.Length == 0)
         {
             return null;
         }
-        return value.StartsWith('/')
-            ? Path.GetFullPath(Path.Combine(Folder, value.TrimStart('/')))
-            : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(fromFile)!, value));
+        return value.StartsWith('/') ? (null, StringComparison.Ordinal, value.TrimStart('/'), false) : (null, StringComparison.Ordinal, value, true);
     }
 
     /// <summary>The summaries a file's resources come from: itself, what it merges in (and they in turn), and the

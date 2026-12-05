@@ -77,11 +77,13 @@ public static class AdapterProgram
             Passenger.Debugger.ManagedDebugger.HoldsFirstLambda = AdapterEnvironment.HoldLambda;
             Passenger.Debugger.ManagedDebugger.HoldsLetGo = AdapterEnvironment.HoldLetGo;
             Passenger.Debugger.ManagedDebugger.FailsHandling = AdapterEnvironment.FailHandling;
+            Passenger.Debugger.ManagedDebugger.UnplacesCatches = AdapterEnvironment.UnplaceCatches;
+            Passenger.Debugger.ManagedDebugger.RecordedMethods = AdapterEnvironment.RecordedMethods ?? RecorderLayout.DefaultFunctions;
             Passenger.Debugger.ManagedDebugger.HoldsStartOf = AdapterEnvironment.HoldStart;
             Passenger.Debugger.Decompilation.SymbolCache.Held = AdapterEnvironment.HoldDecompile;
             _ = Passenger.Core.Waits.Scale;
         }
-        catch (FormatException error)
+        catch (Exception error) when (error is FormatException or ArgumentException)
         {
             Console.Error.WriteLine(error.Message);
             return 2;

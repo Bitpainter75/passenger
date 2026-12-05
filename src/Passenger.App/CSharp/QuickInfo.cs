@@ -18,6 +18,7 @@ internal sealed class QuickInfo
     private readonly Func<bool> completing;
     private readonly InfoCard hoverCard;
     private CancellationTokenSource? hovering;
+    private (Workspace.OpenDocument File, TextSnapshot Text, int Offset)? declarationOrigin;
 
     /// <summary>The pause after the pointer leaves a card (its word, or the card itself) before the card goes: time to reach
     /// the card from the word, on which it stays while the pointer or the keys are on it.</summary>
@@ -39,7 +40,7 @@ internal sealed class QuickInfo
         this.context = context;
         this.popups = popups;
         this.completing = completing;
-        hoverCard = new InfoCard("Quick Documentation", context.Browse);
+        hoverCard = new InfoCard(ActionTitles.QuickDocumentation, context.Browse);
         popups.Add(hoverCard, Hide);
         hoverCard.Play = context.Play;
         leaving = new Debounce(TimeSpan.FromMilliseconds(300), () =>
@@ -83,6 +84,9 @@ internal sealed class QuickInfo
     /// state); null where it says nothing.</summary>
     public Func<int, IReadOnlyList<string>?>? GutterWords { get; set; }
 
+    /// <summary>What a word of a row above a line says more of (a commit's), null where it says nothing.</summary>
+    public Func<RowAboveWord, Words?>? AboveWords { get; set; }
+
     /// <summary>Whether the card shown is in use (<see cref="InfoCard.InUse"/>): its keys, a menu of its, a value typed in it.</summary>
     public bool InUse => hoverCard.IsVisible && hoverCard.InUse;
 
@@ -91,6 +95,44 @@ internal sealed class QuickInfo
 
     /// <summary>The pointer left the word the card is of: the card goes after a pause, unless the pointer reaches it.</summary>
     public void PointerLeft() => Leave();
+
+    /// <summary>A peek at the caret (Quick Implementations, Error Description, Expression Type Info): the card filled by
+    /// <paramref name="fill"/>, placed and told as Quick Documentation's is; <paramref name="none"/> said where it fills
+    /// nothing, and a server's failure said for <paramref name="what"/>.</summary>
+    public async Task PeekAsync(Words what, Words none, Func<InfoCard, CancellationToken, Task> fill)
+    {
+        hovering?.Cancel();
+        CancellationTokenSource cancel = new();
+        hovering = cancel;
+        ForgetValues();
+        hoverCard.Clear();
+        hoverCard.IsVisible = false;
+        int offset = context.Caret;
+        try
+        {
+            await fill(hoverCard, cancel.Token);
+        }
+        catch (LanguageServerFailed failed)
+        {
+            context.Failed(what, failed);
+            return;
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            return;
+        }
+        if (cancel.IsCancellationRequested)
+        {
+            return;
+        }
+        if (hoverCard.IsEmpty)
+        {
+            context.Say(none);
+            return;
+        }
+        Place(offset, Editor.PointOf(offset), null, null, null);
+        Said();
+    }
 
     /// <summary>Quick Documentation: the card for what is at the caret (its problems, a paused program's value, the symbol's
     /// description); pressed again while a value's card shows, the card takes the keys, its rows to open with the arrows.</summary>
@@ -119,21 +161,13 @@ internal sealed class QuickInfo
         foreach (Marker marker in Editor.Markers.Where(m => m.Range.Start <= line.End && (m.Range.End > line.Start || m.Range.Start == line.Start)).OrderBy(m => m.Range.Start))
         {
             int start = Math.Clamp(marker.Range.Start, line.Start, line.End);
-            words.AddText($"{KindOf(marker.Kind)} at line {line.Line + 1}, column {start - line.Start + 1}: {marker.Message}");
+            words.AddText(marker.ToldAt(line.Line + 1, start - line.Start + 1));
         }
         if (context.Editors.Active is { } shown)
         {
             await context.Languages.HoverAsync(words, shown, offset, cancel);
         }
         return words.Text;
-
-        static string KindOf(MarkerKind kind) => kind switch
-        {
-            MarkerKind.Error => "Error",
-            MarkerKind.Warning => "Warning",
-            MarkerKind.Unnecessary => "Unnecessary code",
-            _ => "Note",
-        };
     }
 
     /// <summary>The card for an offset, hung at a point's left; told to a screen reader where a key asked for it.</summary>
@@ -170,6 +204,29 @@ internal sealed class QuickInfo
         }
     }
 
+    /// <summary>The card of words the window gives for an offset of an editor of its own that no language server reads
+    /// (Compiled Code's opcode's help), filled by <paramref name="fill"/> and hung at a point's left on
+    /// <paramref name="layer"/>, over that editor's own place; told to a screen reader where a key asked for it.</summary>
+    public void ShowOwn(CodeEditor editor, Avalonia.Controls.Canvas layer, int offset, Point point, Action<IHoverCard> fill, bool byKey)
+    {
+        hovering?.Cancel();
+        hovering = new CancellationTokenSource();
+        ForgetValues();
+        hoverCard.Clear();
+        fill(hoverCard);
+        if (hoverCard.IsEmpty || completing())
+        {
+            hoverCard.IsVisible = false;
+            return;
+        }
+        side = new DiffSide(editor, null, layer);
+        Place(offset, point, null, null, side);
+        if (byKey)
+        {
+            Said();
+        }
+    }
+
     private async Task ShowCore(int offset, Point point, bool byKey, DiffSide? over)
     {
         hovering?.Cancel();
@@ -180,7 +237,7 @@ internal sealed class QuickInfo
         side = over;
         foreach (Marker marker in (over?.Editor ?? Editor).MarkersAt(offset))
         {
-            hoverCard.AddText(marker.Message, marker.Kind switch
+            hoverCard.AddText(marker.Shown, marker.Kind switch
             {
                 MarkerKind.Error => InfoCard.Brush(TokenKeys.Error),
                 MarkerKind.Warning => InfoCard.Brush(TokenKeys.Warning),
@@ -204,8 +261,13 @@ internal sealed class QuickInfo
         {
             try
             {
-                if ((over?.File ?? context.Editors.Active) is { } shown)
+                if ((over is null ? context.Editors.Active : over.File) is { } shown)
                 {
+                    if (over is null && shown.Language == Languages.Language.CSharp)
+                    {
+                        declarationOrigin = (shown, shown.Text.Snapshot, offset);
+                        hoverCard.OpenDeclaration = OpenDeclaration;
+                    }
                     await context.Languages.HoverAsync(hoverCard, shown, offset, cancel.Token);
                 }
             }
@@ -228,6 +290,16 @@ internal sealed class QuickInfo
 
     /// <summary>The card shown, its words told to a screen reader.</summary>
     private void Said() => popups.Tell(hoverCard.Text, Urgency.Polite, hoverCard);
+
+    private void OpenDeclaration(string name, string key)
+    {
+        if (hoverCard.IsVisible && declarationOrigin is { } origin
+            && context.Editors.Active == origin.File && origin.File.Text.Snapshot == origin.Text)
+        {
+            Hide();
+            IdeErrors.Observe(context.Languages.CSharp.OpenHoverDeclarationAsync(origin.File, origin.Text, origin.Offset, name, key));
+        }
+    }
 
     /// <summary>Quick Evaluate Expression's card: a value read for an offset, shown as a hovered one is under its line, its
     /// row taking the keys at once, as Quick Documentation pressed again gives them.</summary>
@@ -265,7 +337,7 @@ internal sealed class QuickInfo
         }
         if (value.Problem is { } problem)
         {
-            hoverCard.AddText(problem, InfoCard.Brush(TokenKeys.Error));
+            hoverCard.AddText(problem.Shown, InfoCard.Brush(TokenKeys.Error));
         }
         if (value.Values is { } rows)
         {
@@ -376,6 +448,8 @@ internal sealed class QuickInfo
     /// it showed over.</summary>
     private void ForgetValues()
     {
+        declarationOrigin = null;
+        hoverCard.OpenDeclaration = null;
         side = null;
         leaving.Stop();
         hoverGone.Dispose();
@@ -447,6 +521,23 @@ internal sealed class QuickInfo
         popups.Place(hoverCard, new Point(point.X, Editor.PointOf(text.GetLineStart(annotation.Line)).Y), above: false);
     }
 
+    /// <summary>The card for a word of a row above a line the pointer rests on (<see cref="AboveWords"/>), hung under the
+    /// row; none where it says nothing.</summary>
+    public void ShowAbove(RowAboveWord word, Point point)
+    {
+        hovering?.Cancel();
+        ForgetValues();
+        hoverCard.Clear();
+        if (AboveWords?.Invoke(word) is not { IsEmpty: false } words || completing())
+        {
+            hoverCard.IsVisible = false;
+            return;
+        }
+        hoverCard.AddText(words.Shown);
+        hoverCard.IsVisible = true;
+        popups.Place(hoverCard, new Point(point.X, point.Y - (Editor.LineHeight / 2)), above: false);
+    }
+
     /// <summary>The card for what the gutter shows beside a line the pointer rests on (<see cref="GutterWords"/>), hung under
     /// the line; none where it says nothing.</summary>
     public void ShowGutter(int line, Point point)
@@ -477,9 +568,9 @@ internal sealed class QuickInfo
         }
     }
 
-    /// <summary>A diff's side that is an open file's own text, the card shown over it: the side, its file, and the layer
-    /// over the diff's own window (null for a diff among the editors).</summary>
-    private sealed record DiffSide(CodeEditor Editor, Workspace.OpenDocument File, Avalonia.Controls.Canvas? Layer);
+    /// <summary>An editor no group shows, the card shown over it: a diff's side that is an open file's own text, with its file,
+    /// or an editor of the window's own (no file); and the layer over its own place (null for a diff among the editors).</summary>
+    private sealed record DiffSide(CodeEditor Editor, Workspace.OpenDocument? File, Avalonia.Controls.Canvas? Layer);
 
     /// <summary>The card for what a language server says of an offset (its symbol's description), added to the card;
     /// none where the server fails, the card then saying what the markers there say.</summary>

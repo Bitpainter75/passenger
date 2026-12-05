@@ -9,7 +9,8 @@ internal sealed record SyntheticAsyncCallerFrame(
     int KickoffMethodToken,
     int MoveNextToken,
     ICorDebugValue StateMachine,
-    string Name);
+    string Name,
+    Core.Words? NameWords);
 
 public partial class ManagedDebugger
 {
@@ -55,7 +56,7 @@ public partial class ManagedDebugger
                 yield break;
             }
 
-            ICorDebugValue? continuation = GetInstanceFieldValue(taskObject, "m_continuationObject");
+            ICorDebugValue? continuation = taskObject.FieldNamed("m_continuationObject");
             if (continuation is null)
             {
                 yield break;
@@ -86,11 +87,9 @@ public partial class ManagedDebugger
     private static ICorDebugValue? GetStateMachineTask(ICorDebugValue stateMachine)
     {
         ICorDebugObjectValue? stateMachineObject = stateMachine.UnwrapDebugValueToObjectOrNull();
-        ICorDebugValue? builder = stateMachineObject is null ? null : GetInstanceFieldValue(stateMachineObject, "<>t__builder") ??
-            GetInstanceFieldValue(stateMachineObject, "$Builder");
-        ICorDebugObjectValue? builderObject = builder is null ? null : builder.UnwrapDebugValueToObjectOrNull();
-        return builderObject is null ? null : GetInstanceFieldValue(builderObject, "m_task") ??
-            GetInstanceFieldValue(builderObject, "_task");
+        ICorDebugValue? builder = stateMachineObject?.FieldNamed(ModuleMetadataReader.BuilderField) ?? stateMachineObject?.FieldNamed("$Builder");
+        ICorDebugObjectValue? builderObject = builder?.UnwrapDebugValueToObjectOrNull();
+        return builderObject?.FieldNamed("m_task") ?? builderObject?.FieldNamed("_task");
     }
 
     private static readonly string[] StateMachineFieldNameCandidates = ["StateMachine", "m_stateMachine", "m_action"];
@@ -109,7 +108,7 @@ public partial class ManagedDebugger
 
         foreach (string fieldName in StateMachineFieldNameCandidates)
         {
-            ICorDebugValue? nested = GetInstanceFieldValue(objectValue, fieldName);
+            ICorDebugValue? nested = objectValue.FieldNamed(fieldName);
             if (nested is null)
             {
                 continue;
@@ -158,8 +157,8 @@ public partial class ManagedDebugger
             return null;
         }
 
-        string name = GetMethodFormattedName(module, kickoffToken.Value, objectValue.ExactType.TypeParameters);
-        return new SyntheticAsyncCallerFrame(module, kickoffToken.Value, moveNextToken, stateMachine, name);
+        (string name, Core.Words? words) = GetMethodNamed(module, kickoffToken.Value, objectValue.ExactType.TypeParameters);
+        return new SyntheticAsyncCallerFrame(module, kickoffToken.Value, moveNextToken, stateMachine, name, words);
     }
 
     /// Source info for a synthetic frame is the location of the await the caller is currently suspended on. It is
@@ -170,7 +169,7 @@ public partial class ManagedDebugger
         ModuleInfo module = frame.Module;
         if (decompiled)
         {
-            LoadDecompiledSymbols(module);
+            LoadKeptSymbols(module);
         }
         if (module.MetadataReader.HasSymbols is false)
         {
@@ -183,7 +182,7 @@ public partial class ManagedDebugger
             return null;
         }
 
-        int? state = ReadInt32Field(objectValue, "<>1__state") ?? ReadInt32Field(objectValue, "$State");
+        int? state = ReadInt32Field(objectValue, ModuleMetadataReader.StateField) ?? ReadInt32Field(objectValue, "$State");
         ModuleMetadataReader.AsyncMethodSteppingInfo? steppingInfo = module.MetadataReader.GetAsyncMethodSteppingInfo(frame.MoveNextToken);
         if (state is null || state < 0 || steppingInfo is null || state >= steppingInfo.AwaitInfos.Count)
         {
@@ -213,26 +212,12 @@ public partial class ManagedDebugger
     {
         try
         {
-            ICorDebugGenericValue? field = GetInstanceFieldValue(objectValue, name)?.UnwrapDebugValue() as ICorDebugGenericValue;
+            ICorDebugGenericValue? field = objectValue.FieldNamed(name)?.UnwrapDebugValue() as ICorDebugGenericValue;
             return field is null ? null : BitConverter.ToInt32(field.GetValueAsBytes());
         }
         catch (Exception error) when (Failures.OfRuntime(error))
         {
             return null;
         }
-    }
-
-    private static ICorDebugValue? GetInstanceFieldValue(ICorDebugObjectValue objectValue, string fieldName)
-    {
-        for (ICorDebugType? type = objectValue.ExactType; type is not null; type = type.Base)
-        {
-            IMetaDataImport metadata = type.Class.Module.GetMetaDataInterface<IMetaDataImport>();
-            mdFieldDef field = metadata.EnumFieldsWithName(type.Class.Token, fieldName).FirstOrDefault();
-            if (!field.IsNil)
-            {
-                return objectValue.GetFieldValue(type.Class, field);
-            }
-        }
-        return null;
     }
 }

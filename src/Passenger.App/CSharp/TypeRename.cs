@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.Languages.CSharp;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -41,13 +42,13 @@ public static class TypeRename
     /// only the asked file's, as no other is its part; null when the name is not a type's declared in the folder. A
     /// definition at the start of a Razor component's file, of the name asked about, is the class Razor makes of it, where
     /// none of C#'s declares it.</summary>
-    public static async Task<Named?> NamedAsync(EditorArea editors, string folder, LspDocument server, int offset)
+    public static async Task<Named?> NamedAsync(EditorArea editors, string folder, LspDocument server, int offset, CancellationToken cancel = default)
     {
         // The open files as the question went: what is typed meanwhile moves the places the answer names in them.
         using Asked asked = WorkspaceEdits.Track(editors);
         TextSnapshot text = server.Text.Snapshot;
         string asking = text.GetText(TextNavigation.WordAt(text, offset));
-        IReadOnlyList<LspLocation> definitions = await server.DefinitionAsync(offset);
+        IReadOnlyList<LspLocation> definitions = await server.DefinitionAsync(offset, cancel);
         string? type = null;
         string? fullName = null;
         string? declaring = null;
@@ -313,10 +314,10 @@ public static class TypeRename
 
     /// <summary>What a rename's <see cref="Apply"/> made: the number of files it changed, the files it moved, and why the
     /// next could not be moved, the moves after it left unmade (null once each was made).</summary>
-    public sealed record Applied(int Files, IReadOnlyList<(string From, string To)> Moved, string? Unmoved);
+    public sealed record Applied(int Files, IReadOnlyList<(string From, string To)> Moved, Words? Unmoved);
 
     /// <summary>Applies a rename's edit and then moves the files it renames, within the caller's command, which writes the
-    /// files not open and waits for them before it ends, a move refused or not (<see cref="WorkspaceEdits.LandedAsync(CommandHistory.Recording, Action{string}?)"/>),
+    /// files not open and waits for them before it ends, a move refused or not (<see cref="WorkspaceEdits.LandedAsync(CommandHistory.Recording, Action{Words}?)"/>),
     /// with what else the command does once they have moved (the projects following the moves made). A move to where another
     /// file is, or of a file the disk will not let go (<see cref="Unmovable"/>), stops the whole before anything changes, with
     /// why (<see cref="WorkspaceEditFailed"/>), as does the edit's own refusal; a move refused all the same is said.</summary>
@@ -327,21 +328,21 @@ public static class TypeRename
         {
             if ((File.Exists(to) || Directory.Exists(to)) && !PathNames.Same(from, to))
             {
-                throw new WorkspaceEditFailed($"{Path.GetFileName(to)} is already there");
+                throw new WorkspaceEditFailed(AssistWords.AlreadyThere(Words.Verbatim(Path.GetFileName(to))));
             }
             if (from != to && File.Exists(from) && Unmovable.Why(from) is { } held)
             {
-                throw new WorkspaceEditFailed($"{held}: nothing was changed");
+                throw new WorkspaceEditFailed(AssistWords.NothingChanged(held));
             }
         }
         int files = WorkspaceEdits.ApplyAsCommand(editors, edit, recording, asked, dropped);
         List<(string From, string To)> made = [];
-        string? unmoved = null;
+        Words? unmoved = null;
         foreach ((string from, string to) in moves.Where(m => m.From != m.To && File.Exists(m.From)))
         {
             if (recording.Move(from, to) is { } failed)
             {
-                unmoved = $"{Path.GetFileName(from)} could not be renamed to {Path.GetFileName(to)}: {failed}";
+                unmoved = AssistWords.NotRenamedTo(Words.Verbatim(Path.GetFileName(from)), Words.Verbatim(Path.GetFileName(to)), failed);
                 break;
             }
             made.Add((from, to));
@@ -440,10 +441,10 @@ public static class TypeRename
             switch (at)
             {
                 case TypeDeclarationSyntax { TypeParameterList: { } parameters } type:
-                    names.Insert(0, $"{type.Identifier.ValueText}`{parameters.Parameters.Count}");
+                    names.Insert(0, string.Create(CultureInfo.InvariantCulture, $"{type.Identifier.ValueText}`{parameters.Parameters.Count}"));
                     break;
                 case DelegateDeclarationSyntax { TypeParameterList: { } parameters } type:
-                    names.Insert(0, $"{type.Identifier.ValueText}`{parameters.Parameters.Count}");
+                    names.Insert(0, string.Create(CultureInfo.InvariantCulture, $"{type.Identifier.ValueText}`{parameters.Parameters.Count}"));
                     break;
                 case BaseNamespaceDeclarationSyntax space:
                     names.Insert(0, space.Name.ToString());

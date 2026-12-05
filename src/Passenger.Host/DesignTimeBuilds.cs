@@ -27,8 +27,11 @@ internal static class DesignTimeBuilds
         ["SkipCompilerExecution"] = "true",
         ["ContinueOnError"] = "ErrorAndContinue",
         ["ShouldUnsetParentConfigurationAndPlatform"] = "false",
-        // Else Compile's dependencies make (and on macOS sign) obj/…/apphost, which a build beside this one makes too.
-        ["UseAppHost"] = "false",
+        // Else Compile's dependencies make (and on macOS sign) obj/…/apphost, which a build beside this one makes too. Never
+        // UseAppHost=false, which every build this one runs takes, and a self-contained one refuses (NETSDK1067).
+        ["ComputeNETCoreBuildOutputFiles"] = "false",
+        // Unity.Sdk's IL post-processing (Unity's MSBuild mode) runs after Compile on the assembly no design-time build makes.
+        ["SkipILPostProcessing"] = "true",
     };
 
     /// <summary>ProjectFileInfo as the server's loader reads it: camelCase, nulls left out.</summary>
@@ -41,10 +44,10 @@ internal static class DesignTimeBuilds
     /// <summary>One build session at a time: MSBuild's build manager is the process's.</summary>
     private static readonly SemaphoreSlim Session = new(1, 1);
 
-    /// <summary>The design-time builds that generate XAML's output in obj/ and the IDE's own builds holding them off
-    /// (<see cref="HoldAsync"/>) take turns: both write WPF's obj/…/App.g.cs and Avalonia's obj/…/Avalonia/resources,
-    /// which Windows lets one writer open at a time, and would rewrite them under the other's compiler. Other design-time
-    /// builds write nothing a build reads, and never wait.</summary>
+    /// <summary>The design-time builds that generate XAML's output or a .resx's strongly typed class in obj/ and the IDE's
+    /// own builds holding them off (<see cref="HoldAsync"/>) take turns: both write WPF's obj/…/App.g.cs, Avalonia's
+    /// obj/…/Avalonia/resources and the resources' .resources and classes, which Windows lets one writer open at a time, and
+    /// would rewrite them under the other's compiler. Other design-time builds write nothing a build reads, and never wait.</summary>
     private static readonly object Turns = new();
 
     /// <summary>The targets a design-time build runs that write what the project's build then reads: WPF's markup
@@ -224,7 +227,9 @@ internal static class DesignTimeBuilds
             {
                 (ProjectInstance instance, IReadOnlyList<BuildDiagnostic> logged) = await BuildAsync(path, project, diagnostics, cancel).ConfigureAwait(false);
                 said.AddRange(logged.Where(d => !said.Contains(d)));
-                RoslynProjectFileInfo info = Read(language, path, instance, globs);
+                // A .resx whose class the build wrote has it written again as it changes.
+                looked.AddRange(StronglyTyped(instance).Select(r => Stamps.File(r.GetMetadataValue(MSBuildNames.FullPath))));
+                RoslynProjectFileInfo info = AsUnityCompiles(AsPostProcessed(Read(language, path, instance, globs), instance), instance, looked);
                 if (info.CommandLineArgs.Length == 0 && !logged.Any(d => d.Error))
                 {
                     return new BuiltProject(path, RawJson.EmptyArray, [file], $"{Path.GetFileName(path)}{(info.TargetFramework is { } framework ? $" ({framework})" : string.Empty)}: its design-time build gave no compiler command line");
@@ -249,11 +254,11 @@ internal static class DesignTimeBuilds
         }
     }
 
-    /// <summary>Compile and CoreCompile, and XAML's markup compilation where a project has it, with the errors and
-    /// warnings the build logged. WPF's runs where a build runs it, after the references and before Compile's own
-    /// targets (the assembly version, the generated C#), so it reads what a build's read and leaves a build's output up
-    /// to date as it is. One that generates XAML's output (<see cref="Generating"/>) takes its turn with the IDE's own
-    /// builds (<see cref="HoldAsync"/>).</summary>
+    /// <summary>Compile and CoreCompile, XAML's markup compilation where a project has it, and the resources' generation
+    /// where MSBuild writes a .resx's strongly typed class, then one of the documents, with the warnings and errors logged.
+    /// WPF's runs as a build runs it, after the references and before Compile's own targets, so it reads what a build's read
+    /// and leaves a build's output up to date. One that generates XAML's output (<see cref="Generating"/>) or a class takes
+    /// its turn with the IDE's own builds (<see cref="HoldAsync"/>).</summary>
     private static async Task<(ProjectInstance Built, IReadOnlyList<BuildDiagnostic> Logged)> BuildAsync(string path, Project project, DiagnosticLogger diagnostics, CancellationToken cancel)
     {
         ProjectInstance instance = project.CreateProjectInstance();
@@ -261,10 +266,14 @@ internal static class DesignTimeBuilds
         {
             return (instance, []);
         }
-        string[] targets = instance.Targets.ContainsKey(MSBuildNames.DesignTimeMarkupCompilation)
-            ? [MSBuildNames.ResolveReferences, MSBuildNames.DesignTimeMarkupCompilation, MSBuildNames.Compile, MSBuildNames.CoreCompile]
-            : [MSBuildNames.Compile, MSBuildNames.CoreCompile];
-        using IDisposable? turn = Generating.Any(instance.Targets.ContainsKey) ? await TurnAsync(project.FullPath, cancel).ConfigureAwait(false) : null;
+        bool typed = instance.Targets.ContainsKey(MSBuildNames.ResGen) && StronglyTyped(instance).Any();
+        string[] targets =
+        [
+            .. instance.Targets.ContainsKey(MSBuildNames.DesignTimeMarkupCompilation) ? [MSBuildNames.ResolveReferences, MSBuildNames.DesignTimeMarkupCompilation] : (string[])[],
+            .. typed ? [MSBuildNames.PrepareResourceNames, MSBuildNames.ResGen] : (string[])[],
+            MSBuildNames.Compile, MSBuildNames.CoreCompile,
+        ];
+        using IDisposable? turn = typed || Generating.Any(instance.Targets.ContainsKey) ? await TurnAsync(project.FullPath, cancel).ConfigureAwait(false) : null;
         // A program's project, and those of the programs it references, are in this process's memory alone: no other node has them.
         HostServices? inMemory = null;
         if (ProgramFiles.IsProgram(path))
@@ -275,7 +284,7 @@ internal static class DesignTimeBuilds
         BuildRequestData request = new(instance, targets, inMemory, BuildRequestDataFlags.ProvideProjectStateAfterBuild);
         TaskCompletionSource<BuildResult> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
         BuildSubmission submission = BuildManager.DefaultBuildManager.PendBuildRequest(request);
-        List<BuildDiagnostic> logged = diagnostics.Register(submission.SubmissionId);
+        diagnostics.Register(submission.SubmissionId, project.FullPath);
         submission.ExecuteAsync(s =>
         {
             try
@@ -289,6 +298,62 @@ internal static class DesignTimeBuilds
         }, null);
         BuildResult result = await done.Task.ConfigureAwait(false);
         return (result.ProjectStateAfterBuild ?? instance, diagnostics.Take(submission.SubmissionId));
+    }
+
+    /// <summary>The .resx files whose strongly typed class MSBuild writes as it makes the resources (StronglyTypedLanguage).</summary>
+    private static IEnumerable<ProjectItemInstance> StronglyTyped(ProjectInstance instance) =>
+        instance.GetItems(MSBuildNames.EmbeddedResource).Where(r => r.GetMetadataValue(MSBuildNames.StronglyTypedLanguage).Length > 0);
+
+    /// <summary>A build of a project Unity generated with the compiler's arguments Unity's editor last gave its assembly
+    /// (<see cref="UnityArguments"/>), its response file and the folder of the editor's compilations read again as they
+    /// change (<paramref name="looked"/>); any other build as it is.</summary>
+    private static RoslynProjectFileInfo AsUnityCompiles(RoslynProjectFileInfo info, ProjectInstance instance, List<Stamp> looked)
+    {
+        if (!info.ProjectCapabilities.Contains(UnityArguments.Capability, StringComparer.OrdinalIgnoreCase)
+            || instance.GetPropertyValue(MSBuildNames.AssemblyName) is not { Length: > 0 } assembly || Path.GetDirectoryName(info.FilePath) is not { } folder)
+        {
+            return info;
+        }
+        looked.Add(Stamps.Folder(UnityArguments.ArtifactsOf(folder)));
+        if (UnityArguments.ResponseFileOf(folder, assembly) is not { } response)
+        {
+            return info;
+        }
+        looked.Add(Stamps.File(response));
+        try
+        {
+            return info with { CommandLineArgs = UnityArguments.Corrected(info.CommandLineArgs, UnityArguments.Read(File.ReadAllText(response))) };
+        }
+        catch (Exception unread) when (unread is IOException or UnauthorizedAccessException)
+        {
+            // Unity writing it again: its stamp has the build read again once it has.
+            return info;
+        }
+    }
+
+    /// <summary>A project of Unity's MSBuild mode (Unity.Sdk) built without its IL post-processing (<see cref="Defaults"/>)
+    /// has its outputs in its unprocessed copy's folders (named -NoILPP after its configuration), where the projects that
+    /// reference it, built as Unity.Sdk builds a reference, read them in the configuration's own: its outputs as theirs, so
+    /// the server takes each such reference as the project.</summary>
+    private static RoslynProjectFileInfo AsPostProcessed(RoslynProjectFileInfo info, ProjectInstance instance)
+    {
+        // Its folder is named for the configuration as Unity.Sdk's props read it, before the SDK gives an empty one Debug.
+        if (instance.GetPropertyValue("_UnprocessedCopyIntermediateOutputPath") is not { Length: > 0 } copy
+            || Path.GetFileName(copy.TrimEnd('/', '\\').Replace('\\', '/')) is not { Length: > 0 } unprocessed
+            || instance.GetPropertyValue("Configuration") is not { Length: > 0 } configuration)
+        {
+            return info;
+        }
+        // Unity.Sdk writes its folders with backslashes, which MSBuild turns to the system's off Windows: either may stand.
+        string? Own(string? output) => output?.Replace($"/{unprocessed}/", $"/{configuration}/", StringComparison.Ordinal)
+            .Replace($"\\{unprocessed}\\", $"\\{configuration}\\", StringComparison.Ordinal);
+        return info with
+        {
+            OutputFilePath = Own(info.OutputFilePath),
+            OutputRefFilePath = Own(info.OutputRefFilePath),
+            IntermediateOutputFilePath = Own(info.IntermediateOutputFilePath),
+            GeneratedFilesOutputDirectory = Own(info.GeneratedFilesOutputDirectory),
+        };
     }
 
     /// <summary>A built project read into the ProjectFileInfo the server takes.</summary>
@@ -320,7 +385,7 @@ internal static class DesignTimeBuilds
                 r.GetMetadataValue(ProgramFiles.RefMetadata) is { Length: > 0 } program ? program : r.EvaluatedInclude,
                 Aliases(r), !r.GetMetadataValue(MSBuildNames.ReferenceOutputAssembly).Equals("false", StringComparison.OrdinalIgnoreCase)))],
             PackageReferences = [.. instance.GetItems(MSBuildNames.PackageReference).Select(p => new PackageReferenceItem(p.EvaluatedInclude, p.GetMetadataValue(MSBuildNames.Version))).Distinct()],
-            ProjectCapabilities = [.. instance.GetItems("ProjectCapability").Select(c => c.EvaluatedInclude)],
+            ProjectCapabilities = [.. instance.GetItems(MSBuildNames.ProjectCapability).Select(c => c.EvaluatedInclude)],
             ContentFilePaths = [.. instance.GetItems(MSBuildNames.Content).Select(c => c.GetMetadataValue(MSBuildNames.FullPath))],
             CodePage = int.TryParse(Property("CodePage"), out int page) && page > 0 ? page : 0,
             ChecksumAlgorithm = Property("ChecksumAlgorithm") ?? Property("PdbChecksumAlgorithm"),
@@ -349,64 +414,144 @@ internal static class DesignTimeBuilds
 
     private static string Full(string glob) => Path.GetFullPath(glob);
 
-    /// <summary>The errors and warnings each build logged, by its submission.</summary>
+    /// <summary>The errors and warnings each build logged, by its submission, each the built project's: one logged in a
+    /// build of another project the build ran (an MSBuild task's) left the built project unloaded all the same. A target of
+    /// another project the session already built and failed is not run again but taken from its results, said only as
+    /// failed before: its build's errors are then the taker's too, as if it had run there.</summary>
     private sealed class DiagnosticLogger : ILogger
     {
-        private readonly ConcurrentDictionary<int, List<BuildDiagnostic>> bySubmission = new();
+        private readonly ConcurrentDictionary<int, (string Project, List<BuildDiagnostic> Logged)> bySubmission = new();
+
+        /// <summary>The errors each project's build logged, by its node and project context, with the submissions that took a
+        /// target it failed from the session's results.</summary>
+        private readonly Dictionary<(int Node, int Project), (List<Logged> Errors, List<int> Takers)> builds = [];
 
         public LoggerVerbosity Verbosity { get; set; } = LoggerVerbosity.Quiet;
 
         public string? Parameters { get; set; }
 
-        public List<BuildDiagnostic> Register(int submission) => bySubmission.GetOrAdd(submission, _ => []);
+        public void Register(int submission, string project) => bySubmission[submission] = (project, []);
 
         public IReadOnlyList<BuildDiagnostic> Take(int submission)
         {
-            if (!bySubmission.TryRemove(submission, out List<BuildDiagnostic>? logged))
+            if (!bySubmission.TryRemove(submission, out (string Project, List<BuildDiagnostic> Logged) built))
             {
                 return [];
             }
-            lock (logged)
+            lock (built.Logged)
             {
-                return [.. logged];
+                return [.. built.Logged];
             }
         }
 
         public void Initialize(IEventSource eventSource)
         {
-            eventSource.ErrorRaised += (_, e) =>
-                Add(e.BuildEventContext, new BuildDiagnostic(true, Placed(e.Message, e.File, e.LineNumber, e.ColumnNumber, e.ProjectFile), e.ProjectFile ?? string.Empty));
+            eventSource.ErrorRaised += (_, e) => Error(e.BuildEventContext, new Logged(e.Message, e.File, e.LineNumber, e.ColumnNumber, e.ProjectFile));
             eventSource.WarningRaised += (_, e) =>
-                Add(e.BuildEventContext, new BuildDiagnostic(false, Placed(e.Message, e.File, e.LineNumber, e.ColumnNumber, e.ProjectFile), e.ProjectFile ?? string.Empty));
+                Add(e.BuildEventContext?.SubmissionId, false, new Logged(e.Message, e.File, e.LineNumber, e.ColumnNumber, e.ProjectFile));
+            eventSource.MessageRaised += (_, e) =>
+            {
+                if (e is TargetSkippedEventArgs { SkipReason: TargetSkipReason.PreviouslyBuiltUnsuccessfully, BuildEventContext: { } at, OriginalBuildEventContext: { } original }
+                    && original.SubmissionId != at.SubmissionId)
+                {
+                    Took(at.SubmissionId, original);
+                }
+            };
+        }
+
+        /// <summary>An error, its build's and that of each submission that took a target its build failed.</summary>
+        private void Error(BuildEventContext? context, Logged error)
+        {
+            if (context is null)
+            {
+                return;
+            }
+            Add(context.SubmissionId, true, error);
+            int[] takers;
+            lock (builds)
+            {
+                (List<Logged> Errors, List<int> Takers) build = BuildOf(context);
+                build.Errors.Add(error);
+                takers = [.. build.Takers];
+            }
+            foreach (int taker in takers)
+            {
+                Add(taker, true, error);
+            }
+        }
+
+        /// <summary>A submission taking a failed target from the results of the build <paramref name="original"/> names: the
+        /// errors that build logged, and any it logs still, are the submission's too.</summary>
+        private void Took(int submission, BuildEventContext original)
+        {
+            Logged[] errors;
+            lock (builds)
+            {
+                (List<Logged> Errors, List<int> Takers) build = BuildOf(original);
+                if (build.Takers.Contains(submission))
+                {
+                    return;
+                }
+                build.Takers.Add(submission);
+                errors = [.. build.Errors];
+            }
+            foreach (Logged error in errors)
+            {
+                Add(submission, true, error);
+            }
+        }
+
+        private (List<Logged> Errors, List<int> Takers) BuildOf(BuildEventContext context)
+        {
+            if (!builds.TryGetValue((context.NodeId, context.ProjectContextId), out (List<Logged> Errors, List<int> Takers) build))
+            {
+                build = ([], []);
+                builds[(context.NodeId, context.ProjectContextId)] = build;
+            }
+            return build;
         }
 
         /// <summary>A message about a file of the project's own other than its project file (a .feature a generator read)
-        /// begun with that file from the project's folder and its place, as MSBuild writes one: "Features/A.feature(2,1): ".</summary>
-        private static string Placed(string? message, string? file, int line, int column, string? project)
+        /// begun with that file from the project's folder and its place, as MSBuild writes one: "Features/A.feature(2,1): ";
+        /// one logged in another project's build begun with that project's file, or its own file named, from the built
+        /// project's folder ("../Helper/Helper.csproj: ").</summary>
+        private static string Placed(string? message, string? file, int line, int column, string? logger, string built)
         {
-            if (string.IsNullOrEmpty(file) || Path.GetDirectoryName(project) is not { Length: > 0 } folder)
+            string folder = Path.GetDirectoryName(built)!;
+            string place = line <= 0 ? string.Empty : column <= 0 ? $"({line})" : $"({line},{column})";
+            if (!string.IsNullOrEmpty(logger) && !PathNames.Same(logger, built) && Path.GetDirectoryName(logger) is { Length: > 0 } other)
+            {
+                string? named = string.IsNullOrEmpty(file) ? null : Path.GetFullPath(file, other);
+                return named is not null && !PathNames.Same(named, logger) && PathNames.IsUnder(named, other)
+                    ? $"{PathNames.Route(named, folder)}{place}: {message}"
+                    : $"{PathNames.Route(logger, folder)}: {message}";
+            }
+            if (string.IsNullOrEmpty(file))
             {
                 return message ?? string.Empty;
             }
             string full = Path.GetFullPath(file, folder);
-            if (PathNames.Same(full, project!) || !PathNames.IsUnder(full, folder))
+            if (PathNames.Same(full, built) || !PathNames.IsUnder(full, folder))
             {
                 return message ?? string.Empty;
             }
-            string place = line <= 0 ? string.Empty : column <= 0 ? $"({line})" : $"({line},{column})";
             return $"{PathNames.Shown(full, folder)}{place}: {message}";
         }
 
-        private void Add(BuildEventContext? context, BuildDiagnostic diagnostic)
+        private void Add(int? submission, bool error, Logged logged)
         {
-            if (context is not null && bySubmission.TryGetValue(context.SubmissionId, out List<BuildDiagnostic>? logged))
+            if (submission is { } id && bySubmission.TryGetValue(id, out (string Project, List<BuildDiagnostic> Logged) built))
             {
-                lock (logged)
+                BuildDiagnostic diagnostic = new(error, Placed(logged.Message, logged.File, logged.Line, logged.Column, logged.Logger, built.Project), built.Project);
+                lock (built.Logged)
                 {
-                    logged.Add(diagnostic);
+                    built.Logged.Add(diagnostic);
                 }
             }
         }
+
+        /// <summary>An error or warning as MSBuild logged it, by the project file whose build logged it.</summary>
+        private readonly record struct Logged(string? Message, string? File, int Line, int Column, string? Logger);
 
         public void Shutdown()
         {

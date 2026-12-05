@@ -69,20 +69,22 @@ public sealed class BlazorWebAssemblyTests : IDisposable
             {
                 Ui.WaitFor(() => window.Debugger.Session?.State is DebugState.Running or DebugState.Ended, "the development server to run under the debugger", TimeSpan.FromMinutes(1));
                 string notDebugged = "Wasm's components run in the browser on .NET's WebAssembly runtime, and their breakpoints are not hit: "
-                    + $"only the development server that serves them runs under the debugger. Settings | Run › Browser names {nowhere} as the browser to debug "
+                    + $"only the development server that serves them runs under the debugger. Settings | Build, Run and Debug | Run | Browser names {nowhere} as the browser to debug "
                     + "them in, and there is no program there: name a Chromium browser that is, or install Google Chrome (google.com/chrome) or Microsoft Edge (microsoft.com/edge)";
                 Answers(window, () => window.BottomPanel.Debug.Console.Document.Snapshot.ToString());
                 Assert.Contains(notDebugged, window.BottomPanel.Debug.Console.Document.Snapshot.ToString(), StringComparison.Ordinal);
-                Assert.True(window.Debugger.Summary?.EndsWith($"running; {notDebugged}", StringComparison.Ordinal) == true,
+                // Running, its calls recorded too where the build carries the recorder.
+                Assert.True(window.Debugger.Summary?.English is { } summary && summary.StartsWith("Wasm: http: running", StringComparison.Ordinal)
+                    && summary.EndsWith($"; {notDebugged}", StringComparison.Ordinal),
                     $"Debug's state did not say what it cannot debug: {window.Debugger.Summary}");
 
                 // The component's breakpoint says it is never hit, and Problems lists it at its line.
                 const string neverHit = "Wasm's components run in the browser on .NET's WebAssembly runtime, and no browser debugs them this time: only the development "
                     + "server that serves them runs under the debugger, so this breakpoint is never hit";
                 Ui.WaitFor(() => inBrowser.Status == BreakpointStatus.Invalid, () => $"the component's breakpoint refused; it is {inBrowser.Status}: {inBrowser.Message}");
-                Assert.Equal(neverHit, inBrowser.Message);
+                Assert.Equal(neverHit, inBrowser.Message?.English);
                 Assert.Equal(["Breakpoint, not bound: it will not stop the program", neverHit],
-                    BreakpointStates.Words(inBrowser, window.Debugger.IsDebugging, window.Debugger.Breakpoints.Muted));
+                    BreakpointStates.Words(inBrowser, window.Debugger.IsDebugging, window.Debugger.Breakpoints.Muted).Select(w => w.English));
                 Ui.WaitFor(() => window.BottomPanel.Problems.BreakpointProblems.Any(p => p.Position.Line == increment), "Problems' Breakpoints listing the component's breakpoint");
                 Assert.Equal($"Breakpoint not bound: {neverHit}", window.BottomPanel.Problems.BreakpointProblems.Single().Message);
             }

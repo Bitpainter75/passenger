@@ -1,4 +1,5 @@
 using System.Globalization;
+using Passenger.Core;
 using Passenger.Workspace;
 
 namespace Passenger.App.Godot;
@@ -61,22 +62,24 @@ public static class GodotLiveWords
     /// <summary>The longest hint; a longer one is cut.</summary>
     public const int Longest = 60;
 
-    /// <summary>A member's hint: <c>speed: 312.5</c>.</summary>
-    public static string Hint(string member, GodotMemberValue read) => Cut($"{member}: {Of(read)}");
+    /// <summary>A member's hint: <c>speed: 312.5</c>, in the person's language.</summary>
+    public static string Hint(string member, GodotMemberValue read) => Cut($"{member}: {Of(read, UiLanguage.InForce)}");
 
-    /// <summary>What a value read says.</summary>
-    public static string Of(GodotMemberValue read) => read switch
+    /// <summary>What a value read says, a path to no node said in <paramref name="language"/>.</summary>
+    public static string Of(GodotMemberValue read, UiLanguage language) => read switch
     {
         { Words: { } words } => words,
-        { IsPath: true } => $"{Brief(read.Value)} → {(read.Node is { Length: > 0 } node ? node : "no node")}",
-        _ => Brief(read.Value),
+        { IsPath: true } => $"{Brief(read.Value, language)} → {(read.Node is { Length: > 0 } node ? node : GodotWording.NoNodeRead.In(language))}",
+        _ => Brief(read.Value, language),
     };
 
     /// <summary>A value in short: a real number to a thousandth (a smaller one to three figures), a vector's parts so, a
-    /// string or a name quoted, the rest as Godot's inspector writes them.</summary>
-    public static string Brief(object? value) => value switch
+    /// string or a name quoted, a byte array by its size in <paramref name="language"/>, the rest as Godot's inspector writes
+    /// them.</summary>
+    public static string Brief(object? value, UiLanguage language) => value switch
     {
         double real => Number(real),
+        byte[] bytes => Sizes.Words(bytes.Length).In(language),
         string text => $"\"{text}\"",
         GodotNodePath path => path.ToString(),
         GodotMath { Type: GodotType.Vector2 or GodotType.Vector3 or GodotType.Vector4 or GodotType.Quaternion or GodotType.Rect2 or GodotType.Color } math =>
@@ -121,7 +124,7 @@ public static class GodotLiveWords
         _ => [],
     };
 
-    private static string Cut(string words) => words.Length <= Longest ? words : words[..(Longest - 1)] + "…";
+    private static string Cut(string words) => TextCuts.To(words, Longest);
 }
 
 /// <summary>The last minute of each member's readings that have numbers, by the node and the member: at most one a second

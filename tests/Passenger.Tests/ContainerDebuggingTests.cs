@@ -69,7 +69,7 @@ public sealed class ContainerDebuggingTests(ContainerDebuggingTests.Turns turns)
             AttachToProcessDialog dialog = OpenAttachToProcess(window);
             DotnetProcess listed = Assert.Single(dialog.Shown, p => p.Container == container);
             Assert.Equal("Turns", listed.Program);
-            Assert.Contains(dialog.Rows, r => r.Heading == $"Container {container}: {ContainerProcesses.CopiesTools}");
+            Assert.Contains(dialog.Rows, r => r.Heading == Passenger.App.Debugging.DebuggingWords.ContainerCopiesTools(container, ContainerTools.Copied));
             ChooseIn(dialog, container);
             Assert.Equal(container, dialog.Chosen?.Container);
             dialog.Attach();
@@ -346,7 +346,7 @@ public sealed class ContainerDebuggingTests(ContainerDebuggingTests.Turns turns)
             dialog.Attach();
             Ui.WaitFor(() => refused.Status is { } said && (said.Contains("SHA256SUMS", StringComparison.Ordinal) || said.StartsWith("Could not", StringComparison.Ordinal)),
                 "the status bar to say the download was refused");
-            Assert.Contains("are not what the", refused.Status, StringComparison.Ordinal);
+            Assert.Contains($"downloaded from the {tag} release did not match its SHA256SUMS", refused.Status, StringComparison.Ordinal);
             Assert.False(refused.Debugger.IsDebugging, "A session started with tools whose checksum did not match");
             Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(badCache, Product.Version)));
             Assert.Contains("No such file", Docker.Ask(["exec", refusing, "ls", ContainerTools.Copied]), StringComparison.Ordinal);

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Passenger.Core;
 using Passenger.Text;
@@ -9,7 +10,7 @@ namespace Passenger.App.Run;
 /// <summary>A problem a build or the language server reported: where it is and what it says.</summary>
 public sealed partial record Problem(ProblemSeverity Severity, string Message, string? Code, string? Path, TextPosition Position, string? Project)
 {
-    public string Where => Path is null ? Project ?? string.Empty : $"{System.IO.Path.GetFileName(Path)}:{Position.Line + 1}:{Position.Column + 1}";
+    public string Where => Path is null ? Project ?? string.Empty : string.Create(CultureInfo.InvariantCulture, $"{System.IO.Path.GetFileName(Path)}:{Position.Line + 1}:{Position.Column + 1}");
 
     /// <summary>The page the message points to for more (a vulnerable package's advisory), which Problems links.</summary>
     public Uri? Link { get; init; }
@@ -21,6 +22,13 @@ public sealed partial record Problem(ProblemSeverity Severity, string Message, s
     /// <summary>The target framework of the multi-targeted project's inner build that found it (net9.0); null for a build
     /// of one framework, or a problem no build found.</summary>
     public string? Framework { get; init; }
+
+    /// <summary>What it says in each reader's language, where Passenger's own check said it (a mark's words, its code before
+    /// them); <see cref="Message"/> is then its English. Null for a tool's own words.</summary>
+    public Words? Worded { get; init; }
+
+    /// <summary>What it says in the person's language, as Problems shows it.</summary>
+    public string Shown => Worded?.Shown ?? Message;
 
     /// <summary>Whether another problem is this one, wherever in its file each is.</summary>
     public bool SaysWhat(Problem other) => ReferenceEquals(this, other)
@@ -61,7 +69,7 @@ public enum BuildStatus
 
 /// <summary>A build's end and what to tell the person about it, with what it found and its last words: the build's own,
 /// whatever the Problems and Build windows show by the time a caller reads them.</summary>
-public sealed record BuildOutcome(BuildStatus Status, string Message)
+public sealed record BuildOutcome(BuildStatus Status, Words Message)
 {
     public bool Succeeded => Status == BuildStatus.Succeeded;
 
@@ -323,8 +331,16 @@ public static partial class BuildOutput
         RepeatedPlace().Replace(message, place =>
             int.TryParse(place.Groups["line"].ValueSpan, out int line) && line == was.Line + 1
                 && int.TryParse(place.Groups["column"].ValueSpan, out int column) && column == was.Column + 1
-                ? $"{place.Groups["word"].Value} {now.Line + 1}{place.Groups["between"].Value}{now.Column + 1}"
+                ? string.Create(CultureInfo.InvariantCulture, $"{place.Groups["word"].Value} {now.Line + 1}{place.Groups["between"].Value}{now.Column + 1}")
                 : place.Value);
+
+    /// <summary>An XML reader's or XAML compiler's message without the place it repeats at its end (an XML reader's and
+    /// Avalonia's "Line 8, position 6.", WPF's MarkupCompile's "Line 8 Position 6."), which the problem carries.</summary>
+    public static string Unplaced(string message)
+    {
+        int at = message.LastIndexOf(" Line ", StringComparison.Ordinal);
+        return at > 0 && message.IndexOf(" position ", at, StringComparison.OrdinalIgnoreCase) > at ? message[..at].TrimEnd() : message;
+    }
 
     [GeneratedRegex(@"\b(?<word>Line) (?<line>\d{1,9})(?<between>,? [Pp]osition )(?<column>\d{1,9})\b")]
     private static partial Regex RepeatedPlace();

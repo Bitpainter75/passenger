@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.App.Workspace;
 using Passenger.Core;
 using Passenger.Languages;
@@ -20,7 +21,7 @@ internal sealed class GitAttributesAssist(AssistContext context, CodeCompletion 
     public Func<Git?>? Repository { get; set; }
 
     /// <summary>The words each item's card says, by the item.</summary>
-    private readonly Dictionary<CompletionItem, string> described = [];
+    private readonly DescribedItems<Words> described = new(completion);
 
     private static bool IsGitAttributes(OpenDocument? document) => document?.Language == Language.GitAttributes;
 
@@ -56,11 +57,11 @@ internal sealed class GitAttributesAssist(AssistContext context, CodeCompletion 
             completion.Close();
             return true;
         }
-        List<(CompletionItem Item, string Said)> items = [];
+        List<(CompletionItem Item, Words Said)> items = [];
         if (spot.Attribute is { } named)
         {
             IReadOnlySet<(string Kind, string Name)>? declared = Repository?.Invoke() is { } git ? await git.DriversAsync() : null;
-            foreach ((string value, string said) in ValuesOf(named, declared))
+            foreach ((string value, Words said) in ValuesOf(named, declared))
             {
                 items.Add((Item(value, CompletionItemKind.EnumMember, null, items.Count), said));
             }
@@ -73,37 +74,23 @@ internal sealed class GitAttributesAssist(AssistContext context, CodeCompletion 
             }
             foreach (string macro in MacrosIn(text))
             {
-                items.Add((Item(macro, CompletionItemKind.Property, "this file's macro", items.Count), $"A macro this file defines ([attr]{macro})"));
+                items.Add((Item(macro, CompletionItemKind.Property, AssistWords.FilesMacro.Shown, items.Count), AssistWords.MacroDefined(Words.Verbatim(macro))));
             }
         }
         if (cancel.IsCancellationRequested || context.Editors.Active != shown || shown.Text.Snapshot != asked)
         {
             return true;
         }
-        if (items.Count == 0)
-        {
-            completion.Close();
-            return true;
-        }
-        described.Clear();
-        foreach ((CompletionItem item, string said) in items)
-        {
-            described[item] = said;
-        }
-        completion.Open(new CodeCompletion.Completion([.. items.Select(i => i.Item)], spot.Start, [], false) { Own = this, WordCharacters = NameCharacters });
+        described.Show(items, listed => new CodeCompletion.Completion(listed, spot.Start, [], false) { Own = this, WordCharacters = NameCharacters });
         return true;
 
-        static CompletionItem Item(string label, CompletionItemKind kind, string? detail, int rank) => new() { Label = label, Kind = kind, Detail = detail, SortText = $"{rank:D4}" };
+        static CompletionItem Item(string label, CompletionItemKind kind, string? detail, int rank) => new() { Label = label, Kind = kind, Detail = detail, SortText = string.Create(CultureInfo.InvariantCulture, $"{rank:D4}") };
     }
 
-    public override void Commit(CompletionItem item, int start)
-    {
-        TextSnapshot text = context.Editor.Document.Snapshot;
-        int end = Spot(text.ToString(), context.Caret) is { } spot && spot.Start == start ? spot.End : context.Caret;
-        context.Editor.ApplyEdits([new TextEdit(start, Math.Max(0, end - start), item.Label)], SelectionSet.Single(start + item.Label.Length));
-    }
+    public override void Commit(CompletionItem item, int start) =>
+        WriteOver(context, item.Label, start, Spot(context.Editor.Document.Snapshot.ToString(), context.Caret) is { } spot && spot.Start == start ? spot.End : context.Caret);
 
-    public override string? Describe(CompletionItem item) => described.GetValueOrDefault(item);
+    public override Words? Describe(CompletionItem item) => described.TryGet(item, out Words? said) ? said : null;
 
     /// <summary>What an attribute does and the values it takes, or what a value of it does.</summary>
     public override async Task<bool> HoverAsync(IHoverCard card, OpenDocument document, int offset, CancellationToken cancel)
@@ -121,40 +108,49 @@ internal sealed class GitAttributesAssist(AssistContext context, CodeCompletion 
             return true;
         }
         string name = text[written.Start..written.End];
-        card.AddCode(text[start..TextNavigation.LineEnd(text, offset)].Trim(), Language.GitAttributes);
+        card.AddCode(Words.Verbatim(text[start..TextNavigation.LineEnd(text, offset)].Trim()), Language.GitAttributes);
         if (written.Valued && offset >= written.ValueStart)
         {
             string value = text[written.ValueStart..written.ValueEnd];
             IReadOnlySet<(string Kind, string Name)>? declared = Repository?.Invoke() is { } git ? await git.DriversAsync() : null;
             cancel.ThrowIfCancellationRequested();
             card.AddText(GitAttributeNames.Problem(name, value, declared)
-                ?? ValuesOf(name, declared).FirstOrDefault(v => v.Value == value).Said ?? GitAttributeNames.Of(name)?.Said ?? "An attribute neither git nor Linguist reads");
+                ?? ValuesOf(name, declared).Where(v => v.Value == value).Select(v => v.Said).FirstOrDefault() ?? GitAttributeNames.Of(name)?.Said ?? AssistWords.AttributeNoneReads);
             return true;
         }
         if (GitAttributeNames.Of(name) is { } attribute)
         {
-            string said = attribute.Said + (attribute.Values.Count > 0 && attribute.Driver is null ? $"\nTakes {Plural.Either([.. attribute.Values.Select(v => v.Value)])}" : string.Empty)
-                + $"\nRead by {attribute.From}" + (written.Mark switch { '-' => "\nUnset here (-)", '!' => "\nLeft unspecified here (!)", _ => string.Empty });
-            card.AddText(said);
+            List<Words> said = [attribute.Said];
+            if (attribute.Values.Count > 0 && attribute.Driver is null)
+            {
+                said.Add(AssistWords.Takes(Plural.Either(Words.Names(attribute.Values.Select(v => v.Value)))));
+            }
+            said.Add(AssistWords.ReadBy(Words.Verbatim(attribute.From)));
+            if (written.Mark switch { '-' => AssistWords.UnsetHere, '!' => AssistWords.LeftUnspecifiedHere, _ => null } is { } mark)
+            {
+                said.Add(mark);
+            }
+            card.AddText(said.Aggregate(Clauses.Below));
         }
         else
         {
-            card.AddText(MacrosIn(text).Contains(name, StringComparer.Ordinal) ? $"A macro this file defines ([attr]{name})" : "An attribute neither git nor Linguist reads");
+            card.AddText(MacrosIn(text).Contains(name, StringComparer.Ordinal) ? AssistWords.MacroDefined(Words.Verbatim(name)) : AssistWords.AttributeNoneReads);
         }
         return true;
     }
 
     /// <summary>The values an attribute takes, with what each does: its own, and for a driver's attribute the drivers git's
     /// configuration declares.</summary>
-    private static IEnumerable<(string Value, string Said)> ValuesOf(string name, IReadOnlySet<(string Kind, string Name)>? declared)
+    private static IEnumerable<(string Value, Words Said)> ValuesOf(string name, IReadOnlySet<(string Kind, string Name)>? declared)
     {
         if (GitAttributeNames.Of(name) is not { } attribute)
         {
             return [];
         }
-        IEnumerable<(string, string)> own = attribute.Values.Select(v => (v.Value, attribute.Driver is null ? v.Said : $"Git's own {attribute.Name} driver: {v.Said}"));
+        IEnumerable<(string, Words)> own = attribute.Values.Select(v => (v.Value, attribute.Driver is null ? v.Said : AssistWords.GitsOwnDriver(Words.Verbatim(attribute.Name), v.Said)));
         return attribute.Driver is { } kind && declared is not null
-            ? own.Concat(declared.Where(d => d.Kind == kind).Select(d => (d.Name, $"A {kind} driver git's configuration declares ([{kind} \"{d.Name}\"])")).Order())
+            ? own.Concat(declared.Where(d => d.Kind == kind).Select(d => d.Name).Order()
+                .Select(n => (n, AssistWords.DriverDeclared(Words.Verbatim(kind), Words.Verbatim($"[{kind} \"{n}\"]")))))
             : own;
     }
 

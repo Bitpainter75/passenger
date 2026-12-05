@@ -42,7 +42,7 @@ public sealed class AspireView : DockPanel, IDisposable
     private readonly Button commands;
     private readonly ContentControl page = new();
     private readonly ContentControl appHostConsole = new();
-    private readonly TextBlock readiness = new() { Classes = { StyleClasses.Muted }, Margin = new Thickness(Gaps.Normal, Gaps.Small), TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock readiness = new WrappingWords { Classes = { StyleClasses.Muted }, Margin = new Thickness(Gaps.Normal, Gaps.Small) };
     private readonly ToolTabs.Strip<string> tabs;
     private readonly Dictionary<string, Control> pages;
     private readonly TextBlock consoleStatus = Said();
@@ -61,22 +61,25 @@ public sealed class AspireView : DockPanel, IDisposable
     private Func<string, bool>? requestAction;
     private Func<string, MenuItem>? actionItem;
 
+    /// <summary>The Graph tab's page, the graph scrolled, whose menu copies it as Mermaid once the window's actions are bound.</summary>
+    private readonly ScrollViewer graphPage;
+
     public AspireView(AspireModel model)
     {
         this.model = model;
-        AppSelector = new ToolDropDown("No AppHost running") { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, Gaps.Small, 0) };
-        AutomationProperties.SetName(AppSelector, "Aspire AppHost");
-        ToolTip.SetTip(AppSelector, "Running AppHost (every request uses its absolute project path)");
+        AppSelector = new ToolDropDown(AspireWords.NoAppHostRunning) { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, Gaps.Small, 0) };
+        ShownWords.Set(AppSelector, AutomationProperties.NameProperty, AspireWords.AppHostSelector);
+        ShownWords.Set(AppSelector, ToolTip.TipProperty, AspireWords.AppHostSelectorTip);
         ToolFlow bar = RunWindowFrame.Tools(AppSelector);
         // Its Refresh, then the service actions (titled once bound), then the resource's own.
-        foreach ((string action, string icon, string tip) in (ReadOnlySpan<(string, string, string)>)[
-            (AppActions.AspireDiscover, IconKeys.Search, "Discover running Aspire AppHosts"),
-            (AppActions.AspireRefresh, IconKeys.Rerun, "Refresh resources"),
-            .. RunWindows.ServiceActions.Select(service => (service.Action, service.Icon, service.Action)),
-            (AppActions.AspireCommand, IconKeys.Menu, "The chosen resource's commands"),
-            (AppActions.AspireOpenLink, IconKeys.Endpoints, "Open one of the chosen resource's addresses"),
-            (AppActions.AspireSource, IconKeys.DocumentText, "Open the chosen resource's source"),
-            (AppActions.AspireContainer, IconKeys.Containers, "Show the chosen resource's container in Containers")])
+        foreach ((string action, string icon, Words tip) in (ReadOnlySpan<(string, string, Words)>)[
+            (AppActions.AspireDiscover, IconKeys.Search, AspireWords.DiscoverTip),
+            (AppActions.AspireRefresh, IconKeys.Rerun, AspireWords.RefreshTip),
+            .. RunWindows.ServiceActions.Select(service => (service.Action, service.Icon, Words.Verbatim(service.Action))),
+            (AppActions.AspireCommand, IconKeys.Menu, AspireWords.CommandsTip),
+            (AppActions.AspireOpenLink, IconKeys.Endpoints, AspireWords.OpenLinkTip),
+            (AppActions.AspireSource, IconKeys.DocumentText, AspireWords.SourceTip),
+            (AppActions.AspireContainer, IconKeys.Containers, AspireWords.ContainerTip)])
         {
             Button button = ToolButtons.Of(action, icon, tip, Request);
             tools.Add((button, action));
@@ -91,7 +94,7 @@ public sealed class AspireView : DockPanel, IDisposable
             Classes = { StyleClasses.Tree },
         };
         RunRows.Use<AspireRow>(ResourceList, Row, row => this.model.Toggle(row), uri => Browse?.Invoke(uri), "aspireUrl");
-        AutomationProperties.SetName(ResourceList, "Aspire resources");
+        ShownWords.Set(ResourceList, AutomationProperties.NameProperty, AspireWords.ResourcesName);
         ResourceList.SelectionChanged += (_, _) =>
         {
             if (!updating && !this.model.Filling)
@@ -104,7 +107,7 @@ public sealed class AspireView : DockPanel, IDisposable
         ListMenus.Attach(ResourceList, RowMenu);
         AppSelector.SelectionChanged += (_, _) =>
         {
-            ToolTip.SetTip(AppSelector, AppSelector.SelectedItem?.ToString() ?? "Choose a running AppHost");
+            ShownWords.Set(AppSelector, ToolTip.TipProperty, AppSelector.SelectedItem?.ToString() is { } app ? Words.Verbatim(app) : AspireWords.ChooseAppHost);
             if (!updating)
             {
                 this.model.ChooseApp(AppSelector.SelectedItem as AspireApp);
@@ -122,14 +125,13 @@ public sealed class AspireView : DockPanel, IDisposable
         Telemetry.PageWanted += (_, _) => this.model.ShowPage(TelemetryTab);
         Telemetry.ShownChanged += (_, _) => UpdateTelemetry();
         Console.LinkClicked += (_, link) => LinkClicked?.Invoke(this, link);
-        Console.Links.Folders = AppHostFolders;
 
         pages = new(StringComparer.Ordinal)
         {
             [LogTab] = Log,
             [StatsTab] = Metrics,
             [AspireModel.DetailsTab] = Details,
-            [AspireModel.GraphTab] = new ScrollViewer { Content = Graph, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto },
+            [AspireModel.GraphTab] = graphPage = new ScrollViewer { Content = Graph, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto },
             [TelemetryTab] = Telemetry.Both,
             [AspireModel.AppHostTab] = WithHeader(readiness, appHostConsole),
         };
@@ -283,7 +285,7 @@ public sealed class AspireView : DockPanel, IDisposable
         {
             updating = false;
         }
-        ToolTip.SetTip(AppSelector, model.SelectedApp?.ToString() ?? "Choose a running AppHost");
+        ShownWords.Set(AppSelector, ToolTip.TipProperty, model.SelectedApp?.ToString() is { } app ? Words.Verbatim(app) : AspireWords.ChooseAppHost);
     }
 
     private void ShowRows(bool reveal)
@@ -310,20 +312,20 @@ public sealed class AspireView : DockPanel, IDisposable
     /// <summary>What the window says of its AppHost and resources: beside the toolbar, and in the list's place while it is empty.</summary>
     private void ShowStatus()
     {
-        status.Text = model.Status;
-        ToolTip.SetTip(status, model.Status);
+        ShownWords.Set(status, TextBlock.TextProperty, model.Status);
+        ShownWords.Set(status, ToolTip.TipProperty, model.Status);
         ShowEmpty();
     }
 
     private void ShowEmpty()
     {
-        empty.Text = model.Status;
+        empty.Say(model.Status);
         empty.IsVisible = model.Items.Count == 0;
     }
 
     private void ShowAppHost()
     {
-        readiness.Text = model.ContainerStatus;
+        ShownWords.Set(readiness, TextBlock.TextProperty, model.ContainerStatus);
         if (appHostConsole.Content == model.AppHostConsole)
         {
             return;
@@ -331,18 +333,27 @@ public sealed class AspireView : DockPanel, IDisposable
         if (appHostConsole.Content is OutputView previous)
         {
             previous.LinkClicked -= AppHostLinkClicked;
+            previous.ActionRequested -= AppHostAsked;
         }
         appHostConsole.Content = model.AppHostConsole;
         if (model.AppHostConsole is { } output)
         {
             output.LinkClicked += AppHostLinkClicked;
-            output.Links.Folders = AppHostFolders;
+            output.ActionRequested += AppHostAsked;
         }
     }
 
     private void AppHostLinkClicked(object? sender, LinkTarget link) => LinkClicked?.Invoke(this, link);
 
-    private IReadOnlyList<string> AppHostFolders() => model.SelectedApp is { } app ? [Path.GetDirectoryName(app.AppHostPath)!] : [];
+    private void AppHostAsked(object? sender, string action) => Request(action);
+
+    private IReadOnlyList<string> AppHostFolders() => AppHostFolder() is { } folder ? [folder] : [];
+
+    private string? AppHostFolder() => model.SelectedApp is { } app ? Path.GetDirectoryName(app.AppHostPath) : null;
+
+    /// <summary>Has the resources' console find and name the paths their programs name as every program's console does, from
+    /// the folder <paramref name="session"/> has open, the chosen AppHost's folder first (<see cref="ConsoleLinks.Follow"/>).</summary>
+    public void FollowLinks(Func<ProjectSession> session) => Console.Links.Follow(session, AppHostFolder);
 
     private void ShowPage(bool another)
     {
@@ -358,6 +369,7 @@ public sealed class AspireView : DockPanel, IDisposable
 
     /// <summary>The window's actions run by the toolbar's buttons (each showing its work), the tabs and the rows' menus, whose
     /// items <paramref name="item"/> makes as the window's row menus make them (greyed with why).</summary>
+    [VerbatimWords("a call made wrongly, which only a bug reaches and a bug report reads")]
     public void BindActions(ActionRegistry actions, Func<string, bool> request, Func<string, MenuItem> item)
     {
         if (requestAction is not null)
@@ -366,9 +378,12 @@ public sealed class AspireView : DockPanel, IDisposable
         }
         requestAction = request;
         actionItem = item;
+        ContextMenu graphMenu = new();
+        graphMenu.Opening += (_, _) => graphMenu.ItemsSource = (Control[])[item(AppActions.AspireGraphMermaid)];
+        graphPage.ContextMenu = graphMenu;
         foreach ((Button button, string action) in tools)
         {
-            ActionTips.Set(button, action, actions[action]?.Title ?? ToolTip.GetTip(button) as string ?? action);
+            ActionTips.Set(button, action, actions[action]?.Title ?? (Words?)(ToolTip.GetTip(button) as string) ?? action);
         }
     }
 
@@ -411,14 +426,14 @@ public sealed class AspireView : DockPanel, IDisposable
     [
         .. selected.Resource.Commands.Where(command => !command.Hidden).OrderBy(Order).Select(command =>
         {
-            string? whyNot = model.Executing ? Refusals.CommandRunning
+            string? whyNot = (model.Executing ? Refusals.CommandRunning
                 : !command.Enabled ? Refusals.CommandDisabled
-                : command.HasArguments && model.ArgumentCommand is null ? "This command needs an argument form. Use the Aspire CLI; Passenger will not send incomplete arguments."
-                : null;
+                : command.HasArguments && model.ArgumentCommand is null ? AspireWords.CommandNeedsArguments
+                : null)?.Shown;
             MenuItem item = ListMenus.Item(command.DisplayName, () => model.AskCommand(selected, command.Name, () => requestAction?.Invoke(AppActions.AspireCommand)), whyNot);
             if (whyNot is null)
             {
-                ToolTip.SetTip(item, command.Description ?? command.Name);
+                ShownWords.Set(item, ToolTip.TipProperty, Words.Verbatim(command.Description ?? command.Name));
             }
             return (Control)item;
         }),
@@ -467,7 +482,7 @@ public sealed class AspireView : DockPanel, IDisposable
             StopConsole();
             consoleLive = true;
             Console.Clear();
-            consoleStatus.Text = "Live · retained output is bounded";
+            ShownWords.Set(consoleStatus, TextBlock.TextProperty, AspireWords.LiveBounded);
         }
         HashSet<string> named = shown.Select(resource => resource.Name).ToHashSet(StringComparer.Ordinal);
         foreach ((string name, (string generation, CancellationTokenSource cancel)) in consoleStreams.ToArray())
@@ -503,7 +518,7 @@ public sealed class AspireView : DockPanel, IDisposable
     private async Task ReadConsoleAsync(IAsyncEnumerable<IReadOnlyList<AspireConsoleLog>> stream, int version,
         AspireSelection selected, CancellationToken cancel)
     {
-        string ended = "Live console ended. Refresh to reconnect.";
+        Words ended = AspireWords.ConsoleEnded;
         int? lastLineNumber = null;
         try
         {
@@ -532,11 +547,11 @@ public sealed class AspireView : DockPanel, IDisposable
         }
         catch (OperationCanceledException)
         {
-            ended = "Live console stopped. Refresh the resource to reconnect.";
+            ended = AspireWords.ConsoleStopped;
         }
         catch (Exception error) when (AspireModel.Expected(error))
         {
-            ended = "Live console unavailable. Refresh the resource and check its connection.";
+            ended = AspireWords.ConsoleUnavailable;
         }
         if (!cancel.IsCancellationRequested)
         {
@@ -544,7 +559,7 @@ public sealed class AspireView : DockPanel, IDisposable
             {
                 if (!disposed && !cancel.IsCancellationRequested && version == consoleGeneration)
                 {
-                    consoleStatus.Text = ended;
+                    ShownWords.Set(consoleStatus, TextBlock.TextProperty, ended);
                 }
             });
         }
@@ -559,11 +574,11 @@ public sealed class AspireView : DockPanel, IDisposable
     {
         if (disposed || model.IsDisposed || !model.IsDisplayed || model.ShownPage != StatsTab || model.Selection is not { } selected)
         {
-            Metrics.Show(null, null, model.ShownPage == StatsTab && model.Items.Count > 0 ? "Choose a resource to chart its metrics" : null);
+            Metrics.Show(null, null, model.ShownPage == StatsTab && model.Items.Count > 0 ? AspireWords.ChooseToChart : null);
             return;
         }
         AspireResource resource = selected.Resource;
-        string? none = resource.State is AspireStates.Running ? null : Refusals.NotRunning(resource.DisplayName);
+        string? none = (resource.State is AspireStates.Running ? null : Refusals.NotRunning(resource.DisplayName))?.Shown;
         Metrics.Show(resource.DisplayName, none is null ? model.ProgramOf?.Invoke(selected) : null, none);
     }
 
@@ -571,7 +586,7 @@ public sealed class AspireView : DockPanel, IDisposable
     {
         Console.Clear();
         Telemetry.Clear();
-        consoleStatus.Text = string.Empty;
+        ShownWords.Set(consoleStatus, TextBlock.TextProperty, Words.Verbatim(string.Empty));
     }
 
     /// <summary>A resource's row (<see cref="RunRows"/>): its state's dot, what it runs after its name, its health's tag and
@@ -579,17 +594,20 @@ public sealed class AspireView : DockPanel, IDisposable
     private static RunRow Row(AspireRow row)
     {
         AspireResource resource = row.Resource;
-        return new RunRow(row.Depth, resource.DisplayName)
+        return new RunRow(row.Depth, Words.Verbatim(resource.DisplayName))
         {
             Expands = row.Expands,
             Expanded = row.Expanded,
             State = row.LeftUnstarted ? RunState.Stopped : StateOf(resource),
-            StateTip = row.LeftUnstarted ? $"{AspireAppRun.NotStarted}. {AspireAppRun.NotStartedWhy}" : resource.State ?? "Unknown state",
+            StateTip = row.LeftUnstarted ? AspireWords.NotStartedTip(AspireAppRun.NotStartedWhy)
+                : resource.State == AspireStates.ValueMissing ? AspireWords.ValueMissingTip(AspireDetailsPane.ValueMissingWhy)
+                : resource.IsUnsetParameter ? AspireWords.StateTip(Words.Verbatim(resource.State ?? string.Empty), AspireDetailsPane.UnsetWhy)
+                : resource.State is { } state ? Words.Verbatim(state) : AspireWords.UnknownState,
             Health = AspireDetailsPane.Health(resource),
             Links = [.. AspireModel.Links(resource).Take(3).Select(url => new RunLink(url.Authority, url, url.AbsoluteUri))],
-            Detail = resource.Source is { } source ? Path.IsPathFullyQualified(source) ? Path.GetFileName(source) : source
-                : resource.TypeShown,
-            Tip = resource.ToString(),
+            Detail = Words.Verbatim(resource.Source is { } source ? Path.IsPathFullyQualified(source) ? Path.GetFileName(source) : source
+                : resource.TypeShown ?? string.Empty),
+            Tip = resource.Said,
         };
     }
 
@@ -651,6 +669,7 @@ public sealed class AspireView : DockPanel, IDisposable
             if (appHostConsole.Content is OutputView shown)
             {
                 shown.LinkClicked -= AppHostLinkClicked;
+                shown.ActionRequested -= AppHostAsked;
             }
             appHostConsole.Content = null;
             Find.Detach();

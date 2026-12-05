@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Passenger.Core;
@@ -59,7 +60,7 @@ public sealed partial class BrowserRun : IAsyncDisposable
             try
             {
                 started = await StartBrowserAsync(debugging.Browser, apart, networkEnded, cancel)
-                    ?? throw new InvalidOperationException($"{debugging.Browser.Name} ended as it started, with no remote debugging");
+                    ?? throw new RefusedException(DebuggingWords.BrowserEndedUndebuggable(debugging.Browser.Name));
             }
             catch
             {
@@ -74,7 +75,7 @@ public sealed partial class BrowserRun : IAsyncDisposable
             say($"{debugging.Browser.Name} started{(PassengerApp.ShowsNoWindow ? " headless" : string.Empty)} for debugging, on a profile of Passenger's own");
             (proxy, int proxyPort) = await StartProxyAsync(debugging.Proxy, port, cancel);
             string target = await PageTargetAsync(port, cancel);
-            CdpConnection page = await CdpConnection.ConnectAsync(new Uri($"ws://127.0.0.1:{proxyPort}/devtools/page/{target}"),
+            CdpConnection page = await CdpConnection.ConnectAsync(new Uri(string.Create(CultureInfo.InvariantCulture, $"ws://127.0.0.1:{proxyPort}/devtools/page/{target}")),
                 line => IdeLog.Write(IdeLog.Debugger, $"[browser] {line}"), cancel);
             return new BrowserRun(browser, proxy, page, apart);
         }
@@ -99,7 +100,7 @@ public sealed partial class BrowserRun : IAsyncDisposable
     public static string? Proxy => Environment.GetEnvironmentVariable(ProxyVariable) is { Length: > 0 } named
         ? Uri.TryCreate($"http://{named}", UriKind.Absolute, out Uri? proxy) && proxy.Host.Length > 0 && !proxy.IsDefaultPort && proxy.AbsolutePath == "/"
             ? named
-            : throw new FormatException($"{ProxyVariable} takes a proxy's host and port (127.0.0.1:9), not '{named}'")
+            : throw new MalformedException(DebuggingWords.ProxyMalformed(ProxyVariable, named))
         : null;
 
     /// <summary>What every browser Passenger starts is given beyond its debugging: no first-run pages or questions, its
@@ -152,7 +153,7 @@ public sealed partial class BrowserRun : IAsyncDisposable
         }
         catch (Exception error) when (ChildFailures.Of(error))
         {
-            throw new InvalidOperationException($"Could not start {found.Name} ({found.Program}): {error.Message}");
+            throw new RefusedException(DebuggingWords.BrowserNotStarted(found.Name, found.Program, RefusedException.Of(error)));
         }
         TaskCompletionSource refused = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Queue<string> last = new();
@@ -200,7 +201,7 @@ public sealed partial class BrowserRun : IAsyncDisposable
                     cancel.ThrowIfCancellationRequested();
                     if (refused.Task.IsCompleted)
                     {
-                        throw new InvalidOperationException(ChromiumBrowsers.SandboxRefused(found));
+                        throw new RefusedException(ChromiumBrowsers.SandboxRefused(found));
                     }
                     string[] words;
                     lock (last)
@@ -208,11 +209,11 @@ public sealed partial class BrowserRun : IAsyncDisposable
                         words = [.. last];
                     }
                     int? code = await ExitCodeAsync(browser);
-                    return code == 0 || (code is null && words.Length == 0) ? null : throw new InvalidOperationException(EndedSaying(found, code, words));
+                    return code == 0 || (code is null && words.Length == 0) ? null : throw new RefusedException(EndedSaying(found, code, words));
                 }
                 await Task.Delay(TimeSpan.FromMilliseconds(100), cancel);
             }
-            throw new InvalidOperationException($"{found.Name} did not start its remote debugging within {Durations.Said(Waits.Of(StartLimit))}");
+            throw new RefusedException(DebuggingWords.BrowserDebuggingSlow(found.Name, Durations.Words(Waits.Of(StartLimit))));
         }
         finally
         {
@@ -228,9 +229,12 @@ public sealed partial class BrowserRun : IAsyncDisposable
     private const int LastLines = 4;
 
     /// <summary>Why a browser ended as it started, in its own words: what it last wrote, and its exit code.</summary>
-    public static string EndedSaying(ChromiumFound found, int? code, IReadOnlyList<string> words) =>
-        $"{found.Name} ({found.Program}) ended as it started{(code is { } exited ? $" with {ExitCodes.Said(exited)}" : string.Empty)}"
-        + (words.Count > 0 ? $", saying: {string.Join(" ", words)}" : ", saying nothing");
+    public static Words EndedSaying(ChromiumFound found, int? code, IReadOnlyList<string> words) => (code, words.Count) switch
+    {
+        ({ } exited, 0) => DebuggingWords.BrowserEndedSilent(found.Name, found.Program, ExitCodes.Words(exited)),
+        ({ } exited, _) => DebuggingWords.BrowserEndedSaying(found.Name, found.Program, ExitCodes.Words(exited), string.Join(" ", words)),
+        (null, _) => DebuggingWords.BrowserEndedUncoded(found.Name, found.Program, string.Join(" ", words)),
+    };
 
     /// <summary>A process's exit code once it has ended, within a moment; null where it cannot be read.</summary>
     private static async Task<int?> ExitCodeAsync(Process process)
@@ -263,7 +267,7 @@ public sealed partial class BrowserRun : IAsyncDisposable
     /// <summary>The proxy started against the browser's port, once it says where it listens.</summary>
     private static async Task<(Process Proxy, int Port)> StartProxyAsync(string assembly, int browserPort, CancellationToken cancel)
     {
-        ProcessStartInfo start = ChildProcesses.DotnetCommand(["exec", assembly, "--DevToolsUrl", $"http://127.0.0.1:{browserPort}", "--OwnerPid", $"{Environment.ProcessId}"],
+        ProcessStartInfo start = ChildProcesses.DotnetCommand(["exec", assembly, "--DevToolsUrl", string.Create(CultureInfo.InvariantCulture, $"http://127.0.0.1:{browserPort}"), "--OwnerPid", string.Create(CultureInfo.InvariantCulture, $"{Environment.ProcessId}")],
             Path.GetDirectoryName(assembly));
         start.RedirectStandardOutput = true;
         start.RedirectStandardError = true;
@@ -284,14 +288,14 @@ public sealed partial class BrowserRun : IAsyncDisposable
             Task first = await Task.WhenAny(listening.Task, heard).WaitAsync(Waits.Of(StartLimit), cancel);
             if (first != listening.Task)
             {
-                throw new InvalidOperationException($".NET's browser debug proxy ({assembly}) ended before it listened: the IDE's log has what it said");
+                throw new RefusedException(DebuggingWords.BrowserProxyEnded(assembly));
             }
             return (proxy, await listening.Task);
         }
         catch (TimeoutException)
         {
             ChildProcesses.Kill(proxy);
-            throw new InvalidOperationException($".NET's browser debug proxy did not listen within {Durations.Said(Waits.Of(StartLimit))}");
+            throw new RefusedException(DebuggingWords.BrowserProxySlow(Durations.Words(Waits.Of(StartLimit))));
         }
         catch
         {
@@ -303,14 +307,14 @@ public sealed partial class BrowserRun : IAsyncDisposable
     /// <summary>The id of the browser's one page, the blank one it started on.</summary>
     private static async Task<string> PageTargetAsync(int port, CancellationToken cancel)
     {
-        using HttpRequestMessage asked = OutboundHttp.Request(HttpMethod.Get, new Uri($"http://127.0.0.1:{port}/json/list"));
+        using HttpRequestMessage asked = OutboundHttp.Request(HttpMethod.Get, new Uri(string.Create(CultureInfo.InvariantCulture, $"http://127.0.0.1:{port}/json/list")));
         using HttpResponseMessage answer = await Http.SendAsync(asked, cancel);
         answer.EnsureSuccessStatusCode();
         using JsonDocument targets = JsonDocument.Parse(await answer.Content.ReadAsStreamAsync(cancel));
         return targets.RootElement.ValueKind == JsonValueKind.Array
             && targets.RootElement.EnumerateArray().FirstOrDefault(t => JsonMembers.Text(t, "type") == "page") is { ValueKind: JsonValueKind.Object } page
             && JsonMembers.Text(page, "id") is { } id ? id
-            : throw new InvalidOperationException("The browser has no page to debug");
+            : throw new RefusedException(DebuggingWords.BrowserNoPage);
     }
 
     public async ValueTask DisposeAsync()

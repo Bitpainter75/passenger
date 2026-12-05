@@ -1,7 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Passenger.App.Containers;
+using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Workspace;
 
 namespace Passenger.App.Run;
@@ -24,21 +27,26 @@ public sealed class ComposeServicesTable : EditableTable
         public string? Named { get; init; }
     }
 
-    private const string NoProject = "None: as Compose says";
+    /// <summary>What a row does, as its drop-down offers it: a .NET service's Run, Debug and Don't start, any other's Start
+    /// and Don't start.</summary>
+    public sealed record Choice(ServiceStart Start, Words Said);
+
+    /// <summary>The project drop-down's first choice, none, as its rows know it among the projects' names.</summary>
+    private const string NoProject = "";
 
     private readonly List<Row> rows = [];
     private IReadOnlyList<ProjectModel> projects = [];
 
     /// <param name="named">What a row stands for, the first column's title: a Compose service, an AppHost's resource.</param>
-    public ComposeServicesTable(string named = "Service")
-        : base("*,*,*", [named, "Project", "Run does"])
+    public ComposeServicesTable(Words? named = null)
+        : base("*,*,*", [named ?? LaunchWords.ServiceColumn, LaunchWords.ProjectColumn, LaunchWords.RunDoesColumn])
     {
     }
 
     public IReadOnlyList<Row> Rows => rows;
 
     /// <summary>Says why there are no rows (being read, Compose's refusal), in their place.</summary>
-    public void Say(string why)
+    public void Say(Words? why)
     {
         rows.Clear();
         Table.Children.Clear();
@@ -52,7 +60,7 @@ public sealed class ComposeServicesTable : EditableTable
         projects = solution;
         rows.Clear();
         Table.Children.Clear();
-        SayInstead(services.Count == 0 ? "Compose's model of these files has no services" : null);
+        SayInstead(services.Count == 0 ? LaunchWords.NoComposeServices : null);
         foreach ((ComposeService service, string? project, bool built) in services)
         {
             string runs = built && service.Dockerfile is { } file ? file : service.Image ?? string.Empty;
@@ -68,7 +76,7 @@ public sealed class ComposeServicesTable : EditableTable
             .Distinct(Core.PathNames.Comparer).Select(ProjectModel.Unevaluated)];
         rows.Clear();
         Table.Children.Clear();
-        SayInstead(named.Count == 0 ? "This AppHost declares no project resources" : null);
+        SayInstead(named.Count == 0 ? LaunchWords.NoProjectResources : null);
         foreach ((string name, string project) in named)
         {
             Add(name, string.Empty, project, choosable: false, named: true, configuration.ServiceActions.GetValueOrDefault(name, ServiceStart.Run), editable);
@@ -116,12 +124,7 @@ public sealed class ComposeServicesTable : EditableTable
         return actions;
     }
 
-    private static ServiceStart Action(Row row) => (row.Action.SelectedItem as string) switch
-    {
-        "Debug" => ServiceStart.Debug,
-        "Don't start" => ServiceStart.DontStart,
-        _ => ServiceStart.Run,
-    };
+    private static ServiceStart Action(Row row) => (row.Action.SelectedItem as Choice)?.Start ?? ServiceStart.Run;
 
     private void Add(string service, string runs, string? project, bool choosable, bool named, ServiceStart action, bool editable)
     {
@@ -132,9 +135,8 @@ public sealed class ComposeServicesTable : EditableTable
         {
             name.Children.Add(new TextBlock { Text = runs, Classes = { StyleClasses.Muted, StyleClasses.Caption }, VerticalAlignment = VerticalAlignment.Center });
         }
-        ComboBox projectBox = new()
+        ComboBox projectBox = new CellDropDown
         {
-            Classes = { StyleClasses.Cell },
             HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemsSource = (string[])[NoProject, .. projects.Select(p => p.Name)],
             // An AppHost's resource runs the project its AppHost's code names.
@@ -143,10 +145,19 @@ public sealed class ComposeServicesTable : EditableTable
             IsVisible = choosable || named,
         };
         int found = project is null ? -1 : projects.ToList().FindIndex(p => Core.PathNames.Same(p.Path, project));
+        ReusedRows.Use(projectBox, () =>
+        {
+            TextBlock chosen = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            return chosen.Showing<string>(project => ShownWords.SetText(chosen, project == NoProject ? LaunchWords.NoServiceProject : Words.Verbatim(project)));
+        });
         projectBox.SelectedIndex = found + 1;
-        ToolTip.SetTip(projectBox, named ? "The project the AppHost runs for this resource, as its code names it"
-            : choosable ? "The project this service runs: Run builds it and runs it in the service's container" : "Runs its image: no project of the solution");
-        ComboBox actionBox = new() { Classes = { StyleClasses.Cell }, HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = editable };
+        ShownWords.Set(projectBox, ToolTip.TipProperty, named ? LaunchWords.ResourceProjectTip : choosable ? LaunchWords.ServiceProjectTip : LaunchWords.RunsImageTip);
+        ComboBox actionBox = new CellDropDown { HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = editable };
+        ReusedRows.Use(actionBox, () =>
+        {
+            TextBlock chosen = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            return chosen.Showing<Choice>(choice => ShownWords.SetText(chosen, choice.Said));
+        });
         Border view = Ruled(name, projectBox, actionBox);
         Row row = new(service, projectBox, actionBox, view) { Named = named ? project : null };
         Actions(row, action);
@@ -167,7 +178,9 @@ public sealed class ComposeServicesTable : EditableTable
     /// debugged; Run runs it), any other's Start and Don't start.</summary>
     private static void Actions(Row row, ServiceStart action)
     {
-        string[] choices = row.IsDotnet ? ["Run", "Debug", "Don't start"] : ["Start", "Don't start"];
+        Choice[] choices = row.IsDotnet
+            ? [new(ServiceStart.Run, LaunchWords.RunService), new(ServiceStart.Debug, LaunchWords.DebugService), new(ServiceStart.DontStart, LaunchWords.DontStartService)]
+            : [new(ServiceStart.Run, LaunchWords.StartService), new(ServiceStart.DontStart, LaunchWords.DontStartService)];
         row.Action.ItemsSource = choices;
         row.Action.SelectedIndex = action switch
         {

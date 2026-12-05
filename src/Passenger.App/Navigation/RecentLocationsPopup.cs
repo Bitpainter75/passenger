@@ -14,16 +14,26 @@ namespace Passenger.App.Navigation;
 /// the file is.</summary>
 public sealed record RecentLocation(HistoryPlace Place, string Name, string? Member, int FirstLine, string Lines, IHighlighter? Colours)
 {
-    /// <summary>Whether a query typed into the popup finds it: in its file's name, what it is in, or its code.</summary>
+    /// <summary>What tells its file apart from another of its name among the places shown (<see cref="Workspace.NamesApart"/>);
+    /// null where none shares its name.</summary>
+    public string? Told { get; init; }
+
+    /// <summary>Its file's name as its row says it, told apart from another of its name ("Program.cs (Shop.Web)").</summary>
+    public Passenger.Core.Words Named => Told is { } told
+        ? Editors.EditorWords.FileToldApart(Passenger.Core.Words.Verbatim(Name), Passenger.Core.Words.Verbatim(told))
+        : Passenger.Core.Words.Verbatim(Name);
+
+    /// <summary>Whether a query typed into the popup finds it: in its file's name or what tells it apart, what it is in, or its code.</summary>
     public bool Matches(string query) =>
         query.Length == 0
         || Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || Told?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
         || Member?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
         || Lines.Contains(query, StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>Recent Locations: the places left and edited, the latest first, each with its file, what it is in and its
-/// lines of code. Show edited only (or the action's keys again) keeps the places edited. Typing narrows them by file,
+/// <summary>Recent Locations: the places left and edited, the latest first, each with its file (told apart from another of
+/// its name), what it is in and its lines of code. Show edited only (or the action's keys again) keeps the places edited. Typing narrows them by file,
 /// member or code; Up and Down move, Enter or a double-click goes, Delete forgets a place, Escape leaves.</summary>
 public sealed class RecentLocationsPopup : SearchPopup<RecentLocation>
 {
@@ -34,7 +44,7 @@ public sealed class RecentLocationsPopup : SearchPopup<RecentLocation>
     private IReadOnlyList<RecentLocation> all = [];
 
     public RecentLocationsPopup(Func<bool, IReadOnlyList<RecentLocation>> places, bool editedOnly)
-        : base(string.Empty, "A file's name, a member or code", PopupFrame.Wide, option: ("Show edited only", editedOnly), listHeight: PlacesHeight)
+        : base(string.Empty, NavigationWords.RecentPlaceholder, PopupFrame.Wide, option: (NavigationWords.EditedOnly, editedOnly), listHeight: PlacesHeight)
     {
         this.places = places;
         Reload();
@@ -66,7 +76,7 @@ public sealed class RecentLocationsPopup : SearchPopup<RecentLocation>
     /// <summary>The places asked for again, as the switch between all of them and those edited turns.</summary>
     private void Reload()
     {
-        Title = EditedOnly ? "Recently Edited Locations" : "Recent Locations";
+        Title = EditedOnly ? NavigationWords.RecentlyEdited : NavigationWords.RecentLocations;
         all = places(EditedOnly);
         Filter();
     }
@@ -74,7 +84,7 @@ public sealed class RecentLocationsPopup : SearchPopup<RecentLocation>
     private void Filter()
     {
         string typed = Query.Trim();
-        Show([.. all.Where(p => p.Matches(typed))], "No recent locations found");
+        Show([.. all.Where(p => p.Matches(typed))], NavigationWords.NoRecentLocations);
     }
 
     private void Forget(RecentLocation chosen)
@@ -104,9 +114,8 @@ public sealed class RecentLocationsPopup : SearchPopup<RecentLocation>
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         member.Classes.Add(StyleClasses.Muted);
-        StackPanel header = new()
+        ShrinkingRow header = new()
         {
-            Orientation = Orientation.Horizontal,
             Height = ListRow.Height,
             Children = { icon, name, member },
         };
@@ -142,11 +151,11 @@ public sealed class RecentLocationsPopup : SearchPopup<RecentLocation>
         StackPanel row = new() { Margin = new Thickness(0, Gaps.Hair, 0, Gaps.Small), Children = { header, frame } };
         return row.Showing<RecentLocation>(place =>
         {
-            icon.Data = Explorer.FileIcons.ForFile(place.Place.Path);
-            icon.ForegroundKey = Explorer.FileIcons.TintForFile(place.Place.Path);
-            name.Text = place.Name;
+            icon.DataKey = Explorer.FileIcons.FileKey(place.Place.Path);
+            icon.ForegroundKey = Explorer.FileIcons.FileBrushKey(place.Place.Path);
+            ShownWords.Set(name, TextBlock.TextProperty, place.Named);
             member.Text = place.Member ?? string.Empty;
-            ToolTip.SetTip(header, place.Place.Path);
+            ShownWords.Set(header, ToolTip.TipProperty, Passenger.Core.Words.Verbatim(place.Place.Path));
             TextDocument lines = new(place.Lines);
             int count = lines.Snapshot.LineCount;
             int own = Math.Clamp(place.Place.Line - place.FirstLine, 0, count - 1);

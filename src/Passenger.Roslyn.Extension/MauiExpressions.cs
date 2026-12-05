@@ -90,11 +90,7 @@ public sealed class MauiExpressionSymbol : IExtensionWorkspaceMessageHandler<Mau
             return new SymbolsFound([], 0);
         }
         int position = made.Expressions[0].DocumentAt(code.CodeAt(message.At));
-        ISymbol? symbol = await SymbolFinder.FindSymbolAtPositionAsync(made.Document, position, cancellationToken).ConfigureAwait(false);
-        if (symbol is null && position > 0)
-        {
-            symbol = await SymbolFinder.FindSymbolAtPositionAsync(made.Document, position - 1, cancellationToken).ConfigureAwait(false);
-        }
+        ISymbol? symbol = await SymbolNames.AtOrBeforeAsync(made.Document, position, cancellationToken).ConfigureAwait(false);
         return new SymbolsFound(symbol is null || symbol.Name.StartsWith("__", StringComparison.Ordinal) ? [] : [SymbolNames.Named(made.Document.Project.Solution, symbol)], 0);
     }
 }
@@ -122,8 +118,14 @@ public sealed class MauiExpressionHover : IExtensionWorkspaceMessageHandler<Maui
         {
             return new MauiHover(null);
         }
-        LspHover? hover = await HoverHandler.GetHoverAsync(made.Document, position, SymbolDescriptionOptions.Default, Markdown, cancellationToken).ConfigureAwait(false);
-        return new MauiHover(hover?.Contents is { Value: LspMarkup { Value: { Length: > 0 } markdown } } ? markdown : null);
+        return new MauiHover(await CardAsync(made.Document, position, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>C#'s hover card of a place in a document of Passenger's own making, in Markdown; null where it gives none.</summary>
+    internal static async Task<string?> CardAsync(Document document, int position, CancellationToken cancel)
+    {
+        LspHover? hover = await HoverHandler.GetHoverAsync(document, position, SymbolDescriptionOptions.Default, Markdown, cancel).ConfigureAwait(false);
+        return hover?.Contents is { Value: LspMarkup { Value: { Length: > 0 } markdown } } ? markdown : null;
     }
 }
 
@@ -164,7 +166,7 @@ public sealed class MauiExpressionUses : IExtensionWorkspaceMessageHandler<MauiU
     }
 
     /// <summary>Whether a symbol, a method made from a generic or extension one, or a type's constructor is the one asked.</summary>
-    private static bool Named(ISymbol symbol, string id) =>
+    internal static bool Named(ISymbol symbol, string id) =>
         symbol.OriginalDefinition.GetDocumentationCommentId() == id
         || (symbol is IMethodSymbol { ReducedFrom: { } reduced } && reduced.OriginalDefinition.GetDocumentationCommentId() == id)
         || (symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } made && made.ContainingType.OriginalDefinition.GetDocumentationCommentId() == id);
@@ -192,7 +194,24 @@ public sealed class MauiXamlChecks : IExtensionWorkspaceMessageHandler<MauiCheck
         Project project = solution.GetProject(projectId)!;
         List<MauiCheck> checks = [];
         string folder = Path.GetDirectoryName(project.FilePath) ?? string.Empty;
-        foreach (Diagnostic diagnostic in await solution.CompilationState.GetSourceGeneratorDiagnosticsAsync(project.State, cancellationToken).ConfigureAwait(false))
+        ImmutableArray<Diagnostic> generated;
+        MauiExpressionDocument? made = null;
+        SemanticModel? model = null;
+        // The generator's runs on the editor's text move the text a Hot Reload patch is made from: never during an update's.
+        await GeneratedMarkup.Generating.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            generated = await solution.CompilationState.GetSourceGeneratorDiagnosticsAsync(project.State, cancellationToken).ConfigureAwait(false);
+            if (message.Expressions.Count > 0 && (made = await MauiExpressionDocument.MakeAsync(project, message.Expressions, null, cancellationToken).ConfigureAwait(false)) is not null)
+            {
+                model = await made.Document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            GeneratedMarkup.Generating.Release();
+        }
+        foreach (Diagnostic diagnostic in generated)
         {
             FileLinePositionSpan place = diagnostic.Location.GetLineSpan();
             if (diagnostic.Severity is DiagnosticSeverity.Hidden || diagnostic.IsSuppressed || !place.IsValid || place.Path.Length == 0
@@ -203,8 +222,7 @@ public sealed class MauiXamlChecks : IExtensionWorkspaceMessageHandler<MauiCheck
             checks.Add(new MauiCheck(-1, SyntaxReads.PlaceOf(place.StartLinePosition), 0, 0,
                 diagnostic.Severity == DiagnosticSeverity.Error, diagnostic.Id, diagnostic.GetMessage(CultureInfo.InvariantCulture)));
         }
-        if (message.Expressions.Count > 0 && await MauiExpressionDocument.MakeAsync(project, message.Expressions, null, cancellationToken).ConfigureAwait(false) is { } made
-            && await made.Document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false) is { } model)
+        if (made is not null && model is not null)
         {
             foreach (Diagnostic diagnostic in model.GetDiagnostics(cancellationToken: cancellationToken))
             {

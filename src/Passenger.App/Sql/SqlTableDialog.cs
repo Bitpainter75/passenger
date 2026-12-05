@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Sql;
 
@@ -18,36 +19,36 @@ public sealed class SqlTableDialog : IdeWindow
 
     private readonly SqlTableDesign? before;
     private readonly string schema;
-    private readonly Func<IReadOnlyList<string>, Task<string?>> apply;
+    private readonly Func<IReadOnlyList<string>, Task<Words?>> apply;
     private readonly TextBox name = new();
     private readonly StackPanel rows = new() { Spacing = Gaps.Tight };
     private readonly SelectableWords script = new() { Classes = { StyleClasses.Code }, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock problem = new() { Classes = { StyleClasses.Error }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly WrappingWords problem = new() { Classes = { StyleClasses.Error }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button ok;
     private IReadOnlyList<string> statements = [];
     private bool applying;
 
     /// <param name="before">The table as read, to change; null for a new one in <paramref name="schema"/>.</param>
     /// <param name="apply">Runs the script as one change, answering null once done, else why not.</param>
-    public SqlTableDialog(SqlTableDesign? before, string schema, Func<IReadOnlyList<string>, Task<string?>> apply)
+    public SqlTableDialog(SqlTableDesign? before, string schema, Func<IReadOnlyList<string>, Task<Words?>> apply)
     {
         this.before = before;
         this.schema = schema;
         this.apply = apply;
         FormRows.Scope(this);
-        Title = before is null ? "New Table" : $"Design {before.Name}";
+        ShownWords.SetTitle(this, before is null ? SqlWindowWords.NewTableTitle : SqlWindowWords.DesignTitle(before.Name));
         Width = DialogWidths.Wide;
         Height = 560;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        ok = DialogFooter.Default(before is null ? "Create" : "Apply");
+        ok = DialogFooter.Default(before is null ? SqlWindowWords.Create : SqlWindowWords.Apply);
         ok.Click += (_, _) => IdeErrors.Observe(ApplyAsync());
-        name.Text = before?.Name ?? string.Empty;
-        name.TextChanged += (_, _) => Paint();
+        TypedText.Set(name, before?.Name ?? string.Empty);
+        TypedText.Hear(name, Paint);
         foreach (SqlColumn column in before?.Columns ?? [new SqlColumn("Id", "int", Nullable: false, Identity: true, PrimaryKey: true)])
         {
             rows.Children.Add(new Row(this, before is null ? null : column.Name, column));
         }
-        Button add = new() { Content = "Add Column", HorizontalAlignment = HorizontalAlignment.Left };
+        Button add = new() { [ShownWords.ContentProperty] = SqlWindowWords.AddColumn, HorizontalAlignment = HorizontalAlignment.Left };
         add.Click += (_, _) =>
         {
             Row added = new(this, null, new SqlColumn(string.Empty, "nvarchar(50)"));
@@ -56,7 +57,7 @@ public sealed class SqlTableDialog : IdeWindow
             Paint();
         };
         Grid titles = new() { ColumnDefinitions = new ColumnDefinitions(Columns), ColumnSpacing = Gaps.Normal };
-        foreach ((string title, int at) in new[] { "Column", "Type", "Null", "Key", "Identity", "Default" }.Select((t, i) => (t, i)))
+        foreach ((Words title, int at) in new[] { SqlWindowWords.ColumnTitle, SqlWindowWords.TypeTitle, SqlWindowWords.NullTitle, SqlWindowWords.KeyTitle, SqlWindowWords.IdentityTitle, SqlWindowWords.DefaultTitle }.Select((t, i) => (t, i)))
         {
             TextBlock header = MutedText.Of(title);
             header.Classes.Add(StyleClasses.Caption);
@@ -70,7 +71,7 @@ public sealed class SqlTableDialog : IdeWindow
         {
             Children =
             {
-                new StackPanel { [DockPanel.DockProperty] = Dock.Top, Spacing = Gaps.Wide, Children = { FormRows.Of("Table", name), titles } },
+                new StackPanel { [DockPanel.DockProperty] = Dock.Top, Spacing = Gaps.Wide, Children = { FormRows.Of(SqlWindowWords.Table, name), titles } },
                 scripted,
                 new Border { [DockPanel.DockProperty] = Dock.Bottom, Margin = new Thickness(0, Gaps.Normal, 0, 0), Child = add },
                 new ScrollViewer { Content = rows, Margin = new Thickness(0, Gaps.Tight, 0, 0) },
@@ -111,36 +112,39 @@ public sealed class SqlTableDialog : IdeWindow
     private async Task ApplyingAsync()
     {
         applying = true;
-        ok.IsEnabled = false;
-        string? refused = await apply(statements);
+        ToolButtons.Grey(ok, SqlWindowWords.Applying);
+        Words? refused = await apply(statements);
         applying = false;
         if (refused is null)
         {
             Close(true);
             return;
         }
-        problem.Text = refused;
-        ok.IsEnabled = true;
+        ShownWords.SetText(problem, refused);
+        ToolButtons.Grey(ok, null);
     }
 
     /// <summary>Writes the script the design comes to now, or why it comes to none.</summary>
     private void Paint()
     {
+        Words? why = applying ? SqlWindowWords.Applying : null;
         try
         {
             statements = before is null
                 ? [SqlScripts.CreateTable(new SqlTableDesign(schema, TableName.Trim(), [.. Edits.Select(e => e.Now)]))]
                 : SqlScripts.AlterTable(before, TableName, Edits);
             script.Text = string.Join('\n', statements);
-            problem.Text = string.Empty;
+            ShownWords.SetText(problem, null);
+            why ??= statements.Count == 0 ? SqlWindowWords.DesignUnchanged : null;
         }
         catch (SqlDesignException refused)
         {
             statements = [];
             script.Text = string.Empty;
-            problem.Text = refused.Message;
+            ShownWords.SetText(problem, refused.Why);
+            why ??= refused.Why;
         }
-        ok.IsEnabled = !applying && statements.Count > 0;
+        ToolButtons.Grey(ok, why);
     }
 
     /// <summary>A column's row in the designer.</summary>
@@ -160,15 +164,15 @@ public sealed class SqlTableDialog : IdeWindow
             read = column;
             ColumnDefinitions = new ColumnDefinitions(Columns);
             ColumnSpacing = Gaps.Normal;
-            Name.Text = column.Name;
-            type.Text = column.Type;
-            type.PlaceholderText = "int, nvarchar(50), date…";
-            ToolTip.SetTip(type, $"A SQL Server type, as a script writes it: {string.Join(", ", SqlTypes.Common)}");
+            TypedText.Set(Name, column.Name);
+            TypedText.Set(type, column.Type);
+            ShownWords.SetPlaceholderText(type, SqlWindowWords.TypePlaceholder);
+            ShownWords.SetTip(type, SqlWindowWords.TypeTip(string.Join(", ", SqlTypes.Common)));
             nullable.IsChecked = column.Nullable;
             key.IsChecked = column.PrimaryKey;
             identity.IsChecked = column.Identity;
-            value.Text = column.Default ?? string.Empty;
-            Button remove = ToolButtons.Of(IconKeys.Close, "Remove Column", () =>
+            TypedText.Set(value, column.Default ?? string.Empty);
+            Button remove = ToolButtons.Of(IconKeys.Close, SqlWindowWords.RemoveColumn, () =>
             {
                 ((Panel)Parent!).Children.Remove(this);
                 dialog.Paint();
@@ -179,9 +183,9 @@ public sealed class SqlTableDialog : IdeWindow
                 SetColumn(cells[i], i);
                 Children.Add(cells[i]);
             }
-            Name.TextChanged += (_, _) => dialog.Paint();
-            type.TextChanged += (_, _) => dialog.Paint();
-            value.TextChanged += (_, _) => dialog.Paint();
+            TypedText.Hear(Name, dialog.Paint);
+            TypedText.Hear(type, dialog.Paint);
+            TypedText.Hear(value, dialog.Paint);
             nullable.IsCheckedChanged += (_, _) => dialog.Paint();
             identity.IsCheckedChanged += (_, _) => dialog.Paint();
             key.IsCheckedChanged += (_, _) =>

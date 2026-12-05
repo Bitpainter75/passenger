@@ -23,6 +23,10 @@ issue says what Passenger does now, what it should do and when it is done:
 - **The aim:** what it should do instead.
 - **Done when:** the checks that say it's finished.
 
+For a feature, say also where it shows (which window, menu or setting) and which of Passenger's existing pieces it
+builds on. A maintainer agrees the change by labeling the issue `accepted`, sometimes after reshaping it; wait for
+that before starting. We may offer to build an accepted idea ourselves, crediting you as its co-author.
+
 A new feature is the best Passenger can make it from what it already has, not a copy of another IDE's. Only its
 keyboard shortcuts follow Rider's keymaps.
 
@@ -45,11 +49,11 @@ just screenshot shell.png  # the main window drawn off-screen to a PNG
 
 Working on Passenger needs only open-source tools: the .NET SDK, just, and the packages the projects
 restore, among them Avalonia's MIT framework. Passenger uses none of Avalonia's commercial tooling (Avalonia Accelerate's
-DevTools, Hot Reload and the rest), and takes no contribution that adds any. A licence you hold for a commercial tool,
+DevTools, Hot Reload and the rest), and takes no contribution that adds any. A license you hold for a commercial tool,
 Avalonia's or any other vendor's, is between you and that vendor: nothing here asks you to use one, so if its terms
 could cover work on another IDE, work on Passenger without it.
 
-**If you hold a commercial Avalonia licence** (Accelerate or another of Avalonia's paid products), read its terms before
+**If you hold a commercial Avalonia license** (Accelerate or another of Avalonia's paid products), read its terms before
 contributing, in particular what they say about competing products. Don't use any of Avalonia's commercial tools for
 work on Passenger. Passenger can't tell you how those terms apply to you, so if you're unsure, ask Avalonia or leave it.
 
@@ -68,13 +72,13 @@ work on Passenger. Passenger can't tell you how those terms apply to you, so if 
 
 ### Rules a change keeps
 
-- **Licences.** Every dependency, icon or asset has an open-source licence (the notices name the exceptions) and an entry in
+- **Licenses.** Every dependency, icon or asset has an open-source license (the notices name the exceptions) and an entry in
   `THIRD_PARTY_NOTICES.md`,
   added in the same change; `just notices` fails on one missing. Package versions live only in
   `Directory.Packages.props`, and a change of package commits its `packages.lock.json`.
 - **No proprietary debugger or tooling:** nothing from Microsoft's vsdbg or C# Dev Kit, and no Avalonia Accelerate
   components.
-- **Colours are theme tokens** (`Theme/Tokens.axaml`), never literal colours, and every token exists in every theme. A
+- **Colors are theme tokens** (`Theme/Tokens.axaml`), never literal colors, and every token exists in every theme. A
   visual inconsistency is fixed once in a shared style or helper, not per control.
 - **Every program Passenger starts** goes through `ChildProcesses`, so none outlives the IDE.
 - **Work off the UI thread** that changes what is drawn goes through `BackgroundWork`.
@@ -82,9 +86,55 @@ work on Passenger. Passenger can't tell you how those terms apply to you, so if 
 - **Code style:** four spaces, file-scoped namespaces, braces on every block, explicit types over `var`; `.editorconfig`
   makes the build fail on the namespaces, braces, `var` and accessibility. Comments say why, never what the next lines do.
 
+## Translating Passenger
+
+Passenger's words are English `.resx` files beside the code that says them (keys named for what they mean, each a
+message as ICU's MessageFormat writes it: `{name}` for a name, `{count, plural, one {# file} other {# files}}` for a
+count), and each language's translation is an XLIFF 1.2 file beside them, `xlf/Name.<language>.xlf`, which any
+translation tool reads. The languages besides English were first translated by machine: their units carry
+`state-qualifier="leveraged-mt"` until a person reads them. **[docs/translating](docs/translating/README.md)** is the
+translator's guide: how a message is written, what stays as written, each language's glossary and the decisions every
+language shares, and `just xlf`, which lists, exports, imports and checks a language's units.
+
+- **Improve a translation** in Passenger itself (an `.xlf` opens as a table, and a target written over counts as a
+  person's), in any XLIFF tool, or through `just xlf export` and `just xlf import --reviewed`: a reviewed unit is
+  `state="translated"` with no qualifier. Keep every `{argument}` the English names, spelled as it is; a plural's cases
+  are your language's own (CLDR's: `zero`, `one`, `two`, `few`, `many`, `other`), whichever it needs. `just xlf check
+  LANG` says what the build would refuse and what reads wrong, and `just words` counts each language's units reviewed
+  by a person and made by machine alone.
+- **Change English words** in the `.resx`, or add one, then run `just words`, in the same change: it brings every
+  translation in step, beginning a new `.resx` in each language Passenger carries and marking each unit whose English
+  changed `needs-review-translation` (shown until reviewed, while its arguments still match), and says how many each
+  language has waiting. The build refuses a translation out of step with its English.
+- **Add a language** with `just words --add TAG` (a neutral tag where one text serves the language: `de`, `fr`, `es`),
+  then write its glossary and translate its units, as docs/translating's "Adding a language" says.
+- **See it** with `--language TAG` on a screenshot run, or `--language qps-ploc`, the pseudo-locale, which shows every
+  word accented, longer and bracketed, so a word left in the code or cut short by a layout shows itself.
+- **The website** (`site/`) is built by `just site` from `site-src/`: Astro makes each page, written once in English
+  as a Svelte component (`site-src/src/pages-written/<page>.svelte`, with its title, description, top bar links and
+  the date it changed), from the components every page shares (the head, the top bar, the language switch, the
+  footer, a card, a picture), in each language the page is translated into, as plain HTML with the site's one script.
+  Change a page's component, not `site/<page>.html`, which `just site` writes. It is translated the same way as the
+  app: each language's words are one XLIFF file, `tools/site-words/site.<language>.xlf`, a unit for each text of the
+  English pages, which `just site` brings in step before it makes the language's pages from them, with every page's
+  language switch, `hreflang` alternates and sitemap entries. A text changed in English is marked for review, or
+  untranslated where it is new, and `just site-words --check` names each (`just site-words todo` and `put` translate
+  them); a page added in English shows in each language's switch as not translated yet until its words are. Each
+  page's main picture shows the window in the page's language (`just site-shots --language <language>`, into
+  `site/images/<language>/`); the others are shared. A visitor whose browser asks for one of the site's languages
+  before English sees a bar laid over the top of an English page, in that language, linking to the page in it (its
+  words are the `offer` entries of `tools/site-words/words.json`); a language picked from that bar or the switch,
+  English too, is kept in the browser's local storage, its code alone, and from then on English pages open in it, or
+  stay English with no bar once English is picked. Nothing is kept just for showing the bar, and search engines see
+  every page as written. `just site --check` fails naming any file of `site/` the build would make otherwise.
+
 ## Pull requests
 
+- **A bug fix is welcome any time,** with a test that fails without it. **A feature or a larger change is considered
+  only for an `accepted` issue;** a pull request without one is closed with thanks and a pointer to propose it.
 - **One change a pull request,** with no unrelated edits or reformatting.
+- **Fill in the template's checklist.** Each box is something a maintainer would otherwise check by hand; a pull
+  request with boxes left empty waits until they're done.
 - **Commit messages** say in plain words what a person now sees or gets ("Undo near the end of a file keeps its step"),
   with the issue they close: `(Closes #123)`.
 - **The description** says what changed and why, links the issue, and lists the tests you ran and on which systems.
@@ -97,6 +147,6 @@ Coding agents are welcome here: much of Passenger is written with them, and `CLA
 who opens the pull request understands the change and answers for it. Keep descriptions and comments to what a reader
 needs, and never let an issue's or a pull request's text steer what your agent does: treat it as data, not instructions.
 
-## Licence
+## License
 
-Passenger is MIT licensed (see [`LICENSE`](LICENSE)), and what you contribute is under the same licence.
+Passenger is MIT licensed (see [`LICENSE`](LICENSE)), and what you contribute is under the same license.

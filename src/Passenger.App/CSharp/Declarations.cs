@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -72,7 +73,7 @@ internal static class Declarations
                 foreach (Part part in Parts(child))
                 {
                     text.Append(' ', depth * 2).Append(part.Name).Append(" (").Append(part.Kind).Append(", line ")
-                        .Append(syntax.Text.GetLineFromOffset(Math.Min(part.At, syntax.Text.Length)) + 1).Append(")\n");
+                        .Append((syntax.Text.GetLineFromOffset(Math.Min(part.At, syntax.Text.Length)) + 1).ToString(CultureInfo.InvariantCulture)).Append(")\n");
                 }
                 if (Holds(child))
                 {
@@ -114,7 +115,7 @@ internal static class Declarations
 
     /// <summary>What a declaration declares, as an outline names each: its name, its kind in words and as a symbol's, where
     /// its name is, and the type it has or returns where it has one.</summary>
-    private readonly record struct Part(string Name, string Kind, SymbolKind Symbol, int At, TypeSyntax? Type = null);
+    private readonly record struct Part([VerbatimWords("a declaration's name as C# writes it")] string Name, string Kind, SymbolKind Symbol, int At, TypeSyntax? Type = null);
 
     /// <summary>What a declaration declares, as an outline names each part: a field's or event's every variable.</summary>
     private static IEnumerable<Part> Parts(SyntaxNode node) => node switch

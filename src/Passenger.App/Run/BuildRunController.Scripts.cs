@@ -10,46 +10,42 @@ namespace Passenger.App.Run;
 /// Run's program: Stop and Rerun end it as they end any.</summary>
 public sealed partial class BuildRunController
 {
+    /// <summary>A Node package's manifest read as it is now with the Node.js Settings names (<see cref="ScriptRuns.ReadAsync"/>),
+    /// its workspace's root as the folder's packages name it.</summary>
+    private Task<(NodePackage? Package, NodeRuntime Node, IReadOnlyList<Words> Needs)> PackageReadAsync(string top, string manifest) =>
+        ScriptRuns.ReadAsync(top, manifest, parts.Settings().NodeInterpreter, session.NodeFiles.Packages.FirstOrDefault(p => PathNames.Same(p.Manifest, manifest))?.Root);
+
     /// <summary>Runs a script configuration; null once it runs, else why it could not, said.</summary>
-    private async Task<string?> RunScriptAsync(RunConfiguration chosen, string? arguments, Working work)
+    private async Task<Words?> RunScriptAsync(RunConfiguration chosen, string? arguments, Working work)
     {
         using IDisposable held = BackgroundWork.Scope();
         if (await parts.Editors.SaveAllLandedAsync(work, work.Stopping) is { } unsaved)
         {
             return Said(unsaved);
         }
-        work.Say($"Reading {chosen.Name}'s package.json…");
+        work.Say(LaunchWords.ReadingPackage(chosen.Name));
         string top = session.Folder ?? Path.GetDirectoryName(chosen.Project)!;
-        string? configured = parts.Settings().NodeInterpreter;
-        string? root = session.NodeFiles.Packages.FirstOrDefault(p => PathNames.Same(p.Manifest, chosen.Project))?.Root;
-        (NodePackage? package, NodeRuntime node, IReadOnlyList<string> notes) = await BackgroundWork.Run(async () =>
-        {
-            NodePackage? read = NodeProjects.Read(top, [chosen.Project]).FirstOrDefault();
-            NodeRuntime found = await NodeRuntime.FindAsync(configured);
-            // What the package, or its workspace's root, asks of Node.js that this one is not: said first, the script run as its manager runs it.
-            IReadOnlyList<string> needs = read is null ? [] : [.. ((string?[])[found.TooOldFor(read.Manifest, read.Name),
-                root is null ? null : found.TooOldFor(root, $"{Path.GetFileName(Path.GetDirectoryName(root))}'s workspace")]).OfType<string>().Distinct()];
-            return (read, found, needs);
-        });
+        (NodePackage? package, NodeRuntime node, IReadOnlyList<Words> notes) = await PackageReadAsync(top, chosen.Project);
         if (work.Stopping.IsCancellationRequested)
         {
             return Said(StoppedStarting(chosen.Name));
         }
         if (package is null)
         {
-            return Said($"{chosen.Name} cannot run: {PathNames.Shown(chosen.Project, session.Folder)} is gone, or does not read as a package.json");
+            return Said(LaunchWords.CannotRun(chosen.Name, LaunchWords.PackageUnread(PathNames.Shown(chosen.Project, session.Folder))));
         }
         if (!package.Scripts.Any(s => s.Name == chosen.Script))
         {
-            return Said($"{chosen.Name} cannot run: {package.Name}'s package.json has no script named {chosen.Script}");
+            return Said(LaunchWords.CannotRun(chosen.Name, LaunchWords.NoScriptNamed(package.Name, chosen.Script)));
         }
         IReadOnlyList<string> extra = CommandLine.Split(arguments ?? chosen.Arguments);
-        (System.Diagnostics.ProcessStartInfo? start, string? problem) = ScriptRuns.Start(package, chosen.Script, extra, node);
+        (System.Diagnostics.ProcessStartInfo? start, Words? problem) = ScriptRuns.Start(package, chosen.Script, extra, node);
         if (start is null)
         {
             return Said(problem!);
         }
-        string running = string.Join("; ", [$"Running {chosen.Name}: {ScriptRuns.Said(package, chosen.Script, extra)} in {PathNames.Shown(package.Folder, session.Folder)}", .. notes]);
+        Words running = notes.Aggregate(LaunchWords.RunningScript(chosen.Name, ScriptRuns.Said(package, chosen.Script, extra), PathNames.Shown(package.Folder, session.Folder)),
+            (said, note) => Clauses.Then(said, note));
         ran = chosen.Name;
         RunProject = package.Folder;
         session.RunPlan = null;
@@ -61,13 +57,14 @@ public sealed partial class BuildRunController
             return await RunInTerminalAsync(chosen.Name, start, variables, running, work);
         }
         parts.Views.Run.Clear();
+        editorConsole = string.Empty;
         ShowInRun(null);
         session.InTerminal = null;
         parts.Views.Run.SetRunning(true);
         parts.Dock.Show(ToolWindowIds.Run);
-        foreach (string note in notes)
+        foreach (Words note in notes)
         {
-            parts.Views.Run.Append($"{note}\n");
+            parts.Views.Run.Say(note);
         }
         Running(work, running);
         return Started(await session.Runner.StartAsync(start, variables));

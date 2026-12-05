@@ -38,6 +38,9 @@ public sealed class XamlDocument : IDisposable
     private readonly AnchoredList<(TextRange Range, ResourceGap Gap)> gaps = new(g => g.Range, (g, range) => (range, g.Gap));
     private bool disposed;
 
+    /// <summary>C#'s colours of the file's x:Code laid over the XAML's own, made as its first are given.</summary>
+    private Passenger.Languages.ColourLayer? codeColours;
+
     /// <summary>Whether a check is due that has not begun (the text, its project or a .resx it reads changed), and the one
     /// under way, which an agent's call waits for.</summary>
     private bool due = true;
@@ -62,6 +65,10 @@ public sealed class XamlDocument : IDisposable
 
     /// <summary>The project's first read; its answer null for a project whose XAML Passenger does not read.</summary>
     public Task<XamlProject?> Loaded => Loading.Loaded;
+
+    /// <summary>Whether it is a library's own XAML (a theme's, from its Source Link), read for a project referencing the library:
+    /// for navigation and its cards, with no problem of its own marked and no preview.</summary>
+    public bool IsLibrary => Loading.IsLibrary;
 
     /// <summary>Whether the project's types have been read and are XAML Passenger reads.</summary>
     public bool IsLoaded => Loading.Loaded is { IsCompletedSuccessfully: true } loaded && loaded.Result is not null;
@@ -151,7 +158,7 @@ public sealed class XamlDocument : IDisposable
     {
         if (!Loading.Loaded.IsCompleted)
         {
-            service.Say($"Reading the types {Path.GetFileNameWithoutExtension(Loading.ProjectPath)}'s XAML can use…");
+            service.Say(XamlWords.ReadingTypes(Words.Verbatim(Path.GetFileNameWithoutExtension(Loading.ProjectPath))));
         }
         XamlFile? file = await FileAsync();
         cancel.ThrowIfCancellationRequested();
@@ -190,7 +197,8 @@ public sealed class XamlDocument : IDisposable
             service.Summarised(this);
         }
         Func<string, TextSnapshot?> open = service.OpenSnapshots();
-        (IReadOnlyList<XamlDiagnostic> found, bool localizes) = await BackgroundWork.Run(() =>
+        bool library = IsLibrary;
+        (IReadOnlyList<XamlDiagnostic> found, bool localizes) = library ? ([], false) : await BackgroundWork.Run(() =>
         {
             IReadOnlyList<LocalizedStatic> reads = XamlLocalization.Reads(file);
             return ((IReadOnlyList<XamlDiagnostic>)[.. XamlDiagnostics.Of(file), .. XamlLocalization.Findings(reads, open)], reads.Count > 0);
@@ -203,13 +211,17 @@ public sealed class XamlDocument : IDisposable
         DiagnosedVersion = version;
         ReadsLocalized = localizes;
         gaps.Set(Document.Text, [.. found.Where(d => d.Gap is not null).Select(d => (d.Range, d.Gap!))]);
-        live.Set(Document.Text, [.. found.Select(d => new Marker(d.Range, d.Severity switch { XamlSeverity.Error => MarkerKind.Error, XamlSeverity.Note => MarkerKind.Info, _ => MarkerKind.Warning }, d.Message)
+        live.Set(Document.Text, [.. found.Select(d => new Marker(d.Range, d.Severity switch { XamlSeverity.Error => MarkerKind.Error, XamlSeverity.Note => MarkerKind.Info, _ => MarkerKind.Warning }, d.Message.English)
         {
             StartGravity = AnchorGravity.After,
+            Worded = d.Message,
         })]);
         Show();
         Checked?.Invoke(this, EventArgs.Empty);
-        await GeneratorCheckAsync(file, version);
+        if (!library)
+        {
+            await GeneratorCheckAsync(file, version);
+        }
         IReadOnlyList<ColourUse> colours = await BackgroundWork.Run(() => Colours.InXaml(file, file.Variant));
         if (!disposed && Document.Text.Version == version)
         {
@@ -217,28 +229,42 @@ public sealed class XamlDocument : IDisposable
         }
     }
 
-    /// <summary>A MAUI file checked by the language server as its text stands (<see cref="Passenger.Lsp.RoslynSession.MauiChecksAsync"/>):
-    /// MAUI's source generator run again over it, before any build, its problems placed on the attribute they name, and
-    /// each C# expression's compiled as the generator writes it, placed in the expression. Nothing without a server loaded,
-    /// until its load checks the file again (<see cref="XamlService.ServerLoaded"/>).</summary>
+    /// <summary>A file checked by the language server as its text stands: a MAUI file's
+    /// (<see cref="Passenger.Lsp.RoslynSession.MauiChecksAsync"/>) by MAUI's source generator run again over it, before any
+    /// build, its problems placed on the attribute they name, and each C# expression's compiled as the generator writes it,
+    /// placed in the expression; any page's x:Code compiled in its class (<see cref="Passenger.Lsp.RoslynSession.XamlCodeChecksAsync"/>).
+    /// Nothing without a server loaded, until its load checks the file again (<see cref="XamlService.ServerLoaded"/>).</summary>
     private async Task GeneratorCheckAsync(XamlFile file, int version)
     {
-        AsksServer = file.Dialect.ReadsExpressions;
+        Roslyn.Extension.XamlCode? code = CSharp.XamlAssist.Asked(file);
+        AsksServer = file.Dialect.ReadsExpressions || code is not null;
+        if (code is null)
+        {
+            ShowCodeColours([], version);
+        }
         if (!AsksServer || service.Server?.Invoke() is not { IsLoaded: true } server)
         {
             return;
         }
-        IReadOnlyList<XamlExpression> expressions = await BackgroundWork.Run(() => XamlExpressions.In(file));
-        IReadOnlyList<Roslyn.Extension.MauiCheck>? checks;
+        IReadOnlyList<XamlExpression> expressions = file.Dialect.ReadsExpressions ? await BackgroundWork.Run(() => XamlExpressions.In(file)) : [];
+        IReadOnlyList<Roslyn.Extension.MauiCheck>? checks = [];
+        Roslyn.Extension.XamlCodeChecksFound? coded = new([], []);
         try
         {
-            checks = await server.MauiChecksAsync(file.Path, file.Text, [.. expressions.Select(XamlService.Asked)]);
+            if (file.Dialect.ReadsExpressions)
+            {
+                checks = await server.MauiChecksAsync(file.Path, file.Text, [.. expressions.Select(XamlService.Asked)]);
+            }
+            if (code is not null)
+            {
+                coded = await server.XamlCodeChecksAsync(file.Path, code);
+            }
         }
         catch (Passenger.Lsp.LanguageServerFailed)
         {
             return;
         }
-        if (checks is null || disposed || Document.Text.Version != version)
+        if (checks is null || coded is null || disposed || Document.Text.Version != version)
         {
             return;
         }
@@ -278,8 +304,36 @@ public sealed class XamlDocument : IDisposable
                 StartGravity = AnchorGravity.After,
             }, true));
         }
+        ShowCodeColours(coded.Colours, version);
+        foreach (Roslyn.Extension.XamlCodeCheck check in coded.Checks.Where(c => c.Start >= 0 && c.End <= text.Length))
+        {
+            found.Add(new GeneratedMarker(Marker.Coded(TextRange.FromBounds(check.Start, Math.Max(check.End, Math.Min(check.Start + 1, text.Length))),
+                check.Error ? MarkerKind.Error : MarkerKind.Warning, check.Code, check.Message) with
+            {
+                StartGravity = AnchorGravity.After,
+            }, true));
+        }
         generated.Set(Document.Text, found);
         Show();
+    }
+
+    /// <summary>C#'s colours of the file's x:Code for a version of its text, laid over the XAML's own, each name's and word's
+    /// by the kind the C# file's colours give its token type; none once the file has none.</summary>
+    private void ShowCodeColours(IReadOnlyList<Roslyn.Extension.XamlCodeColour> colours, int version)
+    {
+        if (disposed || (colours.Count == 0 && codeColours is null) || Document.Highlighter is not { } highlighter)
+        {
+            return;
+        }
+        if (codeColours is null)
+        {
+            codeColours = new Passenger.Languages.ColourLayer(highlighter, Document.Text, Passenger.Languages.CSharp.SemanticHighlighter.KeepsCSharpName);
+            Document.Highlighter = codeColours;
+        }
+        int length = Document.Text.Snapshot.Length;
+        SyntaxSpan[] spans = [.. colours.Where(c => c.Start >= 0 && c.End <= length).Select(c => (c, Kind: Passenger.Languages.CSharp.SemanticKinds.Of(c.Type)))
+            .Where(c => c.Kind is not null).Select(c => new SyntaxSpan(c.c.Start, c.c.End - c.c.Start, c.Kind!.Value))];
+        codeColours.Set(spans, version, Passenger.Languages.ColourLayer.Differing(codeColours.Shown, spans));
     }
 
     /// <summary>The XAML compiler's problems in this file from the build that just ended, placed on their lines, those of
@@ -299,7 +353,7 @@ public sealed class XamlDocument : IDisposable
             LineSpan line = text.GetLine(problem.Position.Line);
             int start = line.Start + Math.Min(problem.Position.Column, line.Length);
             TextRange range = WordAt(text, start, line);
-            found.Add(new BuiltMarker(Marker.Coded(range, problem.Severity == ProblemSeverity.Error ? MarkerKind.Error : MarkerKind.Warning, problem.Code, Plain(problem.Message)) with
+            found.Add(new BuiltMarker(Marker.Coded(range, problem.Severity == ProblemSeverity.Error ? MarkerKind.Error : MarkerKind.Warning, problem.Code, BuildOutput.Unplaced(problem.Message)) with
             {
                 StartGravity = AnchorGravity.After,
             }, problem.Framework));
@@ -322,14 +376,6 @@ public sealed class XamlDocument : IDisposable
             end++;
         }
         return end > at ? TextRange.FromBounds(at, end) : TextRange.FromBounds(start, Math.Max(start, line.End));
-    }
-
-    /// <summary>A XAML compiler's message without the place it repeats at its end (Avalonia's "Line 8, position 6.", WPF's
-    /// MarkupCompile's "Line 8 Position 6.").</summary>
-    internal static string Plain(string message)
-    {
-        int at = message.LastIndexOf(" Line ", StringComparison.Ordinal);
-        return at > 0 && message.IndexOf(" position ", at, StringComparison.OrdinalIgnoreCase) > at ? message[..at].TrimEnd() : message;
     }
 
     private void OnChanged(object? sender, DocumentChangedEventArgs e)
@@ -414,6 +460,14 @@ public sealed class XamlDocument : IDisposable
         disposed = true;
         analysing.Stop();
         Document.Text.Changed -= OnChanged;
+        if (codeColours is { } layer)
+        {
+            if (Document.Highlighter == layer)
+            {
+                Document.Highlighter = layer.Syntax;
+            }
+            layer.Dispose();
+        }
         live.Clear();
         built.Clear();
         gaps.Clear();

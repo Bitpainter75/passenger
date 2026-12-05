@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.2" xsi:schemaLocation="urn:oasis:names:tc:xliff:document:1.2 xliff-core-1.2-transitional.xsd">
+  <file datatype="xml" source-language="en" target-language="de" original="../AgentSaid.resx">
+    <body>
+      <trans-unit id="AgentEnded">
+        <source>{agent} ended</source>
+        <target state="translated" state-qualifier="leveraged-mt">{agent} wurde beendet</target>
+        <note>The Agent window's notice that an agent's program (Claude Code, Codex) ended, with errors after it.</note>
+      </trans-unit>
+      <trans-unit id="AgentEndedHow">
+        <source>{agent} ended with {code}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{agent} wurde mit {code} beendet</target>
+        <note>The Agent window's notice that an agent's program ended; {code} is how, "exit code 1".</note>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

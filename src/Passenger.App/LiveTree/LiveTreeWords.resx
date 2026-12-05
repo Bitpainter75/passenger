@@ -1,0 +1,691 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="NoInspectorCarried" xml:space="preserve">
+    <value>This build of Passenger carries no inspector</value>
+    <comment>Why the Live Visual Tree could not look at an app: this Passenger carries none.</comment>
+  </data>
+  <data name="StartedByAnother" xml:space="preserve">
+    <value>This Passenger was started by another Passenger, whose inspector it carries: that one's app tools (app run or debug) look at its windows</value>
+    <comment>Why the Live Visual Tree could not look at an app: a Passenger another Passenger started looking at itself; app run and debug are an agent's tools.</comment>
+  </data>
+  <data name="CouldNotListenOwn" xml:space="preserve">
+    <value>Passenger could not listen for its own inspector</value>
+    <comment>Why the Live Visual Tree could not look at an app: Passenger looking at itself.</comment>
+  </data>
+  <data name="OwnInspectorUnstarted" xml:space="preserve">
+    <value>Passenger's inspector could not start in Passenger: {why}</value>
+    <comment>Why the Live Visual Tree could not look at an app: Passenger looking at itself; {why} is the system's words.</comment>
+  </data>
+  <data name="SocketTooLong" xml:space="preserve">
+    <value>{app} runs uninspected: the Live Visual Tree's socket for its inspector is too long, as {why}</value>
+    <comment>Why the Live Visual Tree could not look at an app: {app} is the app's name, {why} how long the socket's path is and what it may be.</comment>
+  </data>
+  <data name="CouldNotListen" xml:space="preserve">
+    <value>{app} runs uninspected: the Live Visual Tree could not listen for its inspector at {socket}: {why}</value>
+    <comment>Why the Live Visual Tree could not look at an app: {socket} is the socket's path, {why} the system's words.</comment>
+  </data>
+  <data name="SaidNothingOfElement" xml:space="preserve">
+    <value>The app said nothing of that element</value>
+    <comment>Why the Live Visual Tree could not look at an app: the app gave no details of the element asked.</comment>
+  </data>
+  <data name="DrewNothing" xml:space="preserve">
+    <value>{app} drew nothing</value>
+    <comment>Why the Live Visual Tree could not look at an app: the app gave no picture.</comment>
+  </data>
+  <data name="ReadNoBindings" xml:space="preserve">
+    <value>{app} read no bindings</value>
+    <comment>Why the Live Visual Tree could not look at an app: the app gave no binding values.</comment>
+  </data>
+  <data name="SaidNotMade" xml:space="preserve">
+    <value>{app} did not say what it made there</value>
+    <comment>Why the Live Visual Tree could not look at an app: the app gave no answer of what it made.</comment>
+  </data>
+  <data name="SaidNotXaml" xml:space="preserve">
+    <value>{app} did not say what the XAML came to</value>
+    <comment>Why the Live Visual Tree could not look at an app: the app gave no answer of a XAML change.</comment>
+  </data>
+  <data name="SaidNotUpdates" xml:space="preserve">
+    <value>{app} did not say how many XAML updates it has heard</value>
+    <comment>Why the Live Visual Tree could not look at an app: the app gave no count of XAML updates.</comment>
+  </data>
+  <data name="SaidNotDesigner" xml:space="preserve">
+    <value>{app} did not say what the designer code came to</value>
+    <comment>Why the Live Visual Tree could not look at an app: the app gave no answer of a form designer's change.</comment>
+  </data>
+  <data name="SaidNotInput" xml:space="preserve">
+    <value>{app} did not say what the input did</value>
+    <comment>Why the Live Visual Tree could not look at an app: the app gave no answer of the input sent.</comment>
+  </data>
+  <data name="NoUiYet" xml:space="preserve">
+    <value>{app} has not shown its UI yet</value>
+    <comment>Why the Live Visual Tree could not look at an app: the app has not connected yet.</comment>
+  </data>
+  <data name="CannotBeInspected" xml:space="preserve">
+    <value>{app} cannot be inspected</value>
+    <comment>Why the Live Visual Tree could not look at an app: the app refused, saying no more.</comment>
+  </data>
+  <data name="HasEnded" xml:space="preserve">
+    <value>{app} has ended</value>
+    <comment>Why the Live Visual Tree could not look at an app: the app ended.</comment>
+  </data>
+  <data name="NotAnsweredRunning" xml:space="preserve">
+    <value>{app} did not answer within {while} of running</value>
+    <comment>Why the Live Visual Tree could not look at an app: the app did not answer in time, counted while it runs.</comment>
+  </data>
+  <data name="NotAnswered" xml:space="preserve">
+    <value>{app} did not answer within {while}</value>
+    <comment>Why the Live Visual Tree could not look at an app: the app did not answer in time.</comment>
+  </data>
+  <data name="RunsUninspected" xml:space="preserve">
+    <value>{app} runs uninspected: {why}</value>
+    <comment>Why the Live Visual Tree could not look at an app: {why} is the system's words.</comment>
+  </data>
+  <data name="OtherProtocol" xml:space="preserve">
+    <value>{app}'s inspector speaks version {version, number} of Passenger's protocol, not {wanted, number}</value>
+    <comment>Why the Live Visual Tree could not look at an app: the app's inspector is of another Passenger.</comment>
+  </data>
+  <data name="SelectElementTip" xml:space="preserve">
+    <value>Select Element: point at a control in the app, or a node in the game, and click it</value>
+    <comment>The Live Visual Tree window: its Select Element button's tip.</comment>
+  </data>
+  <data name="RunningGame" xml:space="preserve">
+    <value>Running game</value>
+    <comment>The Live Visual Tree window: the list of running games' accessible name.</comment>
+  </data>
+  <data name="RunningGameTip" xml:space="preserve">
+    <value>The running game whose nodes are shown</value>
+    <comment>The Live Visual Tree window: the list of running games' tip.</comment>
+  </data>
+  <data name="PicksIn" xml:space="preserve">
+    <value>Select Element picks in</value>
+    <comment>The Live Visual Tree window: the accessible name of the list choosing 2D or 3D for Select Element.</comment>
+  </data>
+  <data name="PicksInTip" xml:space="preserve">
+    <value>What Select Element picks in the game: its 2D nodes and controls, or its 3D nodes</value>
+    <comment>The Live Visual Tree window: the tip of the list choosing 2D or 3D for Select Element.</comment>
+  </data>
+  <data name="NextFrameTip" xml:space="preserve">
+    <value>Next Frame: run one frame of the game's loop paused</value>
+    <comment>The Live Visual Tree window: its Next Frame button's tip.</comment>
+  </data>
+  <data name="ShowCharts" xml:space="preserve">
+    <value>Show charts</value>
+    <comment>The Live Visual Tree window: the link showing a game's monitors' charts.</comment>
+  </data>
+  <data name="HideCharts" xml:space="preserve">
+    <value>Hide charts</value>
+    <comment>The Live Visual Tree window: the link hiding a game's monitors' charts.</comment>
+  </data>
+  <data name="FilterProperties" xml:space="preserve">
+    <value>Filter properties</value>
+    <comment>The Live Visual Tree window: the search box over the properties.</comment>
+  </data>
+  <data name="Defaults" xml:space="preserve">
+    <value>Defaults</value>
+    <comment>The Live Visual Tree window: the toggle showing properties at their default values.</comment>
+  </data>
+  <data name="DefaultsTip" xml:space="preserve">
+    <value>Show the properties at their default values too</value>
+    <comment>The Live Visual Tree window: the Defaults toggle's tip.</comment>
+  </data>
+  <data name="BreakWhenValueChanges" xml:space="preserve">
+    <value>Break When Value Changes</value>
+    <comment>The Live Visual Tree window: a property's menu item that stops the app where the property changes.</comment>
+  </data>
+  <data name="BreakWhenValueChangesTip" xml:space="preserve">
+    <value>Stop the app wherever this property of this control is changed: a style, a binding, code or an animation</value>
+    <comment>The Live Visual Tree window: Break When Value Changes' tip.</comment>
+  </data>
+  <data name="PauseLoopTip" xml:space="preserve">
+    <value>Pause Game Loop: hold the game at its frame, the debugger not breaking in</value>
+    <comment>The Live Visual Tree window: its Pause Game Loop button's tip.</comment>
+  </data>
+  <data name="MonitorsComing" xml:space="preserve">
+    <value>Waiting for the game's monitors…</value>
+    <comment>The Live Visual Tree window: the monitors' line before a game's first monitors come.</comment>
+  </data>
+  <data name="NoMonitorsYet" xml:space="preserve">
+    <value>The game's monitors have not come yet</value>
+    <comment>The Live Visual Tree window: why the charts' link is greyed.</comment>
+  </data>
+  <data name="ChartsTip" xml:space="preserve">
+    <value>The game's frame time, frames a second and its own monitors over the last minutes, read while they show</value>
+    <comment>The Live Visual Tree window: the charts' link's tip.</comment>
+  </data>
+  <data name="ChooseControl" xml:space="preserve">
+    <value>Choose a control in the tree, or with Select Element in the app.</value>
+    <comment>The Live Visual Tree window: the details pane while nothing is chosen.</comment>
+  </data>
+  <data name="PropertiesPage" xml:space="preserve">
+    <value>Properties</value>
+    <comment>The Live Visual Tree window: the tab listing the chosen control's properties, each with its value and where it came from.</comment>
+  </data>
+  <data name="StylesPage" xml:space="preserve">
+    <value>Styles</value>
+    <comment>The Live Visual Tree window: the tab listing the styles that apply to the chosen control and those that could.</comment>
+  </data>
+  <data name="LayoutPage" xml:space="preserve">
+    <value>Layout</value>
+    <comment>The Live Visual Tree window: the tab showing where the chosen control is laid out (its margin, border, padding and size).</comment>
+  </data>
+  <data name="TemplatePart" xml:space="preserve">
+    <value>A part of {parent}'s template</value>
+    <comment>The Live Visual Tree window: under a control's name: it is a part of another control's template; {parent} is that control.</comment>
+  </data>
+  <data name="NoStyleApplies" xml:space="preserve">
+    <value>No style could apply to it.</value>
+    <comment>The Live Visual Tree window: the Styles page of a control no style applies to.</comment>
+  </data>
+  <data name="MoreInside" xml:space="preserve">
+    <value>… more inside, not read</value>
+    <comment>The Live Visual Tree window: a tree row past the depth read.</comment>
+  </data>
+  <data name="ReadLevelsDeep" xml:space="preserve">
+    <value>The tree is read {levels, number} levels deep</value>
+    <comment>The Live Visual Tree window: the tip of a row past the depth read.</comment>
+  </data>
+  <data name="StopsWhereChanged" xml:space="preserve">
+    <value>The app stops wherever {property} is changed</value>
+    <comment>The Live Visual Tree window: the tip of a property's mark: Break When Value Changes is on for it.</comment>
+  </data>
+  <data name="PropertyOf" xml:space="preserve">
+    <value>{property} ({type}, from {owner})</value>
+    <comment>The Live Visual Tree window: a property's tip: its type and the class declaring it.</comment>
+  </data>
+  <data name="GoTo" xml:space="preserve">
+    <value>Go to {place}</value>
+    <comment>The Live Visual Tree window: a link's tip: the file and line it goes to.</comment>
+  </data>
+  <data name="Applies" xml:space="preserve">
+    <value>Applies</value>
+    <comment>The Live Visual Tree window: a style that applies to the control chosen.</comment>
+  </data>
+  <data name="DoesNotApply" xml:space="preserve">
+    <value>Does not apply: {why}</value>
+    <comment>The Live Visual Tree window: a style that does not apply, and why, as the app says.</comment>
+  </data>
+  <data name="OverriddenBy" xml:space="preserve">
+    <value>overridden by {by}</value>
+    <comment>The Live Visual Tree window: a style's setter another overrides; {by} is the other's selector.</comment>
+  </data>
+  <data name="Padding" xml:space="preserve">
+    <value>padding</value>
+    <comment>The Live Visual Tree window: the layout page's box model: the padding's box.</comment>
+  </data>
+  <data name="Border" xml:space="preserve">
+    <value>border</value>
+    <comment>The Live Visual Tree window: the layout page's box model: the border's box.</comment>
+  </data>
+  <data name="Margin" xml:space="preserve">
+    <value>margin</value>
+    <comment>The Live Visual Tree window: the layout page's box model: the margin's box.</comment>
+  </data>
+  <data name="Size" xml:space="preserve">
+    <value>Size</value>
+    <comment>The Live Visual Tree window: the layout page: the control's size.</comment>
+  </data>
+  <data name="InItsWindow" xml:space="preserve">
+    <value>In its window</value>
+    <comment>The Live Visual Tree window: the layout page: where the control is in its window.</comment>
+  </data>
+  <data name="InItsParent" xml:space="preserve">
+    <value>In its parent</value>
+    <comment>The Live Visual Tree window: the layout page: where the control is in its parent.</comment>
+  </data>
+  <data name="DesiredSize" xml:space="preserve">
+    <value>Desired size</value>
+    <comment>The Live Visual Tree window: the layout page: the size the control asked for.</comment>
+  </data>
+  <data name="Alignment" xml:space="preserve">
+    <value>Alignment</value>
+    <comment>The Live Visual Tree window: the layout page: the control's horizontal and vertical alignment.</comment>
+  </data>
+  <data name="PickIn3DNeedsGame" xml:space="preserve">
+    <value>Select Element picks among 3D nodes in a Godot game: Run or Debug one</value>
+    <comment>The Live Visual Tree window: why Select in 3D is greyed with no game running.</comment>
+  </data>
+  <data name="LoopRuns" xml:space="preserve">
+    <value>{game}'s loop runs: Pause Game Loop holds it first</value>
+    <comment>The Live Visual Tree window: why Next Frame is greyed.</comment>
+  </data>
+  <data name="BreakWatchesApps" xml:space="preserve">
+    <value>Break When Value Changes watches an Avalonia or WPF app's properties</value>
+    <comment>The Live Visual Tree window: why Break When Value Changes is greyed for a Godot game, or a .NET MAUI, WinUI or Windows Forms app.</comment>
+  </data>
+  <data name="BreakNeedsDebugger" xml:space="preserve">
+    <value>Break When Value Changes needs the app debugged</value>
+    <comment>The Live Visual Tree window: why Break When Value Changes is greyed for an app run without the debugger.</comment>
+  </data>
+  <data name="OnlyGamesSet" xml:space="preserve">
+    <value>Only a game's properties are set here</value>
+    <comment>The Live Visual Tree window: why a property of an app cannot be edited.</comment>
+  </data>
+  <data name="BreakSet" xml:space="preserve">
+    <value>Break When Value Changes: the app stops where {property} is changed</value>
+    <comment>The Live Visual Tree window: said once Break When Value Changes is set; {property} is the control and its property.</comment>
+  </data>
+  <data name="BreakFailed" xml:space="preserve">
+    <value>Break When Value Changes on {property}: {why}</value>
+    <comment>The Live Visual Tree window: said where the app could not watch the property.</comment>
+  </data>
+  <data name="WaitingForWindows" xml:space="preserve">
+    <value>Waiting for {app} to show its windows…</value>
+    <comment>The Live Visual Tree window: while the app it follows has not connected.</comment>
+  </data>
+  <data name="Sentence" xml:space="preserve">
+    <value>{said}.</value>
+    <comment>The Live Visual Tree window: words said as a sentence of their own, ending in a full stop.</comment>
+  </data>
+  <data name="ChooseNode" xml:space="preserve">
+    <value>Choose a node in the tree.</value>
+    <comment>The Live Visual Tree window: the details pane of a game engine's scene (a Godot game's, a Unity Editor's Play mode) while no node is chosen.</comment>
+  </data>
+  <data name="NothingShown" xml:space="preserve">
+    <value>Debug an Avalonia, WPF or WinUI app to see its windows and controls here, or run a Godot game to see its nodes.</value>
+    <comment>The Live Visual Tree window: what it says while it follows no app.</comment>
+  </data>
+  <data name="WaitingForMonitors" xml:space="preserve">
+    <value>Waiting for {game}'s monitors, which it sends every second</value>
+    <comment>The Live Visual Tree window: the charts of a game's monitors before the first come.</comment>
+  </data>
+  <data name="Frame" xml:space="preserve">
+    <value>{held, select, true {Paused at frame {count, number}} other {Frame {count, number}}}</value>
+    <comment>The Live Visual Tree window: a game's frame count over its monitors; {held} whether its loop is paused.</comment>
+  </data>
+  <data name="Paused" xml:space="preserve">
+    <value>Paused</value>
+    <comment>The Live Visual Tree window: a game whose loop is paused, before its frames are counted.</comment>
+  </data>
+  <data name="FrameAndMonitors" xml:space="preserve">
+    <value>{frame} · {monitors}</value>
+    <comment>The Live Visual Tree window: a game's line: its frame and its monitors.</comment>
+  </data>
+  <data name="NotConnectedYet" xml:space="preserve">
+    <value>{game} has not connected to Passenger yet</value>
+    <comment>The Live Visual Tree window: why a game's loop cannot be paused or stepped.</comment>
+  </data>
+  <data name="PausedInDebugger" xml:space="preserve">
+    <value>{game} is paused in the debugger, which holds its loop already</value>
+    <comment>The Live Visual Tree window: why a game's loop cannot be paused or stepped.</comment>
+  </data>
+  <data name="NoGameRunning" xml:space="preserve">
+    <value>No game is running: Run or Debug a Godot game, or play the Unity Editor linked here, to pause its loop</value>
+    <comment>The Live Visual Tree window: why Pause Game Loop is greyed.</comment>
+  </data>
+  <data name="PausingLoop" xml:space="preserve">
+    <value>Pausing {game}'s loop…</value>
+    <comment>The Live Visual Tree window: Pause Game Loop's stage.</comment>
+  </data>
+  <data name="ResumingLoop" xml:space="preserve">
+    <value>Resuming {game}'s loop…</value>
+    <comment>The Live Visual Tree window: Pause Game Loop's stage as it lets the loop go on.</comment>
+  </data>
+  <data name="Titled" xml:space="preserve">
+    <value>{action}: {why}</value>
+    <comment>The Live Visual Tree window: what an action came to, after its title (Select Element: …).</comment>
+  </data>
+  <data name="LoopPausedAt" xml:space="preserve">
+    <value>{game}'s loop is paused at frame {frame, number}: Next Frame runs one frame, and Resume Game Loop lets it go on</value>
+    <comment>The Live Visual Tree window: Pause Game Loop done.</comment>
+  </data>
+  <data name="LoopPaused" xml:space="preserve">
+    <value>{game}'s loop is paused: Next Frame runs one frame, and Resume Game Loop lets it go on</value>
+    <comment>The Live Visual Tree window: Pause Game Loop done, the frame not known.</comment>
+  </data>
+  <data name="LoopRunsFrom" xml:space="preserve">
+    <value>{game}'s loop runs on from frame {frame, number}</value>
+    <comment>The Live Visual Tree window: Resume Game Loop done.</comment>
+  </data>
+  <data name="LoopRunsOn" xml:space="preserve">
+    <value>{game}'s loop runs on</value>
+    <comment>The Live Visual Tree window: Resume Game Loop done, the frame not known.</comment>
+  </data>
+  <data name="RunningOneFrame" xml:space="preserve">
+    <value>Running one frame of {game}…</value>
+    <comment>The Live Visual Tree window: Next Frame's stage.</comment>
+  </data>
+  <data name="RanOneFrame" xml:space="preserve">
+    <value>{game} ran one frame, and is paused at frame {frame, number}</value>
+    <comment>The Live Visual Tree window: Next Frame done.</comment>
+  </data>
+  <data name="NodeLeft" xml:space="preserve">
+    <value>The node chosen has left the game.</value>
+    <comment>The Live Visual Tree window: the details pane once the node chosen is gone.</comment>
+  </data>
+  <data name="NotSet" xml:space="preserve">
+    <value>{element}'s {property} was not set: {why}</value>
+    <comment>The Live Visual Tree window: a property set from the window was refused; {element} is the node's type and name.</comment>
+  </data>
+  <data name="SetTo" xml:space="preserve">
+    <value>{element}'s {property} set to {value}</value>
+    <comment>The Live Visual Tree window: a property set from the window; {value} is what was typed.</comment>
+  </data>
+  <data name="AppPaused" xml:space="preserve">
+    <value>{app} is paused: its tree and values are as it last ran, and are asked again once it runs.</value>
+    <comment>The Live Visual Tree window: the note over the tree while the app is paused in the debugger.</comment>
+  </data>
+  <data name="NothingDebugged" xml:space="preserve">
+    <value>No Avalonia, WPF or WinUI app is being debugged, nor a Godot game running</value>
+    <comment>The Live Visual Tree window: why it cannot ask an app.</comment>
+  </data>
+  <data name="NoWindowsYet" xml:space="preserve">
+    <value>{app} has not shown its windows yet</value>
+    <comment>The Live Visual Tree window: why it cannot ask an app yet.</comment>
+  </data>
+  <data name="IsPaused" xml:space="preserve">
+    <value>{app} is paused</value>
+    <comment>The Live Visual Tree window: why it cannot ask an app now.</comment>
+  </data>
+  <data name="ControlLeft" xml:space="preserve">
+    <value>The control chosen has left the app.</value>
+    <comment>The Live Visual Tree window: the details pane once the control chosen is gone.</comment>
+  </data>
+  <data name="PropertiesWhenRunning" xml:space="preserve">
+    <value>{app} is paused: a control's properties show once it runs again.</value>
+    <comment>The Live Visual Tree window: the details pane while the app is paused.</comment>
+  </data>
+  <data name="PointAtControl" xml:space="preserve">
+    <value>Select Element: point at a control in {app} and click it, or press {escape} there</value>
+    <comment>The Live Visual Tree window: Select Element turned on in an app; {escape} is the Escape key's name.</comment>
+  </data>
+  <data name="TellingToPick" xml:space="preserve">
+    <value>Telling {game} to pick a node…</value>
+    <comment>The Live Visual Tree window: Select Element's stage in a game.</comment>
+  </data>
+  <data name="TellingToTakeInput" xml:space="preserve">
+    <value>Telling {game} to take its input again…</value>
+    <comment>The Live Visual Tree window: Select Element's stage as it turns off in a game.</comment>
+  </data>
+  <data name="SelectElementOff" xml:space="preserve">
+    <value>Select Element is off: {game} takes its own input again</value>
+    <comment>The Live Visual Tree window: Select Element turned off in a game.</comment>
+  </data>
+  <data name="PickHeadless" xml:space="preserve">
+    <value>Select Element: {game} runs headless, with no window to click in: a click an agent gives at a point (app_click) picks among its {among, select, in3D {3D nodes (in a game drawing nothing, those with a collision shape alone)} other {2D nodes and controls}} there</value>
+    <comment>The Live Visual Tree window: Select Element turned on in a game with no window; app_click is an agent's tool.</comment>
+  </data>
+  <data name="PickInWindow" xml:space="preserve">
+    <value>Select Element: click a node in {game}'s window, which picks among its {among, select, in3D {3D nodes (in a game drawing nothing, those with a collision shape alone)} other {2D nodes and controls}}</value>
+    <comment>The Live Visual Tree window: Select Element turned on in a game.</comment>
+  </data>
+  <data name="NoNodePicked" xml:space="preserve">
+    <value>Select Element: {game} has no node there that Godot picks</value>
+    <comment>The Live Visual Tree window: a click in a game picked nothing.</comment>
+  </data>
+  <data name="Why" xml:space="preserve">
+    <value>{said}: {why}</value>
+    <comment>The Live Visual Tree window: words with why after them.</comment>
+  </data>
+  <data name="NotOnThisMachine" xml:space="preserve">
+    <value>{file} is not on this machine</value>
+    <comment>The Live Visual Tree window: a control's XAML file is elsewhere (a device's build).</comment>
+  </data>
+  <data name="ChangesThroughCode" xml:space="preserve">
+    <value>{changes, select, design {Design changes} other {XAML changes}} to {files} reach {app} as code, through the debugger: Run it with Hot Reload on, or Debug it</value>
+    <comment>What XAML Hot Reload came to for a running app: {changes} is whether the files are a form designer's or XAML, {files} the files, {app} the app.</comment>
+  </data>
+  <data name="ChangesApplyLater" xml:space="preserve">
+    <value>{changes, select, design {Design changes} other {XAML changes}} to {files} apply once the program runs on</value>
+    <comment>What XAML Hot Reload came to for a running app: the app is paused.</comment>
+  </data>
+  <data name="ChangesWait" xml:space="preserve">
+    <value>{changes, select, design {Design changes} other {XAML changes}} to {files} wait for {app} to show its UI</value>
+    <comment>What XAML Hot Reload came to for a running app: the app has not connected.</comment>
+  </data>
+  <data name="ChangesCannotReach" xml:space="preserve">
+    <value>{changes, select, design {Design changes} other {XAML changes}} to {files} cannot reach {app}: {why}</value>
+    <comment>What XAML Hot Reload came to for a running app: the app refused its inspector; {why} is why.</comment>
+  </data>
+  <data name="ChangesCannotReachEnded" xml:space="preserve">
+    <value>{changes, select, design {Design changes} other {XAML changes}} to {files} cannot reach {app}: it has ended</value>
+    <comment>What XAML Hot Reload came to for a running app: the app ended.</comment>
+  </data>
+  <data name="MauiCannotSay" xml:space="preserve">
+    <value>XAML changes to {files} went into {app}'s code, but it cannot say what MAUI made of them: {why}</value>
+    <comment>What XAML Hot Reload came to for a running app: a MAUI app whose inspector is gone.</comment>
+  </data>
+  <data name="InspectorNotConnected" xml:space="preserve">
+    <value>its inspector is not connected</value>
+    <comment>What XAML Hot Reload came to for a running app: why a MAUI app cannot say what it made of a change.</comment>
+  </data>
+  <data name="ChangeNothingShown" xml:space="preserve">
+    <value>XAML changes to {files} change nothing {app} shows</value>
+    <comment>What XAML Hot Reload came to for a running app: a change of comments or white space alone.</comment>
+  </data>
+  <data name="ChangesApplied" xml:space="preserve">
+    <value>{changes, select, design {Design changes} other {XAML changes}} applied: {files}</value>
+    <comment>What XAML Hot Reload came to for a running app: {files} lists each file with what it made (MainWindow.axaml (Button, TextBlock)).</comment>
+  </data>
+  <data name="NothingMadeFrom" xml:space="preserve">
+    <value>Nothing open in {app} was made from {files}: what it makes from {count, plural, one {it} other {them}} from now takes the edit</value>
+    <comment>What XAML Hot Reload came to for a running app: the files made nothing open.</comment>
+  </data>
+  <data name="NoInspectedApp" xml:space="preserve">
+    <value>No Avalonia app with Passenger's inspector in it is running: Run, Debug or Profile one</value>
+    <comment>Why Avalonia's debug overlays cannot be turned on.</comment>
+  </data>
+  <data name="NoOverlays" xml:space="preserve">
+    <value>{app} shows no debug overlays</value>
+    <comment>Avalonia's debug overlays turned off in an app.</comment>
+  </data>
+  <data name="ShowsOverlays" xml:space="preserve">
+    <value>{app} shows {overlays} on {count, plural, one {# window} other {# windows}}</value>
+    <comment>Avalonia's debug overlays turned on in an app; {overlays} lists them.</comment>
+  </data>
+  <data name="DragToChange" xml:space="preserve">
+    <value>Drag left or right to change it: {faster} for faster, {finer} for finer</value>
+    <comment>A number's label in the properties pane; {faster} and {finer} are the keys held.</comment>
+  </data>
+  <data name="XamlHotReloadProblem" xml:space="preserve">
+    <value>XAML Hot Reload {severity, select, error {error} other {warning}}: {message}</value>
+    <comment>A problem the last XAML Hot Reload found on the chosen control's lines, in the Live Visual Tree's details; {message} is the XAML compiler's words.</comment>
+  </data>
+  <data name="ValuesAppAnswered" xml:space="preserve">
+    <value>the app answered {result}</value>
+    <comment>Why a XAML file's binding values could not be read at a stop: what the app's evaluation answered in place of its values; {result} is that answer.</comment>
+  </data>
+  <data name="ValuesAnswerUnread" xml:space="preserve">
+    <value>the app's answer could not be read: {why}</value>
+    <comment>Why a XAML file's binding values could not be read at a stop; {why} is the reader's message.</comment>
+  </data>
+  <data name="ValuesNoThread" xml:space="preserve">
+    <value>no thread of the app's could read them</value>
+    <comment>Why a XAML file's binding values could not be read at a stop.</comment>
+  </data>
+  <data name="ValuesShownAtUiStop" xml:space="preserve">
+    <value>shown at a stop on the app's UI thread, not this one</value>
+    <comment>Why a XAML file's binding values do not show at this stop, in short, after its first binding.</comment>
+  </data>
+  <data name="ValuesOtherThread" xml:space="preserve">
+    <value>This stop is on another thread than the app's UI thread, which waits where the debugger can evaluate nothing ({why}). Values show at a stop in code the UI thread runs, or as the app runs with a control chosen in the Live Visual Tree.</value>
+    <comment>Why a XAML file's binding values do not show at this stop, in full, on hover; {why} is what the evaluation answered.</comment>
+  </data>
+  <data name="ValuesNothingEvaluated" xml:space="preserve">
+    <value>nothing could be evaluated where the app stopped</value>
+    <comment>Why a XAML file's binding values do not show at this stop, in short.</comment>
+  </data>
+  <data name="ValuesAfterLine" xml:space="preserve">
+    <value>binding values: {problem}</value>
+    <comment>After a XAML file's first binding: why its values could not be read.</comment>
+  </data>
+  <data name="MadeTimesChoose" xml:space="preserve">
+    <value>{label}: made {count, plural, one {# time} other {# times}}, choose one in the Live Visual Tree</value>
+    <comment>After a binding's line: its element is made several times; {label} is the property's name.</comment>
+  </data>
+  <data name="BindingFailedAfterLine" xml:space="preserve">
+    <value>{label}: binding failed: {failure}</value>
+    <comment>After a binding's line: its binding failed; {label} is the property's name, {failure} the framework's message.</comment>
+  </data>
+  <data name="BindingFailedAtAfterLine" xml:space="preserve">
+    <value>{label}: binding failed at {step}: {failure}</value>
+    <comment>After a binding's line: its binding failed at a step of its path; {label} is the property's name, {step} the step, {failure} the framework's message.</comment>
+  </data>
+  <data name="ValueSetSince" xml:space="preserve">
+    <value>{label}: {value} (set since: no binding now)</value>
+    <comment>After a binding's line: its property's value, set since by something other than the binding; {label} is the property's name.</comment>
+  </data>
+  <data name="ValuesHover" xml:space="preserve">
+    <value>Binding values: {problem}</value>
+    <comment>A binding's card: why its values could not be read.</comment>
+  </data>
+  <data name="MadeTimesHover" xml:space="preserve">
+    <value>This element is made {count, plural, one {# time} other {# times}}: choose one of them in the Live Visual Tree to see its values</value>
+    <comment>A binding's card: its element is made several times.</comment>
+  </data>
+  <data name="FailedHere" xml:space="preserve">
+    <value>failed here</value>
+    <comment>A binding's card: the step of its path where it failed, after the step's name and a colon.</comment>
+  </data>
+  <data name="NotReached" xml:space="preserve">
+    <value>not reached</value>
+    <comment>A binding's card: a step of its path after the one that failed, after the step's name and a colon.</comment>
+  </data>
+  <data name="NotRead" xml:space="preserve">
+    <value>(not read)</value>
+    <comment>A binding's card: a value that was not read, in place of the value.</comment>
+  </data>
+  <data name="BindingFailedHover" xml:space="preserve">
+    <value>Binding failed: {failure}</value>
+    <comment>A binding's card: why it failed; {failure} is the framework's message.</comment>
+  </data>
+  <data name="BindingFailedAtHover" xml:space="preserve">
+    <value>Binding failed at {step}: {failure}</value>
+    <comment>A binding's card: why it failed, at which step of its path; {failure} is the framework's message.</comment>
+  </data>
+  <data name="NoBindingNow" xml:space="preserve">
+    <value>No binding gives it its value now: something set it since</value>
+    <comment>A binding's card: its property was set by something other than the binding.</comment>
+  </data>
+  <data name="MoreBindingFailures" xml:space="preserve">
+    <value>{count, plural, one {# more binding failure} other {# more binding failures}}, not listed</value>
+    <comment>Problems' Bindings, under the failures listed: how many more an app counted.</comment>
+  </data>
+  <data name="ListsFirstFailed" xml:space="preserve">
+    <value>{app} lists its first {count, plural, other {# failed bindings}} and only counts the failures of any after them</value>
+    <comment>Problems' Bindings: why some failures are counted, not listed; {app} is the app's name.</comment>
+  </data>
+  <data name="MessagesLeftOut" xml:space="preserve">
+    <value>{app}''s inspector left out {count, plural, one {# message of its own} other {# messages of its own}}</value>
+    <comment>Problems' Bindings: how many of the inspector's messages it did not send; {app} is the app's name.</comment>
+  </data>
+  <data name="TooManyWaited" xml:space="preserve">
+    <value>Too many waited to be sent at once; the IDE's log has those it sent</value>
+    <comment>Problems' Bindings: why the inspector's messages were left out.</comment>
+  </data>
+  <data name="ChangeMemberTo" xml:space="preserve">
+    <value>Change ''{member}'' to ''{nearest}''</value>
+    <comment>A fix of a binding's misspelt member: its title; {member} is the member written, {nearest} the one offered.</comment>
+  </data>
+  <data name="MemberOf" xml:space="preserve">
+    <value>a member of {type}</value>
+    <comment>A fix of a binding's misspelt member: what the member offered is; {type} is its source's type.</comment>
+  </data>
+  <data name="ItsSource" xml:space="preserve">
+    <value>its source</value>
+    <comment>A fix of a binding's misspelt member, where its source's type is not known: in place of the type (a member of its source).</comment>
+  </data>
+  <data name="RefusedAtLine" xml:space="preserve">
+    <value>{why} (line {line, number})</value>
+    <comment>What XAML Hot Reload came to for a file that did not apply: why, then the line of its first error.</comment>
+  </data>
+  <data name="WentIntoCodeUnsaid" xml:space="preserve">
+    <value>{file} went into {app}''s code, but it could not say what MAUI made of it: {why}</value>
+    <comment>What XAML Hot Reload came to for a .NET MAUI file; {file} is its name, {app} the app's, {why} what went wrong.</comment>
+  </data>
+  <data name="InNoXamlProject" xml:space="preserve">
+    <value>{file} is in no project whose XAML Passenger reads</value>
+    <comment>What XAML Hot Reload came to for a file of no project; {file} is its name.</comment>
+  </data>
+  <data name="CouldNotReachApp" xml:space="preserve">
+    <value>{file} could not reach {app}: {why}</value>
+    <comment>What XAML Hot Reload came to for a file the app could not take; {file} is its name, {app} the app's, {why} what went wrong.</comment>
+  </data>
+  <data name="BuiltUnknown" xml:space="preserve">
+    <value>{file} as {app} was built is not known, so what changed since is not: run it again to take the edit</value>
+    <comment>What Hot Reload came to for a form's designer code whose built text is not known; {file} is its name, {app} the app's.</comment>
+  </data>
+  <data name="EditCannotReach" xml:space="preserve">
+    <value>{file}''s edit cannot reach {app} as it runs: {why}, so restart it to see the change</value>
+    <comment>What Hot Reload came to for a form's designer code it cannot apply; {file} is its name, {app} the app's, {why} why not.</comment>
+  </data>
+  <data name="FileAndMade" xml:space="preserve">
+    <value>{file} ({made})</value>
+    <comment>What XAML Hot Reload applied of a file: its name and what it made of it, a list of types (MainWindow.axaml (Button, TextBlock)).</comment>
+  </data>
+  <data name="BindingErrorLine" xml:space="preserve">
+    <value>{place}binding error: {binding} to {path}: {message}{count, plural, =1 {} other { (×#)}}</value>
+    <comment>A Run or Debug console's line for an app's failed binding: {place} its XAML place as a compiler's message begins (empty where it has none), {binding} the control's property, {path} the binding's path, {message} the framework's own message, and how many times it failed when more than once.</comment>
+  </data>
+  <data name="BindingErrorsUntold" xml:space="preserve">
+    <value>binding errors past the first {count, number} failed bindings are counted, not listed: {place} says how many</value>
+    <comment>A Run or Debug console's line once an app counts failed bindings past those it lists; {place} is the Problems window's Bindings tab (Problems | Bindings).</comment>
+  </data>
+  <data name="BindingStopLine" xml:space="preserve">
+    <value>{place}paused on a binding error: {why}</value>
+    <comment>The Debug console's line as the debugger stops at a failed binding: {place} its XAML place as a compiler's message begins (empty where it has none), {why} what failed.</comment>
+  </data>
+  <data name="ChangedAt" xml:space="preserve">
+    <value>{change} at {file}:{line}</value>
+    <comment>A property breakpoint's change with where what set it is written: {change} the values before and after, {file} the file, {line} the editor's line, as written.</comment>
+  </data>
+  <data name="PartsApart" xml:space="preserve">
+    <value>{first} · {then}</value>
+    <comment>The Live Visual Tree window: two parts of a line apart by a middle dot: a property's source and what gave it its value, a style's kind and where it comes from.</comment>
+  </data>
+  <data name="ByAt" xml:space="preserve">
+    <value>{by} ({file}:{line})</value>
+    <comment>The Live Visual Tree window: what overrides a style's setter ({by}: another style's selector, its local value…) with where it is written: {file} the file, {line} the editor's line, as written.</comment>
+  </data>
+  <data name="NoDesignerCode" xml:space="preserve">
+    <value>No designer code of {type} was found under the project's folder</value>
+    <comment>Why a Windows Forms element has no place in the Live Visual Tree: {type} the class whose designer code would make it, as written.</comment>
+  </data>
+  <data name="MadeInCode" xml:space="preserve">
+    <value>Made in code: {file} does not make {field}</value>
+    <comment>Why a Windows Forms element has no place in the Live Visual Tree: its designer code ({file}, as written) does not make the field ({field}, as written).</comment>
+  </data>
+  <data name="PreviewOf" xml:space="preserve">
+    <value>Preview of {file}</value>
+    <comment>The name of a XAML file's preview, as the Live Visual Tree names it: {file} the file's name.</comment>
+  </data>
+  <data name="OwnApp" xml:space="preserve">
+    <value>Passenger</value>
+    <comment>Passenger itself, as the Live Visual Tree names the IDE inspecting its own windows: the product's name.</comment>
+  </data>
+  <data name="TrueOrFalse" xml:space="preserve">
+    <value>true or false</value>
+    <comment>What a property takes, said where a value typed for it does not read (Speed takes a number): a bool's.</comment>
+  </data>
+  <data name="AWholeNumber" xml:space="preserve">
+    <value>a whole number</value>
+    <comment>What a property takes, said where a value typed for it does not read (Speed takes a number): an int's.</comment>
+  </data>
+  <data name="ANumber" xml:space="preserve">
+    <value>a number</value>
+    <comment>What a property takes, said where a value typed for it does not read (Speed takes a number): a float's.</comment>
+  </data>
+  <data name="NumbersApart" xml:space="preserve">
+    <value>{count, number} {integers, select, true {whole numbers} other {numbers}} separated by commas</value>
+    <comment>What a property takes, said where a value typed for it does not read (Speed takes a number): a vector's or a color's.</comment>
+  </data>
+  <data name="PropertyTakesValue" xml:space="preserve">
+    <value>{property} takes {wanted}</value>
+    <comment>Why a value typed for a property of a game's node (a Godot node's, a Unity GameObject's) was refused; {wanted} says what it takes (a whole number).</comment>
+  </data>
+  <data name="NotAPropertyRead" xml:space="preserve">
+    <value>{property} is not one of the node's properties as last read</value>
+    <comment>Why a property of a game's node (a Godot node's, a Unity GameObject's) cannot be set.</comment>
+  </data>
+</root>

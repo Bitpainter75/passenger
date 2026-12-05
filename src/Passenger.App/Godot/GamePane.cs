@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Passenger.App.ToolWindows;
@@ -168,7 +169,7 @@ public sealed partial class GamePane : Border, IOwnKeys
             }
             if (!told)
             {
-                IdeLog.Write(IdeLog.Ide, $"Game window: {started.Name}'s window is {at.Width}x{at.Height} at {at.X},{at.Y}; held on {place.Width}x{place.Height} at {place.X},{place.Y} again");
+                IdeLog.Write(IdeLog.Ide, string.Create(CultureInfo.InvariantCulture, $"Game window: {started.Name}'s window is {at.Width}x{at.Height} at {at.X},{at.Y}; held on {place.Width}x{place.Height} at {place.X},{place.Y} again"));
                 told = true;
             }
             windows.Hold(found, place, shown: true);
@@ -204,7 +205,7 @@ public sealed partial class GamePane : Border, IOwnKeys
     private void NeverCame(GodotGame started)
     {
         string[] errors = [.. (started.Console?.Entries ?? []).Where(e => !e.Warning).TakeLast(2).Select(e => e.Header)];
-        words.Text = Refusals.GameWindowNeverCame(started.Name, errors.Length == 0 ? null : string.Join(" ", errors));
+        words.Say(Refusals.GameWindowNeverCame(started.Name, errors.Length == 0 ? null : string.Join(" ", errors)));
         words.IsVisible = true;
     }
 
@@ -277,7 +278,7 @@ public sealed partial class GamePane : Border, IOwnKeys
 
     /// <summary>A program the debugger debugs stopped: where it is the game held here, every thread of it held by .NET's
     /// debugger, its window is let go of until it runs on, so the main window's moves among the windows (called in front at
-    /// the stop, a click on it) wait for no answer from it, the pane showing its last picture, read from the screen, under a
+    /// the stop, a click on it) wait for no answer from it, the pane showing its last picture, read from its window, under a
     /// banner saying it is stopped. Told before anything at the stop moves the main window.</summary>
     public void DebuggerStopped(Debugging.DebugSession session)
     {
@@ -296,8 +297,13 @@ public sealed partial class GamePane : Border, IOwnKeys
         }
         else
         {
-            // Read from the screen before the window is let go of, while it still shows over the pane's place.
-            GamePicture? last = shown && held is { } place ? windows.Picture(place) : null;
+            // Read before the window is let go of, while it still shows over the pane's place, where the screen is read.
+            string? whyNone = "its window was not shown over the pane";
+            GamePicture? last = shown && held is { } place ? windows.Picture(window, place, out whyNone) : null;
+            if (last is null)
+            {
+                IdeLog.Write(IdeLog.Ide, $"Game window: no picture of {stopped.Name} stopped: {whyNone}");
+            }
             windows.Disown(window);
             ShowStopped(stopped.Name, last);
         }
@@ -307,13 +313,14 @@ public sealed partial class GamePane : Border, IOwnKeys
     /// <summary>Whether the game's window is let go of: its game stopped in the debugger, or run on and not yet back.</summary>
     private bool LetGo => stoppedBy is not null || returning is not null;
 
-    /// <summary>The game's last picture over its place in the pane, under a banner saying it is stopped in the debugger.</summary>
+    /// <summary>The game's last picture over its place in the pane, under a banner saying it is stopped in the debugger; with
+    /// none, the banner says the system gave no picture of it.</summary>
     private void ShowStopped(string name, GamePicture? last)
     {
         Avalonia.Media.Imaging.Bitmap? was = stoppedPicture.Source as Avalonia.Media.Imaging.Bitmap;
         stoppedPicture.Source = last is null ? null : Bitmap(last);
         was?.Dispose();
-        stoppedBanner.Say($"{name} is stopped in the debugger, as it last showed here, and comes back on Continue.");
+        stoppedBanner.Say(last is null ? GodotWording.StoppedInDebuggerUnshown(name) : GodotWording.StoppedInDebuggerShown(name));
         stoppedView.IsVisible = true;
     }
 

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Passenger.Core;
 using Passenger.Editor;
 
 namespace Passenger.App.Settings;
@@ -13,12 +14,13 @@ namespace Passenger.App.Settings;
 /// and the box is checked.</summary>
 public sealed class ShortcutPanel : StackPanel
 {
-    public ShortcutPanel(string secondLabel)
+    public ShortcutPanel(Words secondLabel)
     {
         Spacing = Gaps.Small;
         First = new StrokeField(passesDialogKeys: true);
-        Second = new StrokeField(passesDialogKeys: false) { IsEnabled = false };
-        SecondStroke = new CheckBox { Content = secondLabel, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, Gaps.Normal, 0) };
+        Second = new StrokeField(passesDialogKeys: false);
+        ToolButtons.Grey(Second, SettingsWords.SecondStrokeOff);
+        SecondStroke = new CheckBox { [ShownWords.ContentProperty] = secondLabel, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, Gaps.Normal, 0) };
         DockPanel second = new();
         DockPanel.SetDock(SecondStroke, Dock.Left);
         second.Children.Add(SecondStroke);
@@ -38,7 +40,7 @@ public sealed class ShortcutPanel : StackPanel
         SecondStroke.IsCheckedChanged += (_, _) =>
         {
             bool on = SecondStroke.IsChecked == true;
-            Second.IsEnabled = on;
+            ToolButtons.Grey(Second, on ? null : SettingsWords.SecondStrokeOff);
             (on && First.Stroke is not null ? Second : First).Focus();
             Changed?.Invoke(this, EventArgs.Empty);
         };
@@ -96,8 +98,8 @@ public sealed class StrokeField : TextBox
         set
         {
             stroke = value;
-            Text = value is { IsModifierAlone: true } alone ? KeyWords.Of(new Shortcut(alone, alone)) : value is { } pressed ? KeyWords.Of(pressed) : string.Empty;
-            CaretIndex = Text.Length;
+            ShownWords.Set(this, TextProperty, value is { IsModifierAlone: true } alone ? KeyWords.Of(new Shortcut(alone, alone)) : value is { } pressed ? KeyWords.Of(pressed) : null);
+            CaretIndex = Text?.Length ?? 0;
             StrokeChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -168,14 +170,14 @@ public sealed class StrokeField : TextBox
     private Button SpecialKeys()
     {
         Keystroke[] keys = [new(Key.Enter, KeyModifiers.None), new(Key.Escape, KeyModifiers.None), new(Key.Tab, KeyModifiers.None), new(Key.Tab, KeyModifiers.Shift)];
-        Button set = ToolButtons.Small(IconKeys.Add, $"Set shortcuts with {string.Join(", ", keys.Where(k => k.Modifiers == KeyModifiers.None).Select(KeyWords.Of))} keys");
+        Button set = ToolButtons.Small(IconKeys.Add, SettingsWords.SetSpecialKeys(KeyWords.Either(keys.Where(k => k.Modifiers == KeyModifiers.None))));
         // The field takes every key, so its + never takes them from it.
         set.Focusable = false;
         set.Margin = new Thickness(0, 0, Gaps.Small, 0);
         List<MenuItem> items = [];
         foreach (Keystroke key in keys)
         {
-            items.Add(ToolWindows.ListMenus.Item($"Set {KeyWords.Of(key)}", () =>
+            items.Add(ToolWindows.ListMenus.Item(SettingsWords.SetKey(KeyWords.Of(key)), () =>
             {
                 Stroke = key;
                 Focus();

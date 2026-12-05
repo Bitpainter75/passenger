@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Runtime.InteropServices;
@@ -18,37 +19,59 @@ namespace Passenger.Debugger;
 
 public partial class ManagedDebugger
 {
+    /// <summary>A frame's rows: its arguments, then its locals, those its state machine or closure hoists among them.</summary>
+    private async Task AddFrameVariables(ModuleInfo module, ICorDebugFunction function, List<VariableInfo> result, ThreadId threadId, FrameStackDepth stackDepth)
+    {
+        ICorDebugValue? hoisted = await AddArguments(module, function, result, threadId, stackDepth);
+        await AddLocalVariables(module, function, result, threadId, stackDepth, hoisted);
+    }
+
     private async Task AddLocalVariables(ModuleInfo module, ICorDebugFunction corDebugFunction, List<VariableInfo> result, ThreadId threadId, FrameStackDepth stackDepth, ICorDebugValue? classContainingHoistedLocalsValue)
     {
         if (classContainingHoistedLocalsValue is not null)
         {
             // Captured variables are fields of the closure chain; the lambda's own locals are still read below.
             ICorDebugILFrame holding = GetIlFrameForThreadIdAndStackDepth(threadId, stackDepth);
-            IReadOnlySet<int>? inScope = module.MetadataReader.HoistedSlotsInScope(corDebugFunction.Token, holding.IP.pnOffset, ModuleMetadataReader.VersionOf(holding));
+            IReadOnlySet<int>? inScope = module.MetadataReader.HoistedSlotsInScope(corDebugFunction.Token, holding.IP.pnOffset, module.MetadataReader.VersionOf(holding));
             await AddClosureChainMembers(classContainingHoistedLocalsValue, threadId, stackDepth, result, inScope);
         }
         ICorDebugILFrame corDebugIlFrame = GetIlFrameForThreadIdAndStackDepth(threadId, stackDepth);
-        if (corDebugIlFrame.LocalVariables.Length is 0)
+        (ICorDebugValue?[]? locals, Words? unread) = LocalsOf(corDebugIlFrame);
+        int currentIlOffset = corDebugIlFrame.IP.pnOffset;
+        int? version = module.MetadataReader.VersionOf(corDebugIlFrame);
+        if (locals is null)
+        {
+            // Each local the frame's code has in scope, named, saying why its value is not read.
+            result.AddRange(Enumerable.Range(0, LocalCountOf(corDebugIlFrame))
+                .Select(index => module.MetadataReader.GetLocalVariableName(corDebugFunction.Token, index, currentIlOffset, version))
+                .OfType<string>().Select(name => FailedRow(name, unread!)));
+            return;
+        }
+        if (locals.Length is 0)
         {
             return;
         }
 
-        int currentIlOffset = corDebugIlFrame.IP.pnOffset;
         ImmutableArray<DeclaredType?> declared = DeclaredLocals(module, corDebugIlFrame);
-        foreach ((int index, ICorDebugValue? localVariableCorDebugValue) in corDebugIlFrame.LocalVariables.Index())
+        foreach ((int index, ICorDebugValue? localVariableCorDebugValue) in locals.Index())
         {
-            string? localVariableName = module.MetadataReader.GetLocalVariableName(corDebugFunction.Token, index, currentIlOffset, ModuleMetadataReader.VersionOf(corDebugIlFrame));
+            string? localVariableName = module.MetadataReader.GetLocalVariableName(corDebugFunction.Token, index, currentIlOffset, version);
             if (localVariableName is null)
             {
                 continue; // Compiler generated locals will not be found. E.g. DefaultInterpolatedStringHandler
             }
 
+            if (localVariableCorDebugValue is null)
+            {
+                result.Add(FailedRow(localVariableName, unread!));
+                continue;
+            }
             if (IsLambdaDisplayClass(localVariableCorDebugValue))
             {
                 await AddClosureChainMembers(localVariableCorDebugValue, threadId, stackDepth, result);
                 continue;
             }
-            await AddValueRow(result, localVariableName, RowExpressions.Name(localVariableName), localVariableCorDebugValue, threadId, stackDepth,
+            await AddValueRow(result, localVariableName, CSharpNames.Written(localVariableName), localVariableCorDebugValue, threadId, stackDepth,
                 index < declared.Length ? declared[index] : null);
         }
     }
@@ -72,11 +95,11 @@ public partial class ManagedDebugger
         return GeneratedNameParser.GetKind(typeName) is GeneratedNameKind.LambdaDisplayClass;
     }
 
-    /// Walks the compiler-generated closure chain starting at <paramref name="closureValue"/> (a closure or a state
-    /// machine), listing each one's fields, the variables it holds, and none of its properties. Parent closures are linked
-    /// via a field of kind <see cref="GeneratedNameKind.DisplayClassLocalOrField"/> (e.g. "&lt;&gt;8__1"), a closure's one
-    /// parent, or a state machine's closure of each scope with captures. A state machine's hoisted locals and closures
-    /// are taken only where <paramref name="inScope"/> holds their slots, when it is given.
+    /// Walks the compiler-generated closure chain from <paramref name="closureValue"/> (a closure or a state machine), listing
+    /// the variables each holds, none of its properties. Parent closures are linked by a field of kind <see
+    /// cref="GeneratedNameKind.DisplayClassLocalOrField"/> ("&lt;&gt;8__1"), a closure's one parent, or a state machine's closure
+    /// of each scope with captures; an async lambda's state machine's 'this' is its lambda's closure. A state machine's hoisted
+    /// locals and closures are taken only where <paramref name="inScope"/>, when given, holds their slots.
     private async Task AddClosureChainMembers(ICorDebugValue closureValue, ThreadId threadId, FrameStackDepth stackDepth, List<VariableInfo> result,
         IReadOnlySet<int>? inScope = null)
     {
@@ -119,6 +142,24 @@ public partial class ManagedDebugger
             }
             await AddClosureChainMembers(holder.GetFieldValue(holder.Class, field), threadId, stackDepth, result);
         }
+        if (closureValue.UnwrapDebugValueToObjectOrNull() is { } machine && ThisProxyOf(machine, metadataImport) is { } own && IsLambdaDisplayClass(own))
+        {
+            await AddClosureChainMembers(own, threadId, stackDepth, result);
+        }
+    }
+
+    /// <summary>What a compiler-made class holds as its 'this' (a closure's the user's, an async lambda's state machine its
+    /// lambda's closure); null where it holds none.</summary>
+    private static ICorDebugValue? ThisProxyOf(ICorDebugObjectValue holder, IMetaDataImport metadataImport)
+    {
+        foreach (mdFieldDef field in metadataImport.EnumFields(holder.Class.Token))
+        {
+            if (GeneratedNameParser.GetKind(metadataImport.GetFieldProps(field).szField) is GeneratedNameKind.ThisProxyField)
+            {
+                return holder.GetFieldValue(holder.Class, field);
+            }
+        }
+        return null;
     }
 
     /// <summary>The variables a closure or state machine holds: its instance fields, each a captured or hoisted variable
@@ -132,7 +173,7 @@ public partial class ManagedDebugger
             .Where(field => !field.IsStatic(metadataImport) && (inScope is null || InScope(metadataImport.GetFieldProps(field).szField, inScope))).ToArray();
         int first = result.Count;
         await AddFields(fields, metadataImport, holderType, holder, result, threadId, stackDepth);
-        Express(result, first, row => RowExpressions.Name(row.Member!));
+        Express(result, first, row => CSharpNames.Written(row.Member!));
     }
 
     /// <summary>Whether a field of a state machine is a variable in scope: any but a hoisted local, which is where its slot is.</summary>
@@ -193,23 +234,82 @@ public partial class ManagedDebugger
             string? parameterName = metadataImport!.TryGetParamForMethodIndex(corDebugFunction.Token, checked((uint)(index + 1)), out mdParamDef paramDef) is Cor.S_OK
                 ? metadataImport.GetParamProps(paramDef).szName
                 : null;
-            string? argumentName = parameterName ?? $"arg_{index}";
+            if (parameterName is not null && GeneratedNameParser.GetKind(parameterName) is GeneratedNameKind.TransparentIdentifier)
+            {
+                // A query clause's range variables after a let or a second from, in the object the compiler carries them in.
+                await AddRangeVariables(argumentCorDebugValue, threadId, stackDepth, result);
+                continue;
+            }
+            string? argumentName = parameterName ?? string.Create(CultureInfo.InvariantCulture, $"arg_{index}");
             if (argumentName is null)
             {
                 continue;
             }
-            await AddValueRow(result, argumentName, parameterName is null ? null : RowExpressions.Name(parameterName), argumentCorDebugValue, threadId, stackDepth,
+            await AddValueRow(result, argumentName, parameterName is null ? null : CSharpNames.Written(parameterName), argumentCorDebugValue, threadId, stackDepth,
                 index < declared.Length ? declared[index] : null);
         }
         return classContainingHoistedLocalsValue;
     }
+
+    /// <summary>The range variables a query clause's transparent identifier carries (the compiler's anonymous object, after a
+    /// let or a second from), each a row under its own name as the query writes it.</summary>
+    private async Task AddRangeVariables(ICorDebugValue carrier, ThreadId threadId, FrameStackDepth stackDepth, List<VariableInfo> result)
+    {
+        if (carrier.UnwrapDebugValueToObjectOrNull() is not { } carried)
+        {
+            return;
+        }
+        // Every value read before any is shown, which may evaluate in the program and void the object read before it.
+        List<(string Name, ICorDebugValue Value)> variables = [];
+        AnonymousMembers(carried, variables);
+        foreach ((string name, ICorDebugValue value) in variables)
+        {
+            await AddValueRow(result, name, CSharpNames.Written(name), value, threadId, stackDepth);
+        }
+    }
+
+    /// <summary>An anonymous object's members, each by its name and value in the order declared, those of a transparent
+    /// identifier it holds (a query's range variables carried on) in its place.</summary>
+    private static void AnonymousMembers(ICorDebugObjectValue anonymous, List<(string Name, ICorDebugValue Value)> members)
+    {
+        IMetaDataImport metadata = anonymous.Class.Module.GetMetaDataInterface<IMetaDataImport>();
+        foreach (mdFieldDef field in metadata.EnumFields(anonymous.Class.Token))
+        {
+            string declared = metadata.GetFieldProps(field).szField;
+            if (!GeneratedNameParser.TryParseGeneratedName(declared, out GeneratedNameKind kind, out int open, out int close) || kind is not GeneratedNameKind.AnonymousTypeField)
+            {
+                continue;
+            }
+            string name = declared[(open + 1)..close];
+            ICorDebugValue value = anonymous.GetFieldValue(anonymous.Class, field);
+            if (GeneratedNameParser.GetKind(name) is not GeneratedNameKind.TransparentIdentifier)
+            {
+                members.Add((name, value));
+            }
+            else if (value.UnwrapDebugValueToObjectOrNull() is { } carried)
+            {
+                AnonymousMembers(carried, members);
+            }
+        }
+    }
+
+    /// <summary>Whether a thread's exception is held by no object the debugger can read, as the runtime gives it at times under
+    /// load; under the test's hold (<see cref="UnplacesCatches"/>) at every stop at a catch.</summary>
+    private bool HeldByNoObject(ICorDebugValue exception, ThreadId threadId) =>
+        exception is ICorDebugReferenceValue held && (held.TryIsNull(out bool none) is not Cor.S_OK || none)
+        || UnplacesCatches && _exceptionBreakModes.GetValueOrDefault(threadId).Caught is not null;
 
     private async Task AddCurrentException(List<VariableInfo> result, ThreadId threadId, FrameStackDepth stackDepth)
     {
         ICorDebugThread? thread = _threads.GetValueOrDefault(threadId.Value)?.Thread;
         ArgumentNullException.ThrowIfNull(thread);
         thread.TryGetCurrentException(out ICorDebugValue? currentException);
-        if (currentException is not null)
+        if (currentException is not null && HeldByNoObject(currentException, threadId))
+        {
+            // No value to show: its type as its event gave it, and why.
+            result.Add(FailedRow(DapRows.Exception, DebuggerWords.ExceptionUnreadable, _exceptionBreakModes.GetValueOrDefault(threadId).Type));
+        }
+        else if (currentException is not null)
         {
             await AddValueRow(result, DapRows.Exception, DapRows.Exception, currentException, threadId, stackDepth);
         }
@@ -281,6 +381,11 @@ public partial class ManagedDebugger
             {
                 return 0;
             }
+            // An enum reads by its names, which say all it holds, as a recorded one does.
+            if (type is CorElementType.VALUETYPE && objectValue.ExactType.Base is { } underlying && GetCorDebugTypeFriendlyName(underlying) == "System.Enum")
+            {
+                return 0;
+            }
 
             if (type is CorElementType.CLASS or CorElementType.VALUETYPE or CorElementType.SZARRAY or CorElementType.ARRAY)
             {
@@ -311,14 +416,14 @@ public partial class ManagedDebugger
         bool requiresStaticPseudoVariable = await AddMembers(corDebugValue, corDebugType, threadId, stackDepth, result, includeNonPublicMembers, declared, owner, listed);
         if (requiresStaticPseudoVariable)
         {
-            result.Add(GroupRow(DapRows.StaticMembers, new VariablesReference(StoredReferenceKind.StaticClassVariable, corDebugValue, threadId, stackDepth, null)));
+            result.Add(GroupRow(DebuggerWords.StaticMembersRow, new VariablesReference(StoredReferenceKind.StaticClassVariable, corDebugValue, threadId, stackDepth, null)));
         }
     }
 
     private void AddEnumerablePseudoVariables(VariablesReference variablesReference, List<VariableInfo> result)
     {
-        result.Add(GroupRow(DapRows.RawView, variablesReference with { ReferenceKind = StoredReferenceKind.RawView }));
-        result.Add(GroupRow(DapRows.Results, variablesReference with { ReferenceKind = StoredReferenceKind.EnumerableResults }, value: DapRows.ResultsUnread));
+        result.Add(GroupRow(DebuggerWords.RawViewRow, variablesReference with { ReferenceKind = StoredReferenceKind.RawView }));
+        result.Add(GroupRow(DebuggerWords.ResultsRow, variablesReference with { ReferenceKind = StoredReferenceKind.EnumerableResults }, said: DebuggerWords.ResultsUnread));
     }
 
     /// <summary>Whether a type is a list, whose elements C# reaches by their index.</summary>
@@ -361,11 +466,11 @@ public partial class ManagedDebugger
         ModuleInfo? linqModule = _modules.Values.FirstOrDefault(module => module.ModuleName is "System.Linq.dll");
         if (linqModule is null)
         {
-            throw new InvalidOperationException("System.Linq is not loaded");
+            throw new DebuggerException(DebuggerWords.LinqNotLoaded);
         }
 
         ICorDebugValue proxyInstance = await CreateDebuggerProxyInstance(variablesReference.ObjectValue!, variablesReference.ThreadId, linqModule.Module, "System.Linq.SystemCore_EnumerableDebugView", [])
-            ?? throw new InvalidOperationException("Enumerating the value threw");
+            ?? throw new DebuggerException(DebuggerWords.EnumeratingThrew);
         try
         {
             ICorDebugObjectValue proxyObject = proxyInstance.UnwrapDebugValueToObject();
@@ -391,6 +496,43 @@ public partial class ManagedDebugger
         int below = Below(corDebugType, declared);
         return AddMembers(corDebugValue, corDebugType, threadId, stackDepth, result, includeNonPublicMembers, below, new HashSet<string>(StringComparer.Ordinal),
             below > 0 ? ThroughInterface(corDebugType, declared) : null, owner, listed, levels);
+    }
+
+    /// <summary>Has each of a type's members listed from <paramref name="first"/> say whether it is a field (before
+    /// <paramref name="properties"/>) or a property, and whether code outside its type reads it; a row a member opens into
+    /// in its place (a hidden root's elements) says neither.</summary>
+    private static void Kinds(List<VariableInfo> result, int first, int properties, IMetaDataImport metadataImport, mdFieldDef[] fields, mdProperty[] declared)
+    {
+        if (first == result.Count)
+        {
+            return;
+        }
+        HashSet<string> open = new(StringComparer.Ordinal);
+        foreach (mdFieldDef field in fields)
+        {
+            if (field.IsPublic(metadataImport) && metadataImport.GetFieldProps(field).szField is { } name)
+            {
+                open.Add(name);
+            }
+        }
+        foreach (mdProperty property in declared)
+        {
+            if (property.IsPublic(metadataImport) && metadataImport.GetPropertyProps(property).szProperty is { } name)
+            {
+                open.Add(name);
+            }
+        }
+        for (int at = first; at < result.Count; at++)
+        {
+            if (result[at] is { Member: { } member, PresentationHint: not { Kind: not null } } row)
+            {
+                row.PresentationHint = (row.PresentationHint ?? new VariablePresentationHint()) with
+                {
+                    Kind = at < properties ? PresentationHintKind.Data : PresentationHintKind.Property,
+                    NotPublic = !open.Contains(member),
+                };
+            }
+        }
     }
 
     /// <summary>A type's members and then its base types', each saying its type where it lies <paramref name="below"/> the
@@ -421,6 +563,7 @@ public partial class ManagedDebugger
         int properties = result.Count;
         // The reference itself, not unwrapped: the getters are called on it.
         await AddProperties(nonStaticProperties, metadataImport, corDebugType, threadId, stackDepth, corDebugValue, result, owner, listed);
+        Kinds(result, first, properties, metadataImport, nonStaticFieldDefs, nonStaticProperties);
         if (below > 0 || hidden.Count > 0)
         {
             for (int at = first; at < result.Count; at++)
@@ -452,7 +595,7 @@ public partial class ManagedDebugger
         {
             taken.UnionWith(result.Skip(first).Select(member => member.Name));
         }
-        return hasStaticMembers | await AddMembers(corDebugValue, baseType, threadId, stackDepth, result, true, below - 1, taken, reach is null ? null : reach with { Below = reach.Below - 1 }, owner, listed,
+        return hasStaticMembers | await AddMembers(corDebugValue, baseType, threadId, stackDepth, result, includeNonPublicMembers, below - 1, taken, reach is null ? null : reach with { Below = reach.Below - 1 }, owner, listed,
             levels - 1);
     }
 
@@ -575,7 +718,7 @@ public partial class ManagedDebugger
                     {
                         null => "null",
                         bool b => b.ToString().ToLowerInvariant(),
-                        char c => $"{(int)c} '{c}'",
+                        char c => string.Create(CultureInfo.InvariantCulture, $"{(int)c} '{c}'"),
                         string str => SymbolDisplay.FormatLiteral(str, quote: true),
                         _ => literalValue.ToString()!
                     };
@@ -641,7 +784,11 @@ public partial class ManagedDebugger
         return (PrimitiveTypes.Named(typeName)?.Keyword ?? typeName, moduleInfo, typeHandle);
     }
 
-    internal class EvalException(string message) : Exception(message);
+    /// <summary>An evaluation that did not give a value, its words kept: the debugger's refusal, or what the program threw.</summary>
+    internal class EvalException(Words why) : Exception(why.English), IWordedFailure
+    {
+        public Words Why { get; } = why;
+    }
 
     /// <summary>An evaluation the runtime would not start on the thread where it is stopped (a pause can catch it in
     /// the runtime's optimized or native code): nothing ran. Its HResult is the runtime's.</summary>
@@ -649,13 +796,18 @@ public partial class ManagedDebugger
     {
         public EvalRefusedException(System.Runtime.InteropServices.COMException refused) : base(Said(refused)) => HResult = refused.HResult;
 
-        private static string Said(System.Runtime.InteropServices.COMException refused) => refused.HResult switch
+        private static Words Said(System.Runtime.InteropServices.COMException refused) => refused.HResult switch
         {
-            Cor.CORDBG_E_ILLEGAL_IN_OPTIMIZED_CODE => "Cannot evaluate expression because the code of the current method is optimized",
-            Cor.CORDBG_E_ILLEGAL_AT_GC_UNSAFE_POINT => "Cannot evaluate expression because a thread is stopped at a point where garbage collection is impossible, possibly because the code is optimized",
-            _ => $"Cannot evaluate expression where the thread is stopped: {refused.Message}",
+            Cor.CORDBG_E_ILLEGAL_IN_OPTIMIZED_CODE => DebuggerWords.EvaluationInOptimizedCode,
+            Cor.CORDBG_E_ILLEGAL_AT_GC_UNSAFE_POINT => DebuggerWords.EvaluationAtUnsafePoint,
+            _ => DebuggerWords.EvaluationWhereStopped(SystemFailures.Of(refused)),
         };
     }
+
+    /// <summary>Whether a property is a record's EqualityContract as the compiler writes it, which says only the record's own
+    /// type, as its row's type does: a value's members and its printing leave it out.</summary>
+    private static bool IsEqualityContract(IMetaDataImport metadata, string name, mdMethodDef getter) =>
+        name is "EqualityContract" && !getter.IsNil && IsCompilerGenerated(metadata, getter);
 
     /// <summary>The properties <paramref name="declaringType"/> declares, each read by its getter called with the type
     /// arguments the value's type gives that type (a closed generic base's own), never the value's type's.</summary>
@@ -667,7 +819,7 @@ public partial class ManagedDebugger
         {
             (string szProperty, mdTypeDef pClass, CorPropertyAttr pdwPropFlags, nint ppvSig, int pbSig, CorElementType pdwCPlusTypeFlag, nint ppDefaultValue, int pcchDefaultValue, mdMethodDef pmdSetter, mdMethodDef pmdGetter, mdMethodDef rmdOtherMethod, int pcOtherMethod) propertyProps = metadataImport.GetPropertyProps(mdProperty);
             string? propertyName = propertyProps.szProperty;
-            if (propertyName is null || TakesParameters(propertyProps.ppvSig, propertyProps.pbSig))
+            if (propertyName is null || TakesParameters(propertyProps.ppvSig, propertyProps.pbSig) || IsEqualityContract(metadataImport, propertyName, propertyProps.pmdGetter))
             {
                 continue;
             }
@@ -705,6 +857,25 @@ public partial class ManagedDebugger
                         Type = "string",
                         VariablesReference = 0,
                     });
+                    return;
+                }
+
+                if (EvalStatus.ImplicitOff is { } off && !EvalStatus.Explicit)
+                {
+                    // An auto-property's value is its field's, read there while its getter may not run; another's says why it is not read.
+                    if (IsCompilerGenerated(metadataImport, getMethodDef)
+                        && metadataImport.EnumFieldsWithName(corDebugClass.Token, ModuleMetadataReader.BackingField(propertyName)).FirstOrDefault() is { IsNil: false } backing)
+                    {
+                        ICorDebugValue stored = isStatic ? await GetStaticFieldValueAsync(declaringType, backing, threadId, stackDepth)
+                            : corDebugValue.UnwrapDebugValueToObject().GetFieldValue(corDebugClass, backing);
+                        VariableInfo kept = await ValueRow(propertyName, null, stored, threadId, stackDepth, DeclaredProperty(corDebugClass, mdProperty), displayed: true, namesPointee: false);
+                        kept.Member = propertyName;
+                        result.Add(kept);
+                    }
+                    else
+                    {
+                        result.Add(FailedRow(propertyName, off));
+                    }
                     return;
                 }
 
@@ -802,13 +973,13 @@ public partial class ManagedDebugger
         }
     }
 
-    /// <summary>An array's rows under <paramref name="indexPrefix"/>, its outer dimensions' indices opened so far: a dimension
-    /// over 100 long in ranges of 100 (<paramref name="startOffset"/> and <paramref name="count"/> one opened), an outer
-    /// dimension's indices each opening to the next, the last's elements, declared as <paramref name="declared"/>'s element
-    /// type (else the array's own), reached by their whole index from <paramref name="expression"/>. A range and an outer
-    /// index are virtual rows, which none reaches. True when the rows open through the array, which is then kept.</summary>
+    /// <summary>An array's rows under <paramref name="indexPrefix"/>, its outer dimensions' indices, over the dimension from
+    /// <paramref name="startOffset"/> for <paramref name="count"/> (whole but in a range): over 100 long in ranges nested as
+    /// <see cref="ValueRanges"/> nests them, an outer dimension's indices each opening to the next, the last's elements, typed as
+    /// <paramref name="declared"/>'s element (else the array's), reached from <paramref name="expression"/>, at most
+    /// <paramref name="most"/> rows. Ranges and outer indices are virtual rows. True when they open through the array.</summary>
     private async Task<bool> AddArrayElements(ICorDebugArrayValue arrayValue, ThreadId threadId, FrameStackDepth stackDepth, List<VariableInfo> result, uint[]? indexPrefix = null, uint? startOffset = null, uint? count = null, ICorDebugValue? referenceValue = null,
-        DeclaredType? declared = null, string? expression = null)
+        DeclaredType? declared = null, string? expression = null, int most = int.MaxValue)
     {
         int rank = arrayValue.Rank;
         indexPrefix ??= [];
@@ -818,24 +989,28 @@ public partial class ManagedDebugger
         uint currentDimensionStart = baseIndices[currentDimension];
         uint currentDimensionLength = dimensions[currentDimension];
         bool outer = currentDimension < rank - 1;
+        uint first = startOffset ?? 0;
+        uint span = count ?? currentDimensionLength;
 
-        if (count is null && currentDimensionLength > 100)
+        if (span > ValueRanges.Most)
         {
-            for (uint rangeStart = 0u; rangeStart < currentDimensionLength; rangeStart += 100)
+            foreach ((ulong rangeStart, ulong rangeCount) in ValueRanges.Of(first, span))
             {
-                uint rangeCount = Math.Min(100u, currentDimensionLength - rangeStart);
-                uint firstIndex = currentDimensionStart + rangeStart;
-                uint lastIndex = firstIndex + rangeCount - 1;
-                string name = $"[{string.Concat(indexPrefix.Select(index => $"{index}, "))}{firstIndex}..{lastIndex}{(outer ? ", ..." : "")}]";
-                result.Add(GroupRow(name, new VariablesReference(StoredReferenceKind.ArrayRange, referenceValue ?? arrayValue, threadId, stackDepth, null, indexPrefix, rangeStart, rangeCount,
+                if (result.Count >= most)
+                {
+                    break;
+                }
+                ulong firstIndex = currentDimensionStart + rangeStart;
+                ulong lastIndex = firstIndex + rangeCount - 1;
+                string name = ValueRanges.Name($"{string.Concat(indexPrefix.Select(index => $"{index}, "))}{firstIndex}", $"{lastIndex}{(outer ? ", ..." : "")}");
+                result.Add(GroupRow(name, new VariablesReference(StoredReferenceKind.ArrayRange, referenceValue ?? arrayValue, threadId, stackDepth, null, indexPrefix, (uint)rangeStart, (uint)rangeCount,
                     Declared: declared, Expression: expression), PresentationHintKind.Virtual));
             }
             return true;
         }
         if (outer)
         {
-            uint first = startOffset ?? 0;
-            for (uint offset = first; offset < first + (count ?? currentDimensionLength); offset++)
+            for (uint offset = first; offset < first + span && result.Count < most; offset++)
             {
                 uint[] indices = [.. indexPrefix, currentDimensionStart + offset];
                 string name = $"[{string.Join(", ", indices)}, ...]";
@@ -847,11 +1022,11 @@ public partial class ManagedDebugger
 
         // The elements first: an evaluation below may neuter the array value.
         DeclaredType? elementDeclared = declared?.Element ?? DeclaredAs(arrayValue.ExactType.FirstTypeParameter);
-        uint elementCount = count ?? currentDimensionLength;
+        uint elementCount = Math.Min(span, (uint)Math.Max(0, most - result.Count));
         (uint[] Indices, ICorDebugValue Element)[] elements = ValueEnumerable.Range(0, checked((int)elementCount))
             .Select(offset =>
             {
-                uint[] indices = [.. indexPrefix, currentDimensionStart + (startOffset ?? 0) + checked((uint)offset)];
+                uint[] indices = [.. indexPrefix, currentDimensionStart + first + checked((uint)offset)];
                 return (Indices: indices, Element: arrayValue.GetElement(rank, indices));
             })
             .ToArray();
@@ -879,7 +1054,7 @@ public partial class ManagedDebugger
         catch (Exception ex)
         {
             _logger?.Invoke($"{fieldName} could not be read: {ex}");
-            result.Add(FailedRow(fieldName, ex.Message));
+            result.Add(FailedRow(fieldName, DebuggerException.Of(ex)));
         }
     }
 
@@ -904,31 +1079,52 @@ public partial class ManagedDebugger
             Type = type,
             PresentationHint = failed ? FailedHint(shown) : null,
             VariablesReference = GetVariablesReference(opens?.Invoke() ?? value, threadId, stackDepth, proxy, namesPointee ? name : null, declared, expression),
+            MemoryReference = !failed && ReferencedMemoryAddress(value) is ulong address && address != 0 ? Address(address) : null,
+            Mark = MarkOf(value),
         };
     }
 
     /// <summary>A row saying why its value could not be read, which opens to nothing.</summary>
-    private static VariableInfo FailedRow(string name, string why, string? type = null) =>
-        new() { Name = name, Value = why, Type = type, PresentationHint = FailedHint(why), VariablesReference = 0 };
+    private static VariableInfo FailedRow(string name, Words why, string? type = null) =>
+        new() { Name = name, Value = why.English, Failure = why, Type = type, PresentationHint = FailedHint(why.English), VariablesReference = 0 };
+
+    /// <summary>A row the debugger names in words of its own (<see cref="DebuggerWords.ErrorRow"/>) saying why its value could not be read.</summary>
+    private static VariableInfo FailedRow(Words name, Words why)
+    {
+        VariableInfo row = FailedRow(name.English, why);
+        row.NameWords = name;
+        return row;
+    }
 
     /// <summary>The hint of a row whose value is why it could not be read, marked where that says it probably needs another
     /// thread to run, to be run again with every thread let go.</summary>
-    private static VariablePresentationHint FailedHint(string why) => why.Contains(Extensions.NeedsThreads, StringComparison.Ordinal) ? FailedNeedingThreads : FailedRead;
+    private static VariablePresentationHint FailedHint(string why) => why.Contains(DebuggerWords.NeedsThreads.English, StringComparison.Ordinal) ? FailedNeedingThreads : FailedRead;
 
     private static readonly VariablePresentationHint FailedRead = new() { Attributes = AttributesValue.FailedEvaluation };
 
     private static readonly VariablePresentationHint FailedNeedingThreads = new() { Attributes = AttributesValue.FailedNeedingThreads };
 
-    /// <summary>A row the debugger adds to group values under it (<see cref="DapRows"/>' own, a range of an array's
-    /// elements), which no expression reaches and which opens to <paramref name="opens"/>.</summary>
-    private VariableInfo GroupRow(string name, VariablesReference opens, PresentationHintKind kind = PresentationHintKind.Class, string value = "") => new()
+    /// <summary>A row the debugger adds to group values under it (a range of an array's elements), which no expression
+    /// reaches and which opens to <paramref name="opens"/>.</summary>
+    private VariableInfo GroupRow(string name, VariablesReference opens, PresentationHintKind kind = PresentationHintKind.Class) => new()
     {
         Name = name,
-        Value = value,
+        Value = "",
         Type = "",
         PresentationHint = new VariablePresentationHint { Kind = kind },
         VariablesReference = _variableManager.CreateReference(opens),
     };
+
+    /// <summary>A group row of <see cref="DapRows"/>' own, named in the debugger's words, which the IDE tells apart by their
+    /// English; with <paramref name="said"/>, what it says before it is opened.</summary>
+    private VariableInfo GroupRow(Words name, VariablesReference opens, Words? said = null)
+    {
+        VariableInfo row = GroupRow(name.English, opens);
+        row.NameWords = name;
+        row.Value = said?.English ?? "";
+        row.Failure = said;
+        return row;
+    }
 
     /// <summary>How a field's or property's [DebuggerBrowsable] has its row shown; null where it has none.</summary>
     private static DebuggerBrowsableState? BrowsableOf(IMetaDataImport metadata, mdToken member) =>

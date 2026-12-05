@@ -18,7 +18,7 @@ public sealed record GodotMessage(string Name, long Thread, IReadOnlyList<object
     /// <summary>The message a frame's bytes (after its length) hold.</summary>
     public static GodotMessage Read(ReadOnlySpan<byte> frame) => GodotVariant.Read(frame) is List<object?> and [string name, long thread, List<object?> data]
         ? new GodotMessage(name, thread, data)
-        : throw new GodotVariantException("A message is no array of its name, thread and data");
+        : throw new GodotVariantException(GodotWording.NoMessageArray);
 
     /// <summary>A message for the game's main thread as it goes over the connection, its length first.</summary>
     public static byte[] Frame(string name, params object?[] data) => Frame(name, MainThread, data);
@@ -230,18 +230,7 @@ public sealed record GodotNode(ulong Id, string Name, string Type, string SceneF
     }
 
     /// <summary>The nodes from this one down, depth first.</summary>
-    public IEnumerable<GodotNode> All()
-    {
-        Stack<GodotNode> left = new([this]);
-        while (left.TryPop(out GodotNode? node))
-        {
-            yield return node;
-            for (int i = node.Children.Count - 1; i >= 0; i--)
-            {
-                left.Push(node.Children[i]);
-            }
-        }
-    }
+    public IEnumerable<GodotNode> All() => Trees.DepthFirst([this], n => n.Children);
 }
 
 /// <summary>A property of an object a game sent: its name, Variant type, hint and hint's words, usage flags, value, and the
@@ -305,7 +294,20 @@ public sealed record GodotObjectState(ulong Id, string Class, IReadOnlyList<Godo
 }
 
 /// <summary>A frame of the stack an error or warning was raised on: its file (a path, or a <c>res://</c> one), function and line.</summary>
-public sealed record GodotFrame(string File, string Function, int Line);
+public sealed record GodotFrame(string File, string Function, int Line)
+{
+    /// <summary>A frame of Godot's (a script's stop's, an error's) as the debugger's frames are read: its function, its file
+    /// named by its name, and its path where it is a file of the person's (<paramref name="path"/>), else none, the frame
+    /// then outside their code (<see cref="FrameHints.Subtle"/>).</summary>
+    public static Passenger.Dap.DapStackFrame DebuggerFrame(string file, string function, int line, string? path) => new()
+    {
+        Name = function,
+        Source = new Passenger.Dap.DapSource { Path = path, Name = Path.GetFileName(file) },
+        Line = line,
+        Column = 1,
+        PresentationHint = path is null ? Passenger.Dap.FrameHints.Subtle : null,
+    };
+}
 
 /// <summary>An error or a warning a game raised: when (milliseconds since its start), where (file, function, line), what it
 /// said and its description, and the stack it was raised on, the script's frames among the engine's.</summary>
@@ -336,16 +338,24 @@ public sealed record GodotError(long Milliseconds, string File, string Function,
     /// <c>res://</c> path into one), outside the build's output in <c>.godot</c>; no file where none is (an engine error).</summary>
     public (string? Path, int Line) PlaceIn(string folder, Func<string, string?> local)
     {
-        string output = Path.Combine(folder, IgnoredFolders.GodotCache);
         foreach ((string file, int line) in Frames.Select(f => (f.File, f.Line)).Prepend((File, Line)))
         {
-            string path = file.Length > 0 ? local(file) ?? string.Empty : string.Empty;
-            if (line > 0 && Path.IsPathFullyQualified(path) && Passenger.Core.PathNames.IsUnder(path, folder) && !Passenger.Core.PathNames.IsUnder(path, output))
+            if (line > 0 && OwnFile(folder, file, local) is { } path)
             {
                 return (path, line);
             }
         }
         return (null, 0);
+    }
+
+    /// <summary>A file a frame names (a path, or a <c>res://</c> one, <paramref name="local"/> turning it into one) as a file
+    /// of the project's under <paramref name="folder"/>, outside the build's output in <c>.godot</c>; null for any other (the
+    /// engine's, a library's).</summary>
+    public static string? OwnFile(string folder, string file, Func<string, string?> local)
+    {
+        string path = file.Length > 0 ? local(file) ?? string.Empty : string.Empty;
+        return Path.IsPathFullyQualified(path) && Passenger.Core.PathNames.IsUnder(path, folder)
+            && !Passenger.Core.PathNames.IsUnder(path, Path.Combine(folder, IgnoredFolders.GodotCache)) ? path : null;
     }
 
     /// <summary>What it says, as one line: its message, and its description where it has one.</summary>
@@ -412,8 +422,7 @@ public sealed record GodotMonitors(double Fps, double Process, double Physics, d
     }
 
     /// <summary>The monitors in a line of words: "60 FPS · 1.2 ms process · 41.7 MB · 1,500 objects · 2 nodes".</summary>
-    public string Said => string.Create(System.Globalization.CultureInfo.InvariantCulture,
-        $"{Fps:0} FPS · {Process * 1000:0.0} ms process · {Sizes.Said((long)Memory)} · {Objects:N0} objects · {Nodes:N0} nodes");
+    public Words Said => GodotWording.Monitors(Fps, Numbers.Column(Process * 1000, 1), Sizes.Words((long)Memory), Objects, Nodes);
 }
 
 /// <summary>What Godot's own profilers send while turned on (<see cref="GodotWords.ProfileServers"/>, <see cref="GodotWords.ProfileVisual"/>):

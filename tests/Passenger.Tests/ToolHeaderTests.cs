@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
 using Passenger.App;
@@ -11,7 +12,9 @@ namespace Passenger.Tests;
 
 /// <summary>Every tool window's header, as a person narrows its place: its title, its own tools (the Explorer's view
 /// switch, the Terminal's tabs) and its buttons stay apart and whole, the buttons one pitch apart, what has no room going
-/// whole, down to the least its place may be; and its Options open their menu on every click that finds it closed.</summary>
+/// whole, down to the least its place may be, giving way as it is read, its tools narrowing before its title and its title
+/// before its tools go, its tabs with no room reached through Hidden Tabs; and its Options open their menu on every click
+/// that finds it closed.</summary>
 public sealed class ToolHeaderTests : IDisposable
 {
     private readonly string folder = PathNames.Canonical(TestFolders.Create("tool-headers-"));
@@ -33,6 +36,10 @@ public sealed class ToolHeaderTests : IDisposable
     {
         Flow.StepApart<ToolHeaderTests>("every tool windows header keeps its parts apart and whole from a wide place down to its least", t => t.Every_tool_windows_header_keeps_its_parts_apart_and_whole_from_a_wide_place_down_to_its_least());
         Flow.StepApart<ToolHeaderTests>("each tool windows options open their menu on every click that finds it closed", t => t.Each_tool_windows_options_open_their_menu_on_every_click_that_finds_it_closed());
+        Flow.StepApart<ToolHeaderTests>("in a longer language a tool windows title gives way before its own tools and its tabs stay within reach at its places default width",
+            t => t.In_a_longer_language_a_tool_windows_title_gives_way_before_its_own_tools_and_its_tabs_stay_within_reach_at_its_places_default_width());
+        Flow.StepApart<ToolHeaderTests>("at Cubicles first start width the Explorers title stands whole beside its narrowed switch and in a longer language the switch stays",
+            t => t.At_Cubicles_first_start_width_the_Explorers_title_stands_whole_beside_its_narrowed_switch_and_in_a_longer_language_the_switch_stays());
     }
 
     /// <summary>Each window, docked on the left as Move to puts it, its side dragged narrower step by step to as far as it
@@ -95,6 +102,8 @@ public sealed class ToolHeaderTests : IDisposable
             List<string> wrong = [];
             foreach (ToolWindow tool in dock.Windows.ToList())
             {
+                // A window that starts among the editors has its header once docked.
+                dock.SetMode(tool, ToolMode.Docked);
                 // Another side's window, whose menu lies over none of this one's header (the Explorer's covers the one below).
                 string beside = tool.Anchor is ToolAnchor.LeftTop or ToolAnchor.LeftBottom ? ToolWindowIds.Run : ToolWindowIds.Explorer;
                 dock.Show(tool.Id);
@@ -133,6 +142,172 @@ public sealed class ToolHeaderTests : IDisposable
             window.Close();
         }
     }
+
+    /// <summary>Under the pseudo-locale, whose words run longer than English's, the Explorer's view switch, the Terminal's
+    /// tabs and New Session, the NuGet, Git and Problems windows' tabs (and the Debug window's sessions, where it has one),
+    /// each window docked on the left at the side's default width: its title is cut where the room is short, none of its
+    /// tools has gone, and each of its tabs is drawn whole or, gone for want of room, listed by Hidden Tabs, which opens it.</summary>
+    private void In_a_longer_language_a_tool_windows_title_gives_way_before_its_own_tools_and_its_tabs_stay_within_reach_at_its_places_default_width()
+    {
+        MainWindow window = Open();
+        UiLanguage.Put(UiLanguage.Of(UiLanguage.PseudoTag, LanguageSetting.Carried)!);
+        try
+        {
+            DockHost dock = window.DockHost;
+            double side = dock.ColumnDefinitions[1].ActualWidth;
+            List<string> wrong = [];
+            List<string> held = [];
+            List<string> folded = [];
+            foreach (ToolWindow tool in dock.Windows.Where(w => w.Id is ToolWindowIds.Explorer or ToolWindowIds.Terminal or ToolWindowIds.Debug or ToolWindowIds.NuGet or ToolWindowIds.Git or ToolWindowIds.Problems).ToList())
+            {
+                if (tool.Anchor != ToolAnchor.LeftTop)
+                {
+                    dock.Move(tool, ToolAnchor.LeftTop);
+                }
+                dock.Show(tool.Id);
+                Ui.Settle();
+                if (tool.Id == ToolWindowIds.Terminal)
+                {
+                    Ui.WaitFor(() => window.TerminalPanel.Active is { IsRunning: true }, "the shell to start");
+                }
+                // What follows the title in the header's start, where the window puts tools there and they hold something.
+                ShrinkingRow start = HeaderOf(tool).GetVisualDescendants().OfType<ToolbarRow>().First().Children.OfType<ShrinkingRow>().First(r => DockPanel.GetDock(r) != Dock.Right);
+                if (start.Children.OfType<ContentControl>().FirstOrDefault() is not { Content: Control { IsVisible: true } own } tools || own is ItemsControl { ItemCount: 0 })
+                {
+                    continue;
+                }
+                held.Add(tool.Id);
+                if (ShrinkingRow.HasGone(tools))
+                {
+                    TextBlock title = Parts(HeaderOf(tool)).OfType<TextBlock>().First();
+                    wrong.Add($"{tool.Id}'s tools went while its title '{title.Text}' stood {title.Bounds.Width:0} wide");
+                    continue;
+                }
+                wrong.AddRange(TabsOutOfReach(window, tool.Id, own, folded));
+            }
+            Assert.True(held.Contains(ToolWindowIds.Explorer) && held.Contains(ToolWindowIds.Terminal) && held.Contains(ToolWindowIds.NuGet),
+                $"The Explorer's switch and the Terminal's and NuGet's tabs were not among the headers' own tools held: {string.Join(", ", held)}");
+            Assert.True(wrong.Count == 0, $"Under the pseudo-locale, docked on the left at its default {side:0} wide, a header lost its own tools or tabs: {string.Join("; ", wrong)}");
+            Assert.True(folded.Contains(ToolWindowIds.NuGet), $"Under the pseudo-locale at {side:0} wide no NuGet tab went behind Hidden Tabs, so none was reached there (those that did: {string.Join(", ", folded)})");
+        }
+        finally
+        {
+            UiLanguage.Put(LanguageSetting.InForce(null));
+            window.Close();
+        }
+    }
+
+    /// <summary>Under Cubicle, the window as wide as the first start's pictures show it (936 by 585, tools/site-shots), the
+    /// Explorer at the right as Cubicle docks it: in English its view switch narrows and its title stands whole, as a
+    /// person reads the header; under the pseudo-locale its switch stays drawn, its title giving way first.</summary>
+    private void At_Cubicles_first_start_width_the_Explorers_title_stands_whole_beside_its_narrowed_switch_and_in_a_longer_language_the_switch_stays()
+    {
+        MainWindow window = Open();
+        try
+        {
+            window.ApplySettings(window.Settings with { Look = SourcedTheme.BuiltIn("Cubicle") });
+            (window.Width, window.Height) = (936, 585);
+            Ui.Settle();
+            ToolWindow explorer = window.DockHost[ToolWindowIds.Explorer];
+            Assert.True(explorer is { Anchor: ToolAnchor.RightTop, IsShown: true, Mode: ToolMode.Docked }, $"Cubicle shows the Explorer in {explorer.Anchor}, {explorer.Mode}, shown {explorer.IsShown}, not docked open at the right");
+            TextBlock title = Parts(HeaderOf(explorer)).OfType<TextBlock>().First();
+            Button viewSwitch = window.ExplorerView.ViewSwitchButton;
+            Assert.True(Whole(title) && Reachable(viewSwitch) && viewSwitch.Bounds.Width < viewSwitch.DesiredSize.Width + 0.5,
+                $"At Cubicle's first start width in English the Explorer's header ({HeaderOf(explorer).Bounds.Width:0} wide) shows its title '{title.Text}' {(Whole(title) ? "whole" : "cut")} "
+                + $"in {title.Bounds.Width:0.#} of {title.TextLayout.WidthIncludingTrailingWhitespace:0.#}, its switch '{viewSwitch.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault()?.Text}' {(Reachable(viewSwitch) ? "drawn" : "gone")} "
+                + $"{viewSwitch.Bounds.Width:0.#} wide, its least {viewSwitch.MinWidth:0}, its buttons {Buttons(explorer)}");
+
+            UiLanguage.Put(UiLanguage.Of(UiLanguage.PseudoTag, LanguageSetting.Carried)!);
+            Ui.Settle();
+            Assert.True(Reachable(viewSwitch),
+                $"Under the pseudo-locale at Cubicle's first start width the Explorer's switch is gone, its title '{title.Text}' {(Whole(title) ? "whole" : "cut")} "
+                + $"in {title.Bounds.Width:0.#} of {title.TextLayout.WidthIncludingTrailingWhitespace:0.#}, where the title gives way before the switch goes");
+        }
+        finally
+        {
+            UiLanguage.Put(LanguageSetting.InForce(null));
+            window.ApplySettings(new AppSettings());
+            window.Close();
+        }
+    }
+
+    /// <summary>Whether a header's title is drawn whole, no word of it cut.</summary>
+    private static bool Whole(TextBlock title) => title.IsEffectivelyVisible && title.TextLayout.TextLines.All(l => !l.HasCollapsed) && title.Bounds.Width >= title.TextLayout.Width - 0.5;
+
+    /// <summary>Whether a header's part is drawn where a pointer finds it: shown, not gone whole, not see-through.</summary>
+    private static bool Reachable(Control part) => part.IsEffectivelyVisible && part.Bounds.Width > 0.5 && part.IsHitTestVisible
+        && part.GetSelfAndVisualAncestors().TakeWhile(v => v is not ToolbarRow).All(v => v.Opacity > 0 && (v is not Control c || c.IsHitTestVisible));
+
+    /// <summary>A header's buttons drawn, by their tips, with their widths.</summary>
+    private static string Buttons(ToolWindow tool) => string.Join(", ", Parts(HeaderOf(tool)).OfType<Button>().Where(Reachable).Select(b => $"{Name(b)} {b.Bounds.Width:0}"));
+
+    /// <summary>What of a header's tabs a pointer cannot reach: a tab neither drawn nor listed by Hidden Tabs, Hidden Tabs drawn
+    /// with no tab gone or hidden with one, or a tab gone that its menu does not open; each window whose tabs went behind
+    /// it noted in <paramref name="folded"/>.</summary>
+    private static List<string> TabsOutOfReach(MainWindow window, string id, Control tools, List<string> folded)
+    {
+        List<string> wrong = [];
+        // Those its window shows (Problems' Hot Reload, say, only while it has something to say).
+        ToggleButton[] tabs = [.. tools.GetVisualDescendants().OfType<ToggleButton>().Where(t => t.Classes.Contains(StyleClasses.PanelTab)
+            && t.GetVisualAncestors().TakeWhile(a => a != tools).Prepend(t).All(v => v.IsVisible))];
+        if (tabs.Length == 0)
+        {
+            return wrong;
+        }
+        if (tools.GetVisualDescendants().OfType<ShrinkingRow>().FirstOrDefault(r => r.HoldsTabs) is not { Lister: Button hidden } row)
+        {
+            return [$"{id}'s tabs stand in no row of a header's tabs, so none goes behind Hidden Tabs"];
+        }
+        ToggleButton[] gone = [.. tabs.Where(t => row.GoneWhole.Any(g => g == t || g.IsVisualAncestorOf(t)))];
+        foreach (ToggleButton tab in tabs.Except(gone).Where(t => t.Bounds.Width < 0.5 || t.Opacity < 1))
+        {
+            wrong.Add($"{id}'s tab '{Said(tab)}' is neither drawn nor gone behind Hidden Tabs");
+        }
+        // A tab short of room goes whole, the open one staying whole while another stands beside it.
+        ToggleButton[] standing = [.. tabs.Except(gone).Where(t => t.Bounds.Width >= 0.5)];
+        foreach (ToggleButton tab in standing.Where(t => t.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && !Whole(text)) && (t.IsChecked != true || standing.Length > 1)))
+        {
+            wrong.Add($"{id}'s tab '{Said(tab)}' is drawn cut, where a tab short of room goes whole behind Hidden Tabs");
+        }
+        bool listing = hidden.Opacity > 0 && hidden.Bounds.Width > 0.5 && hidden.IsHitTestVisible;
+        if (listing != gone.Length > 0)
+        {
+            wrong.Add($"{id}'s Hidden Tabs is {(listing ? "drawn" : "not drawn")} with {gone.Length} tabs gone");
+            return wrong;
+        }
+        if (gone.Length > 0)
+        {
+            folded.Add(id);
+        }
+        foreach (ToggleButton tab in gone)
+        {
+            if (!row.GoneWhole.Any(g => g == tab || g.IsVisualAncestorOf(tab)))
+            {
+                // Another chosen from the menu before it left it room.
+                continue;
+            }
+            string name = Said(tab);
+            Ui.Click(hidden);
+            ContextMenu? menu = window.GetVisualDescendants().OfType<ContextMenu>().FirstOrDefault(m => m.IsOpen);
+            string[] listed = [.. menu?.Items.OfType<MenuItem>().Select(i => i.Header as string ?? string.Empty) ?? []];
+            if (!listed.Contains(name))
+            {
+                wrong.Add($"{id}'s Hidden Tabs listed [{string.Join(", ", listed)}], not its tab '{name}' gone");
+                menu?.Close();
+                continue;
+            }
+            Ui.Choose(menu, name);
+            if (tab.IsChecked != true || row.GoneWhole.Any(g => g == tab || g.IsVisualAncestorOf(tab)) || tab.Bounds.Width < 0.5)
+            {
+                wrong.Add($"{id}'s tab '{name}', chosen from Hidden Tabs, did not open there");
+            }
+        }
+        return wrong;
+    }
+
+    /// <summary>A tab's words as it shows them: its name, and where what it stands for is.</summary>
+    private static string Said(ToggleButton tab) => tab.Content as string
+        ?? string.Join(" ", tab.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).Where(t => !string.IsNullOrEmpty(t)));
 
     /// <summary>A window on the folder, with no C# language server, every header's Close shown as the Closed Tool Windows
     /// setting that takes a closed window off its stripe shows it, and the Terminal's shell the system's plain one.</summary>
@@ -181,9 +356,14 @@ public sealed class ToolHeaderTests : IDisposable
             {
                 wrong.Add($"{where}: {name} stands at {place}, past the header's {bounds}");
             }
-            foreach (Control inside in part.GetVisualDescendants().OfType<Control>().Where(c => c is PathIcon or TextBlock && c.IsEffectivelyVisible && c.Bounds.Width > 0.5))
+            foreach (Control inside in part.GetVisualDescendants().OfType<Control>().Where(c => c is PathIcon or TextBlock && c.IsEffectivelyVisible && c.Bounds.Width > 0.5 && Drawn(c, part)))
             {
-                Rect drawn = Placed(inside, header);
+                Rect drawn = Clipped(inside, part, header);
+                if (drawn.Width < 0.5)
+                {
+                    // Cut away whole at its row's end, nothing of it is drawn.
+                    continue;
+                }
                 if (drawn.X < place.X - 0.5 || drawn.Right > place.Right + 0.5)
                 {
                     wrong.Add($"{where}: {name}'s {inside.GetType().Name} at {drawn} is cut by {name} at {place}");
@@ -209,9 +389,26 @@ public sealed class ToolHeaderTests : IDisposable
         return wrong;
     }
 
+    /// <summary>Whether a part's words or icon are drawn: nothing between it and the part is see-through (a tab gone behind
+    /// Hidden Tabs, Hidden Tabs while none has).</summary>
+    private static bool Drawn(Control inside, Control part) =>
+        inside.GetSelfAndVisualAncestors().TakeWhile(v => v != part).All(v => v.Opacity > 0);
+
+    /// <summary>Where a part's words or icon are drawn in the header: as far as a tab cut at its row's end is drawn, against
+    /// Hidden Tabs, where one is.</summary>
+    private static Rect Clipped(Control inside, Control part, Border header)
+    {
+        Rect drawn = Placed(inside, header);
+        foreach (Visual clipping in inside.GetSelfAndVisualAncestors().TakeWhile(v => v != part).Where(v => v.Clip is not null))
+        {
+            drawn = drawn.Intersect(clipping.Clip!.Bounds.Translate((Vector)(clipping.TranslatePoint(default, header) ?? default)));
+        }
+        return drawn;
+    }
+
     /// <summary>The header's parts: the title and its own tools at its start, its buttons at its end, in their order.</summary>
     private static IEnumerable<Control> Parts(Border header) =>
-        ((ToolbarRow)header.Child!).Children.OfType<ShrinkingRow>().OrderBy(r => DockPanel.GetDock(r) == Dock.Right).SelectMany(r => r.Children);
+        header.GetVisualDescendants().OfType<ToolbarRow>().First().Children.OfType<ShrinkingRow>().OrderBy(r => DockPanel.GetDock(r) == Dock.Right).SelectMany(r => r.Children);
 
     private static string Name(Control part) => part switch
     {

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Passenger.App.Database;
 using Passenger.App.Endpoints;
 using Passenger.App.Run;
 using Passenger.Core;
@@ -54,11 +55,20 @@ public partial class MainWindow
     private void AddRequests()
     {
         requestLog = new RequestLog(RouteReached);
-        Dock.Add(new Docking.ToolWindow(ToolWindowIds.Requests, "Requests", IconKeys.Requests, MakeRequests, Docking.ToolAnchor.BottomRight)
+        Dock.Add(new Docking.ToolWindow(ToolWindowIds.Requests, ToolWindowTitles.Requests, IconKeys.Requests, MakeRequests, Docking.ToolAnchor.BottomRight)
         {
             Serves = ToolWindowServes.WebApps,
             Action = AppActions.ShowRequests,
             Menus = [new MenuPlace("Tools", 0, 4)],
+            Chosen = () => requestsView?.Chosen,
+        });
+        actions!.Add(new IdeAction(AppActions.RequestsCommandConsole, ActionTitles.RequestsCommandConsole, ActionGroups.Requests,
+            _ => IdeErrors.Observe(CommandIntoConsoleAsync((RequestsView.CommandRow)requestsView!.Chosen!)))
+        {
+            WhyNot = _ => requestsView?.Chosen is not RequestsView.CommandRow chosen ? Refusals.NoRequestCommand
+                : chosen.Command.Database is null || DatabaseKinds.OfConnection(chosen.Command.Database.Connection) is null ? Refusals.NoCommandDatabase
+                : Mcp.AgentCall.Current is not null || AgentsOwn ? Refusals.AsksThePerson : null,
+            Words = [Languages.Language.Sql.Name, "EF Core", "Database"],
         });
         Closed += (_, _) => IdeErrors.Observe(LetGoOfRequestsAsync());
     }
@@ -78,6 +88,7 @@ public partial class MainWindow
         };
         view.RequestOpened += (_, request) => OpenRequest(request);
         view.CommandOpened += (_, command) => OpenCommand(command);
+        view.ActionRequested += (_, action) => Request(action);
         return view;
     }
 
@@ -87,27 +98,9 @@ public partial class MainWindow
         // Another folder: an agent asks again for its requests.
         requestsAsked = false;
         waitedStarts.Clear();
-        buildRun.RunningChanged += (_, _) =>
-        {
-            if (session == next)
-            {
-                IdeErrors.Observe(FollowRequestsAsync());
-            }
-        };
-        next.Debug.StateChanged += (_, _) =>
-        {
-            if (session == next)
-            {
-                IdeErrors.Observe(FollowRequestsAsync());
-            }
-        };
-        next.ProfiledChanged += (_, _) =>
-        {
-            if (session == next)
-            {
-                IdeErrors.Observe(FollowRequestsAsync());
-            }
-        };
+        buildRun.RunningChanged += (_, _) => WhileBound(next, () => IdeErrors.Observe(FollowRequestsAsync()));
+        next.Debug.StateChanged += (_, _) => WhileBound(next, () => IdeErrors.Observe(FollowRequestsAsync()));
+        next.ProfiledChanged += (_, _) => WhileBound(next, () => IdeErrors.Observe(FollowRequestsAsync()));
         IdeErrors.Observe(FollowRequestsAsync());
     }
 
@@ -152,7 +145,7 @@ public partial class MainWindow
                 // A service not yet started, or one its tools cannot reach, is followed once it can be.
             }
         }
-        return [.. targets.DistinctBy(t => t.Place is null ? $"process {t.Process}" : t.Key)];
+        return [.. targets.DistinctBy(t => t.Place is null ? string.Create(CultureInfo.InvariantCulture, $"process {t.Process}") : t.Key)];
     }
 
     /// <summary>Follows the programs due (none while the window is hidden), letting go of those no longer due, one pass at a
@@ -191,7 +184,7 @@ public partial class MainWindow
                 {
                     await FollowAsync(target);
                 }
-                SayFollowed(due.Count == 0 ? null : string.Empty);
+                SayFollowed(due.Count == 0 ? null : Words.Verbatim(string.Empty));
             }
             while (followRequestsAgain);
         }
@@ -218,14 +211,14 @@ public partial class MainWindow
                     LiveRequests live = target.Place is { } place
                         ? await LiveRequests.AttachAsync(target.Process, place, told => log.Hear(told, target.Name, target.Project), asked.Token)
                         : await LiveRequests.AttachAsync(target.Process, told => log.Hear(told, target.Name, target.Project),
-                            wait => RequestLog.Following = wait.Saying(target.Name, "following its requests"), asked.Token);
+                            wait => RequestLog.Following = wait.Saying(target.Name, ProfilerWords.FollowingRequests), asked.Token);
                     followedRequests[target.Key] = (target, live);
                     IdeErrors.Observe(live.Ended.ContinueWith(_ => UiThread.Post(() =>
                     {
                         if (followedRequests.TryGetValue(target.Key, out (RequestTarget Target, LiveRequests Live) now) && now.Live == live)
                         {
                             followedRequests.Remove(target.Key);
-                            SayFollowed($"{target.Name} ended");
+                            SayFollowed(WindowWords.TargetEnded(target.Name));
                         }
                     }), TaskScheduler.Default));
                     return;
@@ -235,10 +228,10 @@ public partial class MainWindow
                     // Tools in a container that answered have said why: asking again would only say it again.
                     if (target.Place is not null || !SessionStarts.AskAgain(failed, Stopwatch.GetElapsedTime(first), HeldStart.PortLimit))
                     {
-                        RequestLog.Following = failed.Message;
+                        RequestLog.Following = RefusedException.Of(failed);
                         return;
                     }
-                    RequestLog.Following = $"Waiting for {target.Name}'s runtime to open its diagnostic port…";
+                    RequestLog.Following = WindowWords.WaitingForDiagnosticPort(target.Name);
                     await Task.Delay(TimeSpan.FromMilliseconds(200), asked.Token);
                 }
             }
@@ -283,7 +276,7 @@ public partial class MainWindow
             await Task.Delay(TimeSpan.FromMilliseconds(50), cancel);
         }
         await FollowRequestsAsync();
-        StringBuilder said = new(RequestLog.Following);
+        StringBuilder said = new(RequestLog.Following.English);
         if (RequestLog.Requests.Count == 0 && followedRequests.Count > 0)
         {
             said.Append("\nNo request has come yet: each the app serves from now on is listed");
@@ -296,7 +289,7 @@ public partial class MainWindow
             if (request.Route is { } route)
             {
                 said.Append(" -> ").Append(RouteRequests.Title(route)).Append(", ").Append(route.Handler)
-                    .Append(route.HandlerPath is { } handler ? $" ({PathNames.Shown(handler, session.Folder)}:{(route.HandlerAt?.Line ?? route.At.Line) + 1})" : string.Empty);
+                    .Append(route.HandlerPath is { } handler ? string.Create(CultureInfo.InvariantCulture, $" ({PathNames.Shown(handler, session.Folder)}:{(route.HandlerAt?.Line ?? route.At.Line) + 1})") : string.Empty);
             }
             if (request.HasRepeats)
             {
@@ -321,21 +314,23 @@ public partial class MainWindow
     }
 
     /// <summary>What the window says it follows; with none, why (<paramref name="none"/>, else that nothing runs).</summary>
-    private void SayFollowed(string? none)
+    private void SayFollowed(Words? none)
     {
         if (followedRequests.Count > 0)
         {
-            RequestLog.Following = "Following " + string.Join(", ", followedRequests.Values.Select(f =>
-                f.Target.Place is { } place ? $"{f.Target.Name} in {f.Target.In ?? place.Where} (process {f.Target.Process})" : $"{f.Target.Name} (process {f.Target.Process})"));
+            RequestLog.Following = WindowWords.FollowingTargets(Plural.Listed([.. followedRequests.Values.Select(f => f.Target.Place is { } place
+                ? WindowWords.TargetInProcess(f.Target.Name, f.Target.In ?? place.Where, Pid(f.Target.Process)) : WindowWords.TargetProcess(f.Target.Name, Pid(f.Target.Process)))]));
         }
-        else if (none is { Length: > 0 })
+        else if (none is { IsEmpty: false })
         {
             RequestLog.Following = none;
         }
         else if (none is null)
         {
-            RequestLog.Following = RequestsLooked ? "Nothing runs: Run, Debug or Profile a web app, or start its containers or AppHost, to see its requests" : string.Empty;
+            RequestLog.Following = RequestsLooked ? WindowWords.NothingRunsForRequests : Words.Verbatim(string.Empty);
         }
+
+        static string Pid(int process) => process.ToString(CultureInfo.InvariantCulture);
     }
 
     private async Task LetGoOfRequestsAsync()
@@ -389,7 +384,7 @@ public partial class MainWindow
             NavigateTo(route.HandlerPath ?? route.Path, route.HandlerAt is { } handler ? new Lsp.LspPosition(handler.Line, handler.Character) : new Lsp.LspPosition(route.At.Line, route.At.Character));
             return;
         }
-        status.Text = $"{request.Method} {request.Path} reached no route of the folder's code";
+        status.Text = WindowWords.ReachedNoRoute(request.Method, request.Path);
     }
 
     /// <summary>The first frame of an exception's stack in a file of the open folder.</summary>
@@ -413,17 +408,64 @@ public partial class MainWindow
     /// over it.</summary>
     private void OpenCommand(LiveCommand command) =>
         OpenSql($"command-{(command.Id.Length > 0 ? command.Id : Guid.NewGuid().ToString("N"))}",
-            command.Parameters is { Length: > 0 } parameters ? $"-- {parameters}\n{command.Text}" : command.Text, "The command");
+            command.Parameters is { Length: > 0 } parameters ? $"-- {parameters}\n{command.Text}" : command.Text, WindowWords.TheCommand);
+
+    /// <summary>A command's text, its parameters as a comment over it, in a SQL console of DB Deck's connection
+    /// to the database it ran on: the one reaching it, else a SQLite file's own, listed beside those found. Its work is held
+    /// from its first moment, through finding the connections, and tells what it came to.</summary>
+    private async Task CommandIntoConsoleAsync(RequestsView.CommandRow chosen)
+    {
+        if (chosen.Command.Database is not { } told || DatabaseKinds.OfConnection(told.Connection) is not { } kind)
+        {
+            Refuse(Refusals.NoCommandDatabase);
+            return;
+        }
+        string named = told.Name.Length > 0 ? told.Name : told.Source;
+        if (actions!.Work.Begin(AppActions.RequestsCommandConsole, WindowWords.OpeningCommandConsole(named)) is not { } work)
+        {
+            return;
+        }
+        using (work)
+        {
+            ProjectSession asked = session;
+            string? folder = chosen.Request.Project is { } project ? Path.GetDirectoryName(project) : null;
+            string place = DatabaseKinds.IsFile(kind) ? await BackgroundWork.Run(() => PathNames.Canonical(told.Source)) : told.Source;
+            if (session != asked)
+            {
+                work.Tell(false, Refusals.SolutionClosed);
+                return;
+            }
+            ShowToolWindow(ToolWindowIds.Database);
+            await DatabasesFoundAsync();
+            DatabaseSource? reaching = Database.Reaching(kind, place, told.Name, folder);
+            if (reaching is null && DatabaseKinds.IsFile(kind)
+                && DatabaseDiscovery.Source(Path.GetFileNameWithoutExtension(place), DatabaseWords.UsedByRequests(chosen.Request.From), $"Data Source={place}", folder ?? Path.GetDirectoryName(place)!,
+                    kind == DatabaseKind.DuckDb ? ["DuckDB.NET.Data"] : []) is { } file)
+            {
+                reaching = (await ShowDatabaseOfAsync(file, lasting: true)).Used;
+            }
+            if ((reaching is null ? Refusals.NoConnectionReaching(told.Name, told.Source) : WhyNotOpened(reaching)) is { } why)
+            {
+                Refuse(why);
+                work.Tell(false, why);
+                return;
+            }
+            LiveCommand command = chosen.Command;
+            await IntoConsoleAsync(reaching!, told.Name.Length > 0 ? told.Name : reaching!.Database,
+                (command.Parameters is { Length: > 0 } parameters ? $"-- {parameters}\n" : string.Empty) + command.Text.TrimEnd() + (command.Text.TrimEnd().EndsWith(';') ? "\n" : ";\n"));
+            work.Tell(true, WindowWords.OpenedCommandConsole(named));
+        }
+    }
 
     /// <summary>An EF Core query's SQL the debugger read (#420) in a read-only tab, as a command's opens: one copy for each
     /// text, so the same SQL opened again shows the tab it has.</summary>
     private void OpenQuerySql(string sql) =>
-        OpenSql($"query-{FileNames.Hash(sql, 16)}", sql, "The query's SQL");
+        OpenSql($"query-{FileNames.Hash(sql, 16)}", sql, WindowWords.TheQuerySql);
 
     /// <summary>SQL opened whole in a read-only tab, from a copy under the state's cache (<see cref="RequestLog.IsCommandCopy"/>).</summary>
-    private void OpenSql(string name, string text, string what)
+    private void OpenSql(string name, string text, Words what)
     {
-        string folder = Path.Combine(StateFolder, "cache", RequestLog.CommandCopies);
+        string folder = State.StateStore.CacheIn(StateFolder, RequestLog.CommandCopies);
         string path = Path.Combine(folder, $"{name}.sql");
         try
         {
@@ -432,7 +474,7 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            status.Text = $"{what} could not be opened: {error.Message}";
+            status.Text = WindowWords.NotOpened(what, RefusedException.Of(error));
             return;
         }
         OpenFile(path);

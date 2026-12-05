@@ -3,6 +3,7 @@ using Passenger.App.CSharp;
 using Passenger.App.Run;
 using Passenger.App.Workspace;
 using Passenger.Core;
+using Passenger.Editor;
 using Passenger.Text;
 using Passenger.Workspace;
 
@@ -49,11 +50,12 @@ public partial class MainWindow
 
     /// <summary>What a session of this window is made with: its editors, where it keeps state, how it watches folders, the
     /// warm server it may take up, its consoles, Debug window and tests tree, a test run's build (which the session's builds
-    /// and runs make), the Terminal tab the debugger asks for, and where its container tools come from.</summary>
+    /// and runs make), the Terminal tab the debugger asks for, and where its container tools and 32-bit debugger come from.</summary>
     private SessionSetup Setup() => new(Editors, StateFolder, HistoryKeeping, Watching, () => settings.SolutionWideAnalysis, WarmServer, Bottom,
         (projects, cancel) => buildRun.BuildTestsAsync(projects, cancel), RunForDebugger, () => settings, work, () => Engine)
     {
         ContainerTools = () => ContainerToolsFrom ?? Containers.ContainerToolsSource.Default(Releases),
+        X86Debugger = () => X86DebuggerFrom ?? Debugging.X86DebuggerSource.Default(Releases),
         DockerHub = DockerHub,
         GodotEnvironment = GodotFolders,
         StartsLanguageServer = StartsLanguageServer,
@@ -114,9 +116,10 @@ public partial class MainWindow
         NeedsTerminal = OfferTerminal,
         OfferRebuild = OfferRebuild,
         LandFiles = LandFilesAsync,
-        InGodotEditor = PlayInGodotEditorAsync,
-        StopInGodotEditor = StopInGodotEditorAsync,
-        PlaysInGodotEditor = () => PlaysInGodotEditor,
+        InEditor = (chosen, debug, cancel) => chosen.UnityEditor ? PlayInUnityEditorAsync(debug) : PlayInGodotEditorAsync(chosen, debug, cancel),
+        StopInEditor = () => Task.WhenAll(StopInGodotEditorAsync(), StopInUnityEditorAsync()),
+        UnityPlayer = BuildUnityPlayerAsync,
+        PlaysInEditor = () => PlaysInGodotEditor || PlaysInUnityEditor,
     };
 
     /// <summary>Opens a folder, or a solution (.sln, .slnx) or C# project (.csproj) over its folder, as the workspace (a
@@ -147,6 +150,10 @@ public partial class MainWindow
             if (opener is null && AsksOfLetGo)
             {
                 return OpenLetGoAsync(path, opening, opened);
+            }
+            if (opener is null && AsksOfDatabase)
+            {
+                return OpenDatabaseAsync(path, opening, opened);
             }
             if (!LeaveFolder())
             {
@@ -195,7 +202,7 @@ public partial class MainWindow
     {
         // Held while it waits, so a screenshot or a test finds the folder open rather than the moment between.
         using IDisposable held = BackgroundWork.Scope();
-        status.Text = $"Opening {Path.GetFileName(folder)}…";
+        status.Text = WindowWords.OpeningFolder(Path.GetFileName(folder));
         await ending;
         await reading;
         if (open == opens && Ended is null)
@@ -225,10 +232,10 @@ public partial class MainWindow
         Bind(opened);
         // In the view the folder keeps from the start, so its rows are made once.
         explorerView = kept?.Workspace.Value.ExplorerView ?? Passenger.App.Explorer.ExplorerViewKind.Solution;
-        Explorer.Load(opened.Workspace!, explorerView);
+        Explorer.Load(opened.Workspace!, explorerView, kept?.Workspace.Value.ExplorerRows ?? []);
         opened.Start();
         FindTests();
-        Editors.ShowFolderHint(folder);
+        Editors.ShowFolderHint();
         // Hidden while the folder is open; made again as it shows (Welcome).
         welcome = null;
         RestoreWorkspace();
@@ -278,45 +285,59 @@ public partial class MainWindow
         Explorer.Unload();
     }
 
+    /// <summary>What a handler of <paramref name="next"/>'s parts does, done only while it is the window's session: what it
+    /// hears once the window has taken another, or none, is passed over.</summary>
+    private void WhileBound(ProjectSession next, Action act)
+    {
+        if (session == next)
+        {
+            act();
+        }
+    }
+
     /// <summary>The window's views and controllers follow a session from now: what it says reaches them while it is the
     /// window's, never after.</summary>
     [MemberNotNull(nameof(buildRun))]
     private void Bind(ProjectSession next)
     {
         session = next;
+        conventions.Folder = next.Folder;
+        conventions.Lines = next.EditorConfigs;
+        signposts?.Bind(next.Vcs);
         // The tool windows follow what the folder holds, before anything of the session shows one.
         Dock.Serve();
-        next.HoldsChanged += (_, _) =>
+        next.HoldsChanged += (_, _) => WhileBound(next, () =>
         {
-            if (session == next)
-            {
-                Dock.Serve();
-            }
-        };
+            Dock.Serve();
+            // A design shown before the folder's projects were read brings its windows once they serve it.
+            FollowDesignWindows();
+        });
         ForgetRunMarks();
         buildRun = new BuildRunController(next, BuildRunParts());
         BuildRunController runs = buildRun;
+        runs.FollowTrust();
         // Detach acts on the container run under way: whole from the Run window or with nothing chosen, else the chosen service alone.
         next.Debug.RunDetach = new(runs.DetachesContainers, runs.WhyNotDetachContainers, runs.DetachContainersAsync);
         BindAspire(next);
         BindSoundCues(next);
-        buildRun.RunningChanged += (_, _) =>
+        BindErrorFiles(next);
+        next.WorkspaceChanged += (_, _) => WhileBound(next, () => Editors.ProjectsChanged());
+        buildRun.RunningChanged += (_, _) => WhileBound(next, () =>
         {
-            if (session == next)
-            {
-                ShowStop();
-                ShowHotReloadButtons();
-            }
-        };
-        next.ProfiledChanged += (_, _) =>
-        {
-            if (session == next)
-            {
-                ShowStop();
-            }
-        };
+            ShowStop();
+            ShowHotReloadButtons();
+        });
+        next.ProfiledChanged += (_, _) => WhileBound(next, () => ShowStop());
         BindTests(next);
+        next.FilesCameOrWent += (_, paths) => FollowFolderItems(next, paths);
+        BindCoverage(next);
+        BindContinuous(next);
         BindDebug(next);
+        BindModules(next);
+        BindExceptionCard(next);
+        BindClones(next);
+        ResetCodeMetrics();
+        ReadLayers();
         profiler?.Rebind();
         liveTree?.Bind(next);
         bindingValues?.Bind(next);
@@ -331,23 +352,12 @@ public partial class MainWindow
         BindEndpoints(next);
         BindStepLibrary(next);
         BindMigrations(next);
+        BindDatabase(next);
         BindPackages(next);
         BindContainers(next);
         // The Explorer's filter shows the files the index has, so it follows them as they are walked, come and go.
-        next.Index.Walked += (_, _) =>
-        {
-            if (session == next)
-            {
-                Explorer.Refilter();
-            }
-        };
-        next.Index.Changed += (_, _) =>
-        {
-            if (session == next)
-            {
-                Explorer.Refilter();
-            }
-        };
+        next.Index.Walked += (_, _) => WhileBound(next, () => Explorer.Refilter());
+        next.Index.Changed += (_, _) => WhileBound(next, () => Explorer.Refilter());
         // A scene's tree takes in the scenes it instances and the scripts it names, written on disk or typed.
         next.GodotScenes.Changed += (_, _) =>
         {
@@ -367,47 +377,20 @@ public partial class MainWindow
         // The last folder's build said nothing of this one.
         Bottom.Problems.ForgetBuild();
         buildRun.ShowBindings();
-        Dock[ToolWindowIds.Problems].Title = "Problems";
+        Dock[ToolWindowIds.Problems].Title = ToolWindowTitles.Problems;
         Explorer.Tree.Unloaded = next.Unloaded;
-        next.CSharpChanged += (_, _) =>
-        {
-            if (session == next)
-            {
-                OnCSharpChanged(next.CSharp);
-            }
-        };
-        next.Xaml.Message += (_, message) =>
-        {
-            if (session == next)
-            {
-                status.Text = message;
-            }
-        };
-        next.Xaml.ProjectChanged += (_, project) =>
-        {
-            if (session == next)
-            {
-                assist.XamlProjectRead(project);
-            }
-        };
-        next.MSBuild.Message += (_, message) =>
-        {
-            if (session == next)
-            {
-                status.Text = message;
-            }
-        };
+        next.CSharpChanged += (_, _) => WhileBound(next, () => OnCSharpChanged(next.CSharp));
+        next.Xaml.Message += (_, message) => WhileBound(next, () => status.Text = message);
+        next.Xaml.ProjectChanged += (_, project) => WhileBound(next, () => assist.XamlProjectRead(project));
+        next.MSBuild.Message += (_, message) => WhileBound(next, () => status.Text = message);
         if (next.Web is { } web)
         {
-            web.StateChanged += (_, _) =>
+            web.StateChanged += (_, _) => WhileBound(next, () =>
             {
-                if (session == next)
-                {
-                    status.ShowLanguage(LanguageLabel());
-                    structure?.FollowServer();
-                    Editors.OutlinesMayHaveCome();
-                }
-            };
+                status.ShowLanguage(LanguageLabel());
+                structure?.FollowServer();
+                Editors.OutlinesMayHaveCome();
+            });
             // Each stop is logged with why, so the log is where to see more; one left stopped is started again from its words.
             web.Stopped += (_, lost) =>
             {
@@ -417,126 +400,97 @@ public partial class MainWindow
                 }
                 if (lost.StartAgain is { } again)
                 {
-                    Say($"{lost.Said}; click to start it again", StartAgainPlace(again));
+                    Say(WindowWords.ClickToStartAgain(lost.Said), StartAgainPlace(again));
                     return;
                 }
                 Say(lost.Said, LogPlace);
             };
-            web.Message += (_, message) =>
-            {
-                if (session == next)
-                {
-                    status.Text = message;
-                }
-            };
-            web.Tools.Browse += (_, page) =>
-            {
-                if (session == next)
-                {
-                    Browse(page);
-                }
-            };
+            web.Message += (_, message) => WhileBound(next, () => status.Text = message);
+            web.InstallAsked += (_, _) => WhileBound(next, () => Request(AppActions.InstallNodePackages));
+            web.Tools.Browse += (_, page) => WhileBound(next, () => Browse(page));
         }
         FollowGodotEditors(next);
-        next.Models.SdkChanged += (_, _) =>
+        FollowUnityEditors(next);
+        next.Models.SdkChanged += (_, _) => WhileBound(next, () =>
         {
-            if (session == next)
-            {
-                ShowDotnet();
-                ShowSdk();
-            }
-        };
-        next.Models.Changed += (_, _) =>
+            ShowDotnet();
+            ShowSdk();
+        });
+        next.Models.Changed += (_, _) => WhileBound(next, () =>
         {
-            if (session == next)
-            {
-                ShowDotnet();
-                OfferGodotEditor();
-                IdeErrors.Observe(OfferGodotTemplatesAsync());
-                IdeErrors.Observe(LeaveGodotTemplatesOutAsync());
-                ListenForGodotEditors();
-            }
-        };
-        // Another folder's offer is not this one's.
-        GodotBanner.Say(null);
-        godotEditorOffered = false;
+            ShowDotnet();
+            OfferGodotEditor();
+            IdeErrors.Observe(OfferGodotTemplatesAsync());
+            IdeErrors.Observe(LeaveGodotTemplatesOutAsync());
+            ListenForGodotEditors();
+        });
         ShowDotnet();
         ShowSdk();
         // The installation the new folder's projects take may be another (Dotnet.Find(folder)).
         IdeErrors.Observe(ReadDotnetAsync());
         unreadSaid = null;
-        next.WorkspaceChanged += (_, _) =>
+        next.WorkspaceChanged += (_, _) => WhileBound(next, () =>
         {
-            if (session == next)
+            Explorer.Reload(next.Workspace!);
+            ShowUnreadSolution();
+            ShowWorkspaceName();
+            FollowSymbols();
+            FindTests();
+            // A Godot project of GDScript alone the walk found outlines its open scene from now on.
+            structure?.FollowServer();
+            Editors.OutlinesMayHaveCome();
+            // Each Godot or Unity project the walk found has its editors taken from now on.
+            ListenForGodotEditors();
+            ListenForUnityEditors();
+            // Each file's project, which Problems lists the solution's under, as the projects now are.
+            ShowSolutionProblems();
+        });
+        next.ProjectsEvaluated += (_, evaluated) => WhileBound(next, () =>
+        {
+            Explorer.UpdateProjects(next.Workspace!, evaluated.Projects);
+            FollowSymbols();
+            ShowProjectProblems();
+            if (evaluated.TestsChanged)
             {
-                Explorer.Reload(next.Workspace!);
-                ShowUnreadSolution();
-                ShowWorkspaceName();
-                FollowSymbols();
                 FindTests();
-                // A Godot project of GDScript alone the walk found outlines its open scene from now on.
-                structure?.FollowServer();
-                Editors.OutlinesMayHaveCome();
-                // Each Godot project the walk found has its editors taken from now on.
-                ListenForGodotEditors();
-                // Each file's project, which Problems lists the solution's under, as the projects now are.
-                ShowSolutionProblems();
             }
-        };
-        next.ProjectsEvaluated += (_, evaluated) =>
-        {
-            if (session == next)
+            // A package installed, updated or removed, or a folder's projects come, show in the NuGet window once evaluated.
+            if (evaluated.PackagesChanged && nuget is { } shown && (shown.Rows.Count > 0 || shown.IsShown))
             {
-                Explorer.UpdateProjects(next.Workspace!, evaluated.Projects);
-                FollowSymbols();
-                ShowProjectProblems();
-                if (evaluated.TestsChanged)
-                {
-                    FindTests();
-                }
-                // A package installed, updated or removed, or a folder's projects come, show in the NuGet window once evaluated.
-                if (evaluated.PackagesChanged && nuget is { } shown && (shown.Rows.Count > 0 || shown.IsShown))
-                {
-                    IdeErrors.Observe(nuget.RefreshAsync());
-                }
+                IdeErrors.Observe(nuget.RefreshAsync());
             }
-        };
-        next.NodeFiles.Changed += (_, _) =>
-        {
-            if (session == next)
-            {
-                Explorer.ShowPackages(next.NodeFiles.Packages);
-            }
-        };
+        });
+        next.NodeFiles.Changed += (_, _) => WhileBound(next, () => Explorer.ShowPackages(next.NodeFiles.Packages));
         Explorer.ShowPackages(next.NodeFiles.Packages);
-        next.Configurations.Changed += (_, _) =>
+        next.Configurations.Changed += (_, _) => WhileBound(next, () =>
         {
-            if (session == next)
-            {
-                ShowChosenConfiguration(next.Configurations);
-                ShowRunTarget();
-                // An AppHost evaluated or found since: its open files' resources are read, the others' kept.
-                ReadOpenAspireMarks(again: false);
-                // A file shown before its AppHost was evaluated pulled its diagnostics as no service's.
-                next.CSharp?.AspireRolesChanged();
-            }
-        };
+            ShowChosenConfiguration(next.Configurations);
+            ShowRunTarget();
+            // An AppHost evaluated or found since: its open files' resources are read, the others' kept.
+            ReadOpenAspireMarks(again: false);
+            // A file shown before its AppHost was evaluated pulled its diagnostics as no service's.
+            next.CSharp?.AspireRolesChanged();
+        });
         if (next.Watcher is { } watcher)
         {
-            watcher.Changed += (_, changes) =>
-            {
-                if (session == next)
-                {
-                    OnFolderChanged(changes);
-                }
-            };
+            watcher.Changed += (_, changes) => WhileBound(next, () => OnFolderChanged(changes));
         }
+        // A secrets file outside the folder written by another program: open, it takes the disk's text as one inside does.
+        next.Secrets.Changed += path => WhileBound(next, () => FollowWritten([path]));
         ShowChosenConfiguration(next.Configurations);
+        // A workspace read ahead of the window (an agent's head start) has its engines' editors taken from now on too.
+        if (next.Workspace is not null)
+        {
+            ListenForGodotEditors();
+            ListenForUnityEditors();
+        }
         agentSocket?.Describe(next.Folder);
         OnCSharpChanged(next.CSharp);
         BindPreviews(next);
+        BindDesigns(next);
         BindXamlWorkspace(next);
         BindTargetFrameworks(next);
+        BindIlViewer(next);
         BindRunTargets(next);
         BindBuildConfigurations(next);
         BindMobile(next);
@@ -548,6 +502,9 @@ public partial class MainWindow
     {
         Debugging.DebugController debugger = next.Debug;
         BindHotReload(next);
+        debugger.MemberAtCaret = () => Editors.ActiveFile is { Syntax: { } syntax } document
+            && Debugging.CalledMembers.At(syntax.Current, Editors.CodeEditor.Selections.Primary.Caret) is { } member
+            ? (document.Path, member) : null;
         // Problems' Breakpoints follows what the debuggers say of each breakpoint, and the sessions coming and going.
         void ListBreakpoints()
         {
@@ -559,12 +516,45 @@ public partial class MainWindow
         debugger.Breakpoints.Changed += (_, _) => ListBreakpoints();
         debugger.StateChanged += (_, _) => ListBreakpoints();
         ListBreakpoints();
+        debugger.Breakpoints.WaitsEnded += (_, ended) =>
+        {
+            if (session == next && next.Debug == debugger)
+            {
+                Say(ended.Words);
+            }
+        };
         debugger.ActionRequested += (_, action) =>
         {
             if (session == next && next.Debug == debugger)
             {
                 Request(action);
             }
+        };
+        debugger.JustMyCodeAsked += (_, on) =>
+        {
+            if (session == next && next.Debug == debugger)
+            {
+                ApplySettings(settings with { JustMyCode = on });
+            }
+        };
+        // The status bar's spinner says what the debugger is busy with to show a stop, while it lasts.
+        Working? engineWork = null;
+        debugger.EngineWorkChanged += (_, _) =>
+        {
+            if (session == next && next.Debug == debugger && debugger.EngineWork is { } busy)
+            {
+                if (engineWork is { HasEnded: false })
+                {
+                    engineWork.Say(Debugging.DebuggingWords.DebuggerBusy(busy));
+                }
+                else
+                {
+                    engineWork = work.Begin(Debugging.DebugController.EngineWorking, Debugging.DebuggingWords.DebuggerBusy(busy), stoppable: false);
+                }
+                return;
+            }
+            engineWork?.Dispose();
+            engineWork = null;
         };
         debugger.Message += (_, message) =>
         {
@@ -595,13 +585,7 @@ public partial class MainWindow
                 assist.ShowValue(read.Offset, read.Value);
             }
         };
-        debugger.StateChanged += (_, _) =>
-        {
-            if (session == next)
-            {
-                OnDebugStateChanged();
-            }
-        };
+        debugger.StateChanged += (_, _) => WhileBound(next, () => OnDebugStateChanged());
         debugger.Stopped += (_, stopped) =>
         {
             if (session == next && next.Debug == debugger)
@@ -609,6 +593,7 @@ public partial class MainWindow
                 // Before the window moves among the others, which a stopped game's window it owns would hold.
                 gamePane?.DebuggerStopped(stopped);
                 FollowStop(stopped);
+                StepAsideAtStop(stopped);
             }
         };
     }
@@ -618,6 +603,19 @@ public partial class MainWindow
     {
         if (service is not null)
         {
+            service.ReadLayersAgain = ReadLayers;
+            service.Generated.Listed += (_, listed) =>
+            {
+                if (service == session.CSharp)
+                {
+                    Explorer.Tree.ShowGenerated(listed.Project, listed.Made);
+                }
+            };
+            foreach (string project in generatedListed)
+            {
+                service.Generated.List(project);
+            }
+            service.ProjectsLoaded += (_, _) => dependencyMap?.CodeMoved();
             service.StateChanged += (_, _) => status.ShowLanguage(LanguageLabel());
             service.StateChanged += (_, _) => usages.Refresh();
             service.StateChanged += (_, _) => OutlineWhenUnseen();
@@ -630,6 +628,28 @@ public partial class MainWindow
             service.ProjectsLoaded += (_, _) => RoutesProjectsLoaded(service);
             service.StateChanged += (_, _) => StepsServerChanged(service);
             service.ProjectsLoaded += (_, _) => StepsServerChanged(service, loaded: true);
+            service.ProjectsLoaded += (_, _) =>
+            {
+                if (service == session.CSharp)
+                {
+                    signposts?.Recount();
+                }
+            };
+            // A count asked while the server could not yet answer for the file is asked again once it can.
+            service.StateChanged += (_, _) =>
+            {
+                if (service == session.CSharp && service.IsReady)
+                {
+                    signposts?.Soon();
+                }
+            };
+            service.Connected += (_, _) =>
+            {
+                if (service == session.CSharp)
+                {
+                    signposts?.Soon();
+                }
+            };
             service.StateChanged += (_, _) =>
             {
                 // Ready, as it loaded the folder's projects: the open AppHosts' resources are read from it once.
@@ -644,7 +664,7 @@ public partial class MainWindow
             {
                 if (service.IsStopped)
                 {
-                    Say($"{message}; {actions![AppActions.RestartCSharpServer]!.Title} starts it again", RestartCSharpPlace);
+                    Say(WindowWords.ActionStartsAgain(message, actions![AppActions.RestartCSharpServer]!.Title), RestartCSharpPlace);
                     return;
                 }
                 Say(message, LogPlace);
@@ -668,6 +688,21 @@ public partial class MainWindow
             service.LoadRanLong += (_, said) => status.Say(said.Text, said.Severity, said.Severity is null ? null : LogPlace);
             // A request past its patience is said, never waited on in silence (#1233).
             service.WaitedLong += (_, said) => status.Say(said.Text, said.Severity, LogPlace);
+            // A server at work past its check is waited for, said while it is, its words gone once it answers (#2568).
+            service.Busy += (_, said) =>
+            {
+                if (said is not null)
+                {
+                    busySaid = said.Text;
+                    status.Say(said.Text, said.Severity, LogPlace);
+                    return;
+                }
+                if (busySaid is { } shown && status.Text == shown)
+                {
+                    status.Text = null;
+                }
+                busySaid = null;
+            };
             WatchProblems(service);
             service.FollowIndent(Editors.Active);
         }
@@ -677,7 +712,10 @@ public partial class MainWindow
     }
 
     /// <summary>What the status bar said of the folder's want of a .NET SDK, while it says it.</summary>
-    private string? sdkSaid;
+    private Words? sdkSaid;
+
+    /// <summary>What the status bar said of the C# language server busy past its check, while it is.</summary>
+    private Words? busySaid;
 
     /// <summary>The folder's want of a .NET SDK, or its end, shown where a person looks: the status bar, a click on it
     /// downloading the SDK, and each project's row in the Solution view, whose tip has dotnet's words whole.</summary>
@@ -693,12 +731,12 @@ public partial class MainWindow
             sdkSaid = null;
             return;
         }
-        Explorer.Tree.ShowSdk($"{SdkWords(missing)}\n\n{missing.Said}");
+        Explorer.Tree.ShowSdk(WindowWords.NoSdkTip(SdkWords(missing), Words.Verbatim(missing.Said)));
         SaySdk(missing);
     }
 
     /// <summary>The want of a .NET SDK in the banner's words, or dotnet's before the machine's .NET is read.</summary>
-    private string SdkWords(MissingSdk missing) => WithoutSdk() ?? Refusals.NoSdk(missing, Folder);
+    private Words SdkWords(MissingSdk missing) => WithoutSdk() ?? Refusals.NoSdk(missing, Folder);
 
     /// <summary>The want of a .NET SDK said in the status bar as an error, a click there opening its download page.</summary>
     private void SaySdk(MissingSdk missing)
@@ -708,14 +746,14 @@ public partial class MainWindow
     }
 
     /// <summary>What the status bar said of the folder's solution that does not read, while the folder is read without it.</summary>
-    private string? unreadSaid;
+    private Words? unreadSaid;
 
     /// <summary>The folder's solution that does not read, said in the status bar as an error once it is found so, a click
     /// there opening it where its reader stopped; its words taken away once it reads again.</summary>
     private void ShowUnreadSolution()
     {
         UnreadSolution? unread = session.Workspace?.Unread;
-        string? said = unread is null ? null : UnreadWords(unread);
+        Words? said = unread is null ? null : UnreadWords(unread);
         if (said == unreadSaid)
         {
             return;
@@ -733,11 +771,9 @@ public partial class MainWindow
 
     /// <summary>What a solution that does not read is said as: its name, what is open in its place, its reader's words and
     /// where it stopped, as the editor counts the file's lines.</summary>
-    private string UnreadWords(UnreadSolution unread)
-    {
-        string where = UnreadPosition(unread) is { } at ? $" (line {at.Line + 1}, column {at.Column + 1})" : string.Empty;
-        return $"{PathNames.Shown(unread.Path, Folder)} does not read, so the projects under its folder are open in its place: {unread.Why}{where}";
-    }
+    private Words UnreadWords(UnreadSolution unread) => UnreadPosition(unread) is { } at
+        ? WindowWords.SolutionUnreadAt(PathNames.Shown(unread.Path, Folder), unread.Why, Invariant(at.Line + 1), Invariant(at.Column + 1))
+        : WindowWords.SolutionUnread(PathNames.Shown(unread.Path, Folder), unread.Why);
 
     /// <summary>Where a solution's reader stopped, in the editor's lines and columns; null where it cannot tell.</summary>
     private TextPosition? UnreadPosition(UnreadSolution unread) => ServerPlaces.XmlPositionOf(Editors, unread.Path, unread.Line, unread.Column);
@@ -746,18 +782,18 @@ public partial class MainWindow
     /// configuration chosen when it is still there and the Explorer's rows open.</summary>
     public void ReloadSolution() => session.ReadAgain();
 
-    /// <summary>The window's project widget and its title name the solution (or the project opened alone), the folder
-    /// only without one.</summary>
+    /// <summary>The window's project widget, its title, its status bar and its editors' empty area name the solution (or
+    /// the project opened alone), the folder only without one (<see cref="FolderNamed"/>).</summary>
     private void ShowWorkspaceName()
     {
-        if (session.Workspace is not { } workspace)
+        if (FolderNamed is not { } shown)
         {
             return;
         }
-        string shown = workspace.Name;
-        ProjectName.Text = shown;
+        ProjectName[ShownWords.TextProperty] = Words.Verbatim(shown);
+        Editors.NameFolder(shown);
         ProjectBadgeText.Text = Initials(shown);
         ProjectBadge.IsVisible = true;
-        ShowTitle();
+        UpdateStatus();
     }
 }

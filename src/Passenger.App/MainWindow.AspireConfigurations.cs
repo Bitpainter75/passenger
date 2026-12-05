@@ -20,7 +20,7 @@ public partial class MainWindow
             waiting.Token.ThrowIfCancellationRequested();
             if (session != current || current.IsEnded)
             {
-                throw new InvalidOperationException(Refusals.SolutionClosed);
+                throw new RefusedException(Refusals.SolutionClosed);
             }
         }
         finally
@@ -50,7 +50,7 @@ public partial class MainWindow
         {
             if (session != current || current.IsEnded)
             {
-                ready.TrySetException(new InvalidOperationException(Refusals.SolutionClosed));
+                ready.TrySetException(new RefusedException(Refusals.SolutionClosed));
             }
             else if (observed is { IsReady: true, Session: not null })
             {
@@ -63,10 +63,10 @@ public partial class MainWindow
     {
         if (session.CSharp?.Session is not { } roslyn)
         {
-            throw new InvalidOperationException("The C# language server is not ready to read AppHost resources");
+            throw new RefusedException(Refusals.CSharpNotRunningSentence);
         }
         AspireRunResourcesResult result = await roslyn.ExtensionAsync<AspireRunResourcesResult>(Handlers.AspireRunResources,
             new AspireResourcesRequest(configuration.Project), cancel).ConfigureAwait(false);
-        return result.Problem is { } problem ? throw new InvalidOperationException(problem) : result.Resources;
+        return result.Problem is { } problem ? throw new RefusedException(problem.Said) : result.Resources;
     }
 }

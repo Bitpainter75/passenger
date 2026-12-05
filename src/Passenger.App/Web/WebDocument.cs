@@ -56,17 +56,28 @@ public sealed class WebDocument : IServerDocument, IDisposable
     /// marks stand alone and each mark is said once.</summary>
     private readonly AnchoredList<Marker> passengers = new(m => m.Range, (m, range) => m with { Range = range });
 
+    /// <summary>Marks of Passenger's own reading the server never gives (an AppHost's resource names,
+    /// <see cref="Aspire.AppHostChecks"/>), shown beside the server's whether it has spoken of the file or not.</summary>
+    private readonly AnchoredList<Marker> beside = new(m => m.Range, (m, range) => m with { Range = range });
+
     /// <summary>Whether the server has pushed its diagnostics for the file since it connected.</summary>
     private bool spoken;
 
-    internal WebDocument(OpenDocument document, WebServerKind kind, string languageId)
+    /// <param name="before">The marks of Passenger's own reading the file's last server had (<see cref="Carried"/>), which
+    /// this one shows as that one did from the start, as nothing reads the file again for them.</param>
+    internal WebDocument(OpenDocument document, WebServerKind kind, string languageId, CarriedMarks before)
     {
         this.document = document;
         Kind = kind;
         LanguageId = languageId;
         diagnostics = new ServerDiagnostics(document, Checker);
         // What a server before this one marked moves with the text until this one says otherwise.
-        diagnostics.Adopt(document.Markers);
+        diagnostics.Adopt(before.Beside.Count + before.Passengers.Count == 0 ? document.Markers
+            : [.. document.Markers.Where(m => !before.Beside.Contains(m) && !before.Passengers.Contains(m))]);
+        beside.Set(document.Text, before.Beside);
+        passengers.Set(document.Text, before.Passengers);
+        // Its marks adopted stand for what the last server said until this one speaks.
+        spoken = before.Spoken;
         document.Text.Changed += OnChanged;
         document.Saved += OnSaved;
         document.PropertyChanged += OnDocumentChanged;
@@ -102,6 +113,9 @@ public sealed class WebDocument : IServerDocument, IDisposable
 
     /// <summary>Whether its server has started and answers for it.</summary>
     public bool Serving => session is not null;
+
+    /// <summary>Whether its server says it has no refactorings among its code actions (<see cref="LanguageServer.RefactorsNone"/>).</summary>
+    public bool RefactorsNone => session?.Server.RefactorsNone == true;
 
     /// <summary>What asks for its server where none serves it, for what Passenger's own reading has no answer for; none
     /// but for a GDScript, whose server starts only so.</summary>
@@ -155,12 +169,29 @@ public sealed class WebDocument : IServerDocument, IDisposable
         }
     }
 
+    /// <summary>The marks of Passenger's own reading shown beside the server's, as the text has carried them.</summary>
+    public IReadOnlyList<Marker> Beside => beside.Items;
+
+    /// <summary>The marks of Passenger's own reading as they stand now, for a server after this one to show as this one does.</summary>
+    internal CarriedMarks Carried => new(beside.Items, passengers.Items, spoken);
+
+    /// <summary>Marks of Passenger's own reading the server never gives, in the order of their starts, shown beside the server's.</summary>
+    public void ShowBeside(IReadOnlyList<Marker> markers)
+    {
+        if (markers.Count == 0 && beside.Count == 0)
+        {
+            return;
+        }
+        beside.Set(document.Text, markers);
+        document.Markers = Shown();
+    }
+
     /// <summary>Every source's markers where the text has carried them, in the order of their starts, but an engine's on a
     /// line the server already marks as gravely: the engine's checks and the server's often find the same problem, so the
     /// line is marked once. Each source's are in order already, so a key merges them rather than sorting them.</summary>
     private IReadOnlyList<Marker> Shown()
     {
-        IReadOnlyList<Marker> own = spoken || passengers.Count == 0 ? diagnostics.Markers : Merged(diagnostics.Markers, passengers.Items);
+        IReadOnlyList<Marker> own = Merged(spoken || passengers.Count == 0 ? diagnostics.Markers : Merged(diagnostics.Markers, passengers.Items), beside.Items);
         IReadOnlyList<Marker> lint = Linted();
         if (engine.Count == 0)
         {
@@ -190,13 +221,30 @@ public sealed class WebDocument : IServerDocument, IDisposable
         return merged;
     }
 
-    internal void Connect(LanguageSession started)
+    /// <summary>Whether the file's server runs a tsserver (TypeScript's server over TypeScript 6 or earlier), which pushes the
+    /// file's diagnostics, is asked through tsserver whether a text is clean and told how the file indents; TypeScript 7's
+    /// own server, as the HTML server, is asked for them.</summary>
+    internal bool Tsserver { get; private set; }
+
+    /// <summary>The settings of TypeScript 7's own server where it is the file's, which the file tells how it indents
+    /// (<see cref="TellIndentation"/>); null for any other server.</summary>
+    private NativeTypeScriptSettings? native;
+
+    /// <summary>How the file lays itself out as last read, for TypeScript 7's server, told it before each request whose
+    /// answer may write in the file.</summary>
+    private FormattingOptions? laid;
+
+    /// <summary>Connects the file to its server: a tsserver's (<paramref name="tsserver"/>), or TypeScript 7's own, whose
+    /// settings (<paramref name="native"/>) it tells how it indents.</summary>
+    internal void Connect(LanguageSession started, bool tsserver, NativeTypeScriptSettings? native)
     {
         if (Lsp is not null)
         {
             return;
         }
         session = started;
+        Tsserver = tsserver;
+        this.native = native;
         Lsp = started.Open(document.Path, document.Text, LanguageId);
         Lsp.DiagnosticsPushed += OnPushed;
         // Visual Basic's server knows what a name is (a structure, a field, a parameter): its colours over the grammar's.
@@ -204,6 +252,10 @@ public sealed class WebDocument : IServerDocument, IDisposable
         {
             semantic = new Passenger.Languages.CSharp.SemanticHighlighter(syntax, Lsp, legend);
             document.Highlighter = semantic;
+        }
+        if (native is not null)
+        {
+            Lsp.Laying = cancel => Volatile.Read(ref laid) is { } layout ? native.TellAsync(started.Server, layout, cancel) : Task.CompletedTask;
         }
         TellIndentation();
         AwaitPush();
@@ -214,7 +266,8 @@ public sealed class WebDocument : IServerDocument, IDisposable
     /// <summary>Holds the file's checks until its server's push for the text as it stands (<see cref="awaitingPush"/>).</summary>
     private void AwaitPush()
     {
-        if (Lsp is null || Kind is not (WebServerKind.Dockerfile or WebServerKind.Yaml or WebServerKind.TypeScript or WebServerKind.GDScript or WebServerKind.VisualBasic))
+        if (Lsp is null || Kind is not (WebServerKind.Dockerfile or WebServerKind.Yaml or WebServerKind.TypeScript or WebServerKind.GDScript or WebServerKind.VisualBasic)
+            || Kind == WebServerKind.TypeScript && !Tsserver)
         {
             return;
         }
@@ -326,26 +379,34 @@ public sealed class WebDocument : IServerDocument, IDisposable
         }
     }
 
-    /// <summary>Tells TypeScript's tsserver how the file indents, as Reformat Code lays it out (<see cref="FormattingOptions.Of"/>),
-    /// as it opens and whenever that changes: tsserver lays out all it writes from the file (a quick fix, a refactoring's
-    /// new file and every other file it edits) by what it was told of the file, else by its own default of four spaces.</summary>
+    /// <summary>Tells TypeScript's server how the file indents, as Reformat Code lays it out (<see cref="FormattingOptions.Of"/>),
+    /// as it opens and whenever that changes: a tsserver lays out all it writes from the file (a quick fix, a refactoring's
+    /// new file and every other file it edits) by what it was told of the file, else by its own default of four spaces;
+    /// TypeScript 7's own server keeps one layout for every file, so it is told the file's again before each request whose
+    /// answer may write in it (<see cref="LspDocument.Laying"/>).</summary>
     private void TellIndentation()
     {
-        if (Kind != WebServerKind.TypeScript || Lsp is not { } lsp || session is not { } running)
+        if (!Tsserver && native is null || Lsp is not { } lsp || session is not { } running)
         {
             return;
         }
-        FormattingOptions laid = FormattingOptions.Of(document.Indentation.Options, document.Conventions, document.Text.Snapshot);
-        object told = new { file = lsp.Uri, formatOptions = new { tabSize = laid.TabSize, indentSize = laid.TabSize, convertTabsToSpaces = laid.InsertSpaces } };
+        FormattingOptions layout = FormattingOptions.Of(document.Indentation.Options, document.Conventions, document.Text.Snapshot);
+        if (native is not null)
+        {
+            Volatile.Write(ref laid, layout);
+            IdeErrors.Observe(TellAsync(() => native.TellAsync(running.Server, layout, CancellationToken.None)));
+            return;
+        }
+        object told = new { file = lsp.Uri, formatOptions = new { tabSize = layout.TabSize, indentSize = layout.TabSize, convertTabsToSpaces = layout.InsertSpaces } };
         LspCommand request = new("configure", TsServerRequest, [JsonSerializer.SerializeToElement("configure"), JsonSerializer.SerializeToElement(told)]);
-        IdeErrors.Observe(TellAsync(running.Server, request));
+        IdeErrors.Observe(TellAsync(() => running.Server.ExecuteCommandAsync(request)));
     }
 
-    private static async Task TellAsync(LanguageServer server, LspCommand request)
+    private static async Task TellAsync(Func<Task> telling)
     {
         try
         {
-            await server.ExecuteCommandAsync(request);
+            await telling();
         }
         catch (LanguageServerFailed failed) when (failed.Ended)
         {
@@ -386,8 +447,8 @@ public sealed class WebDocument : IServerDocument, IDisposable
         {
             return;
         }
-        // TypeScript's server pushes its diagnostics and finds no colours: it is asked only whether a text is clean.
-        if (Kind == WebServerKind.TypeScript)
+        // A tsserver's server pushes its diagnostics and finds no colours: it is asked only whether a text is clean.
+        if (Tsserver)
         {
             if (awaitingPush is { Lapsed: false })
             {
@@ -503,4 +564,13 @@ public sealed class WebDocument : IServerDocument, IDisposable
             .Select(c => new ColourMark(c.Line, Avalonia.Media.Color.FromArgb(Byte(c.Color.Alpha), Byte(c.Color.Red), Byte(c.Color.Green), Byte(c.Color.Blue))))];
 
     private static byte Byte(double component) => (byte)Math.Clamp(Math.Round(component * 255), 0, 255);
+}
+
+/// <summary>A file's marks of Passenger's own reading as its last server had them: those beside the server's
+/// (<see cref="WebDocument.ShowBeside"/>), a GDScript's shown until the server speaks (<see cref="WebDocument.ShowPassengers"/>),
+/// and whether it had spoken of the file.</summary>
+internal sealed record CarriedMarks(IReadOnlyList<Marker> Beside, IReadOnlyList<Marker> Passengers, bool Spoken)
+{
+    /// <summary>A file's first server's: none.</summary>
+    public static readonly CarriedMarks None = new([], [], false);
 }

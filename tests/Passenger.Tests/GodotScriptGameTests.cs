@@ -96,7 +96,7 @@ public sealed class GodotScriptGameTests : IClassFixture<GodotScriptGameTests.Ga
             RunConfiguration generated = window.Configurations.Single(c => c.Generated && c.Name == "Ticker");
             Assert.True(generated.RunsScriptGame && PathNames.Same(generated.Project, Path.Combine(PathNames.Canonical(game.Folder), "project.godot")),
                 $"The game's configuration runs {generated.Project}, where its project is the project.godot");
-            Assert.Equal(Refusals.NothingToBuildOfScripts, window.Actions.WhyNot(AppActions.Build, window.Actions.Context()));
+            Assert.Equal(Refusals.NothingToBuildOfScripts.Shown, window.Actions.WhyNot(AppActions.Build, window.Actions.Context())?.Shown);
 
             Choose(window);
             Ui.Launched(window, window.RunAsync(), "the game's start", TimeSpan.FromMinutes(2));
@@ -245,7 +245,7 @@ public sealed class GodotScriptGameTests : IClassFixture<GodotScriptGameTests.Ga
 
             Passenger.App.ToolWindows.DebugModel view = window.BottomPanel.Debug;
             Ui.WaitFor(() => Row(window, "_delta") is not null && Row(window, "self") is not null, () => $"the frame's local and self in Variables ({Rows(view)})");
-            Assert.Equal(Passenger.App.Godot.GodotScriptAdapter.NoLocalSet, Row(window, "_delta")!.NoSetting);
+            Assert.Equal(Passenger.App.Godot.GodotScriptAdapter.NoLocalSet.Shown, Row(window, "_delta")!.NoSetting);
 
             VariableNode word = Opened(window, "self", "word");
             Assert.True(word.NoSetting is null, $"The script's word cannot be set: {word.NoSetting}");
@@ -294,15 +294,26 @@ public sealed class GodotScriptGameTests : IClassFixture<GodotScriptGameTests.Ga
                 () => $"the game to stop where i == 250 in ticker.gd's _ready ({Sessions(window)}, {Ui.Said(window)}; {Console(window)})", TimeSpan.FromMinutes(2));
             string said = Console(window);
             Assert.True(Row(window, "i")!.Value == "250", $"The game stopped with i {Row(window, "i")!.Value}, where its condition holds only at 250: {said}");
+            // Each logged line is the debugger's, its tracepoint's place after it linking to the tracepoint, as every debugger's is.
+            string place = $"{Passenger.App.ToolWindows.ConsoleSink.PlaceApart}ticker.gd:{counted + 1}";
             string[] logged = [.. said.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith("at ", StringComparison.Ordinal))];
-            Assert.True(logged.SequenceEqual(Enumerable.Range(0, 251).Select(i => $"at {i}")),
-                $"The tracepoint did not log each turn's i up to the stop: {string.Join(", ", logged.Where((l, i) => l != $"at {i}").Take(5))} ({logged.Length} logged): {said}");
+            Assert.True(logged.SequenceEqual(Enumerable.Range(0, 251).Select(i => $"at {i}{place}")),
+                $"The tracepoint did not log each turn's i up to the stop: {string.Join(", ", logged.Where((l, i) => l != $"at {i}{place}").Take(5))} ({logged.Length} logged): {said}");
+            Passenger.App.ToolWindows.OutputView console = window.BottomPanel.Debug.Console;
+            Assert.True(ConsoleColoursTests.LookAt(console, "at 3") is { Opacity: < 1, Style: Passenger.Editor.LookStyle.Italic }
+                && Ui.LinksIn(console.Links, $"at 3{place}").SingleOrDefault().Target is Passenger.App.ToolWindows.BreakpointLink { Breakpoint: LineBreakpoint { Line: var linked } } && linked == counted,
+                $"The tracepoint's line was drawn {ConsoleColoursTests.LookAt(console, "at 3")} with links {string.Join(", ", Ui.LinksIn(console.Links, $"at 3{place}"))}, where it is the debugger's, faint, its place a link to the tracepoint");
+            // A Godot folder's Breakpoints window lists GDScript's errors, and no XAML's.
+            Ui.Run(window, AppActions.ViewBreakpoints);
+            BreakpointsWindow breakpoints = Assert.IsType<BreakpointsWindow>(window.Popup);
+            Assert.Equal([ExceptionBreakpoint.AnyException, ScriptErrorBreakpoint.AnyScriptError], breakpoints.Listed.Where(b => b is not LineBreakpoint).Select(b => b.Location));
+            Ui.Press(window, "Escape");
 
             Ui.Run(window, AppActions.Resume);
             Ui.WaitFor(() => Console(window).Contains("ready 44850", StringComparison.Ordinal), () => $"the game to say its sum ({Sessions(window)}; {Console(window)})", TimeSpan.FromMinutes(1));
             Passenger.App.Workspace.OpenDocument script = window.EditorArea.Active!;
             int member = LineOf(editor, "var total");
-            Ui.WaitFor(() => script.LiveValues.Any(a => a.Line == member && a.Text.Contains("44850", StringComparison.Ordinal)),
+            Ui.WaitFor(() => script.LiveValues.Any(a => a.Line == member && a.Text.English.Contains("44850", StringComparison.Ordinal)),
                 () => $"the open script's total read through Passenger's helper once the game ran on ({string.Join("; ", script.LiveValues.Select(a => $"{a.Line + 1}: {a.Text}"))}; "
                     + $"the last read: {window.GodotValues.Unread ?? "answered"})", TimeSpan.FromMinutes(1));
             Assert.True(!Console(window).Contains("busy setting up", StringComparison.Ordinal),
@@ -347,7 +358,7 @@ public sealed class GodotScriptGameTests : IClassFixture<GodotScriptGameTests.Ga
             Task<List<object?>> refused = running.AskAsync("count");
             Ui.PumpUntil(() => refused.IsCompleted, "the helper's count while the root sets its children up", TimeSpan.FromMinutes(1));
             string ended = Run(window).Contains("grown ", StringComparison.Ordinal) ? "once the root's call had ended" : "while the root's call went on";
-            Assert.True(refused.Exception?.InnerException?.Message == Passenger.App.Godot.GodotAgent.NotPlaced(running.Name),
+            Assert.True(refused.Exception?.InnerException?.Message == Passenger.App.Godot.GodotAgent.NotPlaced(running.Name).English,
                 $"The helper's count asked as the root set its children up came {ended} to "
                 + $"{(refused.IsCompletedSuccessfully ? $"[{string.Join(", ", refused.Result)}]" : refused.Exception?.InnerException?.Message)}");
             Assert.True(raised.Count == 0, $"Godot's refusal of the helper's node was said as the game's error: {string.Join("; ", raised.Select(e => e.Said))}");
@@ -448,7 +459,7 @@ public sealed class GodotScriptGameTests : IClassFixture<GodotScriptGameTests.Ga
     {
         if (window.Debugger.IsDebugging || window.IsRunning || window.Profiling is not null)
         {
-            Assert.Null(window.Actions.Run(AppActions.StopAll));
+            Assert.Null(window.Actions.Run(AppActions.StopAll)?.Shown);
             Ui.WaitFor(() => !window.Debugger.IsDebugging && !window.IsRunning, () => $"the game to end ({Sessions(window)})", TimeSpan.FromMinutes(1));
         }
         window.Close();

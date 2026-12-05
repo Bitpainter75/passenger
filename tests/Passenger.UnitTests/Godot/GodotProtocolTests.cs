@@ -1,4 +1,5 @@
 using Passenger.App.Godot;
+using Passenger.Core;
 using GodotType = Passenger.Workspace.GodotType;
 
 namespace Passenger.UnitTests.Godot;
@@ -32,7 +33,8 @@ public class GodotProtocolTests
     public void Typed_values_read_and_are_written_as_godots_variant_text_does() => Cases.All(
         (nameof(A_typed_value_reads_as_its_type_does), A_typed_value_reads_as_its_type_does),
         (nameof(A_number_is_written_as_Godots_variant_text_writes_it_at_its_types_precision),
-            A_number_is_written_as_Godots_variant_text_writes_it_at_its_types_precision));
+            A_number_is_written_as_Godots_variant_text_writes_it_at_its_types_precision),
+        (nameof(A_signal_is_written_as_Godot_writes_one_its_object_then_its_name), A_signal_is_written_as_Godot_writes_one_its_object_then_its_name));
 
     /// <summary>A typed value reads one way in the tree and in Variables, as GDScript where a paused frame
     /// can.</summary>
@@ -197,8 +199,15 @@ public class GodotProtocolTests
 
     private void A_typed_value_reads_as_its_type_does(GodotType type, string text, string shown)
     {
-        (object? value, string? whyNot) = GodotVariant.Parse(type, text);
+        (object? value, Words? whyNot) = GodotVariant.Parse(type, text);
         Assert.True(whyNot is null && GodotVariant.Shown(value) == shown, $"'{text}' as a {type} read as {GodotVariant.Shown(value)} ({whyNot})");
+    }
+
+    /// <summary>A signal a value holds reads in Variables as Godot writes one, in no language's words.</summary>
+    private void A_signal_is_written_as_Godot_writes_one_its_object_then_its_name()
+    {
+        string shown = GodotVariant.Shown(new GodotSignal("pressed", 123));
+        Assert.True(shown == "<Object#123>::pressed", $"A signal reads \"{shown}\" in Variables, English words in every language");
     }
 
     /// <summary>Each number as Godot's variant text writes it at the precision its type holds: a single's shortest digits for a
@@ -220,7 +229,7 @@ public class GodotProtocolTests
     {
         Assert.Equal(written, GodotText.Number(value, single));
         Assert.Equal(written, single ? GodotVariant.Shown((float)value) : GodotVariant.Shown(value));
-        (object? read, string? whyNot) = GodotVariant.Parse(GodotType.Float, written);
+        (object? read, Words? whyNot) = GodotVariant.Parse(GodotType.Float, written);
         Assert.True(whyNot is null && read is double back && (double.IsNaN(value) ? double.IsNaN(back) : single ? (float)back == (float)value : back == value),
             $"{written} read back as {read} ({whyNot}), not {value}");
     }
@@ -235,8 +244,8 @@ public class GodotProtocolTests
 
     private async Task A_typed_value_reads_one_way_in_the_tree_and_in_Variables_its_type_first_a_strings_literal_as_it_says(GodotType type, string text, string shown)
     {
-        (object? value, string? whyNot) = await GodotVariant.ReadAsync(type, text, script: null);
-        (object? paused, string? pausedWhyNot) = await GodotVariant.ReadAsync(type, text, _ => Task.FromResult<(object?, string?)>((null, "no GDScript was to be read")));
+        (object? value, Words? whyNot) = await GodotVariant.ReadAsync(type, text, script: null);
+        (object? paused, Words? pausedWhyNot) = await GodotVariant.ReadAsync(type, text, _ => Task.FromResult<(object?, string?)>((null, "no GDScript was to be read")));
         Assert.True(whyNot is null && pausedWhyNot is null && GodotVariant.Shown(value) == shown && GodotVariant.Shown(paused) == shown,
             $"'{text}' as a {type} read as {GodotVariant.Shown(value)} ({whyNot}) in the tree and {GodotVariant.Shown(paused)} ({pausedWhyNot}) in Variables, not {shown}");
     }

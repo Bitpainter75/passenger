@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Passenger.Core;
@@ -28,7 +29,7 @@ public enum EngineStatus
 /// <summary>The engine as its CLI last answered: its status and what to do about it, the server's version and system, the
 /// context and its endpoint (<c>DOCKER_HOST</c> for a program that asks the engine itself), and Compose's and Buildx's
 /// versions.</summary>
-public sealed record EngineState(EngineStatus Status, string? Cli, string? Problem, string? ServerVersion, string? ServerOs, string? Context,
+public sealed record EngineState(EngineStatus Status, string? Cli, Words? Problem, string? ServerVersion, string? ServerOs, string? Context,
     string? Endpoint, string? ComposeVersion, string? BuildxVersion)
 {
     public bool IsReady => Status == EngineStatus.Ready;
@@ -54,24 +55,40 @@ public sealed record EngineState(EngineStatus Status, string? Cli, string? Probl
     /// <summary>Whether it is Docker Desktop's own engine on this machine, whose settings are the person's here.</summary>
     public bool DockerDesktop { get; init; }
 
+    /// <summary>Whether the engine is WSL Containers, reached through its own <c>wslc</c> (<see cref="ContainerEngine.IsWslc"/>).</summary>
+    public bool IsWslc { get; init; }
+
     /// <summary>The engine's name as messages give it.</summary>
-    public string EngineName => IsPodman ? "Podman" : "Docker";
+    public string EngineName => IsWslc ? ContainerEngine.WslContainers : IsPodman ? "Podman" : "Docker";
 
     /// <summary>The SDK's name for loading an image through this CLI (<see cref="MSBuildNames.LocalRegistry"/>): Podman's own
     /// command's, else Docker's, which reaches Podman's socket as it reaches Docker's.</summary>
     public string LocalRegistry => PodmanCli ? "Podman" : "Docker";
 
     /// <summary>What the engine cannot do that Passenger would otherwise, said where its problems are: Podman has no
-    /// BuildKit, whose checks a Dockerfile's are (buildx would start a BuildKit container on it, which Passenger never does).</summary>
-    public string? Limit => IsPodman
-        ? "Dockerfiles are not checked with BuildKit: Podman has none (it builds with Buildah), and Passenger starts no BuildKit container for its checks"
-        : null;
+    /// BuildKit, whose checks a Dockerfile's are (buildx would start a BuildKit container on it, which Passenger never does),
+    /// and WSL Containers' wslc no Buildx.</summary>
+    public Words? Limit => IsWslc ? Refusals.WslcNoBuildKit : IsPodman ? ContainerWords.PodmanNoBuildKit : null;
 
     /// <summary>Whether Docker Desktop is installed where a click can start it (macOS's app, Windows' executable).</summary>
     public static string? DesktopApp => OperatingSystem.IsMacOS() && Directory.Exists("/Applications/Docker.app") ? "/Applications/Docker.app"
         : OperatingSystem.IsWindows() && File.Exists(WindowsDesktop) ? WindowsDesktop : null;
 
     private static string WindowsDesktop => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Docker", "Docker", "Docker Desktop.exe");
+}
+
+/// <summary>Which CLI reaches the person's container engine, as Settings chooses it.</summary>
+public enum EngineCli
+{
+    /// <summary>Docker's <c>docker</c> where one is found (Docker Desktop, Podman's, a context's engine), else on Windows WSL
+    /// Containers' <c>wslc</c>.</summary>
+    Automatic,
+
+    /// <summary>Docker's <c>docker</c> alone.</summary>
+    Docker,
+
+    /// <summary>WSL Containers' <c>wslc</c> alone.</summary>
+    Wslc,
 }
 
 /// <summary>A line of <c>docker events --format json</c>: what kind of object (container, network, volume, image), what
@@ -95,6 +112,7 @@ public sealed class ContainerEngine
     private readonly object gate = new();
     private readonly string? given;
     private readonly bool search;
+    private EngineCli chosen;
     private string? found;
     private bool looked;
     private (EngineState State, long At)? last;
@@ -112,6 +130,17 @@ public sealed class ContainerEngine
 
     /// <summary>The process's engine: the person's <c>docker</c>.</summary>
     public static ContainerEngine Shared { get; } = new();
+
+    /// <summary>WSL Containers' name, as messages give it.</summary>
+    public const string WslContainers = "WSL Containers";
+
+    /// <summary>WSL Containers' own command, which is also the runtime's name Aspire's orchestrator is told.</summary>
+    public const string Wslc = "wslc";
+
+    /// <summary>Whether a CLI is WSL Containers' own <c>wslc</c>, by its program's name: its commands are close to docker's,
+    /// but its <c>--format</c> takes only table or json, and it has no contexts, Compose, Buildx or scout.</summary>
+    public static bool IsWslc(string? cli) =>
+        cli is not null && string.Equals(Path.GetFileNameWithoutExtension(cli), Wslc, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The CLI, found once: the PATH as the login shell has it, then Docker Desktop's, OrbStack's and Rancher
     /// Desktop's own folders; null with none. It may wait for the login shell's environment, so never on the UI thread.</summary>
@@ -131,7 +160,49 @@ public sealed class ContainerEngine
         }
     }
 
-    private static string? Find()
+    /// <summary>An engine held to the CLI this one has found, which a later choice of another (<see cref="Choose"/>) leaves as
+    /// it is: what a run brought up is reached and taken down through the CLI that brought it up. Itself where it was given
+    /// its CLI, or has yet to find one.</summary>
+    public ContainerEngine Pinned()
+    {
+        lock (gate)
+        {
+            return given is null && search && looked && found is not null ? new ContainerEngine(found) : this;
+        }
+    }
+
+    /// <summary>Which CLI it looks for from now on (<see cref="EngineCli"/>), its CLI and state found again at the next ask
+    /// and its events started again through it; nothing for an engine given its CLI. Any thread.</summary>
+    public void Choose(EngineCli cli)
+    {
+        Process? ending;
+        lock (gate)
+        {
+            if (given is not null || !search || chosen == cli)
+            {
+                return;
+            }
+            (chosen, looked, found, last, asking) = (cli, false, null, null, null);
+            (ending, events) = (events, null);
+        }
+        if (ending is not null)
+        {
+            ChildProcesses.Kill(ending);
+        }
+    }
+
+    private string? Find() => chosen switch
+    {
+        EngineCli.Wslc => WslcCommand(),
+        EngineCli.Docker => DockerCommand(),
+        _ => DockerCommand() ?? (OperatingSystem.IsWindows() ? WslcCommand() : null),
+    };
+
+    /// <summary>WSL Containers' <c>wslc</c>: the PATH's, else WSL's own folder, which its installer puts on the system PATH.</summary>
+    private static string? WslcCommand() => Programs.Command(Wslc)
+        ?? (OperatingSystem.IsWindows() ? Programs.CommandIn([Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WSL")], Wslc) : null);
+
+    private static string? DockerCommand()
     {
         if (Programs.Command("docker") is { } onPath)
         {
@@ -157,9 +228,9 @@ public sealed class ContainerEngine
     };
 
     /// <summary>A <c>docker</c> command to start (a stream into a console, a shell in the terminal), in a folder when one is
-    /// given, told <see cref="Variables"/>; a <see cref="FileNotFoundException"/> with no CLI.</summary>
+    /// given, told <see cref="Variables"/>; a <see cref="ContainerCliMissingException"/> with no CLI.</summary>
     public ProcessStartInfo Command(IEnumerable<string> arguments, string? folder = null) =>
-        ChildProcesses.Command(Cli ?? throw new FileNotFoundException(NoCliProblem), arguments, folder, Variables);
+        ChildProcesses.Command(Cli ?? throw new ContainerCliMissingException(ContainerWords.NoDockerCommand), arguments, folder, Variables);
 
     /// <summary>Runs a command to its end, its output and errors read whole; an exit code among <paramref name="answers"/>
     /// is its answer (a check that found something), not a failure to log.</summary>
@@ -290,11 +361,33 @@ public sealed class ContainerEngine
     /// <summary>What a failed command said (<see cref="ChildResult.Said"/>), its secrets masked
     /// (<see cref="ContainerSecrets.InSaid"/>: Compose's errors echo what it interpolated, from the .env in the
     /// <paramref name="folder"/> it ran in among the rest) before its lines are joined, a secret of several lines among them.</summary>
-    public static string Said(ChildResult result, string? folder = null)
+    public static string Said(ChildResult result, string? folder = null) => Worded(result, folder).English;
+
+    /// <summary>What a failed command said in each reader's language (<see cref="ChildResult.Worded"/>), its secrets masked
+    /// as <see cref="Said"/> masks them.</summary>
+    public static Words Worded(ChildResult result, string? folder = null)
     {
         Func<string, string> masking = ContainerSecrets.Masking(folder);
         // A secret of several lines is found by its value's own line ends, whatever line ends the CLI wrote.
-        return result.SaidAs(words => masking(words.Replace("\r", string.Empty, StringComparison.Ordinal)));
+        return (result with { Output = masking(result.Output.Replace("\r", string.Empty, StringComparison.Ordinal)),
+            Error = masking(WithoutWslPlea(result.Error.Replace("\r", string.Empty, StringComparison.Ordinal))) }).Worded;
+    }
+
+    /// <summary>The line wslc ends each of its errors with after their code, asking that WSL's issues be searched.</summary>
+    private const string WslPlea = "If this error was unexpected, please consider searching for existing issues";
+
+    /// <summary>An error as wslc writes one (its message, its code on a line of its own, then <see cref="WslPlea"/>) said as
+    /// its message with its code after it, as a person reads it beside the engine's name; any other as written.</summary>
+    internal static string WithoutWslPlea(string error)
+    {
+        string[] lines = error.Split('\n');
+        int code = Array.FindIndex(lines, line => line.StartsWith("Error code: ", StringComparison.Ordinal));
+        if (code < 0 || !lines.Skip(code + 1).Any(line => line.StartsWith(WslPlea, StringComparison.Ordinal)))
+        {
+            return error;
+        }
+        string said = string.Join('\n', lines.Take(code).Where(line => line.Trim().Length > 0));
+        return $"{said} ({lines[code]["Error code: ".Length..].Trim()})";
     }
 
     /// <summary>The engine's state, asked again once the last answer is <see cref="Fresh"/> no more (or at once when
@@ -323,13 +416,21 @@ public sealed class ContainerEngine
     {
         try
         {
-            ChildResult named = await RunAsync(["inspect", "-f", "{{.Name}}", container], AskLimit, cancel);
-            return named.Succeeded && named.Output.Trim().TrimStart('/') is { Length: > 0 } name ? name : container;
+            return JsonMembers.Scalar(await InspectedAsync(container, cancel), "Name")?.TrimStart('/') is { Length: > 0 } name ? name : container;
         }
-        catch (Exception failed) when (ChildFailures.Of(failed))
+        catch (Exception failed) when (ChildFailures.Of(failed) || failed is ContainerCommandException or JsonException)
         {
             return container;
         }
+    }
+
+    /// <summary>What the engine says of a container (<c>inspect</c>'s JSON, which every engine's CLI writes, where a template
+    /// is docker's and Podman's alone); null where it says nothing of it.</summary>
+    public async Task<JsonElement?> InspectedAsync(string container, CancellationToken cancel = default)
+    {
+        JsonElement said = await JsonAsync(["inspect", "--type", "container", container], cancel, AskLimit);
+        JsonElement one = said.ValueKind == JsonValueKind.Array ? said.EnumerateArray().FirstOrDefault() : said;
+        return one.ValueKind == JsonValueKind.Object ? one : null;
     }
 
     /// <summary>The last state known, without asking.</summary>
@@ -347,16 +448,23 @@ public sealed class ContainerEngine
     /// <summary>Raised on any thread when an answer changes the engine's status.</summary>
     public event EventHandler<EngineState>? StateChanged;
 
-    private const string NoCliProblem = "No docker command was found: install Docker Desktop, OrbStack, Colima, Rancher Desktop or Podman";
-
     private async Task<EngineState> AskStateAsync()
     {
+        EngineCli asked;
+        lock (gate)
+        {
+            asked = chosen;
+        }
         EngineState state = await ReadStateAsync();
         EngineState? before;
         lock (gate)
         {
             before = last?.State;
-            last = (state, Stopwatch.GetTimestamp());
+            // An answer of the CLI chosen before is never kept as the one chosen now's.
+            if (asked == chosen)
+            {
+                last = (state, Stopwatch.GetTimestamp());
+            }
         }
         if (before?.Status != state.Status)
         {
@@ -369,7 +477,16 @@ public sealed class ContainerEngine
     {
         if (Cli is not { } cli)
         {
-            return new EngineState(EngineStatus.NoCli, null, NoCliProblem, null, null, null, null, null, null);
+            return new EngineState(EngineStatus.NoCli, null, chosen switch
+            {
+                EngineCli.Wslc => ContainerWords.NoWslcCommand(WslContainers),
+                EngineCli.Automatic when search && OperatingSystem.IsWindows() => ContainerWords.NoDockerCommandOrWslc(WslContainers),
+                _ => ContainerWords.NoDockerCommand,
+            }, null, null, null, null, null, null) { IsWslc = chosen == EngineCli.Wslc };
+        }
+        if (IsWslc(cli))
+        {
+            return await ReadWslcStateAsync(cli);
         }
         ChildResult version;
         try
@@ -378,7 +495,7 @@ public sealed class ContainerEngine
         }
         catch (Exception failed) when (ChildFailures.Of(failed))
         {
-            return new EngineState(EngineStatus.NotRunning, cli, $"The container engine did not answer: {failed.Message}", null, null, null, null, null, null);
+            return new EngineState(EngineStatus.NotRunning, cli, ContainerWords.EngineDidNotAnswer(RefusedException.Of(failed)), null, null, null, null, null, null);
         }
         (string? serverVersion, string? serverOs, string? serverArch, string? context, bool podmanCli, bool podman, string? platform) = (null, null, null, null, false, false, null);
         foreach (JsonElement read in JsonLines(version.Output))
@@ -412,10 +529,9 @@ public sealed class ContainerEngine
         string name = podman ? "Podman" : "Docker";
         if (!version.Succeeded || serverVersion is null)
         {
-            string start = podman ? OperatingSystem.IsLinux() ? "start its socket (systemctl --user start podman.socket)" : "start its machine (podman machine start)"
-                : EngineState.DesktopApp is not null ? "start Docker Desktop" : OperatingSystem.IsLinux()
-                ? "start it (sudo systemctl start docker), or another context's (docker context use)" : "start it, or choose another context (docker context use)";
-            return new EngineState(EngineStatus.NotRunning, cli, $"{name} isn't running{(context is null ? string.Empty : $" (context {context})")}: {start}",
+            Words start = podman ? OperatingSystem.IsLinux() ? ContainerWords.EngineStartPodmanSocket : ContainerWords.EngineStartPodmanMachine
+                : EngineState.DesktopApp is not null ? ContainerWords.StartDockerDesktop : OperatingSystem.IsLinux() ? ContainerWords.EngineStartLinux : ContainerWords.EngineStartElsewhere;
+            return new EngineState(EngineStatus.NotRunning, cli, context is null ? ContainerWords.EngineNotRunning(name, start) : ContainerWords.EngineNotRunningIn(name, context, start),
                 null, null, context, endpoint, compose, buildx) { IsPodman = podman, PodmanCli = podmanCli };
         }
         endpoint ??= remoteSocket;
@@ -423,24 +539,22 @@ public sealed class ContainerEngine
         bool desktop = OperatingSystem.IsMacOS() && platform?.StartsWith("Docker Desktop", StringComparison.Ordinal) == true
             && endpoint?.StartsWith("unix://", StringComparison.Ordinal) == true;
         Amd64Runs amd64 = EngineEmulation.Of(serverArch, serverArch is "arm64" or "aarch64" ? await RosettaAsync() : null, emulates);
-        EngineState Made(EngineStatus status, string? problem) =>
+        EngineState Made(EngineStatus status, Words? problem) =>
             new(status, cli, problem, serverVersion, serverOs, context, endpoint, compose, buildx)
             {
                 IsPodman = podman, PodmanCli = podmanCli, Rootless = rootless, ServerArch = serverArch, Amd64 = amd64, DockerDesktop = desktop,
             };
         if (string.Equals(serverOs, "windows", StringComparison.OrdinalIgnoreCase))
         {
-            return Made(EngineStatus.WindowsContainers, "Docker runs Windows containers: switch Docker Desktop to Linux containers");
+            return Made(EngineStatus.WindowsContainers, ContainerWords.WindowsContainersOnly);
         }
         if (!socket)
         {
-            return Made(EngineStatus.NoCompose, "Podman's API socket, which docker compose talks to, is not running: systemctl --user enable --now podman.socket");
+            return Made(EngineStatus.NoCompose, ContainerWords.PodmanSocketDown);
         }
         if (compose is null)
         {
-            return Made(EngineStatus.NoCompose, podmanCli
-                ? "podman compose found no Docker Compose v2 to run: install docker-compose on the PATH or as Docker's CLI plugin (podman-compose does not serve)"
-                : "Docker Compose v2 (docker compose) is not installed beside the docker command");
+            return Made(EngineStatus.NoCompose, podmanCli ? ContainerWords.PodmanNoComposeV2 : ContainerWords.NoComposeV2);
         }
         return Made(EngineStatus.Ready, null);
 
@@ -561,6 +675,46 @@ public sealed class ContainerEngine
 
     /// <summary>The processor of Podman's "linux/arm64".</summary>
     private static string? ArchOf(string? osArch) => osArch?.Split('/') is [_, var arch, ..] ? arch : null;
+
+    /// <summary>WSL Containers' state, from <c>wslc info --format json</c>: WSL's version and its session manager's, which
+    /// answers without starting a session (its <c>version</c> gives the client's alone). Its sessions run Linux on this
+    /// machine's processor; it has no Compose, so it serves what needs none.</summary>
+    private async Task<EngineState> ReadWslcStateAsync(string cli)
+    {
+        ChildResult info;
+        try
+        {
+            info = await RunAsync(["info", "--format", "json"], AskLimit);
+        }
+        catch (Exception failed) when (ChildFailures.Of(failed))
+        {
+            return new EngineState(EngineStatus.NotRunning, cli, ContainerWords.WslcDidNotAnswer(WslContainers, RefusedException.Of(failed)), null, null, null, null, null, null) { IsWslc = true };
+        }
+        (string? version, string? manager) = (null, null);
+        if (info.Succeeded)
+        {
+            foreach (JsonElement read in JsonLines(info.Output))
+            {
+                version = JsonMembers.Scalar(JsonMembers.Object(read, "Client"), "Version");
+                manager = JsonMembers.Scalar(JsonMembers.Object(read, "Server"), "SessionManagerVersion");
+            }
+        }
+        if (manager is null)
+        {
+            return new EngineState(EngineStatus.NotRunning, cli, ContainerWords.WslcNotAnswering(WslContainers, Said(info)), null, null, null, null, null, null) { IsWslc = true };
+        }
+        string? arch = RuntimeInformation.OSArchitecture switch
+        {
+            Architecture.X64 => "amd64",
+            Architecture.Arm64 => "arm64",
+            _ => null,
+        };
+        return new EngineState(EngineStatus.NoCompose, cli, Refusals.WslcNoCompose, version ?? manager, "linux", null, null, null, null)
+        {
+            IsWslc = true, ServerArch = arch, Amd64 = EngineEmulation.Of(arch, null, null),
+        };
+    }
+
 
     /// <summary>What a follower is told when the engine's events stop (it stopped, Docker Desktop quit) and when they come
     /// again once it is ready: an event of the engine's own, <c>stopped</c> or <c>started</c>.</summary>
@@ -792,4 +946,13 @@ public sealed class ContainerEngine
 }
 
 /// <summary>A <c>docker</c> command that failed, with what it said.</summary>
-public sealed class ContainerCommandException(string message) : Exception(message);
+public sealed class ContainerCommandException(Words why) : Exception(why.English), IWordedFailure
+{
+    public Words Why { get; } = why;
+}
+
+/// <summary>No <c>docker</c> or <c>podman</c> command here to start, said in each reader's language.</summary>
+public sealed class ContainerCliMissingException(Words why) : FileNotFoundException(why.English), IWordedFailure
+{
+    public Words Why { get; } = why;
+}

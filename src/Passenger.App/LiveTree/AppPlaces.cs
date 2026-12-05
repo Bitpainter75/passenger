@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.App.CSharp;
 using Passenger.App.Editors;
 using Passenger.Core;
@@ -31,10 +32,12 @@ public static class AppPlaces
         return place with { Line = at.Line + 1, Column = at.Column + 1 };
     }
 
-    /// <summary>An element's details with every place in them at the editor's line, each file read once.</summary>
+    /// <summary>An element's details with every place in them at the editor's line, each file read once; a Windows Forms one's
+    /// read from its designer code (<see cref="DesignerPlaces"/>).</summary>
     public static ElementDetails InEditor(ElementDetails details, EditorArea editors)
     {
         Func<string, TextSnapshot?> texts = ServerPlaces.Texts(editors);
+        details = DesignerPlaces.Placed(details, texts);
         SourcePlace? Placed(SourcePlace? place) => place is null ? null : InEditor(place, texts);
         return details with
         {
@@ -50,13 +53,15 @@ public static class AppPlaces
 
     /// <summary>What overrides a setter, with where it is written when the app says (its line as the details have it):
     /// "Button.danger (MainWindow.axaml:7)"; null for a setter nothing overrides.</summary>
-    public static string? OverriddenBy(SetterReport setter) =>
-        setter.By is { } by && setter.ByPlace is { } at ? $"{by} ({Path.GetFileName(at.File)}:{at.Line})" : setter.By;
+    public static Words? OverriddenBy(SetterReport setter) =>
+        setter.By is { } by && setter.ByPlace is { } at
+            ? LiveTreeWords.ByAt(by.Said, Words.Verbatim(Path.GetFileName(at.File)), Words.Verbatim(at.Line.ToString(CultureInfo.InvariantCulture)))
+            : setter.By?.Said;
 
-    /// <summary>Where what set a watched property is written: " at MainWindow.axaml:7", the editor's line; empty for
-    /// none.</summary>
-    public static string At(SourcePlace? place, Func<string, TextSnapshot?> texts) =>
-        place is null ? string.Empty : $" at {Path.GetFileName(place.File)}:{InEditor(place, texts).Line}";
+    /// <summary>A watched property's change with where what set it is written: "… at MainWindow.axaml:7", the editor's
+    /// line; the change alone for no place.</summary>
+    public static Words At(Words change, SourcePlace? place, Func<string, TextSnapshot?> texts) => place is null ? change
+        : LiveTreeWords.ChangedAt(change, Words.Verbatim(Path.GetFileName(place.File)), Words.Verbatim(InEditor(place, texts).Line.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
     /// <summary>The editor's line (from one) of a laid-out control's element, which the app reports at its compiler's line;
     /// as reported where its file's text cannot be read.</summary>

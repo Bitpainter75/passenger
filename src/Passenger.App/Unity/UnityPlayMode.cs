@@ -1,0 +1,401 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Passenger.App.EditorLinks;
+using Passenger.App.LiveTree;
+using Passenger.Core;
+using Passenger.Inspector;
+
+namespace Passenger.App.Unity;
+
+/// <summary>A Unity Editor's Play mode as the Live Visual Tree and agents' app_ tools read it, through Passenger's package
+/// linked to the window (scene, object): each loaded scene with its GameObjects as their transforms nest them, by the
+/// component that says most of each, every component among its classes; one looked at closely, its components' serialized
+/// properties as Unity's Inspector shows them and its project script, each set (<see cref="UnitySetting"/>) from typed text
+/// or by the typed editors a Godot game's values take (<see cref="Godot.IGodotValues"/>); a picture of its Game view, and
+/// input given the game (picture, click, key, type, scroll); its loop paused, stepped and let go on, and its audio muted, as
+/// the editor's Pause, Step and Mute Audio do; Select Element's click picking the GameObject drawn there, which the package
+/// outlines as it does the one chosen (pick, pickAt, outline). Up while the editor plays, ended as it stops or goes; its tree
+/// asked again as the package tells the hierarchy changed. On the UI thread.</summary>
+internal sealed class UnityPlayMode : ILiveGame, ILiveTreeValues, Godot.IGodotValues
+{
+    internal UnityPlayMode(string name, UnityEditorPeer editor)
+    {
+        Name = name;
+        Editor = editor;
+    }
+
+    /// <summary>The Unity Editor configuration's name.</summary>
+    public string Name { get; }
+
+    /// <summary>The editor's link it reads through, the latest where the editor linked again as it played.</summary>
+    internal UnityEditorPeer Editor { get; private set; }
+
+    public LiveAppState State { get; private set; } = LiveAppState.Waiting;
+
+    public Words? Problem => null;
+
+    public int? ProcessId => Editor.Editor;
+
+    public string Framework => Editor.Unity is { } version ? $"Unity {version}" : "Unity";
+
+    public event EventHandler? StateChanged;
+
+    public event EventHandler? TreeChanged;
+
+    public event EventHandler? LoopChanged;
+
+    public event EventHandler? AudioChanged;
+
+    /// <summary>The editor, not Passenger, holds Play mode's loop only as the person pauses it there, which Passenger lets go too.</summary>
+    public Words? EditorHolds => null;
+
+    public bool LoopHeld => Editor.Paused;
+
+    public bool AudioMuted => Editor.Muted;
+
+    /// <summary>The editor told its Play mode paused or let go, or its audio muted or let play.</summary>
+    internal void Told()
+    {
+        UiThread.Check();
+        LoopChanged?.Invoke(this, EventArgs.Empty);
+        AudioChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Play mode paused at its frame, as the editor's Pause pauses it, or let go on: the frames it has run then.</summary>
+    public async Task<long?> HoldLoopAsync(bool held)
+    {
+        JsonElement answer = await AskAsync(held ? "pause" : "unpause", []);
+        Editor.Paused = held;
+        LoopChanged?.Invoke(this, EventArgs.Empty);
+        return JsonMembers.Number(answer, "frame");
+    }
+
+    /// <summary>One frame of Play mode paused run, as the editor's Step runs it: the frames it has run then.</summary>
+    public async Task<long> StepAsync()
+    {
+        if (!LoopHeld)
+        {
+            throw new LiveAppException(LiveTreeWords.LoopRuns(Name));
+        }
+        JsonElement answer = await AskAsync("step", []);
+        long frame = JsonMembers.Number(answer, "frame") ?? throw new LiveAppException(UnityWording.SceneMisread(Name, Words.Verbatim("no frame")));
+        LoopChanged?.Invoke(this, EventArgs.Empty);
+        return frame;
+    }
+
+    /// <summary>The editor's audio muted, or let play, as the Game view's Mute Audio does, which Unity keeps itself.</summary>
+    public async Task MuteAudioAsync(bool muted)
+    {
+        JsonElement answer = await AskAsync("mute", new() { ["muted"] = muted });
+        Editor.Muted = JsonMembers.Bool(answer, "muted") ?? muted;
+        AudioChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public bool Picking { get; private set; }
+
+    public int Picks { get; private set; }
+
+    public LivePick? LastPicked { get; private set; }
+
+    public event EventHandler<LivePick?>? ElementPicked;
+
+    /// <summary>Has a click in the Game view pick the GameObject drawn there (its 3D and 2D alike), or takes picking off,
+    /// through the package, which outlines the one picked.</summary>
+    public async Task PickAsync(bool on, bool in3D, (double Red, double Green, double Blue) outline)
+    {
+        JsonElement answer = await AskAsync("pick", new() { ["on"] = on, ["outline"] = Colour(outline) });
+        Picking = JsonMembers.Bool(answer, "picking") ?? on;
+    }
+
+    /// <summary>Outlines a GameObject in the Game view as one picked is, or takes the outline away (null).</summary>
+    public async Task OutlineAsync(long? element, (double Red, double Green, double Blue) outline)
+    {
+        if (element is long chosen && sceneIds.Contains(chosen))
+        {
+            element = null;
+        }
+        await AskAsync("outline", new() { ["id"] = element is long id ? Id(id) : null, ["outline"] = Colour(outline) });
+    }
+
+    public Words PickHow(bool in3D) => Editor.Batch ? UnityWording.PickInBatch(Name) : UnityWording.PickInGameView(Name);
+
+    public Words NothingPicked => UnityWording.NoGameObjectPicked(Name);
+
+    /// <summary>Why the last click picked nothing, where no camera draws to the Game view at its point.</summary>
+    public Task<Words?> MissedAsync() => Task.FromResult(noCamera ? UnityWording.NoCameraThere : null);
+
+    /// <summary>Whether the last click that picked nothing came where no camera draws to the Game view.</summary>
+    private bool noCamera;
+
+    /// <summary>A click in the Game view picked a GameObject, or none there, as the package told or answered it: picking
+    /// ends with the one picked, as the package ends it.</summary>
+    internal void PickTold(JsonElement told)
+    {
+        UiThread.Check();
+        if (!Picking)
+        {
+            return;
+        }
+        LivePick? picked = JsonMembers.Text(told, "id") is { Length: > 0 } ? new LivePick(IdOf(told), JsonMembers.Text(told, "type") ?? "GameObject") : null;
+        Picks++;
+        LastPicked = picked;
+        noCamera = picked is null && JsonMembers.Number(told, "cameras") == 0;
+        Picking = picked is null;
+        ElementPicked?.Invoke(this, picked);
+    }
+
+    /// <summary>An agent's click while Select Element is on, at a GameObject's middle or a point of the Game view: the
+    /// GameObject drawn there picked, the game taking no click, as a person's click there picks.</summary>
+    internal async Task PickAtAsync(System.Text.Json.Nodes.JsonObject pointed) => PickTold(await AskAsync("pickAt", pointed));
+
+    private static System.Text.Json.Nodes.JsonArray Colour((double Red, double Green, double Blue) outline) => [outline.Red, outline.Green, outline.Blue];
+
+    /// <summary>Taken as the window's Play mode: up from now, the Live Visual Tree shown with its tree.</summary>
+    internal void Begin()
+    {
+        UiThread.Check();
+        if (State == LiveAppState.Waiting)
+        {
+            State = LiveAppState.Connected;
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>The editor linked again while it plays: read through its new link.</summary>
+    internal void Relinked(UnityEditorPeer editor)
+    {
+        UiThread.Check();
+        Editor = editor;
+        Picking = false;
+        TreeChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The package told the hierarchy changed.</summary>
+    internal void Changed()
+    {
+        UiThread.Check();
+        TreeChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The editor stopped playing, or went.</summary>
+    internal void End()
+    {
+        UiThread.Check();
+        if (State != LiveAppState.Ended)
+        {
+            read.Clear();
+            Picking = false;
+            State = LiveAppState.Ended;
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public async Task<AppTree> TreeAsync()
+    {
+        JsonElement answer = await AskAsync("scene", []);
+        List<Element> elements = [];
+        List<int> held = [];
+        HashSet<long> scenes = [];
+        foreach (JsonElement node in JsonMembers.Items(answer, "nodes"))
+        {
+            held.Add(JsonMembers.Number(node, "children") is int children and >= 0 ? children : 0);
+            if (JsonMembers.Text(node, "scene") is { } scene)
+            {
+                // A scene has no id of Unity's that outlives it: the window's own, by its place among those loaded.
+                long id = SceneIds + scenes.Count;
+                scenes.Add(id);
+                elements.Add(new Element(id, "Scene", JsonMembers.Text(node, "name") ?? scene, [], false, false, true, []));
+                continue;
+            }
+            // Unity records no place in a file for a GameObject, so none is sourced: the tree opens its first levels.
+            elements.Add(new Element(IdOf(node), JsonMembers.Text(node, "type") ?? "GameObject", JsonMembers.Text(node, "name"), [.. JsonMembers.Texts(node, "components")],
+                false, false, JsonMembers.Bool(node, "active") != false, [])
+            {
+                Deeper = JsonMembers.Bool(node, "deeper") == true ? true : null,
+            });
+        }
+        sceneIds = scenes;
+        try
+        {
+            return AppTree.Flat(elements, held);
+        }
+        catch (JsonException misread)
+        {
+            throw new LiveAppException(UnityWording.SceneMisread(Name, RefusedException.Of(misread)));
+        }
+    }
+
+    public async Task<ElementDetails> DetailsAsync(long element)
+    {
+        if (sceneIds.Contains(element))
+        {
+            throw new LiveAppException(UnityWording.SceneHasNoProperties);
+        }
+        JsonElement answer = await AskAsync("object", new() { ["id"] = Id(element) });
+        string type = JsonMembers.Text(answer, "type") ?? "GameObject";
+        string? script = JsonMembers.Text(answer, "script");
+        SourcePlace? source = script is { Length: > 0 } && Path.IsPathRooted(script) ? new SourcePlace(PathNames.Canonical(script), 0, 0) : null;
+        List<(PropertyValue Value, UnitySetting? Setting)> settings = [.. JsonMembers.Items(answer, "properties").Select(p => (new PropertyValue(
+            JsonMembers.Text(p, "name") ?? string.Empty, JsonMembers.Text(p, "owner") ?? string.Empty, false, JsonMembers.Text(p, "type") ?? string.Empty,
+            JsonMembers.Text(p, "value") ?? string.Empty, InspectorSays.AsWritten(JsonMembers.Text(p, "owner") ?? string.Empty), null, null),
+            JsonMembers.Text(p, "path") is { Length: > 0 } path && JsonMembers.Text(p, "kind") is { Length: > 0 } kind
+                ? new UnitySetting(JsonMembers.Number(p, "component") ?? -1, path, kind, [.. JsonMembers.Texts(p, "choices")], UnityValues.Held(JsonMembers.Value(p, "held"))) : null))];
+        read[element] = settings;
+        List<PropertyValue> properties = [.. settings.Select(s => s.Value)];
+        Box none = new(0, 0, 0, 0);
+        Edges flat = new(0, 0, 0, 0);
+        return new ElementDetails(element, type, type, JsonMembers.Text(answer, "name"), [], [], source, source is null ? InspectorSaid.Of(UnityWording.NoProjectScript) : null, null,
+            new LayoutInfo(none, null, 0, 0, flat, null, null, string.Empty, string.Empty), properties, []);
+    }
+
+    public Words? WhyNotSet(long element, PropertyValue value) =>
+        State != LiveAppState.Connected ? Refusals.NotRunning(Name)
+        : SettingOf(element, value) is not { } shown ? LiveTreeWords.NotAPropertyRead(value.Name)
+        : shown.Setting is { } setting && UnityValues.Reads(setting.Kind) ? null
+        : UnityWording.NotSetFromHere(value.Name, value.Type);
+
+    /// <summary>Sets a GameObject's property to the value a text gives, through the package, one step of Unity's Undo.</summary>
+    public async Task SetAsync(long element, PropertyValue value, string text)
+    {
+        if (WhyNotSet(element, value) is { } why)
+        {
+            throw new LiveAppException(why);
+        }
+        UnitySetting setting = SettingOf(element, value)!.Value.Setting!;
+        (System.Text.Json.Nodes.JsonNode? typed, Words? wanted) = UnityValues.Read(setting, text);
+        if (wanted is not null)
+        {
+            throw new LiveAppException(LiveTreeWords.PropertyTakesValue(value.Name, wanted));
+        }
+        await AskAsync("set", new() { ["id"] = Id(element), ["component"] = setting.Component, ["path"] = setting.Path, ["value"] = typed });
+    }
+
+    /// <summary>A property shown as the typed editors take it (a check box, a choice, a colour, a vector's axes), named by its
+    /// component and path, as names repeat across components.</summary>
+    public Godot.GodotProperty? PropertyOf(long element, PropertyValue shown) =>
+        SettingOf(element, shown) is { Setting: { } setting } && UnityValues.Reads(setting.Kind) ? UnityValues.Typed(setting) : null;
+
+    public Words? WhyNotSet(long element, string name) =>
+        State != LiveAppState.Connected ? Refusals.NotRunning(Name) : Keyed(element, name) is null ? LiveTreeWords.NotAPropertyRead(name) : null;
+
+    /// <summary>A value a typed editor gave, set through the package; one the person still drags is one step of Unity's Undo
+    /// with the value it settles at.</summary>
+    public async Task SetValueAsync(long element, string name, object? value, bool settles)
+    {
+        if (WhyNotSet(element, name) is { } why)
+        {
+            throw new LiveAppException(why);
+        }
+        UnitySetting setting = Keyed(element, name)!;
+        if (UnityValues.Given(setting, value) is not { } given)
+        {
+            throw new LiveAppException(UnityWording.NotSetFromHere(setting.Path, setting.Kind));
+        }
+        await AskAsync("set", new() { ["id"] = Id(element), ["component"] = setting.Component, ["path"] = setting.Path, ["value"] = given, ["settles"] = settles });
+    }
+
+    /// <summary>Unity's Play mode keeps nothing set in it, so no value waits to be kept.</summary>
+    public Godot.GodotTuned? TunedOf(long element, string name) => null;
+
+    /// <summary>A property of the GameObject last looked at closely by its component and path.</summary>
+    private UnitySetting? Keyed(long element, string key) =>
+        read.TryGetValue(element, out List<(PropertyValue Value, UnitySetting? Setting)>? shown) ? shown.Select(p => p.Setting).FirstOrDefault(s => s?.Key == key) : null;
+
+    /// <summary>Each property of the GameObjects last looked at closely, with how it is set where it is.</summary>
+    private readonly Dictionary<long, List<(PropertyValue Value, UnitySetting? Setting)>> read = [];
+
+    /// <summary>A property as last read, the very value shown first, else one equal to it; null where none was read.</summary>
+    private (PropertyValue Value, UnitySetting? Setting)? SettingOf(long element, PropertyValue value) =>
+        !read.TryGetValue(element, out List<(PropertyValue Value, UnitySetting? Setting)>? shown) ? null
+        : shown.FindIndex(p => ReferenceEquals(p.Value, value)) is >= 0 and int same ? shown[same]
+        : shown.FindIndex(p => p.Value == value) is >= 0 and int equal ? shown[equal]
+        : null;
+
+    /// <summary>A GameObject's entity id as the package reads it.</summary>
+    private static string Id(long element) => ((ulong)element).ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Where the window's ids of the scenes begin, far from any GameObject's entity id.</summary>
+    private const long SceneIds = long.MinValue;
+
+    /// <summary>The scenes' ids in the tree read last.</summary>
+    private HashSet<long> sceneIds = [];
+
+    /// <summary>A GameObject's entity id as the package writes it, Unity's unsigned number kept whole in the tree's.</summary>
+    private static long IdOf(JsonElement node) =>
+        ulong.TryParse(JsonMembers.Text(node, "id"), NumberStyles.None, CultureInfo.InvariantCulture, out ulong id) ? unchecked((long)id) : 0;
+
+    /// <summary>How long input given over the game's frames (click, key, type, scroll) is waited for.</summary>
+    internal static TimeSpan InputLimit => Waits.Of(TimeSpan.FromSeconds(40));
+
+    /// <summary>Input given the game through the package's Input System (click, key, type, scroll): what it came to, once the
+    /// game has read it.</summary>
+    internal Task<JsonElement> InputAsync(string method, System.Text.Json.Nodes.JsonObject parameters, CancellationToken cancel) =>
+        AskAsync(method, parameters, InputLimit, cancel);
+
+    /// <summary>The Game view as the game's cameras draw it, as a PNG, the package's pixels (RGBA, the bottom row first) laid
+    /// top row first and opaque; with the Game view's own size, which it may be drawn smaller than.</summary>
+    internal async Task<UnityPicture> PictureAsync()
+    {
+        JsonElement answer = await AskAsync("picture", []);
+        int width = JsonMembers.Number(answer, "width") ?? 0;
+        int height = JsonMembers.Number(answer, "height") ?? 0;
+        byte[] rgba;
+        try
+        {
+            rgba = Convert.FromBase64String(JsonMembers.Text(answer, "rgba") ?? string.Empty);
+        }
+        catch (FormatException misread)
+        {
+            throw new LiveAppException(UnityWording.SceneMisread(Name, RefusedException.Of(misread)));
+        }
+        if (width <= 0 || height <= 0 || rgba.Length != (long)width * height * 4)
+        {
+            throw new LiveAppException(UnityWording.SceneMisread(Name, Words.Verbatim(string.Create(CultureInfo.InvariantCulture, $"{Numbers.Said(rgba.Length)} bytes for {width}x{height} pixels"))));
+        }
+        byte[] png = await BackgroundWork.Run(() => Png(rgba, width, height));
+        return new UnityPicture(png, width, height, JsonMembers.Number(answer, "viewWidth") ?? width, JsonMembers.Number(answer, "viewHeight") ?? height);
+    }
+
+    /// <summary>A PNG of pixels Unity read from the bottom row up.</summary>
+    private static byte[] Png(byte[] rgba, int width, int height)
+    {
+        using WriteableBitmap bitmap = new(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Opaque);
+        using (ILockedFramebuffer frame = bitmap.Lock())
+        {
+            for (int row = 0; row < height; row++)
+            {
+                Marshal.Copy(rgba, (height - 1 - row) * width * 4, frame.Address + (row * frame.RowBytes), width * 4);
+            }
+        }
+        using MemoryStream png = new();
+        bitmap.Save(png, PngBitmapEncoderOptions.Default);
+        return png.ToArray();
+    }
+
+    /// <summary>A request of the package, its refusal or silence said as the Live Visual Tree says an app's.</summary>
+    private Task<JsonElement> AskAsync(string method, System.Text.Json.Nodes.JsonObject parameters) => AskAsync(method, parameters, UnityEditorLink.Answering, CancellationToken.None);
+
+    private async Task<JsonElement> AskAsync(string method, System.Text.Json.Nodes.JsonObject parameters, TimeSpan limit, CancellationToken cancel)
+    {
+        UiThread.Check();
+        if (State != LiveAppState.Connected)
+        {
+            throw new LiveAppException(LiveTreeWords.HasEnded(Name));
+        }
+        try
+        {
+            return await Editor.RequestAsync(method, parameters, limit, cancel);
+        }
+        catch (Exception refused) when (refused is EditorRefused or EditorUnanswered or EditorBroke)
+        {
+            throw new LiveAppException(((IWordedFailure)refused).Why);
+        }
+    }
+}
+
+/// <summary>A picture of a Unity Editor's Game view: the PNG, its size, and the Game view's, which it may be drawn smaller than.</summary>
+internal sealed record UnityPicture(byte[] Png, int Width, int Height, int ViewWidth, int ViewHeight);

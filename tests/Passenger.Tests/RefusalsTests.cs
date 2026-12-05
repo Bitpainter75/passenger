@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Passenger.App;
+using Passenger.Core;
 
 namespace Passenger.Tests;
 
@@ -30,13 +31,17 @@ public sealed class RefusalsTests
         new(@"(?:^|: )\{\} changed as it was read$"),
         new(@"(?i:a) (?:file|folder) of the package \{\}, as NuGet restored it"),
         new(@"(?:\b(?:it was|they were)|\{\} was|,) edited meanwhile(?:$|,)"),
+        new(@"(?:^|: )Debugging \{\} has ended: "),
+        new(@"(?:^|: )\{\} is no address(?:$|\W)"),
+        new(@"(?:^|: )The debugger could not read memory at "),
     ];
 
     [Fact]
     public void A_refusals_words_are_written_only_in_Refusals()
     {
-        HashSet<string> words = [.. typeof(Refusals).GetFields(BindingFlags.Public | BindingFlags.Static)
-            .Where(field => field.IsLiteral && field.FieldType == typeof(string)).Select(field => (string)field.GetRawConstantValue()!)];
+        // Each refusal that takes nothing, in English: Refusals.resx's words and those its members give whole.
+        HashSet<string> words = [.. typeof(Refusals).GetProperties(BindingFlags.Public | BindingFlags.Static)
+            .Where(property => property.PropertyType == typeof(Words)).Select(property => ((Words?)property.GetValue(null))?.English).OfType<string>()];
         // A constant's words, more after them or not, alone or after what it stopped, its first letter in either case.
         Regex[] said = [.. words.Select(word => new Regex($@"(?:^|: )(?i:{Regex.Escape(word[..1])}){Regex.Escape(word[1..])}(?:$|\W)"))];
         List<string> found = [];
@@ -109,6 +114,23 @@ public sealed class RefusalsTests
         }
         Assert.True(found.Count == 0, $"{found.Count} strings word a regex stopped at its time limit apart from TextSearch.RegexStopped, so one stop reads "
             + $"differently where a search, a check or a declaration says it: say it through TextSearch.RegexStopped (Refusals.RegexStopped in the App):\n{string.Join("\n", found)}");
+    }
+
+    /// <summary>That nothing is debugged is said in one wording wherever it is said (the Debug window's tabs, a refusal, an
+    /// agent's answer): Refusals.NothingDebugged, the debugger's own words; no other words of any project say it another way.</summary>
+    [Fact]
+    public void Nothing_debugged_is_said_in_one_wording_across_the_words()
+    {
+        Regex other = new(@"(?i)\bnot debugging\b|\bnothing (?:is )?(?:being )?debugged\b|\bno program is (?:being )?debugged\b");
+        string root = Debugging.Helpers.Debuggees.Root;
+        string[] found = [.. Directory.EnumerateFiles(Path.Combine(root, "src"), "*.resx", SearchOption.AllDirectories)
+            .Where(file => Path.GetFileName(file).Count(c => c == '.') == 1 && Path.GetFileName(file) != "DebuggerWords.resx")
+            .SelectMany(file => System.Xml.Linq.XDocument.Load(file).Root!.Elements("data")
+                .Where(data => other.IsMatch((string?)data.Element("value") ?? string.Empty))
+                .Select(data => $"{Path.GetRelativePath(root, file).Replace('\\', '/')}: {(string?)data.Attribute("name")} \"{(string?)data.Element("value")}\""))];
+        Assert.True(found.Length == 0, $"{found.Length} words say nothing is debugged apart from Refusals.NothingDebugged, so one state reads differently in "
+            + $"the Debug window's tabs, a greyed action and an agent's answer: say it through Refusals.NothingDebugged:\n{string.Join("\n", found)}");
+        Assert.Matches(other, "Not debugging");
     }
 
     /// <summary>The App's source files, by their paths from the repository's root, each read as C#.</summary>

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -11,27 +12,44 @@ namespace Passenger.Workspace;
 /// and user secrets, a solution filter's projects): a value replaced where it is, a member added after its object's last
 /// and an item after its array's last, indented as they are, one taken out with its line, the comments and trailing commas
 /// .NET's readers take kept, every other character as it was.</summary>
-public static class JsonText
+public static partial class JsonText
 {
     internal static readonly JsonSerializerOptions Written = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>Whether a text reads as JSON: its document, else where and why it does not.</summary>
+    internal static bool TryRead(string text, [NotNullWhen(true)] out Node? root, [NotNullWhen(false)] out Words? problem)
+    {
+        try
+        {
+            (root, problem) = (new Reader(text).Document(), null);
+            return true;
+        }
+        catch (MalformedException unreadable)
+        {
+            (root, problem) = (null, unreadable.Why);
+            return false;
+        }
+    }
+
+    /// <summary>A text's document whose root is an object; null with why where it does not read as JSON or its root is no
+    /// object.</summary>
+    private static (Node? Root, Words? Problem) ObjectRoot(string text) =>
+        !TryRead(text, out Node? root, out Words? unread) ? (null, NotJson(unread))
+        : root.Kind != Kind.Object ? (null, RootNotObject)
+        : (root, null);
+
+    /// <summary>A text's document; null where it does not read as JSON.</summary>
+    internal static Node? Read(string text) => TryRead(text, out Node? root, out _) ? root : null;
 
     /// <summary>The text with an entry of an object member of its root set (appsettings.json's <c>Parameters</c>'
     /// <c>password</c>), the member made when the root has none, or with a member of the root set when no entry is given;
     /// null with why when the text does not read as JSON or its root is no object.</summary>
-    public static (string? Text, string? Problem) SetInRoot(string text, string property, string? entry, JsonNode? value)
+    public static (string? Text, Words? Problem) SetInRoot(string text, string property, string? entry, JsonNode? value)
     {
-        Node root;
-        try
+        (Node? root, Words? problem) = ObjectRoot(text);
+        if (root is null)
         {
-            root = new Reader(text).Document();
-        }
-        catch (FormatException unreadable)
-        {
-            return (null, $"it does not read as JSON: {unreadable.Message}");
-        }
-        if (root.Kind != Kind.Object)
-        {
-            return (null, "its root is not an object");
+            return (null, problem);
         }
         Layout layout = new(text, Unit(text, root));
         return (entry is null ? layout.Set(root, property, value) : layout.SetEntry(root, property, entry, value), null);
@@ -42,20 +60,12 @@ public static class JsonText
     /// level (<c>"Payments:ApiKey"</c>, as user secrets keep them) set where it stands, the first section it lacks made with
     /// the rest under it, a level in each, as the file indents; null with why when the text does not read as JSON, its root
     /// is no object or a section is a value.</summary>
-    public static (string? Text, string? Problem) SetKey(string text, IReadOnlyList<string> path, JsonNode? value)
+    public static (string? Text, Words? Problem) SetKey(string text, IReadOnlyList<string> path, JsonNode? value)
     {
-        Node root;
-        try
+        (Node? root, Words? problem) = ObjectRoot(text);
+        if (root is null)
         {
-            root = new Reader(text).Document();
-        }
-        catch (FormatException unreadable)
-        {
-            return (null, $"it does not read as JSON: {unreadable.Message}");
-        }
-        if (root.Kind != Kind.Object)
-        {
-            return (null, "its root is not an object");
+            return (null, problem);
         }
         Layout layout = new(text, Unit(text, root));
         Node holder = root;
@@ -72,7 +82,7 @@ public static class JsonText
             }
             if (section.Value.Kind != Kind.Object)
             {
-                return (null, $"{string.Join(':', path.Take(i + 1))} is a value there, not a section");
+                return (null, KeyIsValue(Words.Verbatim(string.Join(':', path.Take(i + 1)))));
             }
             holder = section.Value;
         }
@@ -83,9 +93,9 @@ public static class JsonText
     /// filter's <c>solution</c>, <c>projects</c>), as its items are laid out; a member the path lacks made, with the rest under
     /// it, as the file indents. Null with why when the text does not read as JSON, its root or a member on the path is no
     /// object, or the last no array.</summary>
-    public static (string? Text, string? Problem) AddToArray(string text, IReadOnlyList<string> path, JsonNode item)
+    public static (string? Text, Words? Problem) AddToArray(string text, IReadOnlyList<string> path, JsonNode item)
     {
-        (Node? root, Node? holder, int reached, string? problem) = ArrayAt(text, path);
+        (Node? root, Node? holder, int reached, Words? problem) = ArrayAt(text, path);
         if (root is null || holder is null)
         {
             return (null, problem);
@@ -108,9 +118,9 @@ public static class JsonText
     /// another written where it stands, null taken out with its line. A null item, or one .NET does not read, is kept
     /// unasked, and an array the path does not reach changes nothing. Null with why when the text does not read as JSON,
     /// its root or a member on the path is no object, or the last no array.</summary>
-    public static (string? Text, string? Problem) ChangeItems(string text, IReadOnlyList<string> path, Func<JsonNode, JsonNode?> change)
+    public static (string? Text, Words? Problem) ChangeItems(string text, IReadOnlyList<string> path, Func<JsonNode, JsonNode?> change)
     {
-        (Node? root, Node? array, int reached, string? problem) = ArrayAt(text, path);
+        (Node? root, Node? array, int reached, Words? problem) = ArrayAt(text, path);
         if (root is null || array is null)
         {
             return (null, problem);
@@ -151,23 +161,98 @@ public static class JsonText
         }
     }
 
+    /// <summary>The text with the array a path of members names (the root for none) holding these items in order, each with
+    /// its place as read (-1 for new): one read kept where it <paramref name="holds"/> its value, else written in its place,
+    /// one left out taken out where <paramref name="isItem"/> takes it for one of the list, a new one put last, each laid out
+    /// as the file lays its items; the array written anew where those read come in another order, made where the path lacks
+    /// it. Null with why for a text that does not read as JSON or whose path is no array.</summary>
+    public static (string? Text, Words? Problem) ItemsInPlace(string text, IReadOnlyList<string> path, IReadOnlyList<(int Read, JsonObject Value)> items,
+        Func<string, bool> isItem, Func<string, JsonObject, bool> holds)
+    {
+        (Node? root, Node? array, int reached, Words? problem) = Located(text, path);
+        if (root is null || array is null)
+        {
+            return (null, problem);
+        }
+        string eol = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        string unit = path.Count == 0 ? ItemUnit(text, array) : Unit(text, root);
+        JsonArray Whole() => new([.. items.Select(i => (JsonNode)i.Value.DeepClone())]);
+        if (reached < path.Count)
+        {
+            JsonNode made = Whole();
+            for (int j = path.Count - 1; j > reached; j--)
+            {
+                made = new JsonObject { [path[j]] = made };
+            }
+            return (new Layout(text, unit).Add(array, path[reached], made), null);
+        }
+        Dictionary<int, JsonObject> byIndex = [];
+        List<int> read = [];
+        bool[] taken = new bool[items.Count];
+        for (int p = 0; p < items.Count; p++)
+        {
+            if (items[p].Read is >= 0 and int at && at < array.Items.Count && byIndex.TryAdd(at, items[p].Value))
+            {
+                read.Add(at);
+                taken[p] = true;
+            }
+        }
+        // A new item goes after the last read: one before an item read, or those read in another order, is another order.
+        if (!read.SequenceEqual(read.Order()) || !taken.SkipWhile(t => t).All(t => !t))
+        {
+            return path.Count == 0 ? (Laid(Whole(), unit, eol), null) : (new Layout(text, unit).RewriteLaid(array, Whole()), null);
+        }
+        string written = text;
+        // From the last item to the first, each read again where it stands now: those before it are where they were.
+        for (int i = array.Items.Count - 1; i >= 0; i--)
+        {
+            Node now = Located(written, path).Holder!;
+            Layout layout = new(written, unit);
+            Node item = now.Items[i];
+            string itemText = written[item.Start..item.End];
+            if (!byIndex.TryGetValue(i, out JsonObject? value))
+            {
+                if (isItem(itemText))
+                {
+                    written = layout.Remove(now, i);
+                }
+            }
+            else if (!holds(itemText, value))
+            {
+                written = layout.RewriteLaid(item, value);
+            }
+        }
+        for (int p = read.Count; p < items.Count; p++)
+        {
+            // Those read are the first, in order: the rest are new here.
+            written = new Layout(written, unit).AppendLaid(Located(written, path).Holder!, items[p].Value);
+        }
+        return (written, null);
+    }
+
+    /// <summary>The array a path of members names as <see cref="ArrayAt"/> finds it, or for no path the root, which is to be one.</summary>
+    private static (Node? Root, Node? Holder, int Reached, Words? Problem) Located(string text, IReadOnlyList<string> path)
+    {
+        if (path.Count > 0)
+        {
+            return ArrayAt(text, path);
+        }
+        if (!TryRead(text, out Node? root, out Words? unread))
+        {
+            return (null, null, 0, NotJson(unread));
+        }
+        return root.Kind == Kind.Array ? (root, root, 0, null) : (null, null, 0, RootNotList);
+    }
+
     /// <summary>The text's root and the array a path of members from it names, or the object holding the first member the
     /// path lacks, with how many of the path's members it reached; no root, with why, when the text does not read as JSON,
     /// its root or a member on the path is no object, or the last no array.</summary>
-    private static (Node? Root, Node? Holder, int Reached, string? Problem) ArrayAt(string text, IReadOnlyList<string> path)
+    private static (Node? Root, Node? Holder, int Reached, Words? Problem) ArrayAt(string text, IReadOnlyList<string> path)
     {
-        Node root;
-        try
+        (Node? root, Words? problem) = ObjectRoot(text);
+        if (root is null)
         {
-            root = new Reader(text).Document();
-        }
-        catch (FormatException unreadable)
-        {
-            return (null, null, 0, $"it does not read as JSON: {unreadable.Message}");
-        }
-        if (root.Kind != Kind.Object)
-        {
-            return (null, null, 0, "its root is not an object");
+            return (null, null, 0, problem);
         }
         Node holder = root;
         for (int i = 0; i < path.Count; i++)
@@ -178,15 +263,15 @@ public static class JsonText
             }
             if (i == path.Count - 1)
             {
-                return member.Value.Kind == Kind.Array ? (root, member.Value, path.Count, null) : (null, null, i, $"its {path[i]} is not a list");
+                return member.Value.Kind == Kind.Array ? (root, member.Value, path.Count, null) : (null, null, i, MemberNotList(Words.Verbatim(path[i])));
             }
             if (member.Value.Kind != Kind.Object)
             {
-                return (null, null, i, $"its {path[i]} is not an object");
+                return (null, null, i, MemberNotObject(Words.Verbatim(path[i])));
             }
             holder = member.Value;
         }
-        return (null, null, 0, "its root is not a list");
+        return (null, null, 0, RootNotList);
     }
 
     /// <summary>A value written as dotnet new lays out launchSettings.json: each member and item of an object or array on a
@@ -203,28 +288,19 @@ public static class JsonText
 
     /// <summary>One level of the file's indentation: what its root's first property stands in from the root's own line,
     /// else two spaces, as dotnet new writes launchSettings.json.</summary>
-    internal static string Unit(string text, Node root)
-    {
-        if (root.Members.FirstOrDefault() is { } first && !Layout.SameLine(text, root.Start, first.Start))
-        {
-            string inner = TextNavigation.IndentOf(text, first.Start);
-            string outer = TextNavigation.IndentOf(text, root.Start);
-            if (inner.Length > outer.Length && inner.StartsWith(outer, StringComparison.Ordinal))
-            {
-                return inner[outer.Length..];
-            }
-        }
-        return "  ";
-    }
+    internal static string Unit(string text, Node root) => UnitBelow(text, root.Start, root.Members.FirstOrDefault()?.Start);
 
     /// <summary>One level of the indentation of a file whose root is an array: what its first item stands in from the
     /// array's own line, else two spaces.</summary>
-    internal static string ItemUnit(string text, Node array)
+    internal static string ItemUnit(string text, Node array) => UnitBelow(text, array.Start, array.Items.FirstOrDefault()?.Start);
+
+    /// <summary>What a container's first entry stands in from the container's own line, else two spaces.</summary>
+    private static string UnitBelow(string text, int container, int? first)
     {
-        if (array.Items.FirstOrDefault() is { } first && !Layout.SameLine(text, array.Start, first.Start))
+        if (first is { } start && !Layout.SameLine(text, container, start))
         {
-            string inner = TextNavigation.IndentOf(text, first.Start);
-            string outer = TextNavigation.IndentOf(text, array.Start);
+            string inner = TextNavigation.IndentOf(text, start);
+            string outer = TextNavigation.IndentOf(text, container);
             if (inner.Length > outer.Length && inner.StartsWith(outer, StringComparison.Ordinal))
             {
                 return inner[outer.Length..];
@@ -310,24 +386,7 @@ public static class JsonText
         /// <summary>An item put after the array's last, on a line of its own indented as the others where they have lines
         /// of their own, else on the array's line; the last's trailing comma, if it has one, kept as the new one's. An empty
         /// array on one line holds it on a line of its own, a level in from the array's line.</summary>
-        public string Append(Node array, JsonNode item)
-        {
-            string written = item.ToJsonString(Written);
-            if (array.Items.Count == 0)
-            {
-                string outer = TextNavigation.IndentOf(text, array.Start);
-                return SameLine(text, array.Start, array.Close)
-                    ? Replace(array.Start + 1, array.Close, $"{eol}{outer}{unit}{written}{eol}{outer}")
-                    : Replace(array.Start + 1, array.Start + 1, $"{eol}{outer}{unit}{written}");
-            }
-            Node last = array.Items[^1];
-            int after = last.Comma >= 0 ? last.Comma + 1 : last.End;
-            string comma = last.Comma >= 0 ? string.Empty : ",";
-            string trailing = last.Comma >= 0 ? "," : string.Empty;
-            return SameLine(text, array.Start, array.Items[0].Start)
-                ? Replace(after, after, $"{comma} {written}{trailing}")
-                : Replace(after, after, $"{comma}{eol}{TextNavigation.IndentOf(text, last.Start)}{written}{trailing}");
-        }
+        public string Append(Node array, JsonNode item) => Put(array, item.ToJsonString(Written));
 
         /// <summary>A member put after the object's last, on a line of its own indented as the others where they have
         /// lines of their own, else on the object's line; the last's trailing comma, if it has one, kept as the new one's.</summary>
@@ -359,9 +418,19 @@ public static class JsonText
         /// line it is put on where it has a line of its own.</summary>
         public string AppendLaid(Node array, JsonNode item)
         {
-            bool lined = array.Items.Count > 0 ? !SameLine(text, array.Start, array.Items[0].Start) : true;
-            string indent = array.Items.Count > 0 ? TextNavigation.IndentOf(text, array.Items[^1].Start) : TextNavigation.IndentOf(text, array.Start) + unit;
-            string written = lined ? Laid(item, unit, eol, indent) : item.ToJsonString(Written);
+            (bool lined, string indent) = Placing(array);
+            return Put(array, lined ? Laid(item, unit, eol, indent) : item.ToJsonString(Written));
+        }
+
+        /// <summary>Whether an item put after an array's last goes on a line of its own, and the indentation it takes there.</summary>
+        private (bool Lined, string Indent) Placing(Node array) => array.Items.Count > 0
+            ? (!SameLine(text, array.Start, array.Items[0].Start), TextNavigation.IndentOf(text, array.Items[^1].Start))
+            : (true, TextNavigation.IndentOf(text, array.Start) + unit);
+
+        /// <summary>An item's text put after the array's last (<see cref="Append"/>).</summary>
+        private string Put(Node array, string written)
+        {
+            (bool lined, string indent) = Placing(array);
             if (array.Items.Count == 0)
             {
                 string outer = TextNavigation.IndentOf(text, array.Start);
@@ -501,7 +570,7 @@ public static class JsonText
             }
             Node root = Value();
             Trivia();
-            return at < text.Length ? throw new FormatException($"more follows its value at {at}") : root;
+            return at < text.Length ? throw new MalformedException(MoreFollows(at)) : root;
         }
 
         private Node Value()
@@ -509,11 +578,11 @@ public static class JsonText
             Trivia();
             if (at >= text.Length)
             {
-                throw new FormatException("it ends where a value should be");
+                throw new MalformedException(EndsWhereValue);
             }
             if (++nesting > DeepestNesting || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
             {
-                throw new FormatException($"it is nested too deeply to read at {at}");
+                throw new MalformedException(NestedTooDeeply(at));
             }
             Node value = text[at] switch
             {
@@ -534,7 +603,7 @@ public static class JsonText
                 Trivia();
                 if (at >= text.Length)
                 {
-                    throw new FormatException("an object is not closed");
+                    throw new MalformedException(ObjectNotClosed);
                 }
                 if (text[at] == '}')
                 {
@@ -544,7 +613,7 @@ public static class JsonText
                 }
                 if (text[at] != '"')
                 {
-                    throw new FormatException($"a property's name is not quoted at {at}");
+                    throw new MalformedException(NameNotQuoted(at));
                 }
                 int start = at;
                 Node key = String();
@@ -555,25 +624,17 @@ public static class JsonText
                 }
                 catch (JsonException unreadable)
                 {
-                    throw new FormatException($"a property's name does not read at {start}", unreadable);
+                    throw new MalformedException(NameUnread(start), unreadable);
                 }
                 Trivia();
                 if (at >= text.Length || text[at] != ':')
                 {
-                    throw new FormatException($"a property's name is not followed by ':' at {at}");
+                    throw new MalformedException(NameNoColon(at));
                 }
                 at++;
                 Member member = new(name, start, Value());
                 node.Members.Add(member);
-                Trivia();
-                if (at < text.Length && text[at] == ',')
-                {
-                    member.Comma = at++;
-                }
-                else if (at >= text.Length || text[at] != '}')
-                {
-                    throw new FormatException($"a property is followed by neither ',' nor '}}' at {at}");
-                }
+                member.Comma = Comma('}', property: true);
             }
         }
 
@@ -585,7 +646,7 @@ public static class JsonText
                 Trivia();
                 if (at >= text.Length)
                 {
-                    throw new FormatException("an array is not closed");
+                    throw new MalformedException(ListNotClosed);
                 }
                 if (text[at] == ']')
                 {
@@ -595,16 +656,24 @@ public static class JsonText
                 }
                 Node item = Value();
                 node.Items.Add(item);
-                Trivia();
-                if (at < text.Length && text[at] == ',')
-                {
-                    item.Comma = at++;
-                }
-                else if (at >= text.Length || text[at] != ']')
-                {
-                    throw new FormatException($"an item is followed by neither ',' nor ']' at {at}");
-                }
+                item.Comma = Comma(']', property: false);
             }
+        }
+
+        /// <summary>Where the comma after an object's or an array's entry is, past the white space and comments before it;
+        /// -1 where <paramref name="close"/> ends the collection next instead, which is left to read.</summary>
+        private int Comma(char close, bool property)
+        {
+            Trivia();
+            if (at < text.Length && text[at] == ',')
+            {
+                return at++;
+            }
+            if (at >= text.Length || text[at] != close)
+            {
+                throw new MalformedException(property ? PropertyNotFollowed(Words.Verbatim(close.ToString()), at) : ItemNotFollowed(Words.Verbatim(close.ToString()), at));
+            }
+            return -1;
         }
 
         private Node String()
@@ -616,7 +685,7 @@ public static class JsonText
             }
             if (at >= text.Length)
             {
-                throw new FormatException("a string is not closed");
+                throw new MalformedException(StringNotClosed);
             }
             node.End = ++at;
             return node;
@@ -631,7 +700,7 @@ public static class JsonText
             }
             if (at == node.Start)
             {
-                throw new FormatException($"no value at {at}");
+                throw new MalformedException(NoValue(at));
             }
             node.End = at;
             return node;
@@ -656,7 +725,7 @@ public static class JsonText
                 else if (text[at] == '/' && at + 1 < text.Length && text[at + 1] == '*')
                 {
                     int end = text.IndexOf("*/", at + 2, StringComparison.Ordinal);
-                    at = end < 0 ? throw new FormatException("a comment is not closed") : end + 2;
+                    at = end < 0 ? throw new MalformedException(CommentNotClosed) : end + 2;
                 }
                 else
                 {

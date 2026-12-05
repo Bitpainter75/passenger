@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Roslyn.Extension;
 
@@ -18,7 +19,7 @@ public sealed class ChangeSignatureDialog : RefactoringDialog
     private const string Columns = "110,*,*,*";
 
     /// <summary>The parameters' columns' titles, which name their cells for a screen reader too.</summary>
-    private static readonly string[] Titles = ["Modifier", "Type", "Name", "Default value"];
+    private static readonly Words[] Titles = [AssistWords.ModifierColumn, AssistWords.TypeColumn, AssistWords.NameColumn, AssistWords.DefaultValueColumn];
 
     /// <summary>The signature's kind for a GDScript function.</summary>
     public const string GDScriptKind = "gdscript";
@@ -28,15 +29,14 @@ public sealed class ChangeSignatureDialog : RefactoringDialog
     private static readonly string[] ModifierChoices = ["", "ref", "out", "in", "params"];
 
     private readonly Signature signature;
-    private readonly Func<string, string, IReadOnlyList<ParameterChange>, Task<string?>> make;
+    private readonly Func<string, string, IReadOnlyList<ParameterChange>, Task<Words?>> make;
     private readonly StackPanel table = new();
     private readonly List<ParameterRow> rows = [];
     private readonly TextBlock preview = new TextBlock { Classes = { StyleClasses.Code }, TextWrapping = TextWrapping.Wrap };
     private ParameterRow? chosen;
 
-    public ChangeSignatureDialog(Signature signature, Func<string, string, IReadOnlyList<ParameterChange>, Task<string?>> make)
-        : base("Change Signature", "Define signature changes",
-            "Specify a new name, return type, and parameters, then ensure the signature preview shows the correct signature", DialogWidths.Wide)
+    public ChangeSignatureDialog(Signature signature, Func<string, string, IReadOnlyList<ParameterChange>, Task<Words?>> make)
+        : base(ActionTitles.ChangeSignature.TrimmedEnd('…'), AssistWords.DefineSignatureChanges, AssistWords.ChangeSignatureAbout, DialogWidths.Wide)
     {
         this.signature = signature;
         this.make = make;
@@ -45,17 +45,13 @@ public sealed class ChangeSignatureDialog : RefactoringDialog
         NameBox.IsEnabled = method;
         ReturnTypeBox = Field(method ? signature.ReturnType : string.Empty);
         ReturnTypeBox.IsEnabled = method && signature.Kind != GDScriptSignalKind;
-        NameBox.TextChanged += (_, _) => Update();
-        ReturnTypeBox.TextChanged += (_, _) => Update();
+        TypedText.Hear(NameBox, Update);
+        TypedText.Hear(ReturnTypeBox, Update);
 
-        AddButton = ToolButtons.Of(IconKeys.Add, "Add");
-        RemoveButton = ToolButtons.Of(IconKeys.Minimize, "Remove");
-        UpButton = ToolButtons.Of(IconKeys.ArrowUp, "Move Up");
-        DownButton = ToolButtons.Of(IconKeys.ArrowDown, "Move Down");
-        AddButton.Click += (_, _) => Add();
-        RemoveButton.Click += (_, _) => Remove();
-        UpButton.Click += (_, _) => Shift(-1);
-        DownButton.Click += (_, _) => Shift(1);
+        AddButton = ToolButtons.Of(IconKeys.Add, AssistWords.AddParameter, () => Add());
+        RemoveButton = ToolButtons.Of(IconKeys.Minimize, AssistWords.RemoveParameter, () => Remove());
+        UpButton = ToolButtons.Of(IconKeys.ArrowUp, AssistWords.MoveParameterUp, () => Shift(-1));
+        DownButton = ToolButtons.Of(IconKeys.ArrowDown, AssistWords.MoveParameterDown, () => Shift(1));
 
         Border tableFrame = new()
         {
@@ -80,9 +76,9 @@ public sealed class ChangeSignatureDialog : RefactoringDialog
             Spacing = FormRows.Between,
             Children =
             {
-                Row("Name", NameBox),
-                Row("Return type", ReturnTypeBox),
-                Row("Parameters", new StackPanel
+                Row(AssistWords.NameLabel, NameBox),
+                Row(AssistWords.ReturnType, ReturnTypeBox),
+                Row(AssistWords.Parameters, new StackPanel
                 {
                     Spacing = Gaps.Tight,
                     Children =
@@ -91,7 +87,7 @@ public sealed class ChangeSignatureDialog : RefactoringDialog
                         tableFrame,
                     },
                 }, top: true),
-                Row("Signature preview", previewFrame, top: true),
+                Row(AssistWords.SignaturePreview, previewFrame, top: true),
             },
         };
         Lay();
@@ -131,19 +127,19 @@ public sealed class ChangeSignatureDialog : RefactoringDialog
         Update();
     }
 
-    protected override string? Check()
+    protected override Words? Check()
     {
         if (!GDScript)
         {
-            return RefactoringChecks.WhyNotSignature(signature, Written(NameBox), Written(ReturnTypeBox), Asked());
+            return Checked(RefactoringChecks.WhyNotSignature(signature, Written(NameBox), Written(ReturnTypeBox), Asked()));
         }
         if (!IsGDScriptName(NameBox.Text))
         {
-            return string.IsNullOrWhiteSpace(NameBox.Text) ? "Method name can not be empty" : $"'{NameBox.Text}' is not a valid method name";
+            return string.IsNullOrWhiteSpace(NameBox.Text) ? AssistWords.MethodNameEmpty : AssistWords.NotMethodName(Words.Verbatim(NameBox.Text));
         }
         if (Written(ReturnTypeBox) != "void" && !IsGDScriptType(ReturnTypeBox.Text) && !string.IsNullOrWhiteSpace(ReturnTypeBox.Text))
         {
-            return "The return type is invalid";
+            return AssistWords.ReturnTypeInvalid;
         }
         HashSet<string> names = new(StringComparer.Ordinal);
         foreach (ParameterRow row in rows)
@@ -151,25 +147,25 @@ public sealed class ChangeSignatureDialog : RefactoringDialog
             string name = Written(row.NameBox);
             if (!IsGDScriptType(row.TypeBox.Text) && !string.IsNullOrWhiteSpace(row.TypeBox.Text))
             {
-                return "A parameter has an invalid type";
+                return AssistWords.ParameterTypeInvalid;
             }
             if (name.Length == 0)
             {
-                return "Parameter name can not be empty";
+                return AssistWords.ParameterNameEmpty;
             }
             if (!IsGDScriptName(name))
             {
-                return "A parameter has an invalid name";
+                return AssistWords.ParameterNameInvalid;
             }
             if (!names.Add(name))
             {
-                return "Parameters should have different names";
+                return AssistWords.ParameterNamesSame;
             }
         }
         return null;
     }
 
-    protected override Task<string?> MakeAsync() => make(Written(NameBox), Written(ReturnTypeBox), Asked());
+    protected override Task<Words?> MakeAsync() => make(Written(NameBox), Written(ReturnTypeBox), Asked());
 
     private bool GDScript => signature.Kind is GDScriptKind or GDScriptSignalKind;
 
@@ -252,21 +248,22 @@ public sealed class ChangeSignatureDialog : RefactoringDialog
         if (GDScript)
         {
             string returned = ReturnTypeBox.Text?.Trim() is { Length: > 0 } written ? $" -> {written}" : string.Empty;
-            preview.Text = signature.Kind == GDScriptSignalKind ? $"signal {NameBox.Text?.Trim()}({string.Join(", ", parameters)})"
-                : $"func {NameBox.Text?.Trim()}({string.Join(", ", parameters)}){returned}";
+            // GDScript's own keywords, the same in every language.
+            ShownWords.Set(preview, TextBlock.TextProperty, Words.Verbatim(signature.Kind == GDScriptSignalKind ? $"signal {NameBox.Text?.Trim()}({string.Join(", ", parameters)})"
+                : $"func {NameBox.Text?.Trim()}({string.Join(", ", parameters)}){returned}"));
             Changed();
             return;
         }
         string head = signature.Kind == "method"
             ? $"{signature.Modifiers} {ReturnTypeBox.Text?.Trim()} {NameBox.Text?.Trim()}"
             : $"{signature.Modifiers} {signature.Container}";
-        preview.Text = $"{head.Trim()}({string.Join(", ", parameters)})";
+        ShownWords.Set(preview, TextBlock.TextProperty, Words.Verbatim($"{head.Trim()}({string.Join(", ", parameters)})"));
         Changed();
     }
 
     private ParameterRow MakeRow(int from, string modifier, string type, string name, string defaultValue)
     {
-        ComboBox modifiers = new() { Classes = { StyleClasses.Cell }, HorizontalAlignment = HorizontalAlignment.Stretch };
+        ComboBox modifiers = new CellDropDown { HorizontalAlignment = HorizontalAlignment.Stretch };
         bool receiver = signature.IsExtension && from == 0;
         foreach (string choice in receiver ? [modifier] : ModifierChoices.Contains(modifier) ? ModifierChoices : [.. ModifierChoices, modifier])
         {
@@ -277,13 +274,13 @@ public sealed class ChangeSignatureDialog : RefactoringDialog
         TextBox typeBox = Cell(type);
         TextBox nameBox = Cell(name);
         TextBox defaultBox = Cell(defaultValue);
-        defaultBox.PlaceholderText = from < 0 ? "Value passed by every call" : null;
+        defaultBox[ShownWords.PlaceholderTextProperty] = from < 0 ? AssistWords.ValuePassedByEveryCall : null;
         Grid cells = new() { ColumnDefinitions = new ColumnDefinitions(Columns) };
         Control[] parts = [modifiers, typeBox, nameBox, defaultBox];
         for (int i = 0; i < parts.Length; i++)
         {
             // A cell is heard by its column's title, the words a person sees over it.
-            AutomationProperties.SetName(parts[i], Titles[i]);
+            ShownWords.Set(parts[i], AutomationProperties.NameProperty, Titles[i]);
             Grid.SetColumn(parts[i], i);
             cells.Children.Add(parts[i]);
         }
@@ -301,7 +298,7 @@ public sealed class ChangeSignatureDialog : RefactoringDialog
         modifiers.SelectionChanged += (_, _) => Update();
         foreach (TextBox box in new[] { typeBox, nameBox, defaultBox })
         {
-            box.TextChanged += (_, _) => Update();
+            TypedText.Hear(box, Update);
         }
         return row;
     }

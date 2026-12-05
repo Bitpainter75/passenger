@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Passenger.Dap;
 using Passenger.Tests.Debugging.Helpers;
 using VariableNode = Passenger.App.Debugging.VariableNode;
@@ -110,6 +109,84 @@ public class VariablesCasesTests(ITestOutputHelper testOutputHelper)
         Assert.Equal(("42", "int"), (read.Result, read.Type));
     }
 
+    /// <summary>A pointer's row and its evaluation name its address for Memory, which reads the value it points at there,
+    /// and an address expression (the pointer, past it, cast, a local's address) resolves in the stopped frame; one that
+    /// writes is refused.</summary>
+    private async Task A_pointers_memory_reads_at_its_address_and_its_address_expressions_resolve_in_the_stopped_frame()
+    {
+        int line = Debuggees.Line("PassengerCases", "Console.WriteLine($\"pointers");
+        await using DebugSession host = await DebugSession.LaunchToBreakpoint(testOutputHelper, "PassengerCases", line, []);
+        StoppedEvent stop = await host.WaitForStoppedEvent();
+        Assert.Equal(line, stop.ReadStopInfo().line);
+        DapVariable pointer = Assert.Single(await host.LocalsAsync(stop), v => v.Name == "pointer");
+        int frame = (await host.TopFrameAsync(stop.ThreadId!.Value)).Id;
+        EvaluateResponse address = await host.EvaluateAsync(frame, "pointer");
+        Assert.Equal(pointer.Value, pointer.MemoryReference);
+        Assert.Equal(pointer.MemoryReference, address.MemoryReference);
+        ReadMemoryResponse memory = await host.RequestAsync<ReadMemoryResponse>(DapCommands.ReadMemory,
+            new ReadMemoryArguments(pointer.MemoryReference!, sizeof(int)));
+        Assert.Equal(BitConverter.GetBytes(42), memory.Data);
+        Assert.Null(memory.UnreadableBytes);
+        Assert.True(MemoryAddresses.TryParse(memory.Address, out ulong start));
+        Assert.Equal(MemoryAddresses.Show(start), (await host.RequestAsync<ResolveMemoryResponse>(DapCommands.ResolveMemory, new ResolveMemoryArguments("pointer", frame))).Address);
+        Assert.Equal(MemoryAddresses.Show(start + sizeof(int)), (await host.RequestAsync<ResolveMemoryResponse>(DapCommands.ResolveMemory, new ResolveMemoryArguments("pointer + 1", frame))).Address);
+        Assert.Equal(MemoryAddresses.Show(start), (await host.RequestAsync<ResolveMemoryResponse>(DapCommands.ResolveMemory, new ResolveMemoryArguments("(nuint)pointer", frame))).Address);
+        Assert.Equal(MemoryAddresses.Show(start), (await host.RequestAsync<ResolveMemoryResponse>(DapCommands.ResolveMemory, new ResolveMemoryArguments("&number", frame))).Address);
+        await Assert.ThrowsAsync<DapException>(() => host.RequestAsync<ResolveMemoryResponse>(DapCommands.ResolveMemory, new ResolveMemoryArguments("pointer++", frame)));
+    }
+
+    /// <summary>A managed reference's row names its object's address, which Memory reads (an object's field, an array's
+    /// elements, a string's UTF-16), an address expression following the reference as it is reassigned and saying so once
+    /// it is null.</summary>
+    private async Task A_managed_reference_leads_to_the_bytes_of_its_current_object()
+    {
+        int line = Debuggees.Line("PassengerCases", "Console.WriteLine($\"managed memory");
+        await using DebugSession host = await DebugSession.LaunchToBreakpoint(testOutputHelper, "PassengerCases", line, []);
+        StoppedEvent stop = await host.WaitForStoppedEvent();
+        Assert.Equal(line, stop.ReadStopInfo().line);
+        int thread = stop.ThreadId!.Value;
+        int frame = (await host.TopFrameAsync(thread)).Id;
+        List<DapVariable> locals = await host.LocalsAsync(stop);
+        string? ReferenceOf(string name) => Assert.Single(locals, row => row.Name == name).MemoryReference;
+        async Task<string> AddressOf(string expression) =>
+            (await host.RequestAsync<ResolveMemoryResponse>(DapCommands.ResolveMemory, new ResolveMemoryArguments(expression, frame))).Address;
+        Task<ReadMemoryResponse> Read(string address, int count = 40) =>
+            host.RequestAsync<ReadMemoryResponse>(DapCommands.ReadMemory, new ReadMemoryArguments(address, count));
+
+        string first = await AddressOf("item");
+        Assert.Equal(ReferenceOf("item"), first, ignoreCase: true);
+        Assert.True((await Read(first)).Data.AsSpan().IndexOf(BitConverter.GetBytes(0x12345678)) >= 0);
+
+        string buffer = await AddressOf("buffer");
+        Assert.Equal(ReferenceOf("buffer"), buffer, ignoreCase: true);
+        byte[] known = [0xd1, 0xe2, 0xf3, 0xa4];
+        Assert.True((await Read(buffer)).Data.AsSpan().IndexOf(known) >= 0);
+        Assert.Equal(known, (await Read(await AddressOf("data"), known.Length)).Data);
+
+        string label = await AddressOf("label");
+        Assert.Equal(ReferenceOf("label"), label, ignoreCase: true);
+        ReadMemoryResponse text = await Read(label, 64);
+        System.Text.Encoding encoding = text.LittleEndian ? System.Text.Encoding.Unicode : System.Text.Encoding.BigEndianUnicode;
+        Assert.True(text.Data.AsSpan().IndexOf(encoding.GetBytes("managed memory")) >= 0);
+
+        stop = await host.StepOverAsync(thread).WaitForStoppedEvent();
+        Assert.Equal(Debuggees.Line("PassengerCases", "item = replacement;"), stop.ReadStopInfo().line);
+        stop = await host.StepOverAsync(thread).WaitForStoppedEvent();
+        Assert.Equal(Debuggees.Line("PassengerCases", "item = null;"), stop.ReadStopInfo().line);
+        frame = (await host.TopFrameAsync(thread)).Id;
+        string second = await AddressOf("item");
+        Assert.NotEqual(first, second);
+        Assert.Equal(await AddressOf("replacement"), second);
+        Assert.True((await Read(second)).Data.AsSpan().IndexOf(BitConverter.GetBytes(0x23456789)) >= 0);
+
+        stop = await host.StepOverAsync(thread).WaitForStoppedEvent();
+        frame = (await host.TopFrameAsync(thread)).Id;
+        locals = await host.LocalsAsync(stop);
+        Assert.Null(ReferenceOf("item"));
+        DapException nullAddress = await Assert.ThrowsAsync<DapException>(() => AddressOf("item"));
+        Assert.Contains("resolved to null", nullAddress.Reason, StringComparison.Ordinal);
+    }
+
     private async Task DebuggerDisplay_renders_as_Visual_Studio_does()
     {
         int line = Debuggees.Line("PassengerCases", "Console.WriteLine(\"displays\");");
@@ -166,18 +243,22 @@ public class VariablesCasesTests(ITestOutputHelper testOutputHelper)
         Assert.Equal("{Unprintable}", evaluated.Result);
     }
 
-    /// <summary>A multi-dimensional array's long outer dimension opens in ranges of 100, and an element under a range
-    /// takes a value set through the array.</summary>
+    /// <summary>A multi-dimensional array's long outer dimension opens in ranges nested by powers of a hundred, and an
+    /// element under its ranges takes a value set through the array; memory reads at what a pointer or a managed reference
+    /// holds, and an address expression resolves in the stopped frame, as one flow.</summary>
     [Fact]
-    public async Task A_multi_dimensional_arrays_rows_open_in_ranges_and_take_a_value_set_through_the_array()
+    public async Task Arrays_open_in_ranges_and_take_values_set_through_them_and_memory_reads_where_a_variable_points()
     {
-        await Flow.StepApartAsync<VariablesCasesTests>("a multi dimensional array's long outer dimension opens in ranges of 100", () => new VariablesCasesTests(testOutputHelper), t => t.A_multi_dimensional_arrays_long_outer_dimension_opens_in_ranges_of_100());
-        await Flow.StepApartAsync<VariablesCasesTests>("an element under a multi dimensional array's range takes a value set through the array", () => new VariablesCasesTests(testOutputHelper), t => t.An_element_under_a_multi_dimensional_arrays_range_takes_a_value_set_through_the_array());
+        await Flow.StepApartAsync<VariablesCasesTests>("a multi dimensional array's long outer dimension opens in ranges nested by powers of a hundred", () => new VariablesCasesTests(testOutputHelper), t => t.A_multi_dimensional_arrays_long_outer_dimension_opens_in_ranges_nested_by_powers_of_a_hundred());
+        await Flow.StepApartAsync<VariablesCasesTests>("an element under a multi dimensional array's ranges takes a value set through the array", () => new VariablesCasesTests(testOutputHelper), t => t.An_element_under_a_multi_dimensional_arrays_ranges_takes_a_value_set_through_the_array());
+        await Flow.StepApartAsync<VariablesCasesTests>("a pointer's memory reads at its address and its address expressions resolve in the stopped frame", () => new VariablesCasesTests(testOutputHelper), t => t.A_pointers_memory_reads_at_its_address_and_its_address_expressions_resolve_in_the_stopped_frame());
+        await Flow.StepApartAsync<VariablesCasesTests>("memory can follow a managed reference and read objects, arrays and strings", () => new VariablesCasesTests(testOutputHelper), t => t.A_managed_reference_leads_to_the_bytes_of_its_current_object());
     }
 
-    /// <summary>A multi-dimensional array's outer dimension over 100 long opens in ranges of 100, as a long array does, each
-    /// range to its rows and each row to its elements: a 200,000 by 1 array is 2,000 rows at its top, not 200,000.</summary>
-    private async Task A_multi_dimensional_arrays_long_outer_dimension_opens_in_ranges_of_100()
+    /// <summary>A multi-dimensional array's outer dimension over 100 long opens in ranges nested by powers of a hundred, as a
+    /// long array does, no level over a hundred rows, the last ranges to its rows and each row to its elements: a 200,000 by
+    /// 1 array is 20 ranges of 10,000 at its top, each a hundred ranges of a hundred rows.</summary>
+    private async Task A_multi_dimensional_arrays_long_outer_dimension_opens_in_ranges_nested_by_powers_of_a_hundred()
     {
         int line = Debuggees.Line("PassengerCases", "Console.WriteLine(\"displays\");");
         await using DebugSession host = await DebugSession.LaunchToBreakpoint(testOutputHelper, "PassengerCases", line, []);
@@ -186,23 +267,20 @@ public class VariablesCasesTests(ITestOutputHelper testOutputHelper)
         Assert.True(tall.VariablesReference > 0, $"new int[200000, 1] evaluated to \"{tall.Result}\" with nothing to open");
 
         List<DapVariable> top = await host.VariablesAsync(tall.VariablesReference);
-        List<(int First, int Last)> ranges = [.. top.Select(row => Regex.Match(row.Name, @"^\[(\d+)\.\.(\d+), \.\.\.\]$"))
-            .Where(match => match.Success).Select(match => (int.Parse(match.Groups[1].Value), int.Parse(match.Groups[2].Value)))];
-        Assert.True(ranges.Count == top.Count && top.Count == 2000,
-            $"new int[200000, 1] opened to {top.Count} rows, {ranges.Count} of them ranges, where 2,000 ranges of 100 were to come: {string.Join(", ", top.Take(3).Select(row => row.Name))}…");
-        Assert.All(ranges, range => Assert.InRange(range.Last - range.First + 1, 1, 100));
-        Assert.Equal((0, 199999), (ranges[0].First, ranges[^1].Last));
+        Assert.Equal([.. Enumerable.Range(0, 20).Select(range => $"[{range * 10000}..{range * 10000 + 9999}, ...]")], top.Select(row => row.Name));
 
-        List<DapVariable> rows = await host.VariablesAsync(top[1000].VariablesReference);
+        List<DapVariable> hundreds = await host.VariablesAsync(top[10].VariablesReference);
+        Assert.Equal([.. Enumerable.Range(0, 100).Select(range => $"[{100000 + range * 100}..{100000 + range * 100 + 99}, ...]")], hundreds.Select(row => row.Name));
+        List<DapVariable> rows = await host.VariablesAsync(hundreds[0].VariablesReference);
         Assert.Equal([.. Enumerable.Range(100000, 100).Select(row => $"[{row}, ...]")], rows.Select(row => row.Name));
         DapVariable element = Assert.Single(await host.VariablesAsync(rows[7].VariablesReference));
         Assert.Equal(("[100007, 0]", "0"), (element.Name, element.Value));
     }
 
-    /// <summary>An element under a long multi-dimensional array's range and row is reached by an expression naming the array
-    /// itself, which Set Value writes through into the program; the range and the row, rows the debugger adds to show the
+    /// <summary>An element under a long multi-dimensional array's ranges and row is reached by an expression naming the array
+    /// itself, which Set Value writes through into the program; the ranges and the row, rows the debugger adds to show the
     /// array, have none.</summary>
-    private async Task An_element_under_a_multi_dimensional_arrays_range_takes_a_value_set_through_the_array()
+    private async Task An_element_under_a_multi_dimensional_arrays_ranges_takes_a_value_set_through_the_array()
     {
         string setting = "Console.WriteLine(\"setting\");";
         await using DebugSession host = DebugSession.ForLaunch(testOutputHelper);
@@ -213,18 +291,20 @@ public class VariablesCasesTests(ITestOutputHelper testOutputHelper)
         await host.BreakpointsAsync([Debuggees.Line("PassengerCases", setting)], Debuggees.Source("PassengerCases", "Program.cs")).ConfigurationDoneAsync();
         StoppedEvent stop = await host.WaitForStoppedEvent();
         DapVariable grid = Assert.Single(await host.LocalsAsync(stop), v => v.Name == "grid");
-        DapVariable range = (await host.VariablesAsync(grid.VariablesReference))[1000];
+        DapVariable outer = (await host.VariablesAsync(grid.VariablesReference))[10];
+        DapVariable range = (await host.VariablesAsync(outer.VariablesReference))[0];
         DapVariable row = (await host.VariablesAsync(range.VariablesReference))[7];
         DapVariable element = Assert.Single(await host.VariablesAsync(row.VariablesReference));
-        Assert.Equal(("[100000..100099, ...]", "[100007, ...]", "[100007, 0]"), (range.Name, row.Name, element.Name));
+        Assert.Equal(("[100000..109999, ...]", "[100000..100099, ...]", "[100007, ...]", "[100007, 0]"), (outer.Name, range.Name, row.Name, element.Name));
 
-        VariableNode rangeNode = VariableNode.From(range, 1, VariableNode.From(grid, 0));
-        VariableNode rowNode = VariableNode.From(row, 2, rangeNode);
-        VariableNode elementNode = VariableNode.From(element, 3, rowNode);
-        Assert.True((rangeNode.Expression, rowNode.Expression) == (null, null),
-            $"The range and the row the debugger adds are reached as {rangeNode.Expression} and {rowNode.Expression}, which C# cannot evaluate");
+        VariableNode outerNode = VariableNode.From(outer, 1, VariableNode.From(grid, 0));
+        VariableNode rangeNode = VariableNode.From(range, 2, outerNode);
+        VariableNode rowNode = VariableNode.From(row, 3, rangeNode);
+        VariableNode elementNode = VariableNode.From(element, 4, rowNode);
+        Assert.True((outerNode.Expression, rangeNode.Expression, rowNode.Expression) == (null, null, null),
+            $"The ranges and the row the debugger adds are reached as {outerNode.Expression}, {rangeNode.Expression} and {rowNode.Expression}, which C# cannot evaluate");
         Assert.True(elementNode.Expression == "grid[100007, 0]",
-            $"[100007, 0] under its range and row is reached as {elementNode.Expression}, where Set Value, Add to Watches and Copy Expression take grid[100007, 0]");
+            $"[100007, 0] under its ranges and row is reached as {elementNode.Expression}, where Set Value, Add to Watches and Copy Expression take grid[100007, 0]");
         int frame = (await host.TopFrameAsync(stop.ThreadId!.Value)).Id;
         SetExpressionResponse set = await host.RequestAsync<SetExpressionResponse>(DapCommands.SetExpression, new SetExpressionArguments(elementNode.Expression!, "5", frame));
         Assert.Equal("5", set.Value);

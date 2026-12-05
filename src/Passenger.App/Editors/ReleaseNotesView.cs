@@ -33,13 +33,13 @@ public sealed class ReleaseNotesView : ScrollViewer
             if (earlier.Read() is { } text)
             {
                 versions.Add(earlier.Version);
-                blocks.AddRange([new Markdown.Rule(), new Markdown.Heading(1, ReleaseNotes.HeadingOf(earlier.Version)), .. Markdown.Parse(text)]);
+                blocks.AddRange([new Markdown.Rule(), new Markdown.Heading(1, ReleaseNotes.HeadingOf(earlier.Version).Shown), .. Markdown.Parse(text)]);
             }
         }
         Versions = versions;
         Image mark = new() { Classes = { StyleClasses.NotesMark }, Source = new Bitmap(AssetLoader.Open(new Uri("avares://Passenger/Assets/passenger.png"))) };
         RenderOptions.SetBitmapInterpolationMode(mark, BitmapInterpolationMode.HighQuality);
-        Title = ReleaseNotes.HeadingOf(version);
+        Title = ReleaseNotes.HeadingOf(version).Shown;
         Grid hero = new() { Classes = { StyleClasses.NotesHero }, ColumnDefinitions = new ColumnDefinitions("Auto,*") };
         hero.Children.Add(mark);
         hero.Children.Add(new StackPanel
@@ -48,13 +48,12 @@ public sealed class ReleaseNotesView : ScrollViewer
             VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                new TextBlock { Classes = { StyleClasses.NotesTitle }, Text = Title, TextWrapping = TextWrapping.Wrap },
-                new TextBlock
+                new WrappingWords { Classes = { StyleClasses.NotesTitle }, [ShownWords.TextProperty] = ReleaseNotes.HeadingOf(version) },
+                new WrappingWords
                 {
                     Classes = { StyleClasses.NotesSubtitle },
-                    Text = versions.Count == 1 ? "Help, What's New shows these notes again."
-                        : $"{Plural.Listed([.. versions.Skip(1).Select(v => v + "'s")])} notes follow. Help, What's New shows these notes again.",
-                    TextWrapping = TextWrapping.Wrap,
+                    [ShownWords.TextProperty] = versions.Count == 1 ? EditorWords.NotesShownAgain(MainMenu.PlaceOf("Help", ActionTitles.WhatsNew))
+                        : EditorWords.NotesFollow(Plural.Listed([.. versions.Skip(1).Select(v => EditorWords.VersionsOwn(v))]), MainMenu.PlaceOf("Help", ActionTitles.WhatsNew)),
                 },
             },
         });

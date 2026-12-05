@@ -15,7 +15,7 @@ namespace Passenger.App;
 public partial class MainWindow
 {
     private void AddContextHelp() =>
-        actions!.Add(new IdeAction(AppActions.ContextHelp, "Context Help", "Help", _ => IdeErrors.Observe(ContextHelpAsync()))
+        actions!.Add(new IdeAction(AppActions.ContextHelp, ActionTitles.ContextHelp, ActionGroups.Help, _ => IdeErrors.Observe(ContextHelpAsync()))
         {
             WhyNot = _ => Editors.Active is not { } file ? Refusals.NoFile
                 : HelpServer(file) is null && !ReadsScript(file) && !CSharp.GodotShaderAssist.InShader(file, Editors.CodeEditor.Selections.Primary.Caret) ? Refusals.NoContextHelp(file.Name) : null,
@@ -43,7 +43,7 @@ public partial class MainWindow
             return;
         }
         (LspDocument Lsp, bool Script)? help = HelpServer(file);
-        using Working? work = actions!.Work.Begin(AppActions.ContextHelp, "Finding the caret's class or member in Godot's class reference");
+        using Working? work = actions!.Work.Begin(AppActions.ContextHelp, GodotWording.FindingInClassReference);
         int offset = Editors.CodeEditor.Selections.Primary.Caret;
         string? godot = settings.GodotExecutable;
         try
@@ -68,14 +68,14 @@ public partial class MainWindow
             string? version = (await BackgroundWork.Run(() => GodotLaunch.Found(godot)))?.Version;
             Uri page = GodotDocs.Page(GodotDocs.VersionOf(version), item);
             Browse(page);
-            Told(true, $"Opened {item.Class}{(item.Member is { } member ? $".{member}" : string.Empty)} in Godot's class reference: {page}");
+            Told(true, GodotWording.OpenedInClassReference(item.Member is { } member ? $"{item.Class}.{member}" : item.Class, page.ToString()));
         }
         catch (LanguageServerFailed failed)
         {
-            Told(false, failed.Message);
+            Told(false, failed.Said);
         }
 
-        void Told(bool succeeded, string said)
+        void Told(bool succeeded, Words said)
         {
             Say(said);
             ActionWork.Tell(succeeded, said);
@@ -90,18 +90,18 @@ public partial class MainWindow
     /// <summary>Context Help in a shader: the place in Godot's shading reference of what is at the caret, browsed.</summary>
     private async Task ShaderHelpAsync(OpenDocument shader)
     {
-        using Working? work = actions!.Work.Begin(AppActions.ContextHelp, "Finding the caret's built-in in Godot's shading reference");
+        using Working? work = actions!.Work.Begin(AppActions.ContextHelp, GodotWording.FindingInShadingReference);
         int offset = Editors.CodeEditor.Selections.Primary.Caret;
         string? godot = settings.GodotExecutable;
         string version = GodotDocs.VersionOf((await BackgroundWork.Run(() => GodotLaunch.Found(godot)))?.Version);
         if (await assist.ShaderHelpAsync(shader, offset, version) is not ({ } page, { } name))
         {
-            Say(Refusals.NoShaderDocumentation);
+            Refuse(Refusals.NoShaderDocumentation);
             ActionWork.Tell(false, Refusals.NoShaderDocumentation);
             return;
         }
         Browse(page);
-        string said = $"Opened {name} in Godot's shading reference: {page}";
+        Words said = GodotWording.OpenedInShadingReference(name, page.ToString());
         Say(said);
         ActionWork.Tell(true, said);
     }

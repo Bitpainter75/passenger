@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Passenger.App.CSharp;
 using Passenger.App.Run;
@@ -12,9 +13,9 @@ using Passenger.Core;
 namespace Passenger.App;
 
 /// <summary>Problems: the current file's as they are typed (the status bar counts its errors and warnings), the
-/// solution's with solution-wide analysis on (the status bar's glyph beside those counts turns it on and off and counts
-/// its errors), the projects' load problems under Toolset, Environment, and the last build's apart. A link in a problem
-/// (an advisory) opens in the browser.</summary>
+/// solution's with solution-wide analysis on (the status bar's glyph beside those counts counts its errors, a click showing
+/// them, its menu turning it on and off), the projects' load problems under Toolset, Environment, and the last build's
+/// apart. A link in a problem (an advisory) opens in the browser.</summary>
 public partial class MainWindow
 {
     private OpenDocument? problemsFile;
@@ -24,7 +25,39 @@ public partial class MainWindow
         Editors.ActiveChanged += (_, _) => FollowActiveFile();
         Bottom.Problems.LinkClicked += (_, link) => Browse(link);
         ShowAnalysis();
+        AnalysisButton.ContextRequested += OnAnalysisMenu;
+        Add(AppActions.NextErrorInSolution, ActionTitles.NextErrorInSolution, ActionGroups.Navigate, _ => StepSolutionErrors(forward: true), _ => WhyNotStepSolutionErrors(),
+            ("Navigate", 3, 2), words: ["Go to Next Error in Solution"]);
+        Add(AppActions.PreviousErrorInSolution, ActionTitles.PreviousErrorInSolution, ActionGroups.Navigate, _ => StepSolutionErrors(forward: false), _ => WhyNotStepSolutionErrors(),
+            ("Navigate", 3, 3), words: ["Go to Previous Error in Solution"]);
+        AddInspections();
     }
+
+    /// <summary>Next or Previous Error in Solution: the solution's error after the caret (before it, going back) as Problems'
+    /// Solution tab lists them, wrapping, gone to and chosen there, the status bar saying it and which of how many it is.</summary>
+    private void StepSolutionErrors(bool forward)
+    {
+        ProblemsModel problems = Bottom.Problems;
+        OpenDocument? file = Editors.ActiveFile;
+        TextPosition caret = file is null ? new TextPosition(0, 0) : Editors.CodeEditor.Document.Snapshot.GetPosition(Editors.CodeEditor.Selections.Primary.Caret);
+        if (problems.SolutionErrorFrom(file?.Path, caret, forward) is not { Path: { } path } error)
+        {
+            return;
+        }
+        IReadOnlyList<Problem> errors = problems.SolutionErrorsListed;
+        NavigateTo(path, error.Position);
+        problems.ChooseRow(error);
+        Say(WindowWords.SolutionErrorStepped(error.Worded ?? Words.Verbatim(error.Message), Numbers.Words(errors.ToList().IndexOf(error) + 1), errors.Count));
+    }
+
+    /// <summary>Why Next or Previous Error in Solution has nothing to step through: no C#, the analysis off, no error listed
+    /// (its first round still under way, or the filter hiding those found), or none found.</summary>
+    private string? WhyNotStepSolutionErrors() =>
+        (session.CSharp is null ? session.WhyNoCSharp
+        : !Bottom.Problems.ListsSolution ? Refusals.SolutionAnalysisOff
+        : Bottom.Problems.SolutionErrorsListed.Count > 0 ? null
+        : Bottom.Problems.SolutionErrors == 0 && session.CSharp.IsAnalysing ? Refusals.SolutionStillAnalysing
+        : Refusals.NoSolutionErrors(Bottom.Problems.SolutionErrors))?.Shown;
 
     /// <summary>The Problems window's view, built as it is asked for; what it lists is <see cref="ToolViews.Problems"/>,
     /// kept while it is not.</summary>
@@ -39,12 +72,12 @@ public partial class MainWindow
     private void ShowProjectProblems()
     {
         Bottom.Problems.ShowToolset([.. (session.CSharp?.ProjectProblems ?? []).Select(p => new Problem(p.Severity, p.Message, null, p.Project, new TextPosition(0, 0),
-            Path.GetFileNameWithoutExtension(p.Project)) { Link = Problem.LinkIn(p.Message) }),
+            Path.GetFileNameWithoutExtension(p.Project)) { Link = Problem.LinkIn(p.Message), Worded = p.Worded }),
             .. Projects.Select(p => (p.Path, Message: p.GodotLayoutProblem)).Where(p => p.Message is not null)
                 .Select(p => new Problem(ProblemSeverity.Warning, p.Message!, null, p.Path, new TextPosition(0, 0), Path.GetFileNameWithoutExtension(p.Path)))]);
     }
 
-    /// <summary>Turns solution-wide analysis on or off, as the status bar's icon does, and keeps the choice.</summary>
+    /// <summary>Turns solution-wide analysis on or off, as the status bar's glyph's menu does, and keeps the choice.</summary>
     public void ToggleSolutionAnalysis() => ApplySettings(settings with { SolutionWideAnalysis = !settings.SolutionWideAnalysis });
 
     /// <summary>Puts the analysis setting in force on the C# service there is (or the next one).</summary>
@@ -73,8 +106,10 @@ public partial class MainWindow
             if (session.CSharp == service)
             {
                 ShowSolutionProblems(files);
+                FollowAnalysedErrors(service, files);
             }
         };
+        FollowAnalysedErrors(service, null);
         service.ProjectProblemsChanged += (_, _) =>
         {
             if (session.CSharp == service)
@@ -90,7 +125,8 @@ public partial class MainWindow
         {
             problemsFile.PropertyChanged -= OnProblemsFileChanged;
         }
-        problemsFile = Editors.Active;
+        // A tool window's editor tab is no file: the File tab keeps the one it listed while that is still open.
+        problemsFile = Editors.Active is { Tool: not null } ? (problemsFile is { } listed && Editors.TabDocuments.Contains(listed) ? listed : null) : Editors.Active;
         if (problemsFile is not null)
         {
             problemsFile.PropertyChanged += OnProblemsFileChanged;
@@ -189,7 +225,12 @@ public partial class MainWindow
                 }
             }
             same &= kept is not null && problems.Count < before.Length && ReferenceEquals(before[problems.Count], kept);
-            problems.Add(kept ?? new Problem(severity.Value, marker.Message, null, file.Path, at, project) { Link = marker.Link, LinkText = marker.LinkText });
+            problems.Add(kept ?? new Problem(severity.Value, marker.Message, null, file.Path, at, project)
+            {
+                Link = marker.Link,
+                LinkText = marker.LinkText,
+                Worded = marker.Worded is null ? null : marker.Told,
+            });
         }
         if (same && problems.Count == before.Length)
         {
@@ -268,14 +309,13 @@ public partial class MainWindow
         fileCountsShown = (errors, warnings);
         FileCleanIcon.IsVisible = errors + warnings == 0;
         FileErrors.IsVisible = errors > 0;
-        FileErrorsText.Text = Numbers.Said(errors);
+        ShownWords.SetText(FileErrorsText, Numbers.Words(errors));
         FileWarnings.IsVisible = warnings > 0;
-        FileWarningsText.Text = Numbers.Said(warnings);
-        string counted = errors + warnings == 0 ? "No errors or warnings"
-            : errors == 0 ? Plural.Of(warnings, "warning")
-            : warnings == 0 ? Plural.Of(errors, "error")
-            : $"{Plural.Of(errors, "error")} and {Plural.Of(warnings, "warning")}";
-        ToolButtons.Tip(FileProblemsButton, $"{counted} in {file.Name}: click to {(errors + warnings == 0 ? "open Problems" : "go to the next and open Problems")}");
+        ShownWords.SetText(FileWarningsText, Numbers.Words(warnings));
+        ToolButtons.Tip(FileProblemsButton, errors + warnings == 0 ? WindowWords.FileClean(file.Name)
+            : errors == 0 ? WindowWords.FileWarnings(warnings, file.Name)
+            : warnings == 0 ? WindowWords.FileErrors(errors, file.Name)
+            : WindowWords.FileErrorsAndWarnings(errors, warnings, file.Name));
         FileProblemsButton.IsVisible = ProblemsWidget.IsVisible = true;
     }
 
@@ -296,15 +336,13 @@ public partial class MainWindow
     {
         int errors = Bottom.Problems.ListsSolution ? Bottom.Problems.SolutionErrors : 0;
         bool analysing = settings.SolutionWideAnalysis && session.CSharp is { IsAnalysing: true };
-        (string brush, string text, string tip) = !settings.SolutionWideAnalysis
-            ? (TokenKeys.TextMuted, string.Empty, "Solution-wide analysis is off: click to analyse every file of the solution")
+        (string brush, string text, Words tip) = !settings.SolutionWideAnalysis
+            ? (TokenKeys.TextMuted, string.Empty, WindowWords.AnalysisOffTip)
             : analysing
-                ? (TokenKeys.Test_Passed, errors > 0 ? errors.ToString() : string.Empty, errors > 0
-                    ? $"Solution-wide analysis is under way, {Plural.Of(errors, "error")} so far: Problems lists them as it finds them. Click to turn it off"
-                    : "Solution-wide analysis is under way: Problems lists what it finds as it goes. Click to turn it off")
+                ? (TokenKeys.Test_Passed, errors > 0 ? Numbers.Said(errors) : string.Empty, errors > 0 ? WindowWords.AnalysisUnderWayErrorsTip(errors) : WindowWords.AnalysisUnderWayTip)
             : errors == 0
-                ? (TokenKeys.Test_Passed, string.Empty, "Solution-wide analysis: no errors. Click to turn it off")
-                : (TokenKeys.Error, errors.ToString(), $"Solution-wide analysis: {Plural.Of(errors, "error")}; Problems lists them. Click to turn it off");
+                ? (TokenKeys.Test_Passed, string.Empty, WindowWords.AnalysisNoErrorsTip)
+                : (TokenKeys.Error, Numbers.Said(errors), WindowWords.AnalysisErrorsTip(errors));
         AnalysisIcon.Bind(PathIcon.ForegroundProperty, AnalysisIcon.GetResourceObservable(brush));
         AnalysisIcon.IsVisible = !analysing;
         AnalysisWorking.IsVisible = analysing;
@@ -315,5 +353,24 @@ public partial class MainWindow
         ProblemsWidget.IsVisible = AnalysisButton.IsVisible || FileProblemsButton.IsVisible;
     }
 
-    private void OnAnalysisClicked(object? sender, RoutedEventArgs e) => ToggleSolutionAnalysis();
+    /// <summary>The status bar's analysis glyph was clicked: Problems shows the solution's problems on its Solution tab, the
+    /// analysis turned on first where it was off.</summary>
+    private void OnAnalysisClicked(object? sender, RoutedEventArgs e)
+    {
+        if (!settings.SolutionWideAnalysis)
+        {
+            ToggleSolutionAnalysis();
+        }
+        ShowToolWindow(ToolWindowIds.Problems);
+        Bottom.Problems.Shown = ProblemsTab.Solution;
+    }
+
+    /// <summary>The analysis glyph's menu, rising from over it as the status bar's widgets' menus do: the analysis turned on
+    /// or off, ticked while on.</summary>
+    private void OnAnalysisMenu(object? sender, ContextRequestedEventArgs e)
+    {
+        e.Handled = true;
+        ActionContext context = actions!.Context();
+        Open(new ContextMenu { ItemsSource = (Control[])[FlyoutEntry(new MenuEntry(AppActions.ToggleSolutionAnalysis), context)] }, AnalysisButton);
+    }
 }

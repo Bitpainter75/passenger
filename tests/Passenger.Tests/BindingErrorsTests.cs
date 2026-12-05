@@ -173,7 +173,8 @@ public sealed class BindingErrorsTests : IClassFixture<RestoredFolders>, IDispos
         Assert.False(store.BindingErrors.Enabled, "XAML Binding Errors was on before anything turned it on");
         Ui.Run(window, AppActions.ViewBreakpoints);
         BreakpointsWindow breakpoints = Assert.IsType<BreakpointsWindow>(window.Popup);
-        Assert.Equal([ExceptionBreakpoint.AnyException, BindingErrorBreakpoint.AnyBindingError, ScriptErrorBreakpoint.AnyScriptError], breakpoints.Listed.Select(b => b.Location));
+        // A folder of XAML files and no GDScript lists XAML's errors alone.
+        Assert.Equal([ExceptionBreakpoint.AnyException, BindingErrorBreakpoint.AnyBindingError], breakpoints.Listed.Select(b => b.Location));
         Assert.Contains(breakpoints.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "XAML Binding Errors");
         Ui.Click(Row(breakpoints, BindingErrorBreakpoint.AnyBindingError).GetVisualDescendants().OfType<CheckBox>().First());
         Ui.Click(Button(breakpoints, "Done"));
@@ -190,7 +191,7 @@ public sealed class BindingErrorsTests : IClassFixture<RestoredFolders>, IDispos
         Assert.True(window.DockHost.IsShown(ToolWindowIds.Problems) && window.BottomPanel.Problems.Shown == ProblemsTab.Bindings,
             $"A click on \"{window.Status}\" in the status bar showed {(window.DockHost.IsShown(ToolWindowIds.Problems) ? $"Problems' {window.BottomPanel.Problems.Shown} tab" : "nothing")}, not Problems' Bindings");
         window.ShowToolWindow(ToolWindowIds.Debug);
-        Assert.Contains(window.EditorArea.CodeEditor.LineAnnotations, a => a.Look == LineAnnotationLook.ErrorOnGround && a.Text.StartsWith("Binding error at MainWindow.axaml", StringComparison.Ordinal));
+        Assert.Contains(window.EditorArea.CodeEditor.LineAnnotations, a => a.Look == LineAnnotationLook.ErrorOnGround && a.Text.English.StartsWith("Binding error at MainWindow.axaml", StringComparison.Ordinal));
         Assert.Equal("\"Nmae\"", Member(window, "$bindingError", "Path"));
         Assert.Equal("\"Nmae\"", Member(window, "$bindingError", "FailedPart"));
         Assert.Contains("MainViewModel", Member(window, "$bindingError", "DataContext"), StringComparison.Ordinal);
@@ -246,7 +247,7 @@ public sealed class BindingErrorsTests : IClassFixture<RestoredFolders>, IDispos
     {
         MainWindow window = Opened();
         // While the app floods, its failures keep the window busy: the waits run its loop rather than wait for it to be quiet.
-        string? refused = Ui.AwaitPumped(window.DebugAsync("flood"), "the app to build and start under the debugger", TimeSpan.FromMinutes(4));
+        string? refused = Ui.AwaitPumped(window.DebugAsync("flood"), "the app to build and start under the debugger", TimeSpan.FromMinutes(4))?.English;
         Assert.True(refused is null, $"The window refused to debug the app: {refused}{Ui.BuildErrors(window)}");
         LiveTreeView tree = window.LiveTree;
         Ui.PumpUntil(() => window.LiveApp?.State is LiveAppState.Connected or LiveAppState.Refused or LiveAppState.Ended, "the app's inspector to say hello", TimeSpan.FromMinutes(2));
@@ -265,11 +266,11 @@ public sealed class BindingErrorsTests : IClassFixture<RestoredFolders>, IDispos
             throw new Xunit.Sdk.XunitException($"The Live Visual Tree showed no flooded rows within {LiveApp.AnswerLimit.TotalSeconds} s of the app's hello: \"{tree.StatusLine}\"");
         }
         tree.Tree.SelectedItem = tree.Rows.First(r => r.Element.Name == "Flooded1500");
-        if (!Ui.Pumped(() => tree.Details?.Name == "Flooded1500", LiveApp.AnswerLimit))
+        if (!Ui.Pumped(() => window.LiveDetails.Details?.Name == "Flooded1500", LiveApp.AnswerLimit))
         {
             throw new Xunit.Sdk.XunitException($"The Live Visual Tree showed no details of a flooded row within {LiveApp.AnswerLimit.TotalSeconds} s: \"{tree.StatusLine}\"");
         }
-        Assert.DoesNotContain(LiveApp.NotAnswered(window.LiveApp!.Name), tree.StatusLine, StringComparison.Ordinal);
+        Assert.DoesNotContain(LiveApp.NotAnswered(window.LiveApp!.Name).English, tree.StatusLine, StringComparison.Ordinal);
 
         window.ShowToolWindow(ToolWindowIds.Debug);
         window.BottomPanel.Debug.ShowTab(console: true);
