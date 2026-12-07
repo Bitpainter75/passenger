@@ -127,6 +127,21 @@
         <target state="translated" state-qualifier="leveraged-mt">Aucun autre point d’arrêt</target>
         <note>A breakpoint's Wait for: it waits for no other breakpoint.</note>
       </trans-unit>
+      <trans-unit id="AnyExceptionName">
+        <source>Any exception</source>
+        <target state="translated" state-qualifier="leveraged-mt">Toute exception</target>
+        <note>The exception breakpoint every folder has, which stops at an exception of any type, as the Breakpoints window names it.</note>
+      </trans-unit>
+      <trans-unit id="AnyBindingErrorName">
+        <source>Any binding error</source>
+        <target state="translated" state-qualifier="leveraged-mt">Toute erreur de liaison</target>
+        <note>The breakpoint every folder has under XAML Binding Errors, which stops a debugged app at any binding that fails, as the Breakpoints window names it.</note>
+      </trans-unit>
+      <trans-unit id="AnyScriptErrorName">
+        <source>Any GDScript error</source>
+        <target state="translated" state-qualifier="leveraged-mt">Toute erreur GDScript</target>
+        <note>The breakpoint every folder has under GDScript Errors, which stops a debugged Godot game at any script error, as the Breakpoints window names it.</note>
+      </trans-unit>
       <trans-unit id="BreakpointEnabled">
         <source>Enabled</source>
         <target state="translated" state-qualifier="leveraged-mt">Activé</target>
@@ -259,7 +274,7 @@
       </trans-unit>
       <trans-unit id="SuspendsWhere">
         <source>Stops where an exception is thrown {thrown, select, user {in user code} external {in external code} other {in any code}} and {handled, select, user {handled in user code} external {handled in external code} unhandled {left unhandled} handled {handled in any code} userUnhandled {handled in user code or left unhandled} externalUnhandled {handled in external code or left unhandled} other {handled anywhere or left unhandled}}: both must hold.</source>
-        <target state="translated" state-qualifier="leveraged-mt">S’arrête là où une exception est levée {thrown, select, user {dans le code utilisateur} external {dans du code externe} other {dans n’importe quel code}} et {handled, select, user {gérée dans le code utilisateur} external {gérée dans du code externe} unhandled {non gérée} handled {gérée dans n’importe quel code} userUnhandled {gérée dans le code utilisateur ou non gérée} externalUnhandled {gérée dans du code externe ou non gérée} other {gérée n’importe où ou non gérée}} : les deux doivent être vrais.</target>
+        <target state="translated" state-qualifier="leveraged-mt">S’arrête là où une exception est levée {thrown, select, user {dans le code utilisateur} external {dans du code externe} other {dans n’importe quel code}} et {handled, select, user {gérée dans le code utilisateur} external {gérée dans du code externe} unhandled {non gérée} handled {gérée dans n’importe quel code} userUnhandled {gérée dans le code utilisateur ou non gérée} externalUnhandled {gérée dans du code externe ou non gérée} other {gérée n’importe où ou non gérée}} : les deux doivent être vrais.</target>
         <note>Under an exception breakpoint's Suspend If, what its two rows of boxes come to together, as they are ticked: {thrown} where the exception is thrown (user, external, or other for both), {handled} where it is handled (user, external, unhandled, or the two or three of them together).</note>
       </trans-unit>
       <trans-unit id="SuspendIf">
@@ -689,12 +704,12 @@
       </trans-unit>
       <trans-unit id="PausedForOn">
         <source>{name}: paused ({reason}) on {thread}</source>
-        <target state="translated" state-qualifier="leveraged-mt">{name} : suspendu ({reason}) sur {thread}</target>
+        <target state="translated" state-qualifier="leveraged-mt">{name} : suspendu ({reason}) sur {thread}</target>
         <note>The status bar: a debugged program paused on a thread other than its main one, {reason} why (StopReason's words), {thread} the thread's name (Auditor, .NET TP Worker, Thread 1234).</note>
       </trans-unit>
       <trans-unit id="PausedShortOf">
         <source>{name}: paused ({reason}) before Run to Cursor reached line {line}</source>
-        <target state="translated" state-qualifier="leveraged-mt">{name} : suspendu ({reason}) avant qu’« Exécuter jusqu’au curseur » n’atteigne la ligne {line}</target>
+        <target state="translated" state-qualifier="leveraged-mt">{name} : suspendu ({reason}) avant qu’« Exécuter jusqu’au curseur » n’atteigne la ligne {line}</target>
         <note>The status bar: Run to Cursor set a debugged program going to a line and it paused before it got there (at a breakpoint on its way), {reason} why (StopReason's words), {line} the line it ran for.</note>
       </trans-unit>
       <trans-unit id="StopReason">
@@ -714,7 +729,7 @@
       </trans-unit>
       <trans-unit id="ExceptionSaid">
         <source>{exception}: {message}</source>
-        <target state="translated" state-qualifier="leveraged-mt">{exception} : {message}</target>
+        <target state="translated" state-qualifier="leveraged-mt">{exception} : {message}</target>
         <note>The status bar and the line an exception was thrown at: {exception} the exception's type and how it was thrown (ThrownUnhandled, ThrownCaught), {message} its message as the program wrote it.</note>
       </trans-unit>
       <trans-unit id="ThrownUnhandled">
@@ -834,7 +849,7 @@
       </trans-unit>
       <trans-unit id="RunningRecorded">
         <source>{name}: running, its calls recorded without stopping it</source>
-        <target state="translated" state-qualifier="leveraged-mt">{name} : en cours d’exécution, ses appels enregistrés sans l’arrêter</target>
+        <target state="translated" state-qualifier="leveraged-mt">{name} : en cours d’exécution, ses appels enregistrés sans l’arrêter</target>
         <note>The status bar: a debugged program running while its calls are recorded, each copied inside the program as it is made, which never stops it.</note>
       </trans-unit>
       <trans-unit id="DebuggingRecorded">
@@ -1356,37 +1371,47 @@
       </trans-unit>
       <trans-unit id="NothingCalledBeforeStop">
         <source>No call of your code ran from here to the stop at {place}: the recording keeps calls, not each line</source>
-        <target state="translated" state-qualifier="leveraged-mt">Aucun appel de votre code n’a eu lieu d’ici à l’arrêt en {place} : l’enregistrement garde les appels, pas chaque ligne</target>
+        <target state="translated" state-qualifier="leveraged-mt">Aucun appel de votre code n’a eu lieu d’ici à l’arrêt en {place} : l’enregistrement garde les appels, et non chaque ligne</target>
         <note>Over a method's start shown by Step Back where the program's stop came next in the same method ({place}: the stop's file and line, Program.cs:2), no call of the person's code made between them, so the step back went from the stop straight to the method's start.</note>
+      </trans-unit>
+      <trans-unit id="QuietLoop">
+        <source>No calls of yours in this loop since it began: {action} goes to {moment}, {before} earlier</source>
+        <target state="translated" state-qualifier="leveraged-mt">Aucun appel de votre code dans cette boucle depuis son début : {action} va à {moment}, {before} plus tôt</target>
+        <note>Over the values at a stop in a loop where nothing of the person's code was recorded since the loop began (no call of theirs, no library call marking a loop's turn, as Console.ReadLine): where a step back goes ({action}: Step Back's title; {moment}: what was recorded there, SetUp() or Add(2, 3)) and how long before the stop it was ({before}: 4 min).</note>
+      </trans-unit>
+      <trans-unit id="QuietCall">
+        <source>No calls of yours in {call} since it began: {action} goes to its start, {before} earlier</source>
+        <target state="translated" state-qualifier="leveraged-mt">Aucun appel de votre code dans {call} depuis son début : {action} va à son début, {before} plus tôt</target>
+        <note>Over the values at a stop where nothing of the person's code was recorded in the method stopped in since its call began ({call}: that call, Run(5)): a step back ({action}: Step Back's title) goes to the call's start, which was {before} before the stop (4 min).</note>
       </trans-unit>
       <trans-unit id="RecordingKeepsCalls">
         <source>The recording keeps calls, not each line: a step goes to a call made, a method's start or its return, or an exception</source>
-        <target state="translated" state-qualifier="leveraged-mt">L’enregistrement garde les appels, pas chaque ligne : un pas va à un appel effectué, au début ou au retour d’une méthode, ou à une exception</target>
+        <target state="translated" state-qualifier="leveraged-mt">L’enregistrement garde les appels, et non chaque ligne : un pas mène à un appel effectué, au début ou au retour d’une méthode, ou à une exception</target>
         <note>Under Step Back's and Step Forward's names and keys in their tips: what a step through a recording of step back debugging passes and where it stops.</note>
       </trans-unit>
       <trans-unit id="PastStepOver">
         <source>From a past moment: a step forward through the recording, running nothing</source>
-        <target state="translated" state-qualifier="leveraged-mt">Depuis un moment passé : un pas en avant dans l’enregistrement, sans rien exécuter</target>
+        <target state="translated" state-qualifier="leveraged-mt">Depuis un moment passé : avance d’un pas dans l’enregistrement, sans rien exécuter</target>
         <note>Under Step Over's name and keys in its tip while a recorded moment of step back debugging is shown in place of the live stop.</note>
       </trans-unit>
       <trans-unit id="PastStepInto">
         <source>From a past moment: into the call made at the line shown, through the recording, running nothing</source>
-        <target state="translated" state-qualifier="leveraged-mt">Depuis un moment passé : dans l’appel effectué à la ligne affichée, dans l’enregistrement, sans rien exécuter</target>
+        <target state="translated" state-qualifier="leveraged-mt">Depuis un moment passé : dans l’appel effectué à la ligne affichée, dans l’enregistrement, sans rien exécuter</target>
         <note>Under Step Into's name and keys in its tip while a recorded moment of step back debugging is shown in place of the live stop.</note>
       </trans-unit>
       <trans-unit id="PastSmartStepInto">
         <source>From a past moment: the calls recorded at the line shown, to choose one to step into, running nothing</source>
-        <target state="translated" state-qualifier="leveraged-mt">Depuis un moment passé : les appels enregistrés à la ligne affichée, pour choisir celui où entrer, sans rien exécuter</target>
+        <target state="translated" state-qualifier="leveraged-mt">Depuis un moment passé : les appels enregistrés à la ligne affichée, pour choisir celui où entrer, sans rien exécuter</target>
         <note>Under Smart Step Into's name and keys in its tip while a recorded moment of step back debugging is shown in place of the live stop.</note>
       </trans-unit>
       <trans-unit id="PastStepOut">
         <source>From a past moment: out to the line that called the method shown, through the recording, running nothing</source>
-        <target state="translated" state-qualifier="leveraged-mt">Depuis un moment passé : jusqu’à la ligne qui a appelé la méthode affichée, dans l’enregistrement, sans rien exécuter</target>
+        <target state="translated" state-qualifier="leveraged-mt">Depuis un moment passé : jusqu’à la ligne qui a appelé la méthode affichée, dans l’enregistrement, sans rien exécuter</target>
         <note>Under Step Out's name and keys in its tip while a recorded moment of step back debugging is shown in place of the live stop.</note>
       </trans-unit>
       <trans-unit id="PastRunToCursor">
         <source>From a past moment: to the next moment recorded at the caret's line, running nothing</source>
-        <target state="translated" state-qualifier="leveraged-mt">Depuis un moment passé : jusqu’au prochain moment enregistré à la ligne du curseur, sans rien exécuter</target>
+        <target state="translated" state-qualifier="leveraged-mt">Depuis un moment passé : jusqu’au prochain moment enregistré à la ligne du curseur, sans rien exécuter</target>
         <note>Under Run to Cursor's name and keys in its tip while a recorded moment of step back debugging is shown in place of the live stop.</note>
       </trans-unit>
       <trans-unit id="ResumesFromLiveStop">
@@ -1401,7 +1426,7 @@
       </trans-unit>
       <trans-unit id="LocalsNotRecorded">
         <source>Locals weren't recorded: a moment keeps a call's arguments and what it returned</source>
-        <target state="translated" state-qualifier="leveraged-mt">Les variables locales n’ont pas été enregistrées : un moment garde les arguments d’un appel et ce qu’il a renvoyé</target>
+        <target state="translated" state-qualifier="leveraged-mt">Les variables locales n’ont pas été enregistrées : un moment garde les arguments d’un appel et ce qu’il a renvoyé</target>
         <note>A muted line over Variables while a recorded moment of step back debugging is shown: why its frame shows no locals.</note>
       </trans-unit>
       <trans-unit id="MomentBeforeStop">
@@ -1428,16 +1453,6 @@
         <source>Snapshot {number} of {point}, taken at {time} on {thread}. The program was held {paused}.</source>
         <target state="translated" state-qualifier="leveraged-mt">Instantané {number} de {point}, pris à {time} sur {thread}. Le programme a été retenu pendant {paused}.</target>
         <note>What a snapshot point's capture is, over its values: {number} among the folder's, {point} the point (Program.cs:12), {time} when (14:02:11.532), {thread} its thread, {paused} how long the program was held for it.</note>
-      </trans-unit>
-      <trans-unit id="ThreadNumbered">
-        <source>thread {id}</source>
-        <target state="translated" state-qualifier="leveraged-mt">thread {id}</target>
-        <note>A thread with no name, by its id, in a snapshot's or a recorded moment's words.</note>
-      </trans-unit>
-      <trans-unit id="ThreadNamed">
-        <source>{name} ({id})</source>
-        <target state="translated" state-qualifier="leveraged-mt">{name} ({id})</target>
-        <note>A thread by its name and its id, in the Snapshots tab's rows.</note>
       </trans-unit>
       <trans-unit id="RecordingReadsOwnFrame">
         <source>A recording reads the values of each call's own frame alone</source>

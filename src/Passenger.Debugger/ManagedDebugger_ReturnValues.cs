@@ -56,13 +56,19 @@ public partial class ManagedDebugger
             return;
         }
         (int ip, CorDebugMappingResult mapping) = frame.IP;
+        int? version = module.MetadataReader.VersionOf(frame);
+        // An awaited call's value is what its await gives, read where the await gives it, after any wait.
+        List<ModuleMetadataReader.AwaitedCall> awaits = [.. module.MetadataReader.AwaitedCalls(frame.Function.Token, start, end, version)];
         List<WatchedCall> calls = [];
-        foreach (ModuleMetadataReader.CallSite call in module.MetadataReader.CallSites(frame.Function.Token, start, end, module.MetadataReader.VersionOf(frame)))
+        foreach (ModuleMetadataReader.CallSite call in module.MetadataReader.CallSites(frame.Function.Token, start, end, version))
         {
             // A call before the stop has run already: the one the stop is right after (a step out's) included.
             bool toCome = call.Offset > ip || (call.Offset == ip && mapping.HasFlag(CorDebugMappingResult.MAPPING_EXACT));
-            if (call.Kind != ModuleMetadataReader.CallKind.Call || !toCome || module.MetadataReader.DescribeCall(call.Token) is not { ReturnType: not "void" } called
-                || IsCompilersOwn(called) || IsCompilersAccessor(module, called, call.Token))
+            int given = awaits.FindIndex(awaited => awaited.Giving == call.Offset);
+            if (call.Kind != ModuleMetadataReader.CallKind.Call || !toCome || awaits.Any(awaited => awaited.Awaited == call.Offset || awaited.Configured == call.Offset)
+                || module.MetadataReader.DescribeCall(given < 0 ? call.Token : awaits[given].AwaitedToken) is not { } called
+                || module.MetadataReader.DescribeCall(call.Token) is not { ReturnType: not "void" }
+                || given < 0 && (IsCompilersOwn(called) || IsCompilersAccessor(module, called, call.Token)))
             {
                 continue;
             }
@@ -317,9 +323,14 @@ public partial class ManagedDebugger
     private sealed record Unboxed(string Method, ICorDebugType Type, byte[] Bytes, string TypeName, string AliasType);
 
     /// <summary>A value read without running the program: a reference kept by a strong handle, a primitive kept as its bytes,
-    /// a struct as its bytes for <see cref="Box"/>; a value that cannot be read, kept as lost, saying why.</summary>
+    /// a struct as its bytes for <see cref="Box"/>, one returned by reference as what it refers to; a value that cannot be
+    /// read, kept as lost, saying why.</summary>
     private (ReturnedValue? Kept, Unboxed? Unboxed) Taken(ICorDebugValue value, string method)
     {
+        if (value is ICorDebugReferenceValue { Type: CorElementType.BYREF, IsNull: false } byReference)
+        {
+            value = byReference.Dereference();
+        }
         ICorDebugType type = value.ExactType;
         string typeName = GetCorDebugTypeFriendlyName(type);
         string aliasType = AliasTypeName(type);
@@ -397,12 +408,13 @@ public partial class ManagedDebugger
     }
 
     /// <summary>A call the compiler wrote rather than the user: an await's (GetAwaiter, IsCompleted, GetResult, or a
-    /// runtime-async method's AsyncHelpers.Await) or an interpolated string's, whose values no one asked for.</summary>
+    /// runtime-async method's AsyncHelpers.Await), an interpolated string's or one of its own helpers' (an inline array's
+    /// element, which a params span's arguments are written to), whose values no one asked for.</summary>
     private static bool IsCompilersOwn(ModuleMetadataReader.CalledMethod called)
     {
         string type = CSharpTypeNames.WithoutTypeArguments(called.DeclaringType) ?? "";
         return called.Name == "GetAwaiter" || type.EndsWith("Awaiter", StringComparison.Ordinal) || type.EndsWith("Awaitable", StringComparison.Ordinal)
-            || type.EndsWith("MethodBuilder", StringComparison.Ordinal) || type is "DefaultInterpolatedStringHandler" or "AsyncHelpers";
+            || type.EndsWith("MethodBuilder", StringComparison.Ordinal) || type is "DefaultInterpolatedStringHandler" or "AsyncHelpers" or "<PrivateImplementationDetails>";
     }
 
     /// <summary>A call of a property's getter the compiler wrote (an auto-property's, a record's), whose value is its field's,

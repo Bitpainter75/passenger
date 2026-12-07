@@ -175,6 +175,8 @@ public partial class MainWindow
         view.NewTagRequested += (_, commit) => IdeErrors.Observe(ShowNewTagAsync(commit.Hash));
         view.ResetRequested += (_, reset) => IdeErrors.Observe(ResetToAsync(reset));
         view.InteractiveRebaseRequested += (_, commit) => IdeErrors.Observe(InteractiveRebaseAsync(commit));
+        view.CherryPickRequested += (_, commit) => IdeErrors.Observe(CherryPickAsync(commit));
+        view.RevertRequested += (_, commit) => IdeErrors.Observe(RevertCommitAsync(commit));
         FollowBranches(view.Log.Branches!);
         return view;
     }
@@ -545,22 +547,8 @@ public partial class MainWindow
 
     /// <summary>VCS Operations: the Git menu's actions that can run where it was asked, in the menu's order with their keys, in
     /// a popup narrowed as words are typed; the one chosen runs there.</summary>
-    public ChoicePopup ShowVcsOperations(ActionContext context)
-    {
-        ActionRegistry registry = actions!;
-        Choice[] runnable = [.. MainMenu.ActionsIn(MainMenu.Of(registry.All, "Git"))
-            .Where(id => id != AppActions.VcsOperations && registry.WhyNot(id, context) is null)
-            .Select(id => new Choice(registry[id]!.TitleWhere(context), registry.ShortcutsShown(id) ?? Words.Verbatim(string.Empty), id))];
-        ChoicePopup popup = new(TitleOf(AppActions.VcsOperations), VcsWords.SearchGitActions, runnable, Refusals.NoVcsOperations);
-        popups.Show(popup, chosen =>
-        {
-            if (chosen?.Value is string id)
-            {
-                Request(id, context);
-            }
-        });
-        return popup;
-    }
+    public ChoicePopup ShowVcsOperations(ActionContext context) =>
+        ShowQuickList(context, AppActions.VcsOperations, "Git", VcsWords.SearchGitActions, Refusals.NoVcsOperations);
 
     /// <summary>Create New Branch: from the head, checked out at once.</summary>
     public void ShowNewBranch()
@@ -652,6 +640,7 @@ public partial class MainWindow
             if (version == "HEAD" && other is null)
             {
                 StageIn(path, view);
+                FollowHead(path, view);
             }
             return view;
         })
@@ -1365,6 +1354,27 @@ public partial class MainWindow
         void Follow(object? sender, EventArgs e) => IdeErrors.Observe(FollowDiskAsync());
         async Task FollowDiskAsync() => view.FollowDisk(await BackgroundWork.Run(() => EditorArea.ReadText(path)));
         view.AttachedToVisualTree += (_, _) => vcs.Changed += Follow;
+        view.DetachedFromVisualTree += (_, _) => vcs.Changed -= Follow;
+    }
+
+    /// <summary>A diff against the last commit takes the commit's text anew as HEAD moves (a commit of some of its changes,
+    /// an amend, a checkout) while it is shown, and as it is shown again; the file there before and after.</summary>
+    private void FollowHead(string path, DiffView view)
+    {
+        VcsController vcs = session.VcsFor(path);
+        void Follow(object? sender, EventArgs e) => IdeErrors.Observe(FollowHeadAsync());
+        async Task FollowHeadAsync()
+        {
+            if (await vcs.HeadTextAsync(path) is { } head)
+            {
+                view.FollowHead(head);
+            }
+        }
+        view.AttachedToVisualTree += (_, _) =>
+        {
+            vcs.Changed += Follow;
+            Follow(null, EventArgs.Empty);
+        };
         view.DetachedFromVisualTree += (_, _) => vcs.Changed -= Follow;
     }
 

@@ -23,9 +23,9 @@
         <note>Settings | General | Language: the choice that follows the system, naming the language it comes to in that language's own name.</note>
       </trans-unit>
       <trans-unit id="LanguageName">
-        <source>{language, select, en {English} de {German} es {Spanish} fr {French} hi {Hindi} it {Italian} pa {Punjabi} pt {Brazilian Portuguese} zh_Hans {Simplified Chinese} other {}}</source>
-        <target state="translated" state-qualifier="leveraged-mt">{language, select, en {Anglais} de {Allemand} es {Espagnol} fr {Français} hi {Hindi} it {Italien} pa {Pendjabi} pt {Portugais brésilien} zh_Hans {Chinois simplifié} other {}}</target>
-        <note>Settings | General | Language: a language Passenger can be read in, named as the Unicode CLDR names it in a list of languages, by its tag: en English, de German, es Spanish, fr French, hi Hindi, it Italian, pa Punjabi, pt Brazilian Portuguese, zh_Hans Simplified Chinese. The translation into a language names that language as it names itself (in German: de {Deutsch}), and every other as it names them.</note>
+        <source>{language, select, en {English} de {German} es {Spanish} fr {French} hi {Hindi} it {Italian} ja {Japanese} pa {Punjabi} pt {Brazilian Portuguese} zh_Hans {Simplified Chinese} other {}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{language, select, en {Anglais} de {Allemand} es {Espagnol} fr {Français} hi {Hindi} it {Italien} ja {Japonais} pa {Pendjabi} pt {Portugais brésilien} zh_Hans {Chinois simplifié} other {}}</target>
+        <note>Settings | General | Language: a language Passenger can be read in, named as the Unicode CLDR names it in a list of languages, by its tag: en English, de German, es Spanish, fr French, hi Hindi, it Italian, ja Japanese, pa Punjabi, pt Brazilian Portuguese, zh_Hans Simplified Chinese. The translation into a language names that language as it names itself (in German: de {Deutsch}), and every other as it names them.</note>
       </trans-unit>
       <trans-unit id="LanguageNamedInBoth">
         <source>{own} — {yours}</source>
@@ -169,7 +169,7 @@
       </trans-unit>
       <trans-unit id="PlainFolderIconsNote">
         <source>A folder Passenger draws nothing apart for shows a folder's icon beside its chevron in the Explorer, the Commit window and a container's files. Off, it shows its chevron alone, its name in line with its files'; a folder drawn apart (.git, .github, node_modules, Properties, wwwroot, a solution folder) keeps its own.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Un dossier que Passenger n’affiche pas de façon particulière montre une icône de dossier à côté de son chevron dans l’Explorateur, la fenêtre Commit et les fichiers d’un conteneur. Désactivé, il ne montre que son chevron, son nom aligné sur ceux de ses fichiers ; un dossier affiché de façon particulière (.git, .github, node_modules, Properties, wwwroot, un dossier de solution) garde la sienne.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Un dossier que Passenger n’affiche pas de façon particulière montre une icône de dossier à côté de son chevron dans l’Explorateur, la fenêtre Commit et les fichiers d’un conteneur. Désactivé, il ne montre que son chevron, son nom aligné sur ceux de ses fichiers ; un dossier affiché de façon particulière (.git, .github, node_modules, Properties, wwwroot, un dossier de solution) garde la sienne.</target>
         <note>Settings row note: PlainFolderIcons.</note>
       </trans-unit>
       <trans-unit id="FilledFolderIconsLabel">
@@ -369,7 +369,7 @@
       </trans-unit>
       <trans-unit id="CompletionParenthesesLabel">
         <source>Add parentheses to a method chosen from completion</source>
-        <target state="translated" state-qualifier="leveraged-mt">Ajouter les parenthèses aux méthodes de la saisie semi-automatique</target>
+        <target state="translated" state-qualifier="leveraged-mt">Ajouter les parenthèses aux méthodes de la complétion</target>
         <note>Settings row label: CompletionParentheses.</note>
       </trans-unit>
       <trans-unit id="FormatOnTypeLabel">
@@ -386,6 +386,16 @@
         <source>An Avalonia or WPF file opens beside its preview and, while its app runs, the Live Visual Tree, an element chosen in any of them chosen in the others.</source>
         <target state="translated" state-qualifier="leveraged-mt">Un fichier Avalonia ou WPF s’ouvre à côté de son aperçu et, pendant que son application s’exécute, de la fenêtre Arborescence d’éléments visuels en direct ; un élément sélectionné dans l’un d’eux est sélectionné dans les autres.</target>
         <note>Settings row note: XamlWorkspace.</note>
+      </trans-unit>
+      <trans-unit id="OpenFormsInDesignerLabel">
+        <source>Open forms in the designer</source>
+        <target state="translated" state-qualifier="leveraged-mt">Ouvrir les formulaires dans le concepteur</target>
+        <note>Settings row label: OpenFormsInDesigner. A form is a Windows Forms form or user control; the designer is the Windows Forms designer.</note>
+      </trans-unit>
+      <trans-unit id="OpenFormsInDesignerNote">
+        <source>A Windows Forms form or user control opened from the {explorer}, {goToFile} or the system shows its design and the {toolbox}, its code a key away ({viewCode}). Opened at a place in its code (a declaration, a search result, a breakpoint), it shows its code. Off, a form opens as its code.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Un formulaire ou un contrôle utilisateur Windows Forms ouvert depuis l’{explorer}, avec {goToFile} ou depuis le système affiche sa conception et la {toolbox}, son code à une touche ({viewCode}). Ouvert à un endroit de son code (une déclaration, un résultat de recherche, un point d’arrêt), il affiche son code. Désactivé, un formulaire s’ouvre sur son code.</target>
+        <note>Settings row note: OpenFormsInDesigner; {explorer} and {toolbox} are the tool windows' titles (Explorer, Toolbox), {goToFile} and {viewCode} the actions' (Go to File, View Code).</note>
       </trans-unit>
       <trans-unit id="SolutionWideAnalysisLabel">
         <source>Solution-wide analysis</source>
@@ -804,7 +814,7 @@
       </trans-unit>
       <trans-unit id="RecordCallsNote">
         <source>Each program you debug records the calls of your own code from its start, with their arguments, returns and exceptions, so that at any stop, an unhandled exception's included, Step Back goes back through what led there. It costs your code about a quarter of a microsecond a recorded call, and a tenth of that for a call past the limit below; turn it off where that counts. Only a program Passenger starts here records: not one attached to, run on a device or in a container, or loading a profiler of its own. A program started with it off records nothing until Restart to Record starts it again. On at first.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Chaque programme que vous déboguez enregistre dès son démarrage les appels de votre propre code, avec leurs arguments, leurs retours et leurs exceptions, afin qu’à chaque arrêt, y compris sur une exception non gérée, Pas en arrière parcoure ce qui y a mené. Cela coûte à votre code environ un quart de microseconde par appel enregistré, et dix fois moins par appel au-delà de la limite ci-dessous ; désactivez-le là où cela compte. Seul un programme que Passenger démarre ici enregistre : pas un programme auquel il s’est attaché, exécuté sur un appareil ou dans un conteneur, ni un programme qui charge son propre profileur. Un programme démarré sans enregistrement n’enregistre rien jusqu’à ce que Redémarrer pour enregistrer le relance. Activé au départ.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Chaque programme que vous déboguez enregistre dès son démarrage les appels de votre propre code, avec leurs arguments, leurs retours et leurs exceptions, afin qu’à chaque arrêt, y compris sur une exception non gérée, Reculer d’un pas remonte ce qui y a mené. Cela coûte à votre code environ un quart de microseconde par appel enregistré, et dix fois moins par appel au-delà de la limite ci-dessous ; désactivez-le là où cela compte. Seul un programme que Passenger démarre ici enregistre : pas un programme auquel il s’est attaché, exécuté sur un appareil ou dans un conteneur, ni un programme qui charge son propre profileur. Un programme démarré sans enregistrement n’enregistre rien jusqu’à ce que Redémarrer pour enregistrer le relance. Activé au départ.</target>
         <note>Settings row note: RecordCalls. Step Back and Restart to Record are actions' titles; the limit is the Calls recorded per method row below it.</note>
       </trans-unit>
       <trans-unit id="RecordedCallsASecondLabel">
@@ -814,7 +824,7 @@
       </trans-unit>
       <trans-unit id="RecordedCallsASecondNote">
         <source>Past this many calls in a second, a method records no more until the next, so a busy loop leaves room for the rest; the Timeline says how many calls it left out. 0 records every call. 10,000 at first.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Au-delà de ce nombre d'appels en une seconde, une méthode n'enregistre plus rien jusqu'à la suivante, pour qu'une boucle très active laisse de la place au reste ; la Chronologie indique combien d'appels ont été laissés de côté. 0 enregistre chaque appel. 10 000 au départ.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Au-delà de ce nombre d'appels en une seconde, une méthode n'enregistre plus rien jusqu'à la suivante, pour qu'une boucle très active laisse de la place au reste ; la Chronologie indique combien d'appels ont été laissés de côté. 0 enregistre chaque appel. 10 000 au départ.</target>
         <note>Settings row note: RecordedCallsASecond.</note>
       </trans-unit>
       <trans-unit id="SymbolServersLabel">
@@ -939,7 +949,7 @@
       </trans-unit>
       <trans-unit id="DockerHubTagsNote">
         <source>In a Dockerfile, completion after FROM image: lists the image's tags, which the Dockerfile language server asks Docker Hub for, naming the image. Off, it asks Docker Hub nothing and offers no tags.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Dans un Dockerfile, la saisie semi-automatique après FROM image: liste les étiquettes de l’image, que le serveur de langage Dockerfile demande à Docker Hub en nommant l’image. Désactivé, il ne demande rien à Docker Hub et ne propose aucune étiquette.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Dans un Dockerfile, la complétion après FROM image: liste les étiquettes de l’image, que le serveur de langage Dockerfile demande à Docker Hub en nommant l’image. Désactivé, il ne demande rien à Docker Hub et ne propose aucune étiquette.</target>
         <note>Settings row note: DockerHubTags.</note>
       </trans-unit>
       <trans-unit id="BuildKitChecksLabel">
@@ -949,7 +959,7 @@
       </trans-unit>
       <trans-unit id="BuildKitChecksNote">
         <source>As a Dockerfile opens and is saved, the container engine's BuildKit checks it by its build rules with the engine's own Dockerfile frontend, never one a # syntax= line names, which is neither pulled nor run. BuildKit reads each base image's metadata from its registry. Off, no check runs and no registry is asked; a compose file's values and errors, which Compose works out on this computer, stay.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Quand un Dockerfile s’ouvre et est enregistré, le BuildKit du moteur de conteneurs le vérifie selon ses règles de génération avec le frontend Dockerfile propre au moteur, jamais celui que nomme une ligne # syntax=, qui n’est ni tiré ni exécuté. BuildKit lit les métadonnées de chaque image de base depuis son registre. Désactivé, aucune vérification ne s’exécute et aucun registre n’est interrogé ; les valeurs et erreurs d’un fichier compose, que Compose calcule sur cet ordinateur, restent.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Quand un Dockerfile s’ouvre et est enregistré, le BuildKit du moteur de conteneurs le vérifie selon ses règles de génération avec le frontend Dockerfile propre au moteur, jamais celui que nomme une ligne # syntax=, sans pull ni exécution de celui-ci. BuildKit lit les métadonnées de chaque image de base depuis son registre. Désactivé, aucune vérification ne s’exécute et aucun registre n’est interrogé ; les valeurs et erreurs d’un fichier compose, que Compose calcule sur cet ordinateur, restent.</target>
         <note>Settings row note: BuildKitChecks.</note>
       </trans-unit>
       <trans-unit id="TerminalFontSizeLabel">
@@ -1149,7 +1159,7 @@
       </trans-unit>
       <trans-unit id="PostfixOff">
         <source>Postfix completion is off</source>
-        <target state="translated" state-qualifier="leveraged-mt">La saisie semi-automatique postfixée est désactivée</target>
+        <target state="translated" state-qualifier="leveraged-mt">La complétion postfixée est désactivée</target>
         <note>Why the Postfix Completion page's autopopup box and its templates are greyed.</note>
       </trans-unit>
       <trans-unit id="ToolPackageNotManual">
@@ -1231,6 +1241,16 @@
         <source>Mouse Wheel</source>
         <target state="translated" state-qualifier="leveraged-mt">Molette de la souris</target>
         <note>The mouse wheel, as a gesture's words name it beside the keys held with it.</note>
+      </trans-unit>
+      <trans-unit id="MiddleClickLabel">
+        <source>Middle click</source>
+        <target state="translated" state-qualifier="leveraged-mt">Clic milieu</target>
+        <note>Settings row label: MiddleClick, what a press of the mouse's middle button (often its wheel) does on the editor's text.</note>
+      </trans-unit>
+      <trans-unit id="MiddleClickNote">
+        <source>Autoscroll marks where you press and scrolls the text toward the pointer, faster the farther it goes, until a click or a key; held and dragged, until you let go. A middle click with a modifier key held does what the keymap gives it either way.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Le défilement automatique marque l’endroit où vous appuyez et fait défiler le texte vers le pointeur, d’autant plus vite qu’il s’en éloigne, jusqu’à un clic ou une touche ; maintenu et glissé, jusqu’à ce que vous relâchiez. Un clic milieu avec une touche de modification enfoncée fait dans tous les cas ce que la configuration du clavier lui donne.</target>
+        <note>Settings row note: MiddleClick.</note>
       </trans-unit>
       <trans-unit id="ReformatOnSaveNote">
         <source>{save} and {saveAll} reformat each changed file first, as Reformat Code does, as one undoable edit; autosave never does. A web file whose folder names Oxfmt or Biome is laid out by it, one Prettier's Run on save covers otherwise by Prettier alone, and GDScript's own Reformat on save ({page}) turns this on for scripts alone.</source>
@@ -1617,6 +1637,11 @@
         <target state="translated" state-qualifier="leveraged-mt">espace de travail aperçu concepteur arborescence éléments visuels en direct sélection propriétés disposition côte à côte</target>
         <note>Settings' search: the words that find the row “Open XAML files in the XAML workspace”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
+      <trans-unit id="OpenFormsInDesignerWords">
+        <source>windows forms winforms form user control designer design view code toolbox open layout</source>
+        <target state="translated" state-qualifier="leveraged-mt">windows forms winforms formulaire contrôle utilisateur concepteur conception afficher le code boîte à outils ouvrir</target>
+        <note>Settings' search: the words that find the row “Open forms in the designer”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
       <trans-unit id="SolutionWideAnalysisWords">
         <source>errors problems whole solution analysis inspections without build cost memory processor slow large</source>
         <target state="translated" state-qualifier="leveraged-mt">erreurs problèmes toute la solution analyse inspections sans génération coût mémoire processeur lent volumineux</target>
@@ -1686,6 +1711,11 @@
         <source>zoom font size mouse wheel scroll ctrl control command cmd</source>
         <target state="translated" state-qualifier="leveraged-mt">zoom taille police souris molette défilement commande</target>
         <note>Settings' search: the words that find the row “Change font size with {keys}”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
+      <trans-unit id="MiddleClickWords">
+        <source>middle click mouse button autoscroll auto scroll pan go to declaration column selection gesture</source>
+        <target state="translated" state-qualifier="leveraged-mt">clic milieu bouton du milieu souris défilement automatique autoscroll défiler atteindre la déclaration sélection en colonne geste</target>
+        <note>Settings' search: the words that find the row “Middle click”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
       <trans-unit id="ReformatOnSaveWords">
         <source>save actions on save format on save reformat code formatting layout c# xaml</source>
@@ -1779,12 +1809,12 @@
       </trans-unit>
       <trans-unit id="RecordCallsWords">
         <source>debugger step back debugging timeline record recording calls moments history past</source>
-        <target state="translated" state-qualifier="leveraged-mt">debugger step back debugging timeline record recording calls moments history past retour arrière chronologie enregistrer enregistrement appels historique</target>
+        <target state="translated" state-qualifier="leveraged-mt">debugger step back debugging timeline record recording calls moments history past débogage rebours reculer avancer retour arrière chronologie enregistrer enregistrement appels historique</target>
         <note>Settings' search: the words that find the row “Record calls”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
       <trans-unit id="RecordedCallsASecondWords">
         <source>debugger step back recording limit calls per second busy loop left out method</source>
-        <target state="translated" state-qualifier="leveraged-mt">debugger step back recording limit calls per second busy loop left out method limite appels par seconde boucle méthode</target>
+        <target state="translated" state-qualifier="leveraged-mt">debugger step back recording limit calls per second busy loop left out method rebours enregistrement limite appels par seconde boucle méthode</target>
         <note>Settings' search: the words that find the row “Calls recorded per method”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
       <trans-unit id="AskBeforeRerunWords">
@@ -2201,6 +2231,16 @@
         <source>Every window</source>
         <target state="translated" state-qualifier="leveraged-mt">Chaque fenêtre</target>
         <note>Settings | Confirm before closing: the name of the choice EveryWindow.</note>
+      </trans-unit>
+      <trans-unit id="MiddleClickGestureChoice">
+        <source>Keymap's gesture</source>
+        <target state="translated" state-qualifier="leveraged-mt">Geste de la configuration du clavier</target>
+        <note>Settings | Middle click: the name of the choice Gesture, doing what the keymap gives a middle click (Go to Declaration, a column's drag).</note>
+      </trans-unit>
+      <trans-unit id="MiddleClickAutoscrollChoice">
+        <source>Autoscroll</source>
+        <target state="translated" state-qualifier="leveraged-mt">Défilement automatique</target>
+        <note>Settings | Middle click: the name of the choice Autoscroll, the text scrolling toward the pointer until a click or a key.</note>
       </trans-unit>
       <trans-unit id="CSharpFormatterPassengerChoice">
         <source>Passenger's own</source>
@@ -2909,7 +2949,7 @@
       </trans-unit>
       <trans-unit id="PostfixPage">
         <source>Postfix Completion</source>
-        <target state="translated" state-qualifier="leveraged-mt">Saisie semi-automatique postfixée</target>
+        <target state="translated" state-qualifier="leveraged-mt">Complétion postfixée</target>
         <note>Settings: the name of the page Editor | Postfix Completion in its tree, its heading and wherever a message names it.</note>
       </trans-unit>
       <trans-unit id="ExplorerPage">
@@ -2929,7 +2969,7 @@
       </trans-unit>
       <trans-unit id="BuildRunDebugPage">
         <source>Build, Run and Debug</source>
-        <target state="translated" state-qualifier="leveraged-mt">Générer, exécuter et déboguer</target>
+        <target state="translated" state-qualifier="leveraged-mt">Générer, exécuter, déboguer</target>
         <note>Settings: the name of the page Build, Run and Debug in its tree, its heading and wherever a message names it.</note>
       </trans-unit>
       <trans-unit id="BuildPage">
@@ -3841,12 +3881,12 @@
       </trans-unit>
       <trans-unit id="EnablePostfix">
         <source>Enable postfix completion</source>
-        <target state="translated" state-qualifier="leveraged-mt">Activer la saisie semi-automatique postfixée</target>
+        <target state="translated" state-qualifier="leveraged-mt">Activer la complétion postfixée</target>
         <note>Settings | Postfix Completion: the check box turning postfix templates on.</note>
       </trans-unit>
       <trans-unit id="PostfixInAutopopup">
         <source>Show postfix templates in completion autopopup</source>
-        <target state="translated" state-qualifier="leveraged-mt">Afficher les modèles postfixés quand la saisie semi-automatique s’ouvre d’elle-même</target>
+        <target state="translated" state-qualifier="leveraged-mt">Afficher les modèles postfixés quand la complétion s’ouvre d’elle-même</target>
         <note>Settings | Postfix Completion: the check box showing postfix templates in the completion list as it opens itself.</note>
       </trans-unit>
       <trans-unit id="PostfixBefore">

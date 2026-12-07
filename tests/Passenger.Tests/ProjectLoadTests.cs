@@ -89,6 +89,7 @@ public sealed class ProjectLoadTests : IDisposable
     {
         Flow.StepApart<ProjectLoadTests>("a solution that does not read is an error in the status bar its folders projects open and its file marked until it reads", t => t.A_solution_that_does_not_read_is_an_error_in_the_status_bar_its_folders_projects_open_and_its_file_marked_until_it_reads());
         Flow.StepApart<ProjectLoadTests>("a project under a nuget config that does not read says its restores error until a restore succeeds", t => t.A_project_under_a_nuget_config_that_does_not_read_says_its_restores_error_until_a_restore_succeeds());
+        Flow.StepApart<ProjectLoadTests>("a project whose restore failed loads and restores once its version is put right on disk or in the editor", t => t.A_project_whose_restore_failed_loads_and_restores_once_its_version_is_put_right_on_disk_or_in_the_editor());
         Flow.StepApart<ProjectLoadTests>("a project whose load fails as it builds or in a build it runs says why under it and no question of its code waits for its restore", t => t.A_project_whose_load_fails_as_it_builds_or_in_a_build_it_runs_says_why_under_it_and_no_question_of_its_code_waits_for_its_restore());
         Flow.StepApart<ProjectLoadTests>("a self contained program and one its design time build builds self contained load with their code", t => t.A_self_contained_program_and_one_its_design_time_build_builds_self_contained_load_with_their_code());
         Flow.StepApart<ProjectLoadTests>("a link in problems pressed as the load is reported again opens its advisory once let go", t => t.A_link_in_problems_pressed_as_the_load_is_reported_again_opens_its_advisory_once_let_go());
@@ -337,11 +338,61 @@ public sealed class ProjectLoadTests : IDisposable
         window.Close();
     }
 
-    /// <summary>A project MSBuild evaluates whose load fails as it is built at design time is listed under it in Problems
-    /// with its build's error, and no question of its code waits for a restore of it, which the language server runs only
-    /// for a project it took in. One whose design-time build fails in a build of another project it runs (an MSBuild
-    /// task's) is listed under it too, the error said from the other project's file, never only under that project: two
-    /// that run it, the build the second asks for already failed in the session and not run again, are each.</summary>
+    /// <summary>A project whose restore failed for a version no source has (NU1102, which its design-time build replays from
+    /// the restore's assets) loads all the same, listed under it in Problems with that error as its restore's, and once its
+    /// version is put right, on disk and then in the editor, the language server restores it and it loads with its error
+    /// gone, with no build and no reopening.</summary>
+    private void A_project_whose_restore_failed_loads_and_restores_once_its_version_is_put_right_on_disk_or_in_the_editor()
+    {
+        const string Missing = "Unable to find package Passenger.Vulnerable with version (>= 9.9.9)";
+        string Referencing(string version) =>
+            $"<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net11.0</TargetFramework>\n  </PropertyGroup>\n  <ItemGroup>\n    <PackageReference Include=\"Passenger.Vulnerable\" Version=\"{version}\" />\n  </ItemGroup>\n</Project>\n";
+        string assets = Path.Combine(folder, "Web", "obj", "project.assets.json");
+        File.WriteAllText(project, Referencing("9.9.9"));
+        ChildResult failed = Ui.Await(ChildProcesses.RunAsync(ChildProcesses.DotnetCommand(["restore", project]), limit: Restore.Limit.Scaled()),
+            "Web's restore of a version no source has", Restore.Limit.Scaled());
+        Assert.True(!failed.Succeeded && File.Exists(assets), $"Web's restore of a version no source has did not fail leaving its assets: {failed.Output}{failed.Error}");
+        MainWindow window = Open();
+        ProblemsModel problems = window.BottomPanel.Problems;
+        string Listed() => string.Join(" | ", problems.ToolsetProblems.Select(p => $"{p.Severity} {p.Project}: {p.Message}"));
+        Ui.WaitFor(() => problems.ToolsetProblems.Any(p => p is { Severity: ProblemSeverity.Error, Project: "Web" } && p.Message.Contains(Missing, StringComparison.Ordinal)),
+            () => $"Problems to list Web's restore failing for the version no source has (it lists [{Listed()}])", TimeSpan.FromMinutes(2));
+        Assert.True(window.CSharpService!.FailedLoadOf(PathNames.Canonical(project)) is null,
+            $"Web, whose only error is its restore's, did not load, so nothing would restore it once its version is put right (Problems lists [{Listed()}])");
+        // Its last restore's, as its load read it, or the language server's own restore's once that failed too.
+        Assert.True(problems.ToolsetProblems.Where(p => p.Project == "Web").All(p => p.Message.StartsWith("Last restore failed: ", StringComparison.Ordinal) || p.Message.StartsWith("Restore failed: ", StringComparison.Ordinal)),
+            $"Problems lists Web's error as other than its restore's (it lists [{Listed()}])");
+
+        // Put right on disk, then put wrong and right again in the editor, as a person does.
+        foreach (bool inEditor in (bool[])[false, true])
+        {
+            if (inEditor)
+            {
+                File.WriteAllText(project, Referencing("9.9.9"));
+                Ui.WaitFor(() => problems.ToolsetProblems.Any(p => p is { Severity: ProblemSeverity.Error, Project: "Web" } && p.Message.Contains(Missing, StringComparison.Ordinal)),
+                    () => $"Problems to list Web's restore failing again once its version was put wrong on disk (it lists [{Listed()}])", TimeSpan.FromMinutes(2));
+                window.OpenFile(project);
+                Ui.WaitFor(() => window.EditorArea.ActiveFile?.Path is { } open && PathNames.Same(open, PathNames.Canonical(project)), "Web.csproj open in the editor");
+                Typing.Replace(window, "Version=\"9.9.9\"", "Version=\"1.0.1\"");
+                Ui.Press(window, Ui.Shortcut(AppActions.Save));
+            }
+            else
+            {
+                File.WriteAllText(project, Referencing("1.0.1"));
+            }
+            string how = inEditor ? "in the editor" : "on disk";
+            Ui.WaitFor(() => problems.ToolsetProblems.Count == 0 && File.ReadAllText(assets).Contains("Passenger.Vulnerable/1.0.1", StringComparison.Ordinal),
+                () => $"Web to restore and load with its error gone once its version was put right {how}, with no build (Problems lists [{Listed()}])", TimeSpan.FromMinutes(2));
+            Assert.True(window.CSharpService.FailedLoadOf(PathNames.Canonical(project)) is null, $"Web did not load once its version was put right {how}");
+        }
+        window.Close();
+    }
+
+    /// <summary>A project whose load fails as it is built at design time is listed under it in Problems with its build's
+    /// error, and no question of its code waits for a restore of it. One failing in a build of another project it runs is
+    /// listed under it too, from the other project's file: two that run it, the second's build taken from the session's
+    /// failed results, are each. One whose build ends at a task failing without logging an error is listed with that task,
+    /// its target and its place.</summary>
     private void A_project_whose_load_fails_as_it_builds_or_in_a_build_it_runs_says_why_under_it_and_no_question_of_its_code_waits_for_its_restore()
     {
         TestFolders.Write(folder, "Bad/Bad.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net11.0</TargetFramework>\n  </PropertyGroup>\n"
@@ -353,9 +404,21 @@ public sealed class ProjectLoadTests : IDisposable
                 + "  <Target Name=\"AskBad\" BeforeTargets=\"CoreCompile\">\n    <MSBuild Projects=\"../Bad/Bad.csproj\" Targets=\"Refuse\" />\n  </Target>\n</Project>\n");
             TestFolders.Write(folder, $"{caller}/Calling.cs", $"namespace {caller};\n\npublic class Calling\n{{\n}}\n");
         }
+        // A task that fails and says nothing, as one allowed to fail without an error does.
+        string quiet = "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net11.0</TargetFramework>\n  </PropertyGroup>\n"
+            + "  <UsingTask TaskName=\"FailQuietly\" TaskFactory=\"RoslynCodeTaskFactory\" AssemblyFile=\"$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll\">\n"
+            + "    <Task>\n      <Code Type=\"Class\" Language=\"cs\"><![CDATA[\npublic class FailQuietly : Microsoft.Build.Utilities.Task\n{\n"
+            + "    public override bool Execute()\n    {\n        ((Microsoft.Build.Framework.IBuildEngine7)BuildEngine).AllowFailureWithoutError = true;\n        return false;\n    }\n}\n]]></Code>\n    </Task>\n  </UsingTask>\n"
+            + "  <Target Name=\"Prepare\" BeforeTargets=\"CoreCompile\">\n    <FailQuietly />\n  </Target>\n</Project>\n";
+        TestFolders.Write(folder, "Quiet/Quiet.csproj", quiet);
+        TestFolders.Write(folder, "Quiet/Quietly.cs", "namespace Quiet;\n\npublic class Quietly\n{\n}\n");
+        int taskLine = quiet.Split('\n').ToList().FindIndex(l => l.Contains("<FailQuietly />", StringComparison.Ordinal)) + 1;
         MainWindow window = Open();
         ProblemsModel problems = window.BottomPanel.Problems;
         string Listed() => string.Join(" | ", problems.ToolsetProblems.Select(p => $"{p.Project}: {p.Message}"));
+        Ui.WaitFor(() => problems.ToolsetProblems.Any(p => p is { Severity: ProblemSeverity.Error, Project: "Quiet" }
+            && p.Message.Contains($"Quiet.csproj (net11.0): the task FailQuietly of the target Prepare failed at Quiet.csproj({taskLine},5) without logging an error, so its design-time build gave no compiler command line", StringComparison.Ordinal)),
+            () => $"Problems to list Quiet's load ending at the task that failed saying nothing, named with its target and place, where a person had only a missing command line (Problems lists [{Listed()}])");
         Ui.WaitFor(() => problems.ToolsetProblems.Any(p => p is { Severity: ProblemSeverity.Error, Project: "Bad" } && p.Message.Contains("Bad refuses to compile", StringComparison.Ordinal))
             && window.Session.Projects.Any(p => p.Name == "Bad" && p.Evaluated is not null),
             () => $"Problems to list Bad's load failing as it builds, and Bad evaluated (Problems lists [{Listed()}])");

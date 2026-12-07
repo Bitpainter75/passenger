@@ -239,7 +239,15 @@ public sealed partial class CodeEditor
         string? dragged = gestures?.DragFor(gesture);
         string? action = clicked ?? dragged;
         bool left = gesture.Button == MouseButton.Left;
-        // The middle button does only what the keymap gives its gesture, and on the text alone.
+        if (StartsAutoscroll(gesture, point.Position))
+        {
+            Focus();
+            CancelChoices();
+            BeginAutoscroll(point.Position, e.Pointer);
+            e.Handled = true;
+            return;
+        }
+        // Else the middle button does only what the keymap gives its gesture, and on the text alone.
         if (!left && (gesture.Button != MouseButton.Middle || action is null))
         {
             CancelChoices();
@@ -590,8 +598,8 @@ public sealed partial class CodeEditor
         }
     }
 
-    /// <summary>Whether a point is on the word the rest was told of, the text unchanged since: from its first character's
-    /// left to its last's right, on its row.</summary>
+    /// <summary>Whether a point is on the word the rest was told of, the text unchanged since: across the stretch its
+    /// characters are drawn in, on its row.</summary>
     private bool OnRestedWord(Point position)
     {
         if (restedWord is not { } rested || !ReferenceEquals(rested.Text, document.Snapshot))
@@ -600,7 +608,13 @@ public sealed partial class CodeEditor
         }
         Point start = PointOf(rested.Word.Start);
         Point end = PointOf(rested.Word.End);
-        return start.Y == end.Y && position.Y >= start.Y && position.Y < start.Y + metrics.LineHeight && position.X >= start.X && position.X <= end.X;
+        if (start.Y != end.Y || position.Y < start.Y || position.Y >= start.Y + metrics.LineHeight)
+        {
+            return false;
+        }
+        RowSpan span = RowOfOffset(rested.Text, rested.Word.Start, beforeWrap: false).Span;
+        ReadOnlySpan<(double From, double To)> drawn = Across(ViewOf(rested.Text, span), GapsOn(span), TextLeft - scroll.X + span.Indent, rested.Word.Start, rested.Word.End);
+        return drawn.Length > 0 && position.X >= drawn[0].From && position.X <= drawn[^1].To;
     }
 
     /// <summary>The offset under a point in the control, its row clamped to the document.</summary>

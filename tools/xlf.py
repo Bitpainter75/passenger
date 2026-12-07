@@ -35,12 +35,17 @@ KEPT = ["Passenger", ".NET", "C#", "F#", "NuGet", "MSBuild", "Roslyn", "Git", "G
         "Chrome", "Chromium", "MCP", "SDK", "Dockerfile", "dotnet", "Mac Catalyst", "Windows Forms", "Open VSX"]
 # The owner's names: DB Deck in each language, and words step back debugging is never called.
 DB_DECK = {"de": "DB-Deck", "fr": "Pont BDD", "es": "Cubierta BD", "it": "Ponte DB", "pt": "Convés BD",
-           "zh-Hans": "数据库甲板", "hi": "DB डेक", "pa": "DB ਡੈੱਕ"}
+           "zh-Hans": "数据库甲板", "hi": "DB डेक", "pa": "DB ਡੈੱਕ", "ja": "DB デッキ"}
 NEVER = {"de": ["verlaufsbezogenes Debuggen", "Verlaufsdebugging", "historisches Debugging"], "fr": ["débogage historique"],
          "es": ["depuración histórica", "depuración del historial"], "it": ["debug cronologico", "debug storico"],
          "pt": ["depuração histórica", "depuração de histórico"], "zh-Hans": ["历史调试", "历史记录调试"],
-         "hi": ["ऐतिहासिक डीबगिंग"], "pa": ["ਇਤਿਹਾਸਕ ਡੀਬੱਗਿੰਗ"]}
+         "hi": ["ऐतिहासिक डीबगिंग"], "pa": ["ਇਤਿਹਾਸਕ ਡੀਬੱਗਿੰਗ"], "ja": ["履歴デバッグ", "ヒストリカル デバッグ"]}
 CJK = re.compile(r"[㐀-鿿豈-﫿]")
+# Japanese words: kana (the long vowel mark among them) and the Han characters CJK reads.
+JAPANESE = re.compile(r"[\u3041-\u309f\u30a0-\u30ff㐀-鿿豈-﫿]")
+# Each language written in such characters, by its tag: what reads as its words, its name and its full-width marks, for
+# the checks of its punctuation and spacing; Japanese takes Visual Studio's half-width : ? ! ( ) beside its words instead.
+WIDE = {"zh-Hans": (CJK, "Chinese", "，；：！？（）"), "ja": (JAPANESE, "Japanese", None)}
 
 
 def words_module(root):
@@ -326,6 +331,8 @@ def problems(lang, resx_name, key, source, target, note=""):
                 found.append(("warn", f"{{{name}}} lacks the case one, which {lang} says 1 (and more) by"))
             if lang in MANY_HINT and "many" not in keys and any("count" == p[0] for p in walk_counts(translated.parts, name)):
                 found.append(("note", f"{{{name}}} has no case many: {lang} says a million with '{MANY_HINT[lang]}' before its noun"))
+            if any(others_say_count(english.parts, name)) and not any(others_say_count(translated.parts, name)) and not names(translated.parts, name):
+                found.append(("warn", f"{{{name}}}'s case other drops the count its English's other says (#), so several are said without their number"))
         else:
             missing = ours.get((name, kind), set()) - keys
             if missing:
@@ -355,13 +362,37 @@ def problems(lang, resx_name, key, source, target, note=""):
         found.append((level, f"takes {target_width} columns where the pseudo-locale's 140% of its English, bracketed, takes {bound}: check where it shows"))
     if target == source and re.search(r"[A-Za-z]{3}", text_of(english.parts)):
         found.append(("note", "reads as its English: right for a name, else translate it"))
+    if lang == "de" and re.search(r"\b(?:Sie|Ihr|Ihre|Ihren|Ihrem|Ihrer|Ihres|Ihnen)\b", text_of(translated.parts)):
+        found.append(("warn", "a capital Sie or Ihr reads as the formal you, where German says du: name what it stands for, or rephrase so it is lower case"))
     if lang == "fr" and re.search(r"( |[^\s\u00a0\u202f\d/])[:;?!](\s|$)", text_of(translated.parts)):
         found.append(("note", "French puts a no-break space (U+00A0) before : ; ? and !"))
-    if lang == "zh-Hans" and any(re.search(r"(?:" + CJK.pattern + r")[,;:!?()]|[,;:!?(](?:" + CJK.pattern + r")", r) for r in readings(translated.parts)):
-        found.append(("note", "Chinese punctuation is full-width beside Chinese words (，；：！？（）)"))
-    if lang == "zh-Hans" and any(re.search(r"(?:" + CJK.pattern + r")[A-Za-z0-9\x00]|[A-Za-z0-9\x00](?:" + CJK.pattern + r")", r) for r in readings(translated.parts)):
-        found.append(("note", "a half-width space stands between Chinese words and Latin letters, digits or an {argument}"))
+    if lang in WIDE:
+        script, name, marks = WIDE[lang]
+        if marks and any(re.search(r"(?:" + script.pattern + r")[,;:!?()]|[,;:!?(](?:" + script.pattern + r")", r) for r in readings(translated.parts)):
+            found.append(("note", f"{name} punctuation is full-width beside {name} words ({marks})"))
+        if not marks and any(re.search(r"[：？！（）]", r) for r in readings(translated.parts)):
+            found.append(("note", f"{name} punctuation is Visual Studio's: half-width : ? ! and parentheses, full-width 、 and 。"))
+        if any(re.search(r"(?:" + script.pattern + r")[A-Za-z0-9\x00]|[A-Za-z0-9\x00](?:" + script.pattern + r")", r) for r in readings(translated.parts)):
+            found.append(("note", f"a half-width space stands between {name} words and Latin letters, digits or an {{argument}}"))
     return found
+
+
+def others_say_count(parts, name):
+    """For each plural of {name}, through every nesting, whether its case other says the count: by its own #, or by {name}
+    anywhere inside it. A message says its count where any of its plurals does: the rest agree with it (goes, go)."""
+    for part in parts:
+        if part[0] != "arg":
+            continue
+        if part[1] == name and part[2] == "plural":
+            other = next(case_parts for key, case_parts in part[4] if key == "other")
+            yield any(p == ("count",) for p in other) or names(other, name)
+        for _, case_parts in part[4]:
+            yield from others_say_count(case_parts, name)
+
+
+def names(parts, name):
+    """Whether {name} stands anywhere in parts as an argument of its own, a number or plain, not a plural."""
+    return any(part[0] == "arg" and ((part[1] == name and part[2] != "plural") or any(names(c, name) for _, c in part[4])) for part in parts)
 
 
 def walk_counts(parts, name):

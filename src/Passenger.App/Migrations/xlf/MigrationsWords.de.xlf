@@ -109,7 +109,7 @@
       </trans-unit>
       <trans-unit id="NoEfCoreIn">
         <source>{project} does not use EF Core: choose the startup project that runs the context</source>
-        <target state="translated" state-qualifier="leveraged-mt">{project} verwendet EF Core nicht: Wählen Sie das Startprojekt, das den Kontext ausführt</target>
+        <target state="translated" state-qualifier="leveraged-mt">{project} verwendet EF Core nicht: Wähle das Startprojekt, das den Kontext ausführt</target>
         <note>The chosen startup project's restore names no EF Core.</note>
       </trans-unit>
       <trans-unit id="FixFirst">
@@ -139,7 +139,7 @@
       </trans-unit>
       <trans-unit id="BuildStartupFirst">
         <source>Build the startup project first: its restore says which EF Core it has</source>
-        <target state="translated" state-qualifier="leveraged-mt">Erstellen Sie zuerst das Startprojekt: Seine Wiederherstellung zeigt, welches EF Core es hat</target>
+        <target state="translated" state-qualifier="leveraged-mt">Erstelle zuerst das Startprojekt: Seine Wiederherstellung zeigt, welches EF Core es hat</target>
         <note>A fix asked for before the startup project was ever restored.</note>
       </trans-unit>
       <trans-unit id="FixCancelled">
@@ -189,7 +189,7 @@
       </trans-unit>
       <trans-unit id="FactoryAddedUnnamed">
         <source>Added {file}, which reads the connection string {connection}: nothing in {startup} names {context}'s connection, so give it in appsettings.json's ConnectionStrings or as ConnectionStrings__{connection}</source>
-        <target state="translated" state-qualifier="leveraged-mt">{file} hinzugefügt, das die Verbindungszeichenfolge {connection} liest: Nichts in {startup} nennt die Verbindung von {context}, geben Sie sie also unter ConnectionStrings in appsettings.json oder als ConnectionStrings__{connection} an</target>
+        <target state="translated" state-qualifier="leveraged-mt">{file} hinzugefügt, das die Verbindungszeichenfolge {connection} liest: Nichts in {startup} nennt die Verbindung von {context}, gib sie also unter ConnectionStrings in appsettings.json oder als ConnectionStrings__{connection} an</target>
         <note>A design-time factory added, reading a connection string of the context's name, which nothing in the startup project names.</note>
       </trans-unit>
       <trans-unit id="Building">
@@ -224,7 +224,7 @@
       </trans-unit>
       <trans-unit id="NotEfCore">
         <source>{startup} does not use EF Core: choose the startup project that runs the context</source>
-        <target state="translated" state-qualifier="leveraged-mt">{startup} verwendet EF Core nicht: Wählen Sie das Startprojekt, das den Kontext ausführt</target>
+        <target state="translated" state-qualifier="leveraged-mt">{startup} verwendet EF Core nicht: Wähle das Startprojekt, das den Kontext ausführt</target>
         <note>A gap: the startup project chosen has no EF Core, so it cannot run the context.</note>
       </trans-unit>
       <trans-unit id="ChooseStartupFix">
@@ -289,7 +289,7 @@
       </trans-unit>
       <trans-unit id="SeveralContexts">
         <source>The project has several contexts: choose one</source>
-        <target state="translated" state-qualifier="leveraged-mt">Das Projekt hat mehrere Kontexte: Wählen Sie einen</target>
+        <target state="translated" state-qualifier="leveraged-mt">Das Projekt hat mehrere Kontexte: Wähle einen</target>
         <note>A gap: dotnet ef found more than one DbContext and was told none.</note>
       </trans-unit>
       <trans-unit id="ChooseContextFix">
@@ -314,7 +314,7 @@
       </trans-unit>
       <trans-unit id="AppliedAlready">
         <source>{migration} is applied to the database: update the database to the migration before it first</source>
-        <target state="translated" state-qualifier="leveraged-mt">{migration} ist auf die Datenbank angewendet: Aktualisieren Sie die Datenbank zuerst auf die Migration davor</target>
+        <target state="translated" state-qualifier="leveraged-mt">{migration} ist auf die Datenbank angewendet: Aktualisiere die Datenbank zuerst auf die Migration davor</target>
         <note>A gap: removing a migration the database has applied.</note>
       </trans-unit>
       <trans-unit id="ToolsUnrestored">
@@ -557,6 +557,26 @@
         <target state="translated" state-qualifier="leveraged-mt">Der Kontext, dessen Migrationen aufgelistet werden</target>
         <note>The context chooser's tip.</note>
       </trans-unit>
+      <trans-unit id="ProjectAlone">
+        <source>{projects, select, none {No project here uses EF Core} other {No other project here uses EF Core}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{projects, select, none {Kein Projekt hier verwendet EF Core} other {Kein anderes Projekt hier verwendet EF Core}}</target>
+        <note>Why the project chooser is greyed, after its tip: {projects} is none where it holds no project, else other, where it holds the one chosen.</note>
+      </trans-unit>
+      <trans-unit id="StartupAlone">
+        <source>{projects, select, none {No project that loads the chosen one runs on .NET} other {No other project that loads the chosen one runs on .NET}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{projects, select, none {Kein Projekt, das das gewählte lädt, läuft unter .NET} other {Kein anderes Projekt, das das gewählte lädt, läuft unter .NET}}</target>
+        <note>Why the startup project chooser is greyed, after its tip: {projects} is none where no project can start dotnet ef for the chosen project, else other, where one alone can.</note>
+      </trans-unit>
+      <trans-unit id="NoStartupProject">
+        <source>No project can start dotnet ef for the chosen one</source>
+        <target state="translated" state-qualifier="leveraged-mt">Kein Projekt kann dotnet ef für das gewählte starten</target>
+        <note>Why the environment chooser is greyed, after its tip: no project loading the chosen project runs on .NET, so there is no startup project to run in an environment.</note>
+      </trans-unit>
+      <trans-unit id="ContextAlone">
+        <source>{contexts, select, none {dotnet ef has listed no context of the project} other {The project has no other context}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{contexts, select, none {dotnet ef hat keinen Kontext des Projekts aufgelistet} other {Das Projekt hat keinen anderen Kontext}}</target>
+        <note>Why the context chooser is greyed, after its tip: {contexts} is none where dotnet ef has listed none of the chosen project's contexts (yet, or at all), else other, where it listed one alone.</note>
+      </trans-unit>
       <trans-unit id="ProjectLabel">
         <source>Project</source>
         <target state="translated" state-qualifier="leveraged-mt">Projekt</target>
@@ -594,7 +614,7 @@
       </trans-unit>
       <trans-unit id="RefreshToList">
         <source>Refresh to list the migrations, as dotnet ef reads them and the database has them</source>
-        <target state="translated" state-qualifier="leveraged-mt">Aktualisieren Sie, um die Migrationen aufzulisten, wie dotnet ef sie liest und die Datenbank sie hat</target>
+        <target state="translated" state-qualifier="leveraged-mt">Aktualisiere, um die Migrationen aufzulisten, wie dotnet ef sie liest und die Datenbank sie hat</target>
         <note>The Migrations window before its first listing.</note>
       </trans-unit>
       <trans-unit id="NoneYet">
@@ -749,7 +769,7 @@
       </trans-unit>
       <trans-unit id="EnvironmentsOffered">
         <source>Offered: {environments}; input one, or another name, to choose it</source>
-        <target state="translated" state-qualifier="leveraged-mt">Angeboten: {environments}; geben Sie eine oder einen anderen Namen ein, um sie auszuwählen</target>
+        <target state="translated" state-qualifier="leveraged-mt">Angeboten: {environments}; gib eine oder einen anderen Namen ein, um sie auszuwählen</target>
         <note>An agent's answer listing the environments offered.</note>
       </trans-unit>
       <trans-unit id="RunsIn">

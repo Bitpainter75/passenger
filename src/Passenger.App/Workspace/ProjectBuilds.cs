@@ -258,7 +258,7 @@ public sealed class ProjectBuilds
 
     /// <summary>The errors and warnings a project's builds logged, as the server is given them.</summary>
     internal static List<ProjectDiagnostic> Said(IReadOnlyList<BuildDiagnostic>? logged) =>
-        [.. (logged ?? []).Select(d => new ProjectDiagnostic(d.Error, d.Message, d.Project))];
+        [.. (logged ?? []).Select(d => new ProjectDiagnostic(d.Error, d.Message, d.Project, d.Restored, d.Code, d.Line, d.Column))];
 
     /// <summary>The SDK the folder's host loads, which the builds kept were made with or not; null when it will not start.</summary>
     private async Task<string?> HostSdkAsync()
@@ -320,7 +320,7 @@ public sealed class ProjectBuilds
         }
         if (built.Problem is { } problem)
         {
-            return new FedProject(new ProjectInfoResult(null, problem), []);
+            return new FedProject(new ProjectInfoResult(null, problem, Said(built.Diagnostics)), []);
         }
         await LetGoneAsync(path, built.Inputs);
         return new FedProject(new ProjectInfoResult(built.Infos.ToString(), null, Said(built.Diagnostics)), await LookAsync(path, built.Inputs, () => Changed(built.Inputs)), AsRead(built.Inputs));
@@ -441,6 +441,21 @@ public sealed class ProjectBuilds
                 builds.Pump();
             }
         }
+    }
+
+    /// <summary>The projects whose last design-time builds (those kept or made ahead of the window too) made a strongly typed
+    /// class of one of the .resx files changed, the .resx among what they read: only a build of the project makes the class
+    /// again, which nothing else asks for as the .resx changes.</summary>
+    public async Task<IReadOnlyList<string>> TypedOfAsync(IEnumerable<string> changed)
+    {
+        UiThread.Check();
+        HashSet<string> resx = new(changed.Where(p => p.EndsWith(".resx", StringComparison.OrdinalIgnoreCase)), PathNames.Comparer);
+        if (resx.Count == 0)
+        {
+            return [];
+        }
+        await TakeCacheAsync();
+        return [.. known.Where(k => k.Value.Inputs.Any(i => !i.Folder && resx.Contains(i.Path))).Select(k => k.Key)];
     }
 
     /// <summary>Ends the host building the folder's round once the folder of a project in it is seen to go (deleted from

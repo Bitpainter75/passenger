@@ -9,6 +9,8 @@ Queries.Run();
 Chooses.Run();
 Arguments.Run();
 Natives.Run();
+Iterates.Run();
+Refers.Run();
 
 internal static class Calls
 {
@@ -169,4 +171,53 @@ internal static class Natives
     private static nint Signed() => -42;
 
     private static nuint Unsigned() => 4000000000;
+}
+
+internal static class Iterates
+{
+    public static void Run()
+    {
+        for (int round = 0; round < 2; round++)
+        {
+            List<int> squared = Counted(3).Select(n => n * n).ToList();
+            Console.WriteLine($"squared {squared.Count}");
+        }
+    }
+
+    private static IEnumerable<int> Counted(int count)
+    {
+        for (int i = 1; i <= count; i++)
+        {
+            yield return i;
+        }
+    }
+}
+
+internal static class Refers
+{
+    private static readonly int[] Slots = [1, 2, 3];
+
+    public static void Run()
+    {
+        ref int slot = ref Slot(2);
+        int summed = Sum(Halved(4), Halved(8));
+        Console.WriteLine($"refers {slot} {summed}");
+    }
+
+    private static ref int Slot(int index)
+    {
+        return ref Slots[index];
+    }
+
+    private static int Halved(int value) => value / 2;
+
+    private static int Sum(params ReadOnlySpan<int> values)
+    {
+        int sum = 0;
+        foreach (int value in values)
+        {
+            sum += value;
+        }
+        return sum;
+    }
 }

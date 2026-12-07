@@ -9,17 +9,17 @@
       </trans-unit>
       <trans-unit id="7e7e1f484136">
         <source>A free, open-source C# and .NET IDE for Windows, macOS and Linux: step back debugging, Hot Reload, a profiler, database tools, a Windows Forms designer and an MCP server for agents.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Un IDE C# et .NET gratuit et open source pour Windows, macOS et Linux : débogage pas en arrière, rechargement à chaud, un profileur, des outils de base de données, un concepteur Windows Forms et un serveur MCP pour les agents.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Un IDE C# et .NET gratuit et open source pour Windows, macOS et Linux : débogage à rebours, rechargement à chaud, un profileur, des outils de base de données, un concepteur Windows Forms et un serveur MCP pour les agents.</target>
         <note>index: meta description 1</note>
       </trans-unit>
       <trans-unit id="1b1d0c48e3fd">
         <source>C# code in Passenger's debugger, stopped at a breakpoint with the code its values say won't run grayed and the values ahead beside it, next to the words: Step back debugging. The free IDE for C# and .NET.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Du code C# dans le débogueur de Passenger, arrêté sur un point d’arrêt : le code que les valeurs actuelles n’exécuteront pas est grisé, les valeurs à venir s’affichent à côté. À côté, le texte « Débogage pas en arrière. L’IDE gratuit pour C# et .NET. »</target>
+        <target state="translated" state-qualifier="leveraged-mt">Du code C# dans le débogueur de Passenger, arrêté sur un point d’arrêt : le code que les valeurs actuelles n’exécuteront pas est grisé, les valeurs à venir s’affichent à côté. À côté, le texte « Débogage à rebours. L’IDE gratuit pour C# et .NET. »</target>
         <note>index: meta og:image:alt 1 (and 9 more pages)</note>
       </trans-unit>
       <trans-unit id="875cacece07f">
         <source>Debugger with Hot Reload, step back debugging and snapshot points</source>
-        <target state="translated" state-qualifier="leveraged-mt">Débogueur avec rechargement à chaud, débogage pas en arrière et points d’instantané</target>
+        <target state="translated" state-qualifier="leveraged-mt">Débogueur avec rechargement à chaud, débogage à rebours et points d’instantané</target>
         <note>index: JSON-LD featureList 1</note>
       </trans-unit>
       <trans-unit id="e807998f6d56">
@@ -37,9 +37,9 @@
         <target state="translated" state-qualifier="leveraged-mt">Couverture du code et tests continus</target>
         <note>index: JSON-LD featureList 4</note>
       </trans-unit>
-      <trans-unit id="e90dae9aead5">
-        <source>The interface in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi</source>
-        <target state="translated" state-qualifier="leveraged-mt">L’interface en anglais, allemand, français, espagnol, italien, portugais du Brésil, chinois simplifié, hindi et pendjabi</target>
+      <trans-unit id="d50c64bb0546">
+        <source>The interface in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’interface en anglais, allemand, français, espagnol, italien, portugais du Brésil, chinois simplifié, japonais, hindi et pendjabi</target>
         <note>index: JSON-LD featureList 5</note>
       </trans-unit>
       <trans-unit id="1cda8c2a16ee">
@@ -167,14 +167,14 @@
         <target state="translated" state-qualifier="leveraged-mt">Télécharger</target>
         <note>index: a 11 (and 9 more pages)</note>
       </trans-unit>
-      <trans-unit id="eea1beafa0d6">
-        <source>New in 0.5.0</source>
-        <target state="translated" state-qualifier="leveraged-mt">Nouveau dans la 0.5.0</target>
+      <trans-unit id="d4fcb5aa96c1">
+        <source>New in 0.5.1</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nouveau dans la 0.5.1</target>
         <note>index: span 1</note>
       </trans-unit>
-      <trans-unit id="49c1f3502602">
-        <source>Step back debugging, DB Deck, a Windows Forms designer, and Passenger in nine languages</source>
-        <target state="translated" state-qualifier="leveraged-mt">Débogage pas en arrière, Pont BDD, un concepteur Windows Forms et Passenger en neuf langues</target>
+      <trans-unit id="a3c9e41826ec">
+        <source>Passenger in Japanese, the C# server in your language, and step back through main loops</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger en japonais, le serveur C# dans votre langue et le débogage à rebours dans les boucles principales</target>
         <note>index: span 2</note>
       </trans-unit>
       <trans-unit id="135e912e8905">
@@ -212,24 +212,29 @@
         <target state="translated" state-qualifier="leveraged-mt">Passenger arrêté sur un point d’arrêt au début d’une méthode C# : le retour anticipé et la limite à 30 minutes, que les valeurs de l’arrêt n’exécuteront pas, sont grisés, et les valeurs que prendront les variables locales s’affichent après les lignes à venir, missing à 0.4 et minutes à 1</target>
         <note>index: img alt 1 (and 1 more page)</note>
       </trans-unit>
+      <trans-unit id="eea1beafa0d6">
+        <source>New in 0.5.0</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nouveau dans la 0.5.0</target>
+        <note>index: p 4</note>
+      </trans-unit>
       <trans-unit id="acde9be8ffca">
         <source>The largest release yet</source>
         <target state="translated" state-qualifier="leveraged-mt">La plus grande version à ce jour</target>
         <note>index: h2 1</note>
       </trans-unit>
-      <trans-unit id="8edde5f8f37b">
-        <source>A debugger that goes back as well as forward, database tools, a Windows Forms designer, tests that rerun as you edit, and Passenger in eight more languages. All of it free, as everything in Passenger is. &lt;a href="https://github.com/Zaneris/passenger/releases/tag/v0.5.0"&gt;Read the release notes&lt;/a&gt;.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Un débogueur qui recule aussi bien qu’il avance, des outils de base de données, un concepteur Windows Forms, des tests relancés pendant que vous modifiez, et Passenger dans huit langues de plus. Le tout gratuit, comme tout dans Passenger. &lt;a href="https://github.com/Zaneris/passenger/releases/tag/v0.5.0"&gt;Lire les notes de version&lt;/a&gt;.</target>
+      <trans-unit id="23a6c6748487">
+        <source>A debugger that goes back as well as forward, database tools, a Windows Forms designer, tests that rerun as you edit, and Passenger in nine more languages. All of it free, as everything in Passenger is. &lt;a href="https://github.com/Zaneris/passenger/releases/tag/v0.5.0"&gt;Read the release notes&lt;/a&gt;.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Un débogueur qui recule aussi bien qu’il avance, des outils de base de données, un concepteur Windows Forms, des tests relancés pendant que vous modifiez, et Passenger dans neuf langues de plus. Le tout gratuit, comme tout dans Passenger. &lt;a href="https://github.com/Zaneris/passenger/releases/tag/v0.5.0"&gt;Lire les notes de version&lt;/a&gt;.</target>
         <note>index: p 5</note>
       </trans-unit>
       <trans-unit id="b1ca6e996d53">
         <source>Step back debugging</source>
-        <target state="translated" state-qualifier="leveraged-mt">Débogage pas en arrière</target>
+        <target state="translated" state-qualifier="leveraged-mt">Débogage à rebours</target>
         <note>index: h3 1 (and 1 more page)</note>
       </trans-unit>
-      <trans-unit id="c0949f891147">
-        <source>Nothing to set up and nothing to remember to turn on: every program you debug records as it runs, so whenever it stops, Step Back and Step Forward walk the moments that led there: each call your code made with its arguments and return value, async methods followed across threads, the values beside the code as they were. Stopped on an unhandled exception, its card's Step Back to the Throw goes straight to where it was thrown.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Rien à configurer, rien à penser à activer : chaque programme que vous déboguez enregistre pendant son exécution, et à chaque arrêt, Pas en arrière et Pas en avant parcourent les moments qui y ont mené : chaque appel de votre code avec ses arguments et sa valeur de retour, les méthodes async suivies d’un thread à l’autre, et les valeurs à côté du code telles qu’elles étaient. Arrêté sur une exception non gérée, Pas en arrière jusqu’à la levée, sur sa carte, mène droit à l’endroit où elle a été levée.</target>
+      <trans-unit id="8b9ee5657c6f">
+        <source>Nothing to set up and nothing to remember to turn on: every program you debug records as it runs, so whenever it stops, Step Back and Step Forward walk the moments that led there: each call your code made with its arguments and return value, async methods followed across threads, the values beside the code as they were. Stopped on an unhandled exception, its card's Step Back to the Call That Threw goes straight to the call it was thrown in, with the arguments it was given.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Rien à configurer, rien à penser à activer : chaque programme que vous déboguez enregistre pendant son exécution, et à chaque arrêt, Reculer d’un pas et Avancer d’un pas parcourent les moments qui y ont mené : chaque appel de votre code avec ses arguments et sa valeur de retour, les méthodes async suivies d’un thread à l’autre, et les valeurs à côté du code telles qu’elles étaient. Arrêté sur une exception non gérée, Reculer jusqu’à l’appel qui l’a levée, sur sa carte, mène droit à l’appel où elle a été levée, avec les arguments qu’il a reçus.</target>
         <note>index: p 6</note>
       </trans-unit>
       <trans-unit id="ffb835999a9e">
@@ -249,12 +254,12 @@
       </trans-unit>
       <trans-unit id="707c9e2c6963">
         <source>Passenger stopped on an unhandled exception in a C# method: the exception's card under the line that threw it, with its message, Step Back to the Call That Threw and its stack trace, and below it the Debug window's Timeline listing the method's three recorded calls with their arguments and results, beside the frames and the values</source>
-        <target state="translated" state-qualifier="leveraged-mt">Passenger arrêté sur une exception non gérée dans une méthode C# : la carte de l’exception sous la ligne qui l’a levée, avec son message, Pas en arrière jusqu’à l’appel qui l’a levée et sa trace de la pile, et en dessous la Chronologie de la fenêtre Débogage listant les trois appels enregistrés de la méthode avec leurs arguments et résultats, à côté des frames et des valeurs</target>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger arrêté sur une exception non gérée dans une méthode C# : la carte de l’exception sous la ligne qui l’a levée, avec son message, Reculer jusqu’à l’appel qui l’a levée et sa trace de la pile, et en dessous la Chronologie de la fenêtre Débogage listant les trois appels enregistrés de la méthode avec leurs arguments et résultats, à côté des frames et des valeurs</target>
         <note>index: img alt 2 (and 1 more page)</note>
       </trans-unit>
       <trans-unit id="bbb10a53ea41">
         <source>SQLite, PostgreSQL, SQL Server, MySQL, DuckDB, Snowflake, Azure's and AWS's databases, MongoDB, Redis, DynamoDB and more: browse, query with completion, and edit rows in one transaction.</source>
-        <target state="translated" state-qualifier="leveraged-mt">SQLite, PostgreSQL, SQL Server, MySQL, DuckDB, Snowflake, les bases de données d’Azure et d’AWS, MongoDB, Redis, DynamoDB et bien d’autres : parcourez-les, interrogez-les avec la saisie semi-automatique et modifiez leurs lignes en une seule transaction.</target>
+        <target state="translated" state-qualifier="leveraged-mt">SQLite, PostgreSQL, SQL Server, MySQL, DuckDB, Snowflake, les bases de données d’Azure et d’AWS, MongoDB, Redis, DynamoDB et bien d’autres : parcourez-les, interrogez-les avec la complétion et modifiez leurs lignes en une seule transaction.</target>
         <note>index: p 8</note>
       </trans-unit>
       <trans-unit id="34bc1772e687">
@@ -277,9 +282,9 @@
         <target state="translated" state-qualifier="leveraged-mt">Passenger dans votre langue</target>
         <note>index: h3 5</note>
       </trans-unit>
-      <trans-unit id="99029a3ec413">
-        <source>German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi, following your system's, switched at once.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Allemand, français, espagnol, italien, portugais du Brésil, chinois simplifié, hindi et pendjabi, selon la langue de votre système, avec un changement immédiat.</target>
+      <trans-unit id="48d89aa6a90a">
+        <source>German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi, following your system's, switched at once.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Allemand, français, espagnol, italien, portugais du Brésil, chinois simplifié, japonais, hindi et pendjabi, selon la langue de votre système, avec un changement immédiat.</target>
         <note>index: p 10</note>
       </trans-unit>
       <trans-unit id="af38f27ec9cb">
@@ -584,7 +589,7 @@
       </trans-unit>
       <trans-unit id="e8e32c944f47">
         <source>Completion, Go to Declaration, Find Usages and live checks, compiled bindings and .NET 11's C# expressions included, with MAUI's own source generator's warnings on their lines.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Saisie semi-automatique, Atteindre la déclaration, Rechercher les utilisations et vérifications en direct, liaisons compilées et expressions C# de .NET 11 comprises, avec les avertissements du générateur de source de MAUI sur leurs lignes.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Complétion, Atteindre la déclaration, Rechercher les utilisations et vérifications en direct, liaisons compilées et expressions C# de .NET 11 comprises, avec les avertissements du générateur de source de MAUI sur leurs lignes.</target>
         <note>index: p 23</note>
       </trans-unit>
       <trans-unit id="0d1763fcc8bf">
@@ -834,7 +839,7 @@
       </trans-unit>
       <trans-unit id="6b691c909110">
         <source>Completion of controls, properties, values, resources, selectors and binding paths, checked against &lt;code&gt;x:DataType&lt;/code&gt; or WPF's design-time data context, the XAML compiler's errors on their lines, and a missing property, command or converter made from where it is used. A rename reaches across C# and XAML, either way.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Saisie semi-automatique des contrôles, propriétés, valeurs, ressources, sélecteurs et chemins de liaison, vérifiés par rapport à &lt;code&gt;x:DataType&lt;/code&gt; ou au contexte de données au moment de la conception de WPF, les erreurs du compilateur XAML sur leurs lignes, et une propriété, une commande ou un convertisseur manquant créé là où il est utilisé. Un renommage traverse C# et XAML, dans les deux sens.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Complétion des contrôles, propriétés, valeurs, ressources, sélecteurs et chemins de liaison, vérifiés par rapport à &lt;code&gt;x:DataType&lt;/code&gt; ou au contexte de données au moment de la conception de WPF, les erreurs du compilateur XAML sur leurs lignes, et une propriété, une commande ou un convertisseur manquant créé là où il est utilisé. Un renommage traverse C# et XAML, dans les deux sens.</target>
         <note>index: p 49</note>
       </trans-unit>
       <trans-unit id="6f480ffe3a9c">
@@ -844,7 +849,7 @@
       </trans-unit>
       <trans-unit id="325feda2c3ee">
         <source>An Avalonia .axaml file with XAML completion of a binding path, and XAML Preview drawing it beside the editor</source>
-        <target state="translated" state-qualifier="leveraged-mt">Un fichier Avalonia .axaml avec la saisie semi-automatique XAML d’un chemin de liaison, et l’Aperçu XAML qui le dessine à côté de l’éditeur</target>
+        <target state="translated" state-qualifier="leveraged-mt">Un fichier Avalonia .axaml avec la complétion XAML d’un chemin de liaison, et l’Aperçu XAML qui le dessine à côté de l’éditeur</target>
         <note>index: img alt 6 (and 1 more page)</note>
       </trans-unit>
       <trans-unit id="6ce684a20261">
@@ -859,7 +864,7 @@
       </trans-unit>
       <trans-unit id="466711811952">
         <source>Debugging an Avalonia app: an element chosen in the Live Visual Tree, its details in the Properties window under it, and binding values after the XAML's lines</source>
-        <target state="translated" state-qualifier="leveraged-mt">Débogage d’une application Avalonia : un élément choisi dans l’Arborescence d’éléments visuels en direct, ses détails dans la fenêtre Propriétés en dessous, et les valeurs des liaisons après les lignes du XAML</target>
+        <target state="translated" state-qualifier="leveraged-mt">Débogage d’une application Avalonia : un élément choisi dans l’Arborescence d’éléments visuels en direct, ses détails dans la fenêtre Propriétés en dessous, et les valeurs des liaisons après les lignes du XAML</target>
         <note>index: img alt 7 (and 1 more page)</note>
       </trans-unit>
       <trans-unit id="37919a30ff7c">
@@ -944,7 +949,7 @@
       </trans-unit>
       <trans-unit id="cd97152321a1">
         <source>The databases your app uses, found in its settings and its Compose or Aspire run: browse their schema, run SQL with completion from the live database, and edit rows you submit in one transaction.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Les bases de données qu’utilise votre application, trouvées dans ses paramètres et dans son exécution Compose ou Aspire : parcourez leur schéma, exécutez du SQL avec une saisie semi-automatique issue de la base en direct, et modifiez des lignes que vous validez en une seule transaction.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Les bases de données qu’utilise votre application, trouvées dans ses paramètres et dans son exécution Compose ou Aspire : parcourez leur schéma, exécutez du SQL avec une complétion issue de la base en direct, et modifiez des lignes que vous validez en une seule transaction.</target>
         <note>index: p 61</note>
       </trans-unit>
       <trans-unit id="4e6ab364d216">
@@ -1164,17 +1169,17 @@
       </trans-unit>
       <trans-unit id="c74c13b66831">
         <source>C# comes from Roslyn: diagnostics, completion, signature help, quick fixes and refactorings such as Change Signature, Extract Interface, Move and Safe Delete, Go to Declaration, Implementation and Base Symbols, Find Usages, hierarchies and decompiled library sources. Problems lists the whole solution's without a build, and Razor and Blazor files get C# and HTML help together. A regex, JSON or SQL in a string is colored as its own language.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Le C# vient de Roslyn : diagnostics, saisie semi-automatique, aide à la signature, correctifs rapides et refactorisations comme Modifier la signature, Extraire l’interface, Déplacer et Suppression sécurisée, Atteindre la déclaration, l’implémentation et les symboles de base, Rechercher les utilisations, hiérarchies et sources de bibliothèques décompilées. Problèmes liste ceux de toute la solution sans génération, et les fichiers Razor et Blazor reçoivent l’aide C# et HTML ensemble. Une regex, du JSON ou du SQL dans une chaîne est coloré dans son propre langage.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Le C# vient de Roslyn : diagnostics, complétion, aide à la signature, correctifs rapides et refactorisations comme Modifier la signature, Extraire l’interface, Déplacer et Suppression sécurisée, Atteindre la déclaration, l’implémentation et les symboles de base, Rechercher les utilisations, hiérarchies et sources de bibliothèques décompilées. Problèmes liste ceux de toute la solution sans génération, et les fichiers Razor et Blazor reçoivent l’aide C# et HTML ensemble. Une regex, du JSON ou du SQL dans une chaîne est coloré dans son propre langage.</target>
         <note>index: p 85</note>
       </trans-unit>
       <trans-unit id="f848ce9867a9">
         <source>Passenger's C# editor: completion open after a dot, inlay hints, and the change bars of uncommitted lines</source>
-        <target state="translated" state-qualifier="leveraged-mt">L’éditeur C# de Passenger : saisie semi-automatique ouverte après un point, indicateurs inline et barres de modification des lignes non commitées</target>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur C# de Passenger : complétion ouverte après un point, indicateurs inline et barres de modification des lignes non commitées</target>
         <note>index: img alt 11</note>
       </trans-unit>
       <trans-unit id="f5692c7f467d">
         <source>The Commit window with its changes, where ticking changes in a file's diff commits only those, the log with its branch graph and branches, side-by-side diffs with the changed words marked, blame, change bars in the gutter that roll a change back, the history of a file, a folder or a selection, stashes, push, pull and fetch with the commits to pull and push in the status bar, conflicts resolved in a three-way merge, and commits signed with SSH, GPG or X.509. An interactive rebase shows the history it will make before it runs, and worktrees, tags, remotes and submodules each have a place, several repositories in one Commit window.</source>
-        <target state="translated" state-qualifier="leveraged-mt">La fenêtre Commit avec ses modifications, où cocher des modifications dans le diff d’un fichier ne commite qu’elles, le journal avec son graphe et ses branches, des diffs côte à côte avec les mots modifiés signalés, le blame, des barres de modification dans la marge qui annulent une modification, l’historique d’un fichier, d’un dossier ou d’une sélection, les remises, push, pull et fetch avec les commits à récupérer et à envoyer dans la barre d’état, des conflits résolus par une fusion à trois voies, et des commits signés avec SSH, GPG ou X.509. Un rebase interactif montre l’historique qu’il produira avant de s’exécuter, et worktrees, étiquettes, dépôts distants et sous-modules ont chacun leur place, plusieurs dépôts dans une seule fenêtre Commit.</target>
+        <target state="translated" state-qualifier="leveraged-mt">La fenêtre Commit avec ses modifications, où cocher des modifications dans le diff d’un fichier ne commite qu’elles, le journal avec son graphe et ses branches, des diffs côte à côte avec les mots modifiés signalés, le blame, des barres de modification dans la marge qui annulent une modification, l’historique d’un fichier, d’un dossier ou d’une sélection, les remises, push, pull et fetch avec les commits du prochain pull et du prochain push dans la barre d’état, des conflits résolus par une fusion à trois voies, et des commits signés avec SSH, GPG ou X.509. Un rebase interactif montre l’historique qu’il produira avant de s’exécuter, et worktrees, étiquettes, dépôts distants et sous-modules ont chacun leur place, plusieurs dépôts dans une seule fenêtre Commit.</target>
         <note>index: p 86</note>
       </trans-unit>
       <trans-unit id="1d277a85acf6">
@@ -1219,7 +1224,7 @@
       </trans-unit>
       <trans-unit id="bfb05729777e">
         <source>In a &lt;code&gt;.csproj&lt;/code&gt;, &lt;code&gt;.props&lt;/code&gt; or &lt;code&gt;.targets&lt;/code&gt;: completion of elements, properties, items and their values, and of package ids and versions from your feeds, the version going to &lt;code&gt;Directory.Packages.props&lt;/code&gt; under central package management. A property's hover shows its evaluated value and where it was set.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Dans un &lt;code&gt;.csproj&lt;/code&gt;, un &lt;code&gt;.props&lt;/code&gt; ou un &lt;code&gt;.targets&lt;/code&gt; : saisie semi-automatique des éléments, propriétés, items et de leurs valeurs, ainsi que des ID et versions de packages depuis vos flux, la version allant dans &lt;code&gt;Directory.Packages.props&lt;/code&gt; avec la gestion centralisée des packages. Le survol d’une propriété montre sa valeur évaluée et l’endroit où elle a été définie.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Dans un &lt;code&gt;.csproj&lt;/code&gt;, un &lt;code&gt;.props&lt;/code&gt; ou un &lt;code&gt;.targets&lt;/code&gt; : complétion des éléments, propriétés, items et de leurs valeurs, ainsi que des ID et versions de packages depuis vos flux, la version allant dans &lt;code&gt;Directory.Packages.props&lt;/code&gt; avec la gestion centralisée des packages. Le survol d’une propriété montre sa valeur évaluée et l’endroit où elle a été définie.</target>
         <note>index: p 89</note>
       </trans-unit>
       <trans-unit id="559f8b969968">
@@ -1234,12 +1239,12 @@
       </trans-unit>
       <trans-unit id="394b57ba2273">
         <source>JavaScript, TypeScript, HTML, CSS, SCSS, Less, JSON, Dockerfiles and YAML through their language servers on Node.js or Bun: completion, checks, navigation and formatting, TypeScript on the project's own version and JSON against its schema. The project's own ESLint, Oxlint and Biome show their problems as you type with their fixes, its Prettier, Oxfmt or Biome formats on Reformat Code and on save, and a class attribute completes from every stylesheet the page uses.</source>
-        <target state="translated" state-qualifier="leveraged-mt">JavaScript, TypeScript, HTML, CSS, SCSS, Less, JSON, Dockerfiles et YAML grâce à leurs serveurs de langage sur Node.js ou Bun : saisie semi-automatique, vérifications, navigation et mise en forme, TypeScript dans la version du projet et JSON par rapport à son schéma. L’ESLint, l’Oxlint et le Biome du projet affichent leurs problèmes au fil de la frappe avec leurs correctifs, son Prettier, son Oxfmt ou son Biome met en forme avec Reformater le code et à l’enregistrement, et un attribut class se complète à partir de chaque feuille de style utilisée par la page.</target>
+        <target state="translated" state-qualifier="leveraged-mt">JavaScript, TypeScript, HTML, CSS, SCSS, Less, JSON, Dockerfiles et YAML grâce à leurs serveurs de langage sur Node.js ou Bun : complétion, vérifications, navigation et mise en forme, TypeScript dans la version du projet et JSON par rapport à son schéma. L’ESLint, l’Oxlint et le Biome du projet affichent leurs problèmes au fil de la frappe avec leurs correctifs, son Prettier, son Oxfmt ou son Biome met en forme avec Reformater le code et à l’enregistrement, et un attribut class se complète à partir de chaque feuille de style utilisée par la page.</target>
         <note>index: p 90</note>
       </trans-unit>
       <trans-unit id="9b7b058b7abc">
         <source>A TypeScript file with completion from its language server</source>
-        <target state="translated" state-qualifier="leveraged-mt">Un fichier TypeScript avec la saisie semi-automatique de son serveur de langage</target>
+        <target state="translated" state-qualifier="leveraged-mt">Un fichier TypeScript avec la complétion de son serveur de langage</target>
         <note>index: img alt 16</note>
       </trans-unit>
       <trans-unit id="13e4be19c919">
@@ -1279,7 +1284,7 @@
       </trans-unit>
       <trans-unit id="c67a784ee20f">
         <source>Turned on in Settings, live, in every editor: normal, insert, replace and visual modes (by characters, lines or a block), counts, motions, marks and search, the operators &lt;code&gt;d c y &amp;lt; &gt; = gq gu gU g~&lt;/code&gt; with text objects, registers with the clipboard as &lt;code&gt;+&lt;/code&gt; and &lt;code&gt;*&lt;/code&gt;, &lt;code&gt;.&lt;/code&gt;, macros, and ex commands from &lt;code&gt;:s&lt;/code&gt; and &lt;code&gt;:g&lt;/code&gt; to &lt;code&gt;:normal&lt;/code&gt;. &lt;code&gt;=&lt;/code&gt; lays code out as Reformat Code does, &lt;code&gt;:action&lt;/code&gt; runs any action of the IDE, and a &lt;code&gt;vimrc&lt;/code&gt; beside the settings keeps your mappings and leader. Completion, refactorings and multiple carets keep working, and each Ctrl key Vim and your keymap both want goes to the one you choose.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Activé dans les Paramètres, en direct, dans chaque éditeur : modes normal, insertion, remplacement et visuel (par caractères, lignes ou bloc), compteurs, mouvements, marques et recherche, les opérateurs &lt;code&gt;d c y &amp;lt; &amp;gt; = gq gu gU g~&lt;/code&gt; avec les objets texte, les registres avec le presse-papiers en &lt;code&gt;+&lt;/code&gt; et &lt;code&gt;*&lt;/code&gt;, &lt;code&gt;.&lt;/code&gt;, les macros et les commandes ex, de &lt;code&gt;:s&lt;/code&gt; et &lt;code&gt;:g&lt;/code&gt; à &lt;code&gt;:normal&lt;/code&gt;. &lt;code&gt;=&lt;/code&gt; met le code en forme comme Reformater le code, &lt;code&gt;:action&lt;/code&gt; exécute n’importe quelle action de l’IDE, et un &lt;code&gt;vimrc&lt;/code&gt; à côté des paramètres garde vos mappages et votre leader. La saisie semi-automatique, les refactorisations et les curseurs multiples continuent de fonctionner, et chaque touche Ctrl que Vim et votre configuration du clavier veulent tous deux va à celui que vous choisissez.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Activé dans les Paramètres, en direct, dans chaque éditeur : modes normal, insertion, remplacement et visuel (par caractères, lignes ou bloc), compteurs, mouvements, marques et recherche, les opérateurs &lt;code&gt;d c y &amp;lt; &amp;gt; = gq gu gU g~&lt;/code&gt; avec les objets texte, les registres avec le presse-papiers en &lt;code&gt;+&lt;/code&gt; et &lt;code&gt;*&lt;/code&gt;, &lt;code&gt;.&lt;/code&gt;, les macros et les commandes ex, de &lt;code&gt;:s&lt;/code&gt; et &lt;code&gt;:g&lt;/code&gt; à &lt;code&gt;:normal&lt;/code&gt;. &lt;code&gt;=&lt;/code&gt; met le code en forme comme Reformater le code, &lt;code&gt;:action&lt;/code&gt; exécute n’importe quelle action de l’IDE, et un &lt;code&gt;vimrc&lt;/code&gt; à côté des paramètres garde vos mappages et votre leader. La complétion, les refactorisations et les curseurs multiples continuent de fonctionner, et chaque touche Ctrl que Vim et votre configuration du clavier veulent tous deux va à celui que vous choisissez.</target>
         <note>index: p 94</note>
       </trans-unit>
       <trans-unit id="84256c6a3d67">
@@ -1557,9 +1562,9 @@
         <target state="translated" state-qualifier="leveraged-mt">Est-il prêt pour le travail quotidien ?</target>
         <note>index: summary 2</note>
       </trans-unit>
-      <trans-unit id="f1df80503edb">
-        <source>Passenger is young (0.5.0), and its own development runs through it every day: the coding agents that write much of it work through its MCP server. Its tests drive the whole IDE, a window with real keys and clicks, on macOS, Windows and Linux, and a release ships only once its core tests pass on all three. Each release's notes say what it does and its known limits, so you can judge for your own projects.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Passenger est jeune (0.5.0), et son propre développement passe par lui tous les jours : les agents de codage qui en écrivent une grande partie travaillent via son serveur MCP. Ses tests pilotent l’IDE entier, une fenêtre avec de vraies touches et de vrais clics, sous macOS, Windows et Linux, et une version ne sort qu’une fois ses tests essentiels réussis sur les trois. Les notes de chaque version disent ce qu’elle fait et ses limites connues, pour que vous puissiez juger pour vos propres projets.</target>
+      <trans-unit id="9cd0fe63675a">
+        <source>Passenger is young (0.5.1), and its own development runs through it every day: the coding agents that write much of it work through its MCP server. Its tests drive the whole IDE, a window with real keys and clicks, on macOS, Windows and Linux, and a release ships only once its core tests pass on all three. Each release's notes say what it does and its known limits, so you can judge for your own projects.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger est jeune (0.5.1), et son propre développement passe par lui tous les jours : les agents de codage qui en écrivent une grande partie travaillent via son serveur MCP. Ses tests pilotent l’IDE entier, une fenêtre avec de vraies touches et de vrais clics, sous macOS, Windows et Linux, et une version ne sort qu’une fois ses tests essentiels réussis sur les trois. Les notes de chaque version disent ce qu’elle fait et ses limites connues, pour que vous puissiez juger pour vos propres projets.</target>
         <note>index: p 114</note>
       </trans-unit>
       <trans-unit id="6707ed22cdf8">
@@ -1597,9 +1602,9 @@
         <target state="translated" state-qualifier="leveraged-mt">Est-il dans ma langue ?</target>
         <note>index: summary 6</note>
       </trans-unit>
-      <trans-unit id="8627fffa1bc0">
-        <source>Passenger speaks English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi, following your system's language by default. &lt;a href="/languages"&gt;The languages&lt;/a&gt;, and how to help make a translation better.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Passenger parle anglais, allemand, français, espagnol, italien, portugais du Brésil, chinois simplifié, hindi et pendjabi, en suivant par défaut la langue de votre système. &lt;a href="/languages"&gt;Les langues&lt;/a&gt;, et comment aider à améliorer une traduction.</target>
+      <trans-unit id="b78a12921ecf">
+        <source>Passenger speaks English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi, following your system's language by default. &lt;a href="/languages"&gt;The languages&lt;/a&gt;, and how to help make a translation better.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger parle anglais, allemand, français, espagnol, italien, portugais du Brésil, chinois simplifié, japonais, hindi et pendjabi, en suivant par défaut la langue de votre système. &lt;a href="/languages"&gt;Les langues&lt;/a&gt;, et comment aider à améliorer une traduction.</target>
         <note>index: p 118</note>
       </trans-unit>
       <trans-unit id="b938cfabc362">
@@ -1609,7 +1614,7 @@
       </trans-unit>
       <trans-unit id="bef7fa38648e">
         <source>Yes, on Windows and macOS: Narrator, NVDA, JAWS and VoiceOver read the code editor and the terminal by character, word and line, and hear completion, status messages and the trees. On Linux, Orca reads the line the caret is on. &lt;a href="/accessibility"&gt;What each system gets&lt;/a&gt;, and what isn't there yet.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Oui, sous Windows et macOS : le Narrateur, NVDA, JAWS et VoiceOver lisent l’éditeur de code et le terminal par caractère, mot et ligne, et annoncent la saisie semi-automatique, les messages d’état et les arborescences. Sous Linux, Orca lit la ligne où se trouve le curseur. &lt;a href="/accessibility"&gt;Ce que reçoit chaque système&lt;/a&gt;, et ce qui manque encore.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Oui, sous Windows et macOS : le Narrateur, NVDA, JAWS et VoiceOver lisent l’éditeur de code et le terminal par caractère, mot et ligne, et annoncent la complétion, les messages d’état et les arborescences. Sous Linux, Orca lit la ligne où se trouve le curseur. &lt;a href="/accessibility"&gt;Ce que reçoit chaque système&lt;/a&gt;, et ce qui manque encore.</target>
         <note>index: p 119</note>
       </trans-unit>
       <trans-unit id="bb9d5de320f0">
@@ -1899,12 +1904,12 @@
       </trans-unit>
       <trans-unit id="557fe004f344">
         <source>Completion</source>
-        <target state="translated" state-qualifier="leveraged-mt">Saisie semi-automatique</target>
+        <target state="translated" state-qualifier="leveraged-mt">Complétion</target>
         <note>accessibility: dt 2</note>
       </trans-unit>
       <trans-unit id="831b4fbc18ad">
         <source>The item chosen as the list opens, narrows and moves (“Completion, Equals, method, item 1 of 4”), and that it closed. Quick Documentation with the list open reads the chosen item's documentation.</source>
-        <target state="translated" state-qualifier="leveraged-mt">L’élément choisi dès que la liste s’ouvre, se restreint et se déplace (« Saisie semi-automatique, Equals, méthode, élément 1 sur 4 »), et sa fermeture. Documentation rapide avec la liste ouverte lit la documentation de l’élément choisi.</target>
+        <target state="translated" state-qualifier="leveraged-mt">L’élément choisi dès que la liste s’ouvre, se restreint et se déplace (« Complétion, Equals, méthode, élément 1 sur 4 »), et sa fermeture. Documentation rapide avec la liste ouverte lit la documentation de l’élément choisi.</target>
         <note>accessibility: dd 2</note>
       </trans-unit>
       <trans-unit id="1170cca0ac8b">
@@ -2194,7 +2199,7 @@
       </trans-unit>
       <trans-unit id="7737c911b98f">
         <source>Breakpoints and snapshot points, launch or attach, several sessions, steps back and forward through a recording, the code a stop won't run, evaluation, values set, the program's console, and a profile's hot spots and memory.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Points d’arrêt et points d’instantané, lancement ou attachement, plusieurs sessions, pas en arrière et en avant dans un enregistrement, le code qu’un arrêt n’exécutera pas, l’évaluation, des valeurs définies, la console du programme, et les points chauds et la mémoire d’un profil.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Points d’arrêt et points d’instantané, lancement ou attachement, plusieurs sessions, un enregistrement parcouru à rebours comme en avant, le code qu’un arrêt n’exécutera pas, l’évaluation, des valeurs définies, la console du programme, et les points chauds et la mémoire d’un profil.</target>
         <note>agents: dd 3</note>
       </trans-unit>
       <trans-unit id="604dce445e32">
@@ -2387,9 +2392,9 @@
         <target state="translated" state-qualifier="leveraged-mt">Un conteneur n’est qu’un endroit de plus où tourne un service .NET. Passenger exécute les services d’un fichier Compose, d’un Dockerfile ou d’une application Aspire comme un seul ensemble, chaque service .NET sous son débogueur, son rechargement à chaud et son profileur, sans rien à configurer au-delà des fichiers que vous avez déjà, et Nouvelle solution les écrit pour un nouveau service. Gratuit et open source, sous Windows, macOS et Linux.</target>
         <note>containers: p 2</note>
       </trans-unit>
-      <trans-unit id="0a5ec6858db1">
-        <source>What's new in 0.5.0</source>
-        <target state="translated" state-qualifier="leveraged-mt">Nouveautés de la 0.5.0</target>
+      <trans-unit id="6cf2e0c5ec67">
+        <source>What's new in 0.5.1</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nouveautés de la 0.5.1</target>
         <note>containers: a 7 (and 4 more pages)</note>
       </trans-unit>
       <trans-unit id="1856076a1717">
@@ -2459,7 +2464,7 @@
       </trans-unit>
       <trans-unit id="2d579502da22">
         <source>Compose projects with their services, then every other container, images, volumes and networks, each with its state, health and ports as links: start, stop, restart, pull, scale, prune and inspect, a container's log with Find, its stats, files and details, and a shell in a Terminal tab.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Les projets Compose avec leurs services, puis tous les autres conteneurs, images, volumes et réseaux, chacun avec son état, son intégrité et ses ports en liens : démarrer, arrêter, redémarrer, tirer, mettre à l’échelle, nettoyer et inspecter, le journal d’un conteneur avec Rechercher, ses statistiques, fichiers et détails, et un shell dans un onglet du Terminal.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Les projets Compose avec leurs services, puis tous les autres conteneurs, images, volumes et réseaux, chacun avec son état, son intégrité et ses ports en liens : démarrer, arrêter, redémarrer, faire un pull, mettre à l’échelle, nettoyer et inspecter, le journal d’un conteneur avec Rechercher, ses statistiques, fichiers et détails, et un shell dans un onglet du Terminal.</target>
         <note>containers: p 10</note>
       </trans-unit>
       <trans-unit id="dce827e3e645">
@@ -2479,7 +2484,7 @@
       </trans-unit>
       <trans-unit id="1a7ee2a48d56">
         <source>Language servers for both, BuildKit's own checks, and Compose's own reading as you type: errors on their lines, each &lt;code&gt;${VAR}&lt;/code&gt; followed by what it comes to (a secret as dots), Go to Declaration, Rename and completion of services, volumes and networks, and fixes for a name nothing declares. A connection string a service reads but never gets is warned of, with its fix.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Des serveurs de langage pour les deux, les vérifications propres à BuildKit et la lecture de Compose lui-même au fil de la frappe : erreurs sur leurs lignes, chaque &lt;code&gt;${VAR}&lt;/code&gt; suivie de ce qu’elle donne (un secret en points), Atteindre la déclaration, Renommer et saisie semi-automatique des services, volumes et réseaux, et des correctifs pour un nom que rien ne déclare. Une chaîne de connexion qu’un service lit mais ne reçoit jamais est signalée, avec son correctif.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Des serveurs de langage pour les deux, les vérifications propres à BuildKit et la lecture de Compose lui-même au fil de la frappe : erreurs sur leurs lignes, chaque &lt;code&gt;${VAR}&lt;/code&gt; suivie de ce qu’elle donne (un secret en points), Atteindre la déclaration, Renommer et complétion des services, volumes et réseaux, et des correctifs pour un nom que rien ne déclare. Une chaîne de connexion qu’un service lit mais ne reçoit jamais est signalée, avec son correctif.</target>
         <note>containers: p 12</note>
       </trans-unit>
       <trans-unit id="bcec5bd3ae10">
@@ -2579,7 +2584,7 @@
       </trans-unit>
       <trans-unit id="90748fed26e7">
         <source>Publish builds the SDK's container image with several tags and platforms, into your engine or pushed to a registry your &lt;code&gt;docker&lt;/code&gt; is logged in to.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Publier construit l’image conteneur du SDK avec plusieurs étiquettes et plateformes, dans votre moteur ou envoyée vers un registre auquel votre &lt;code&gt;docker&lt;/code&gt; est connecté.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Publier construit l’image conteneur du SDK avec plusieurs étiquettes et plateformes, dans votre moteur, ou en fait un push vers un registre auquel votre &lt;code&gt;docker&lt;/code&gt; est connecté.</target>
         <note>containers: p 22</note>
       </trans-unit>
       <trans-unit id="d0d93647d494">
@@ -2689,7 +2694,7 @@
       </trans-unit>
       <trans-unit id="b38772eee735">
         <source>DB Deck is Passenger's database tools: connect to the databases you use, in the cloud too, browse their schemas, write SQL with completion from the live database, and read and edit their data, without a second tool or a second license. It finds the connections your app already uses. Free and open source, on Windows, macOS and Linux.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Le Pont BDD, ce sont les outils de base de données de Passenger : connectez-vous aux bases que vous utilisez, dans le cloud aussi, parcourez leurs schémas, écrivez du SQL avec une saisie semi-automatique issue de la base en direct, et lisez et modifiez leurs données, sans second outil ni seconde licence. Il trouve les connexions que votre application utilise déjà. Gratuit et open source, sous Windows, macOS et Linux.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Le Pont BDD, ce sont les outils de base de données de Passenger : connectez-vous aux bases que vous utilisez, dans le cloud aussi, parcourez leurs schémas, écrivez du SQL avec une complétion issue de la base en direct, et lisez et modifiez leurs données, sans second outil ni seconde licence. Il trouve les connexions que votre application utilise déjà. Gratuit et open source, sous Windows, macOS et Linux.</target>
         <note>databases: p 2</note>
       </trans-unit>
       <trans-unit id="1d2353ad4e50">
@@ -2714,7 +2719,7 @@
       </trans-unit>
       <trans-unit id="39c08d0409f8">
         <source>SQLite, PostgreSQL, SQL Server, MySQL and MariaDB, each with its own dialect's colors, completion and checks.</source>
-        <target state="translated" state-qualifier="leveraged-mt">SQLite, PostgreSQL, SQL Server, MySQL et MariaDB, chacune avec les couleurs, la saisie semi-automatique et les vérifications de son propre dialecte.</target>
+        <target state="translated" state-qualifier="leveraged-mt">SQLite, PostgreSQL, SQL Server, MySQL et MariaDB, chacune avec les couleurs, la complétion et les vérifications de son propre dialecte.</target>
         <note>databases: p 4</note>
       </trans-unit>
       <trans-unit id="94c116ee118a">
@@ -2854,7 +2859,7 @@
       </trans-unit>
       <trans-unit id="9cf6121300fb">
         <source>&lt;strong&gt;SQLite and DuckDB&lt;/strong&gt; run inside Passenger, so they're held to your open folder: no file outside it, none before you trust it, no network and no extension.</source>
-        <target state="translated" state-qualifier="leveraged-mt">&lt;strong&gt;SQLite et DuckDB&lt;/strong&gt; s’exécutent dans Passenger lui-même et restent donc limités à votre dossier ouvert : aucun fichier hors de celui-ci, aucun avant que vous l’approuviez, aucun réseau et aucune extension.</target>
+        <target state="translated" state-qualifier="leveraged-mt">&lt;strong&gt;SQLite et DuckDB&lt;/strong&gt; s’exécutent dans Passenger lui-même et restent donc limités à votre dossier ouvert : aucun fichier hors de celui-ci, aucun avant que vous l’approuviez, aucun réseau et aucune extension.</target>
         <note>databases: li 2</note>
       </trans-unit>
       <trans-unit id="068f70203f04">
@@ -2864,7 +2869,7 @@
       </trans-unit>
       <trans-unit id="d1d4b7c5e1b2">
         <source>Passenger: step back debugging for .NET, free</source>
-        <target state="translated" state-qualifier="leveraged-mt">Passenger : le débogage pas en arrière pour .NET, gratuit</target>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger : le débogage à rebours pour .NET, gratuit</target>
         <note>debugging: title 1</note>
       </trans-unit>
       <trans-unit id="384b54b929d1">
@@ -2874,7 +2879,7 @@
       </trans-unit>
       <trans-unit id="b863269ea03e">
         <source>Step back</source>
-        <target state="translated" state-qualifier="leveraged-mt">Pas en arrière</target>
+        <target state="translated" state-qualifier="leveraged-mt">À rebours</target>
         <note>debugging: a 3</note>
       </trans-unit>
       <trans-unit id="182a4f775372">
@@ -2914,7 +2919,7 @@
       </trans-unit>
       <trans-unit id="ce914e98982f">
         <source>At a stop, Step Back and Step Forward walk what led there one step at a time, on the lines of the method you're in, as past stops: each call it made, at the line that made it, with its arguments and the value it returned, then its start and the line that called it, back to where the program began. Step Into goes into a call and Step Out back to its caller, with the frames and the values beside the code as they were. The Timeline lists every call of the method you're in, each argument in a column of its own, over an overview of the whole run, and plots any number across the calls. Each call's time is your program's own, the time the debugger held it left out.</source>
-        <target state="translated" state-qualifier="leveraged-mt">À un arrêt, Pas en arrière et Pas en avant parcourent pas à pas ce qui y a mené, sur les lignes de la méthode où vous êtes, comme des arrêts passés : chaque appel qu’elle a fait, à la ligne qui l’a fait, avec ses arguments et la valeur qu’il a renvoyée, puis son début et la ligne qui l’a appelée, jusqu’au début du programme. Pas à pas détaillé entre dans un appel et Pas à pas sortant revient à son appelant, avec les frames et les valeurs à côté du code telles qu’elles étaient. La Chronologie liste chaque appel de la méthode où vous êtes, chaque argument dans sa propre colonne, au-dessus d’une vue d’ensemble de toute l’exécution, et trace n’importe quel nombre d’un appel à l’autre. Le temps de chaque appel est celui de votre programme, sans le temps pendant lequel le débogueur l’a retenu.</target>
+        <target state="translated" state-qualifier="leveraged-mt">À un arrêt, Reculer d’un pas et Avancer d’un pas parcourent ce qui y a mené, un pas à la fois, sur les lignes de la méthode où vous êtes, comme des arrêts passés : chaque appel qu’elle a fait, à la ligne qui l’a fait, avec ses arguments et la valeur qu’il a renvoyée, puis son début et la ligne qui l’a appelée, jusqu’au début du programme. Pas à pas détaillé entre dans un appel et Pas à pas sortant revient à son appelant, avec les frames et les valeurs à côté du code telles qu’elles étaient. La Chronologie liste chaque appel de la méthode où vous êtes, chaque argument dans sa propre colonne, au-dessus d’une vue d’ensemble de toute l’exécution, et trace n’importe quel nombre d’un appel à l’autre. Le temps de chaque appel est celui de votre programme, sans le temps pendant lequel le débogueur l’a retenu.</target>
         <note>debugging: p 4</note>
       </trans-unit>
       <trans-unit id="5ce0b32b33d2">
@@ -2954,7 +2959,7 @@
       </trans-unit>
       <trans-unit id="75ee2347afbc">
         <source>Recording runs inside your program and never stops it, adding about a quarter of a microsecond to each call of your code it keeps, so a web app answers as fast recorded as not, and a Godot game making 6,000 calls a frame takes about a third of a millisecond more a frame. A hot loop of tiny calls runs about 13 times slower, where .NET's own hooks alone make it 7, and a program's start takes longer, as .NET runs none of its precompiled code while calls are recorded. Settings turns recording off where that counts.</source>
-        <target state="translated" state-qualifier="leveraged-mt">L’enregistrement s’exécute dans votre programme et ne l’arrête jamais : il ajoute environ un quart de microseconde à chaque appel de votre code qu’il conserve, si bien qu’une application web répond aussi vite enregistrée que non, et qu’un jeu Godot qui fait 6&amp;nbsp;000 appels par image prend environ un tiers de milliseconde de plus par image. Une boucle critique d’appels minuscules tourne environ 13 fois plus lentement, là où les seuls hooks de .NET la rendent 7 fois plus lente, et le démarrage d’un programme prend plus de temps, car .NET n’exécute aucun de ses codes précompilés pendant l’enregistrement. Les Paramètres désactivent l’enregistrement là où cela compte.</target>
+        <target state="translated" state-qualifier="leveraged-mt">L’enregistrement s’exécute dans votre programme et ne l’arrête jamais : il ajoute environ un quart de microseconde à chaque appel de votre code qu’il conserve, si bien qu’une application web répond aussi vite enregistrée que non, et qu’un jeu Godot qui fait 6&amp;nbsp;000 appels par image prend environ un tiers de milliseconde de plus par image. Une boucle critique d’appels minuscules tourne environ 13 fois plus lentement, là où les seuls hooks de .NET la rendent 7 fois plus lente, et le démarrage d’un programme prend plus de temps, car .NET n’exécute aucun de ses codes précompilés pendant l’enregistrement. Les Paramètres désactivent l’enregistrement là où cela compte.</target>
         <note>debugging: p 8</note>
       </trans-unit>
       <trans-unit id="25a579abe300">
@@ -2964,12 +2969,12 @@
       </trans-unit>
       <trans-unit id="27928a12fcd4">
         <source>A recording keeps 10,000 moments and 64&amp;nbsp;MB of calls, shared by method: past them, the method holding the most lets its oldest go first, so a busy loop leaves your rarer calls within reach. A method called more than 10,000 times a second records no more until the next, and a recording follows 262,144 methods, saying when a program has more.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Un enregistrement garde 10&amp;nbsp;000 moments et 64&amp;nbsp;Mo d’appels, partagés par méthode : au-delà, la méthode qui en tient le plus laisse partir ses plus anciens d’abord, si bien qu’une boucle très active laisse vos appels plus rares à portée. Une méthode appelée plus de 10&amp;nbsp;000 fois par seconde n’enregistre plus rien jusqu’à la seconde suivante, et un enregistrement suit 262&amp;nbsp;144 méthodes, en disant quand un programme en a davantage.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Un enregistrement garde 10&amp;nbsp;000 moments et 64&amp;nbsp;Mo d’appels, partagés par méthode : au-delà, la méthode qui en tient le plus laisse partir ses plus anciens d’abord, si bien qu’une boucle très active laisse vos appels plus rares à portée. Une méthode appelée plus de 10&amp;nbsp;000 fois par seconde n’enregistre plus rien jusqu’à la seconde suivante, et un enregistrement suit 262&amp;nbsp;144 méthodes, en disant quand un programme en a davantage.</target>
         <note>debugging: p 9</note>
       </trans-unit>
       <trans-unit id="879c7c277368">
         <source>At every stop, the editor grays the code ahead in the stopped method that the current values say won't run: an &lt;code&gt;if&lt;/code&gt;'s other branch, a &lt;code&gt;switch&lt;/code&gt;'s other cases, a loop that won't turn, and what an early &lt;code&gt;return&lt;/code&gt; skips. The lines ahead show the values their locals will take, as the lines behind show the values they took: numbers, strings, enums and nullables, in async methods too, and on the stop's own line after an arrow.</source>
-        <target state="translated" state-qualifier="leveraged-mt">À chaque arrêt, l’éditeur grise le code à venir de la méthode arrêtée que les valeurs actuelles n’exécuteront pas : l’autre branche d’un &lt;code&gt;if&lt;/code&gt;, les autres cas d’un &lt;code&gt;switch&lt;/code&gt;, une boucle qui ne tournera pas, et ce que saute un &lt;code&gt;return&lt;/code&gt; anticipé. Les lignes à venir montrent les valeurs que prendront leurs variables locales, comme les lignes passées montrent celles qu’elles ont prises : nombres, chaînes, énumérations et types nullables, dans les méthodes async aussi, et sur la ligne même de l’arrêt après une flèche.</target>
+        <target state="translated" state-qualifier="leveraged-mt">À chaque arrêt, l’éditeur grise le code à venir de la méthode arrêtée que les valeurs actuelles n’exécuteront pas : l’autre branche d’un &lt;code&gt;if&lt;/code&gt;, les autres cas d’un &lt;code&gt;switch&lt;/code&gt;, une boucle qui ne tournera pas, et ce que saute un &lt;code&gt;return&lt;/code&gt; anticipé. Les lignes à venir montrent les valeurs que prendront leurs variables locales, comme les lignes passées montrent celles qu’elles ont prises : nombres, chaînes, énumérations et types nullables, dans les méthodes async aussi, et sur la ligne même de l’arrêt après une flèche.</target>
         <note>debugging: p 10</note>
       </trans-unit>
       <trans-unit id="957839c31aa3">
@@ -3159,7 +3164,7 @@
       </trans-unit>
       <trans-unit id="c181f030919e">
         <source>An agent sets breakpoints, steps back and forward, reads the code a stop won't run and the snapshots taken, through Passenger's &lt;a href="/agents"&gt;MCP server&lt;/a&gt;.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Un agent pose des points d’arrêt, fait des pas en arrière et en avant, lit le code qu’un arrêt n’exécutera pas et les instantanés pris, via le &lt;a href="/agents"&gt;serveur MCP&lt;/a&gt; de Passenger.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Un agent pose des points d’arrêt, recule et avance d’un pas, lit le code qu’un arrêt n’exécutera pas et les instantanés pris, via le &lt;a href="/agents"&gt;serveur MCP&lt;/a&gt; de Passenger.</target>
         <note>debugging: p 30</note>
       </trans-unit>
       <trans-unit id="2a88bd2d2bab">
@@ -3282,6 +3287,11 @@
         <target state="translated" state-qualifier="leveraged-mt">Tout ce que fait le concepteur se fait au clavier, Tab pour parcourir les composants, les flèches pour déplacer et redimensionner, et est annoncé à un lecteur d’écran.</target>
         <note>designers: p 9</note>
       </trans-unit>
+      <trans-unit id="2f3fd65e0b45">
+        <source>A Windows Forms form in Passenger's designer on Windows, drawn by Windows Forms itself: its Water now button chosen with its handles, the Toolbox's controls beside the design and the button's properties in the Properties window</source>
+        <target state="translated" state-qualifier="leveraged-mt">Un formulaire Windows Forms dans le concepteur de Passenger sous Windows, dessiné par Windows Forms lui-même : son bouton Water now choisi avec ses poignées, les contrôles de la Boîte à outils à côté de la conception et les propriétés du bouton dans la fenêtre Propriétés</target>
+        <note>designers: img alt 2</note>
+      </trans-unit>
       <trans-unit id="4194b239e005">
         <source>XAML, as you write it</source>
         <target state="translated" state-qualifier="leveraged-mt">Le XAML, pendant que vous l’écrivez</target>
@@ -3319,7 +3329,7 @@
       </trans-unit>
       <trans-unit id="ad51f36ba4dd">
         <source>.NET MAUI's C# expressions and the C# in an &lt;code&gt;x:Code&lt;/code&gt; block get C#'s completion, checks and Go to Declaration, mapped to their places in the XAML, and a rename from the code-behind reaches the block.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Les expressions C# de .NET MAUI et le C# d’un bloc &lt;code&gt;x:Code&lt;/code&gt; reçoivent la saisie semi-automatique, les vérifications et Atteindre la déclaration du C#, rapportées à leur place dans le XAML, et un renommage depuis le code-behind atteint le bloc.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Les expressions C# de .NET MAUI et le C# d’un bloc &lt;code&gt;x:Code&lt;/code&gt; reçoivent la complétion, les vérifications et Atteindre la déclaration du C#, rapportées à leur place dans le XAML, et un renommage depuis le code-behind atteint le bloc.</target>
         <note>designers: p 13</note>
       </trans-unit>
       <trans-unit id="3f395fb4c1b5">
@@ -3349,7 +3359,7 @@
       </trans-unit>
       <trans-unit id="4dc32ee45792">
         <source>Completion and checks for WinUI's controls, properties, events and theme resources, and &lt;code&gt;{x:Bind}&lt;/code&gt; completed and checked against the page's code, as its compiler checks it.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Saisie semi-automatique et vérifications pour les contrôles, propriétés, événements et ressources de thème de WinUI, et &lt;code&gt;{x:Bind}&lt;/code&gt; complété et vérifié par rapport au code de la page, comme le vérifie son compilateur.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Complétion et vérifications pour les contrôles, propriétés, événements et ressources de thème de WinUI, et &lt;code&gt;{x:Bind}&lt;/code&gt; complété et vérifié par rapport au code de la page, comme le vérifie son compilateur.</target>
         <note>designers: p 16</note>
       </trans-unit>
       <trans-unit id="084b60df8df9">
@@ -3579,7 +3589,7 @@
       </trans-unit>
       <trans-unit id="0f29201560a2">
         <source>Passenger's port of Godot's parser and analyzer gives Godot's warnings and errors with their fixes, and answers completion, the hover, Find Usages, Rename and the outline, mostly without starting Godot. It marks only what Godot would, in Godot's order.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Le portage par Passenger de l’analyseur syntaxique et sémantique de Godot donne les avertissements et erreurs de Godot avec leurs correctifs, et répond à la saisie semi-automatique, au survol, à Rechercher les utilisations, à Renommer et au plan, le plus souvent sans démarrer Godot. Il ne signale que ce que Godot signalerait, dans l’ordre de Godot.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Le portage par Passenger de l’analyseur syntaxique et sémantique de Godot donne les avertissements et erreurs de Godot avec leurs correctifs, et répond à la complétion, au survol, à Rechercher les utilisations, à Renommer et au plan, le plus souvent sans démarrer Godot. Il ne signale que ce que Godot signalerait, dans l’ordre de Godot.</target>
         <note>godot: p 13</note>
       </trans-unit>
       <trans-unit id="8bd593e6c557">
@@ -3722,14 +3732,14 @@
         <target state="translated" state-qualifier="leveraged-mt">Passenger est gratuit et open source sous licence MIT. Il n’est pas affilié à la Godot Foundation.</target>
         <note>godot: p 23</note>
       </trans-unit>
-      <trans-unit id="f530e74b7df6">
-        <source>Passenger in your language: a free C# IDE in nine languages</source>
-        <target state="translated" state-qualifier="leveraged-mt">Passenger dans votre langue : un IDE C# gratuit en neuf langues</target>
+      <trans-unit id="140dfdb2bee6">
+        <source>Passenger in your language: a free C# IDE in ten languages</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger dans votre langue : un IDE C# gratuit en dix langues</target>
         <note>languages: title 1</note>
       </trans-unit>
-      <trans-unit id="07c2803f656f">
-        <source>Passenger, the free C# and .NET IDE, in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Passenger, l’IDE C# et .NET gratuit, en anglais, allemand, français, espagnol, italien, portugais du Brésil, chinois simplifié, hindi et pendjabi.</target>
+      <trans-unit id="e9697bb186ff">
+        <source>Passenger, the free C# and .NET IDE, in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger, l’IDE C# et .NET gratuit, en anglais, allemand, français, espagnol, italien, portugais du Brésil, chinois simplifié, japonais, hindi et pendjabi.</target>
         <note>languages: meta description 1</note>
       </trans-unit>
       <trans-unit id="90edbd1e8efa">
@@ -3747,9 +3757,9 @@
         <target state="translated" state-qualifier="leveraged-mt">Passenger, dans votre langue</target>
         <note>languages: h1 1</note>
       </trans-unit>
-      <trans-unit id="497ada6efad8">
-        <source>Every word of Passenger's window, from its menus and dialogs to its refusals and Settings, in nine languages. It follows your system's language, falls back to the nearest one it carries, and switches at once, with no restart. Free and open source, on Windows, macOS and Linux.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Chaque mot de la fenêtre de Passenger, de ses menus et boîtes de dialogue à ses refus et à ses Paramètres, en neuf langues. Il suit la langue de votre système, se rabat sur la plus proche qu’il embarque, et change de langue aussitôt, sans redémarrage. Gratuit et open source, sous Windows, macOS et Linux.</target>
+      <trans-unit id="a85d6adc6b9a">
+        <source>Every word of Passenger's window, from its menus and dialogs to its refusals and Settings, in ten languages. It follows your system's language, falls back to the nearest one it carries, and switches at once, with no restart. Free and open source, on Windows, macOS and Linux.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Chaque mot de la fenêtre de Passenger, de ses menus et boîtes de dialogue à ses refus et à ses Paramètres, en dix langues. Il suit la langue de votre système, se rabat sur la plus proche qu’il embarque, et change de langue aussitôt, sans redémarrage. Gratuit et open source, sous Windows, macOS et Linux.</target>
         <note>languages: p 2</note>
       </trans-unit>
       <trans-unit id="dba525cff50f">
@@ -3757,9 +3767,9 @@
         <target state="translated" state-qualifier="leveraged-mt">La fenêtre de Passenger en allemand, arrêtée sur un point d’arrêt en C# : les Abhängigkeiten de l’Explorateur, les onglets Konsole, Arbeitsspeicher et Momentaufnahmen de la fenêtre Débogage et le Diese Methode de sa Chronologie, le temps écoulé depuis le début du débogage dit en allemand sur la ligne de l’arrêt, et le angehalten de la barre d’état</target>
         <note>languages: img alt 1</note>
       </trans-unit>
-      <trans-unit id="c4488bca4962">
-        <source>Nine languages, whole</source>
-        <target state="translated" state-qualifier="leveraged-mt">Neuf langues, au complet</target>
+      <trans-unit id="a382152e8a26">
+        <source>Ten languages, whole</source>
+        <target state="translated" state-qualifier="leveraged-mt">Dix langues, au complet</target>
         <note>languages: h2 1</note>
       </trans-unit>
       <trans-unit id="41561d67d345">
@@ -3802,15 +3812,20 @@
         <target state="translated" state-qualifier="leveraged-mt">Chinois simplifié.</target>
         <note>languages: dd 7</note>
       </trans-unit>
+      <trans-unit id="b0d839e8debf">
+        <source>Japanese.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Japonais.</target>
+        <note>languages: dd 8</note>
+      </trans-unit>
       <trans-unit id="5937b8b2fdbc">
         <source>Hindi, in Devanagari.</source>
         <target state="translated" state-qualifier="leveraged-mt">Hindi, en devanagari.</target>
-        <note>languages: dd 8</note>
+        <note>languages: dd 9</note>
       </trans-unit>
       <trans-unit id="31919fa4af00">
         <source>Punjabi, in Gurmukhi.</source>
         <target state="translated" state-qualifier="leveraged-mt">Pendjabi, en gurmukhi.</target>
-        <note>languages: dd 9</note>
+        <note>languages: dd 10</note>
       </trans-unit>
       <trans-unit id="a73ddbb6d9e7">
         <source>The language you read in, chosen for you</source>
@@ -3852,9 +3867,9 @@
         <target state="translated" state-qualifier="leveraged-mt">Des écritures qui s’affichent</target>
         <note>languages: h3 4</note>
       </trans-unit>
-      <trans-unit id="f821ca179f64">
-        <source>Chinese, Hindi and Punjabi are drawn in your system's own fonts, and on a Linux with no font for their script, Passenger says so and names the package to install.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Le chinois, le hindi et le pendjabi s’affichent dans les polices de votre système, et sur un Linux sans police pour leur écriture, Passenger le dit et nomme le paquet à installer.</target>
+      <trans-unit id="5aeb89587627">
+        <source>Chinese, Japanese, Hindi and Punjabi are drawn in your system's own fonts, and on a Linux with no font for their script, Passenger says so and names the package to install.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Le chinois, le japonais, le hindi et le pendjabi s’affichent dans les polices de votre système, et sur un Linux sans police pour leur écriture, Passenger le dit et nomme le paquet à installer.</target>
         <note>languages: p 7</note>
       </trans-unit>
       <trans-unit id="196a5a5752aa">
@@ -4099,7 +4114,7 @@
       </trans-unit>
       <trans-unit id="06f6a2581ef4">
         <source>&lt;strong&gt;C# has color but no completion or errors:&lt;/strong&gt; the banner over the window says why, most often that no .NET SDK installed builds the project; Install .NET SDK… installs one.</source>
-        <target state="translated" state-qualifier="leveraged-mt">&lt;strong&gt;Le C# est coloré mais sans saisie semi-automatique ni erreurs :&lt;/strong&gt; la bannière au-dessus de la fenêtre dit pourquoi, le plus souvent qu’aucun SDK .NET installé ne génère le projet ; Installer le SDK .NET… en installe un.</target>
+        <target state="translated" state-qualifier="leveraged-mt">&lt;strong&gt;Le C# est coloré mais sans complétion ni erreurs :&lt;/strong&gt; la bannière au-dessus de la fenêtre dit pourquoi, le plus souvent qu’aucun SDK .NET installé ne génère le projet ; Installer le SDK .NET… en installe un.</target>
         <note>linux: li 8</note>
       </trans-unit>
       <trans-unit id="828686ef42ad">
@@ -4144,12 +4159,12 @@
       </trans-unit>
       <trans-unit id="a5fb398f9d7d">
         <source>&lt;span&gt;Step back debugging.&lt;/span&gt;The free IDE for&lt;br&gt;C# and .NET.</source>
-        <target state="translated" state-qualifier="leveraged-mt">&lt;span&gt;Débogage pas en arrière.&lt;/span&gt;L’IDE gratuit pour&lt;br&gt;C# et .NET.</target>
+        <target state="translated" state-qualifier="leveraged-mt">&lt;span&gt;Débogage à rebours.&lt;/span&gt;L’IDE gratuit pour&lt;br&gt;C# et .NET.</target>
         <note>social-card: h1 1</note>
       </trans-unit>
-      <trans-unit id="e19ed21ff815">
-        <source>DB Deck for your databases, a Windows Forms designer, tests that rerun as you edit, and nine languages, with your coding agent driving it all.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Pont BDD pour vos bases de données, un concepteur Windows Forms, des tests relancés pendant que vous modifiez, et neuf langues, le tout piloté par votre agent de codage.</target>
+      <trans-unit id="18fd75118929">
+        <source>DB Deck for your databases, a Windows Forms designer, tests that rerun as you edit, and ten languages, with your coding agent driving it all.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Pont BDD pour vos bases de données, un concepteur Windows Forms, des tests relancés pendant que vous modifiez, et dix langues, le tout piloté par votre agent de codage.</target>
         <note>social-card: p 1</note>
       </trans-unit>
       <trans-unit id="078be6f76791">

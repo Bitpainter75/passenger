@@ -154,10 +154,18 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         {
             Routes = [.. found.Where(r => inside is null || PathNames.Within(r.Path, inside)).Select(r => new RouteInfo(Path.GetFileNameWithoutExtension(r.Project), r.Kind,
                 Endpoints.RouteRequests.Title(r), r.Handler,
-                [.. r.Parameters.Select(p => $"{p.Name}{(p.Constraints is { } c ? ":" + c : p.Type is { } t ? ": " + t : string.Empty)}{(p.Optional ? "?" : string.Empty)} ({p.Source})")],
+                [.. r.Parameters.Select(Parameter)],
                 Relative(r.Path), ServerPlaces.PositionOf(Editors, r.Path, new LspPosition(r.At.Line, r.At.Character)).Line + 1, r.BodyType))],
         });
     });
+
+    /// <summary>A route's parameter as an agent reads it: its name, its constraint or type, marked optional where neither says
+    /// so already (<c>page: int?</c>), and where it comes from.</summary>
+    private static string Parameter(Roslyn.Extension.RouteParameter parameter)
+    {
+        string named = parameter.Name + (parameter.Constraints is { } constraint ? ":" + constraint : parameter.Type is { } type ? ": " + type : string.Empty);
+        return $"{named}{(parameter.Optional && !named.EndsWith('?') ? "?" : string.Empty)} ({parameter.Source})";
+    }
 
     /// <summary>workspace's answer held within <see cref="AgentAnswers.MostCharacters"/>: its projects, run configurations,
     /// open files and routes whole where they fit; else each list in turn given its share of the room left beside those
@@ -396,16 +404,17 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         return HeldFindings(places);
     });
 
-    /// <summary>A file's findings as an answer holds them (<see cref="AgentAnswers.Severest"/>): all of them in their order
-    /// where they fit within <see cref="AgentAnswers.MostCharacters"/>, else the severest first, each severity's by place,
-    /// followed by how many of each severity were left out and the severity and from that read on.</summary>
+    /// <summary>A file's findings as an answer holds them (<see cref="AgentAnswers.Severest"/>): all of them by place, as the
+    /// editor marks them, where they fit within <see cref="AgentAnswers.MostCharacters"/>, else the severest first, each
+    /// severity's by place, followed by how many of each severity were left out and the severity and from that read on.</summary>
     private static object HeldFindings(IReadOnlyList<Finding> found)
     {
-        (IReadOnlyList<Finding>[] kept, int[] left) = AgentAnswers.Severest<Finding>([[.. found.OrderBy(f => f.Line).ThenBy(f => f.Column)]], f => Rank(f.Severity) ?? 2, 4,
+        List<Finding> placed = [.. found.OrderBy(f => f.Path, StringComparer.Ordinal).ThenBy(f => f.Line).ThenBy(f => f.Column)];
+        (IReadOnlyList<Finding>[] kept, int[] left) = AgentAnswers.Severest<Finding>([placed], f => Rank(f.Severity) ?? 2, 4,
             int.MaxValue, Size, AgentAnswers.MostCharacters - WordsRoom);
         if (left.Sum() == 0)
         {
-            return found;
+            return placed;
         }
         Finding next = found.Except(kept[0]).OrderBy(f => Rank(f.Severity) ?? 2).ThenBy(f => f.Line).ThenBy(f => f.Column).First();
         return Listed(kept[0], AgentAnswers.More(left.Sum(), "finding", string.Create(CultureInfo.InvariantCulture, $"{LeftOut(left)}; severity {next.Severity} with from {next.Line} lists those from that line on")));
@@ -487,10 +496,11 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             found = [.. found, .. await csharp.PassengerFindingsAsync(lsp, cancel)];
         }
         TextSnapshot answered = lsp.Text.Snapshot;
-        return (IReadOnlyList<Finding>)[.. found.Select(d =>
+        IReadOnlyList<string> messages = await lsp.EnglishAsync([.. found.Select(d => d.Message)]);
+        return (IReadOnlyList<Finding>)[.. found.Select((d, i) =>
         {
             TextPosition at = ServerPlaces.PositionOf(answered, d.Range.Start);
-            return new Finding(d.Severity switch { DiagnosticSeverity.Error => "error", DiagnosticSeverity.Warning => "warning", DiagnosticSeverity.Information => "info", _ => "hint" }, d.Code, d.Message,
+            return new Finding(d.Severity switch { DiagnosticSeverity.Error => "error", DiagnosticSeverity.Warning => "warning", DiagnosticSeverity.Information => "info", _ => "hint" }, d.Code, messages[i],
                 Relative(document.Path), at.Line + 1, at.Column + 1);
         })];
     });
@@ -793,8 +803,8 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     }
 
     [McpServerTool(Name = McpTools.Hierarchy, Title = "Call or type hierarchy", ReadOnly = true), Description(
-        "One level of the hierarchy of the symbol at a position, as the Hierarchy window: direction callers (each at its " +
-        "call), callees, supertypes, subtypes (a member's: what it overrides or implements, or what overrides or implements " +
+        "One level of the hierarchy of the symbol at a position, as the Hierarchy window: direction callers (one at each of its " +
+        "calls), callees, supertypes, subtypes (a member's: what it overrides or implements, or what overrides or implements " +
         "it, every level), or implementations (Go to Implementation's).")]
     public Task<CallToolResult> Hierarchy(string? path = null, int? line = null, int? column = null, string direction = "callers", string? symbol = null,
         string? within = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
@@ -875,13 +885,13 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         }
         IReadOnlyList<(HierarchyItem Item, LspRange At)> found = direction switch
         {
-            "callers" => [.. (await csharp.IncomingCallsAsync(item)).Select(c => (c.From, c.FromRanges.FirstOrDefault() ?? c.From.SelectionRange))],
+            "callers" => [.. (await csharp.IncomingCallsAsync(item)).SelectMany(c => c.Sites())],
             "callees" => [.. (await csharp.OutgoingCallsAsync(item)).Select(c => (c.To, c.To.SelectionRange))],
             "supertypes" => [.. (await server.SupertypesAsync(item)).Select(t => (t, t.SelectionRange))],
             _ => [.. (await server.SubtypesAsync(item)).Select(t => (t, t.SelectionRange))],
         };
         IReadOnlyList<Place> places = await Places(await csharp.WrittenAsync([.. found.Select(f => new LspLocation(f.Item.Uri, f.At))], cancel), cancel);
-        return [.. found.Select((f, i) => new HierarchyEntry(f.Item.Name, f.Item.Detail, places[i].Path, places[i].Line, places[i].Column, places[i].Text))];
+        return [.. found.Select((f, i) => new HierarchyEntry(ToolWindows.HierarchyNames.Of(f.Item).English, f.Item.Detail, places[i].Path, places[i].Line, places[i].Column, places[i].Text))];
     }
 
     /// <summary>Why the symbol at an offset, of the name there, has no hierarchy of the kind asked, naming the directions
@@ -1118,7 +1128,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
                 IReadOnlyList<LintFix> linted = await LintFixes(served, offset, cancel);
                 listed = [.. (await window.Assist.OwnFixesAsync(served.Document, offset)).Select(f => (f.Title.English, $"{f.Title.English} [quickfix]")),
                     .. linted.Select(f => (f.Title.English, f.Action.Kind is { Length: > 0 } kind ? $"{f.Title.English} [{kind}]" : f.Title.English)),
-                    .. (await Actions((ServerServed)served, line, column, endLine, endColumn)).Select(a => (a.Title, Described(a, all: title is not null)))];
+                    .. (await InEnglishAsync(((ServerServed)served).Lsp, await Actions((ServerServed)served, line, column, endLine, endColumn))).Select(a => (a.Title, Described(a, all: title is not null)))];
                 break;
         }
         if (title is null)
@@ -1192,16 +1202,16 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         // Listed now, with any edit the server gives them as it lists them; the open files as they were then.
         using Asked asked = WorkspaceEdits.Track(Editors);
         LspDocument lsp = server.Lsp;
-        IReadOnlyList<CodeAction> actions = await Actions(server, line, column, endLine, endColumn);
-        CodeAction chosen = actions.FirstOrDefault(a => a.Title == title)
+        IReadOnlyList<SpokenAction> actions = await InEnglishAsync(lsp, await Actions(server, line, column, endLine, endColumn));
+        SpokenAction spoken = actions.FirstOrDefault(a => a.Title == title)
             ?? throw new InvalidOperationException($"No action '{title}' here; there are: {string.Join("; ",
                 [.. window.Assist.OwnFixes(served.Document, offset).Select(f => f.Title.English), .. linted.Select(f => f.Title.English), .. actions.Select(a => a.Title)])}");
-        IReadOnlyList<ActionChoice> choices = ClientCommands.Choices(chosen);
+        CodeAction chosen = spoken.Action;
         string? scope = null;
-        if (choices.Count > 0)
+        if (spoken.Choices.Count > 0)
         {
-            ActionChoice taken = choices.FirstOrDefault(c => c.Text == choice)
-                ?? throw new InvalidOperationException($"'{title}' needs a choice{(choice is null ? "" : $", and '{choice}' is not one")}: {string.Join("; ", choices.Select(c => c.Text))}");
+            ActionChoice taken = spoken.Choices.FirstOrDefault(c => c.Text == choice).Choice
+                ?? throw new InvalidOperationException($"'{title}' needs a choice{(choice is null ? "" : $", and '{choice}' is not one")}: {string.Join("; ", spoken.Choices.Select(c => c.Text))}");
             (chosen, scope) = (taken.Action, taken.Scope);
         }
         else if (choice is not null)
@@ -1232,7 +1242,8 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         {
             return $"{what} changes nothing it can apply{unrun}";
         }
-        if (await WorkspaceEdits.StaleAsync(Editors, lsp, edit, asked.Since, patience) is { } stale)
+        (edit, Words? unplaced) = await WorkspaceEdits.MadeFromAsync(Editors, lsp, edit);
+        if ((unplaced ?? await WorkspaceEdits.StaleAsync(Editors, lsp, edit, asked.Since, patience)) is { } stale)
         {
             throw new InvalidOperationException($"{what} was not applied: {stale.English}");
         }
@@ -1294,14 +1305,37 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
 
     /// <summary>A code action as code_actions lists it: its title, its kind, and the choices it offers, a Suppress or
     /// Configure action's (dozens: each scope, each severity) only counted unless <paramref name="all"/>.</summary>
-    private static string Described(CodeAction action, bool all)
+    private static string Described(SpokenAction action, bool all)
     {
-        string described = action.Kind is { Length: > 0 } kind ? $"{action.Title} [{kind}]" : action.Title;
-        IReadOnlyList<ActionChoice> choices = ClientCommands.Choices(action);
-        return choices.Count == 0 ? described
+        string described = action.Action.Kind is { Length: > 0 } kind ? $"{action.Title} [{kind}]" : action.Title;
+        return action.Choices.Count == 0 ? described
             : !all && (action.Title.StartsWith("Suppress", StringComparison.Ordinal) || action.Title.StartsWith("Configure", StringComparison.Ordinal))
-                ? $"{described}, {Plural.Of(choices.Count, "choice")}: title lists them"
-                : $"{described}, choices: {string.Join("; ", choices.Select(c => c.Text))}";
+                ? $"{described}, {Plural.Of(action.Choices.Count, "choice")}: title lists them"
+                : $"{described}, choices: {string.Join("; ", action.Choices.Select(c => c.Text))}";
+    }
+
+    /// <summary>A server's code action as an agent reads it: its title and each choice's words in English.</summary>
+    private sealed record SpokenAction(CodeAction Action, string Title, IReadOnlyList<(ActionChoice Choice, string Text)> Choices);
+
+    /// <summary>A server's code actions with their titles and choices said in English (<see cref="LspDocument.EnglishAsync"/>),
+    /// as every word reaches an agent, the C# server speaking the person's language; as given by one that cannot say.</summary>
+    private static async Task<IReadOnlyList<SpokenAction>> InEnglishAsync(LspDocument lsp, IReadOnlyList<CodeAction> actions)
+    {
+        List<IReadOnlyList<ActionChoice>> choices = [.. actions.Select(ClientCommands.Choices)];
+        List<string> texts = [.. actions.Select(a => a.Title), .. choices.SelectMany(c => c.Select(choice => choice.Text))];
+        IReadOnlyList<string> english = await lsp.EnglishAsync(texts);
+        List<SpokenAction> spoken = [];
+        int next = actions.Count;
+        for (int at = 0; at < actions.Count; at++)
+        {
+            List<(ActionChoice, string)> said = [];
+            foreach (ActionChoice choice in choices[at])
+            {
+                said.Add((choice, english[next++]));
+            }
+            spoken.Add(new SpokenAction(actions[at], english[at], said));
+        }
+        return spoken;
     }
 
     [McpServerTool(Name = McpTools.Format, Title = "Reformat a file", Destructive = true), Description(
@@ -2161,7 +2195,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     /// <summary>A run's coverage as tests_run answers it: what it came to, then each file's, least covered first, its lines
     /// never run as stretches ("12-15", the lines between that hold no code taken in) and those with a branch never taken, as
     /// many files as <paramref name="room"/> holds.</summary>
-    private CoverageInfo CoverageOf(Testing.CoverageReport measured, IReadOnlyList<string> unmeasured, int room)
+    private CoverageInfo CoverageOf(Testing.CoverageReport measured, IReadOnlyList<Words> unmeasured, int room)
     {
         List<CoveredFile> files = [];
         foreach ((string path, IReadOnlyList<Testing.CoveredLine> lines) in measured.Files)
@@ -2192,7 +2226,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         files = [.. files.OrderBy(f => f.Rate).ThenBy(f => f.Path, StringComparer.Ordinal)];
         CoverageInfo info = new(measured.Said.Capitalized().English, [])
         {
-            Unmeasured = unmeasured.Count == 0 ? null : unmeasured,
+            Unmeasured = unmeasured.Count == 0 ? null : [.. unmeasured.Select(why => why.English)],
         };
         int kept = AgentAnswers.Fitting(files, Size, room - Size(info));
         return info with
@@ -2223,6 +2257,10 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             : await ReachingAsync(path, line, cancel);
         // Found from code as the folder opens; looked at every 50 ms, as the finder raises nothing as it is done.
         await Until(() => !Session.Tests.IsLooking, TestsLookLimit, cancel);
+        if (Session.Tests.Tree.Methods.Count == 0 && Session.Tests.Refused() is { } refused)
+        {
+            throw new RefusedException(refused);
+        }
         List<Testing.TestNode> asked = [.. Session.Tests.Tree.Methods
             .Where(m => (filter is null || (m.FullName ?? m.Name).Contains(filter, StringComparison.Ordinal)) && (only is null || m.State == only)
                 && (reaching is null || (m.FullName is { } full && m.ProjectPath is { } project && reaching.Any(r => r.Method == full && PathNames.Same(r.Project, project)))))];
@@ -2714,7 +2752,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         DebugController debugger = Session.Debug;
         return [.. debugger.Breakpoints.Methods.Select(m => new BreakpointInfo(m.Path is { } path ? Relative(path) : null, m.Path is null ? null : m.Line + 1, m.Enabled,
             BreakpointStates.StateOf(m, debugger.IsDebugging, debugger.Breakpoints.Muted), m.Condition, m.HitCondition, m.LogMessage, m.Stops,
-            m.Status == BreakpointStatus.Bound ? null : m.Message?.English, Method: m.Name, Temporary: m.Temporary ? true : null, WaitsFor: WaitPlace(m.WaitsFor), Snapshot: SnapshotOf(m)))];
+            BreakpointStates.Said(m, debugger.IsDebugging, debugger.Breakpoints.Muted)?.English, Method: m.Name, Temporary: m.Temporary ? true : null, WaitsFor: WaitPlace(m.WaitsFor), Snapshot: SnapshotOf(m)))];
     }
 
     [McpServerTool(Name = McpTools.DebugStart, Title = "Debug a configuration", Destructive = true), Description(
@@ -3244,7 +3282,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     /// what it returned or threw, and how long it ran.</summary>
     private RecordedCall Called(DapCall call, IReadOnlyList<DapCallColumn> columns, DebugSession session) => new(call.Moment.Index,
         call.Caller is { } caller ? Placed(caller, session) ?? caller.Name : null,
-        [.. call.Values.Select((value, i) => $"{(i < columns.Count ? columns[i].Name : "?")} = {value}")], call.Ended,
+        [.. call.Values.Select((value, i) => InlineValues.Whole(i < columns.Count ? columns[i].Name : "?", value ?? string.Empty))], call.Ended,
         call.Ended == DapCallEnds.Threw ? call.Threw?.Format : call.Result, call.Milliseconds is double ms ? Math.Round(ms, 3) : null, call.Held > 0 ? Math.Round(call.Held, 3) : null);
 
     /// <summary>A recorded moment as an agent reads it: what happened, its frames, its top frame's values and their members.</summary>
@@ -3262,10 +3300,14 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     {
         DebugSession paused = await Paused(session, choose: true);
         TimelineResponse read = await Session.Debug.TimelineAsync(paused);
-        return Held([.. read.Moments.Select(m => new TimelineMoment(m.Index, m.Kind, m.Said.Format,
-            Placed(m.Place, paused) ?? m.Place.Name, m.Depth))], "moment", "the earliest are left out, listed oldest first as the Timeline lists them", newest: true,
-            note: DebugController.TimelineWords(paused, read));
+        return Held([.. read.Moments.Select((m, at) => new TimelineMoment(m.Index, m.Kind, m.Said.Format, MomentAt(read.Moments, at, paused), m.Depth))], "moment",
+            "the earliest are left out, listed oldest first as the Timeline lists them", newest: true, note: DebugController.TimelineWords(paused, read));
     });
+
+    /// <summary>Where a moment stands as an agent reads it (<see cref="MomentSteps.Standing"/>): a loop's turn at the line of the
+    /// person's code that made it.</summary>
+    private string MomentAt(IReadOnlyList<DapMoment> moments, int at, DebugSession session) =>
+        MomentSteps.Standing(moments, at) is { } standing && Placed(standing, session) is { } placed ? placed : moments[at].Place.Name;
 
     [McpServerTool(Name = McpTools.DebugPause, Title = "Pause", Destructive = false), Description("Pauses the running program wherever it is.")]
     public Task<DebugSnapshot> DebugPause(int waitSeconds = 10, string? session = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
@@ -3406,14 +3448,18 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     // The IDE itself
 
     [McpServerTool(Name = McpTools.IdeAction, Title = "Run an IDE action", Destructive = true), Description(
-        "Runs an IDE action by its id (app.build, app.debug.stepOver...; ide_actions lists them) as its shortcut would, waits " +
-        "for the work it begins and says what it came to, or says why it cannot. input: app.migrations.add's name (then its output folder, else the context's last), updateTo's " +
+        "Runs an IDE action by its id (app.build.rebuildSolution, app.vcs.push...; ide_actions lists them) as its shortcut would, waits " +
+        "for the work it begins and says what it came to, or says why it cannot; one a tool does is refused, naming the tool. input: app.migrations.add's name (then its output folder, else the context's last), updateTo's " +
         "target, environment's name; app.saveAsLaunchProfile's configuration (else the chosen one); app.targetFramework's framework, as " +
         "Project:net9.0 where several projects target several; app.chooseRunTarget's device, emulator or simulator by name " +
         "(Configuration:name for another configuration's), app.chooseBuildConfiguration's configuration (Release, or " +
         "Release|x64; none lists them for either).")]
     public Task<string> IdeAction(string action, string? input = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
+        if (McpTools.Covered.TryGetValue(action, out string? tool))
+        {
+            throw new InvalidOperationException(CoveredBy(action, tool));
+        }
         if (action.StartsWith("app.migrations.", StringComparison.Ordinal) && window.Actions[action] is not null)
         {
             return await window.MigrationsForAgentAsync(action, input, cancel);
@@ -3492,6 +3538,9 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         };
     });
 
+    /// <summary>Why ide_action refuses an action a tool does (<see cref="McpTools.Covered"/>): the tool to call instead.</summary>
+    public static string CoveredBy(string action, string tool) => $"{action} is the {tool} tool's to do: call {tool}";
+
     /// <summary>Waits for the file in front's grammar where that alone stands in an action's way: a file opened or edited a moment
     /// before is read as the call waits, so an agent never has to ask again, and one whose grammar fails meanwhile is refused at
     /// once. Past the limit the action says what stands in its way.</summary>
@@ -3512,7 +3561,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     }
 
     [McpServerTool(Name = McpTools.IdeActions, Title = "The IDE's actions", ReadOnly = true), Description(
-        "Every action ide_action runs (those with no shortcut too), as id: name [group] (shortcut on this platform), " +
+        "Every action ide_action runs (those with no shortcut too; none a tool does), as id: name [group] (shortcut on this platform), " +
         "(on) or (off) for one that turns something on and off, and why one cannot run here now.")]
     public Task<CallToolResult> IdeActions(
         [Description("Only those whose id, name or group holds it (\"rebase\", \"Git\")")] string? query = null,
@@ -3520,8 +3569,9 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     {
         ActionRegistry actions = window.Actions;
         ActionContext context = Beside ? actions.Context().ForAgent() : actions.Context();
-        IdeAction[] asked = query is not { Length: > 0 } words ? [.. actions.All]
-            : [.. actions.All.Where(a => a.Id.Contains(words, StringComparison.OrdinalIgnoreCase) || a.Title.English.Contains(words, StringComparison.OrdinalIgnoreCase)
+        IEnumerable<IdeAction> run = actions.All.Where(a => !McpTools.Covered.ContainsKey(a.Id));
+        IdeAction[] asked = query is not { Length: > 0 } words ? [.. run]
+            : [.. run.Where(a => a.Id.Contains(words, StringComparison.OrdinalIgnoreCase) || a.Title.English.Contains(words, StringComparison.OrdinalIgnoreCase)
                 || a.Group.English.Contains(words, StringComparison.OrdinalIgnoreCase))];
         string[] lines = [.. asked.Select(a =>
             $"{a.Id}: {a.Title.English} [{a.Group.English}]{(actions.Shortcut(a.Id) is { } keys ? $" ({keys.English})" : string.Empty)}"
@@ -3604,7 +3654,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             or HttpRequestException or DapException or LanguageServerFailed or LiveTree.LiveAppException or global::Passenger.App.Containers.ContainerCommandException
             or global::Passenger.App.Containers.ContainerToolsException)
         {
-            throw new ModelContextProtocol.McpException(error is DapException dap ? $"The debugger refused: {dap.Reason}" : error.Message, error);
+            throw new ModelContextProtocol.McpException(error is DapException dap ? $"The debugger refused: {dap.Reason}" : RefusalWords(error), error);
         }
         catch (OperationCanceledException error) when (!cancel.IsCancellationRequested)
         {
@@ -3621,6 +3671,14 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
 
     /// <summary>How an answer begins when a tool met a fault of the IDE's own, never one of the refusals an agent can act on.</summary>
     public const string Faulted = "Passenger failed: ";
+
+    /// <summary>A tool's refusal in Passenger's words alone: an argument's without the parameter .NET names after them,
+    /// which the words name already.</summary>
+    public static string RefusalWords(Exception refused) =>
+        refused is ArgumentException { ParamName: { Length: > 0 } named } argument && new ArgumentException(string.Empty, named).Message is { } after
+        && argument.Message.EndsWith(after, StringComparison.Ordinal)
+            ? argument.Message[..^after.Length]
+            : refused.Message;
 
     /// <summary>Sets the paused program going as the window's keys do, its tab chosen and the edits made while it was paused
     /// applied first.</summary>
@@ -3838,7 +3896,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             exception)
         {
             WontRun = ahead is { WontRun.Count: > 0 } && aheadIn is not null ? LinesOf(aheadIn, ahead.WontRun, Now) : null,
-            ValuesAhead = ahead is { Values.Count: > 0 } && aheadIn is not null ? [.. ahead.Values.Select(v => string.Create(CultureInfo.InvariantCulture, $"{aheadIn}:{Now(v.Line)}: {v.Name} = {v.Value}"))] : null,
+            ValuesAhead = ahead is { Values.Count: > 0 } && aheadIn is not null ? [.. ahead.Values.Select(v => string.Create(CultureInfo.InvariantCulture, $"{aheadIn}:{Now(v.Line)}: {InlineValues.Whole(v.Name, v.Value)}"))] : null,
             Thrown = thrown,
             Elapsed = session.Ran is { } ran ? DebugController.Elapsed(ran).English : null,
             Recording = session is { HasRecorded: true, Engine: DebugEngine.Managed } ? await RecordingSaidAsync(session) : null,
@@ -4037,8 +4095,8 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         DebugController debugger = Session.Debug;
         return [.. (path is null ? debugger.Breakpoints.All : debugger.Breakpoints.In(path))
             .Select(b => new BreakpointInfo(Relative(b.Path), b.Line + 1, b.Enabled, BreakpointStates.StateOf(b, debugger.IsDebugging, debugger.Breakpoints.Muted), b.Condition,
-                b.HitCondition, b.LogMessage, b.Stops, b.Status == BreakpointStatus.Bound ? null
-                    : (b.Message ?? BreakpointStates.Moves(b, debugger.IsDebugging, debugger.Breakpoints.Muted, BreakpointStates.UnrunAt(parsed, b)))?.English,
+                b.HitCondition, b.LogMessage, b.Stops, (BreakpointStates.Said(b, debugger.IsDebugging, debugger.Breakpoints.Muted)
+                    ?? BreakpointStates.Moves(b, debugger.IsDebugging, debugger.Breakpoints.Muted, BreakpointStates.UnrunAt(parsed, b)))?.English,
                 Attribute: b.Attribute, Column: b.Column + 1, Temporary: b.Temporary ? true : null, WaitsFor: WaitPlace(b.WaitsFor), Snapshot: SnapshotOf(b)))];
     }
 
@@ -4785,7 +4843,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             Trust = (session.Folder is null ? null : session.Trusted ? "trusted" : Refusals.Untrusted)?.English,
             MobileNeeds = window.MobileAsking ? Mobile.MobileWords.AskingNeeds.English : window.MobileWant.Said?.English,
             UnreadSolution = session.Workspace?.Unread is { } unread ? UnreadSolutionSaid(unread) : null,
-            BuildConfiguration = session.BuildChoices.Chosen is not { } built ? null
+            BuildConfiguration = session.UnityCompiles is not null || session.BuildChoices.Chosen is not { } built ? null
                 : session.BuildChoices.Offered.Where(o => !o.Is(built)).Select(o => o.Key).ToList() is { Count: > 0 } others
                     ? $"{built.Key} (ide_action {AppActions.ChooseBuildConfiguration} with input {Plural.Either(others)} switches it)"
                     : built.Key,
@@ -4883,7 +4941,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     private string Tail(global::Passenger.Terminal.TerminalSession terminal, int lines, TerminalRun? run = null)
     {
         global::Passenger.Terminal.TerminalScreen screen = terminal.Screen;
-        IEnumerable<string> read = screen.Scrollback.Select(l => l.Text()).Concat(screen.Lines.Select(l => l.Text()));
+        IEnumerable<string> read = screen.TextOf(screen.FirstLine, screen.ScreenTop + screen.Rows - 1);
         List<string> all = [.. run?.ForAgents(read) ?? read];
         while (all.Count > 0 && all[^1].Length == 0)
         {

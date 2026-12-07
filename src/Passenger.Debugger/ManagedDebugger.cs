@@ -883,7 +883,11 @@ public partial class ManagedDebugger
         // A step's calls' values are shown at its own stop; one that stops anywhere else stops showing them.
         EndReturnWatch();
         EndSmartStep();
+        _asyncStepper?.EndConsumerWait();
         _heldYield = null;
+        _linelessFrom = null;
+        _steppedInFrom = reason == StopReasons.Step ? SteppedInFrom(threadId) : null;
+        _stepFrom = null;
         if (reason != StopReasons.Step)
         {
             ForgetReturnedValues();
@@ -1014,6 +1018,22 @@ public partial class ManagedDebugger
 
     internal void Log(string message) => _logger?.Invoke(message);
 
+    /// <summary>The step goes on from where an async iterator hands its consumer what it gave, on this thread: through the
+    /// rest of the method handing it over to the next of the user's code the thread runs, the consumer going on, with no
+    /// guard over that method's return, as the consumer may go on only after it returns.</summary>
+    internal void StepOnToConsumer(ICorDebugThread thread)
+    {
+        EndStepper();
+        if (thread.ActiveFrame is not ICorDebugILFrame handing)
+        {
+            _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The hand-over on thread {thread.Id} is in no frame of IL: the step ends there, the program running on"));
+            return;
+        }
+        uint end = checked((uint)handing.Function.ILCode.Size);
+        _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Stepper set on thread {thread.Id}: StepIn through {FrameTold(handing)} to the user's next code"));
+        BeginStep(Intercepting(handing.CreateStepper()), thread, from: null, JustMyCodeNow, stepper => stepper.StepRange(true, [new COR_DEBUG_STEP_RANGE { startOffset = 0, endOffset = end }], 1));
+    }
+
     /// <summary>Ends the step's stepper as its thread leaves an async method at an await, the async stepper's step going on
     /// from where the method's run resumes. A stepper left set, though inactive, would take the next breakpoint for its own.</summary>
     internal void EndStepper()
@@ -1106,6 +1126,44 @@ public partial class ManagedDebugger
     /// step has ended, wherever it ended.</summary>
     private (int ThreadId, StackRange? Frame)? Stepping => _stepper is null ? null : _stepping;
 
+    /// <summary>The thread and frame a step went from into a method with no lines (an iterator's, whose body runs later),
+    /// until it stops: back there from that method, the step goes on through the rest of the frame's statement.</summary>
+    private (int ThreadId, StackRange Frame)? _linelessFrom;
+
+    /// <summary>On the thread of the step's stop shown, the user's frame below the stop that a step went into it from (Main,
+    /// stepped into a getter a library of Main's calls), while it stands there: a step off the stop's frame comes back to it
+    /// as a step out does, never lost to the library's later calls of the user's code (<see cref="LaterTurn"/>).</summary>
+    private (int ThreadId, StackRange Frame)? _steppedInFrom;
+
+    /// <summary>The person's step under way: its thread, the frame it goes from, and the frame that one was stepped into
+    /// from, if any, until the step stops.</summary>
+    private (int ThreadId, StackRange? From, StackRange? Origin)? _stepFrom;
+
+    /// <summary>Keeps where the person's step on a thread goes from, as it begins.</summary>
+    private void BeginPersonsStep(ICorDebugThread thread) =>
+        _stepFrom = (thread.Id, TopFrame(thread) is { } top ? RangeOf(top) : null, _steppedInFrom is (int stopped, StackRange origin) && stopped == thread.Id ? origin : null);
+
+    /// <summary>The user's frame below a step's stop that the step went into it from: the frame the step began in, where it
+    /// stands below the stop, else the one that frame was stepped into from, where that still stands below it.</summary>
+    private (int ThreadId, StackRange Frame)? SteppedInFrom(int threadId)
+    {
+        if (_stepFrom is not (int stepping, var from, var origin) || stepping != threadId || _process is null)
+        {
+            return null;
+        }
+        try
+        {
+            List<StackRange?> frames = [.. EnumerateFramesForThread(_process.GetThread(threadId)).Select(RangeOf)];
+            return from is { } began && frames.IndexOf(began) > 0 ? (threadId, began)
+                : origin is { } below && frames.IndexOf(below) > 0 ? (threadId, below)
+                : null;
+        }
+        catch (Exception error) when (Failures.OfRuntime(error))
+        {
+            return null;
+        }
+    }
+
     /// <summary>Where a frame lies on its thread's stack: its identity while it lives, as the stack's memory does not move.</summary>
     internal readonly record struct StackRange(CORDB_ADDRESS Start, CORDB_ADDRESS End);
 
@@ -1150,7 +1208,7 @@ public partial class ManagedDebugger
     /// loop calling the frame, a window's or a dispatcher's): a step out of the innermost frame the thread has not returned
     /// from since the step began stands guard, moved down as each returns, and the methods returned from are kept. The
     /// user's code the step reaches through a new call of one of them is a later turn of what called the frame, never the
-    /// step's (<see cref="LaterTurn"/>).</summary>
+    /// step's (<see cref="LaterTurn"/>), where the guard alone goes on if it was stepped into (<see cref="_steppedInFrom"/>).</summary>
     private Unwinding? _unwinding;
 
     private sealed class Unwinding(int thread)
@@ -1166,6 +1224,10 @@ public partial class ManagedDebugger
 
         /// <summary>The methods of the frames the thread has returned from since the step began.</summary>
         public HashSet<(ModuleInfo Module, int Token)> Left { get; } = [];
+
+        /// <summary>Whether the guard is the step itself, its stepper let go at a later turn: it ends as the guard lands in
+        /// the user's code, the frame the step's frame was stepped into from below.</summary>
+        public bool CarriesStep { get; set; }
     }
 
     private void GuardUnwinding(Unwinding unwinding, ICorDebugFrame frame)
@@ -1236,6 +1298,24 @@ public partial class ManagedDebugger
             return null;
         }
         return null;
+    }
+
+    /// <summary>Whether the person's step on a thread goes from a frame stepped into from the user's code below, which
+    /// still stands: a later turn there takes the step back to that code, as a step out of the frame does.</summary>
+    private bool ReturnsWhereSteppedIn(ICorDebugThread thread)
+    {
+        if (_stepFrom is not (int stepping, _, StackRange origin) || stepping != thread.Id)
+        {
+            return false;
+        }
+        try
+        {
+            return FramesOnStack(thread).Any(frame => RangeOf(frame) == origin);
+        }
+        catch (Exception error) when (Failures.OfRuntime(error))
+        {
+            return false;
+        }
     }
 
     /// <summary>The frame a frame returns to, in its own chain; null where it was called from native code.</summary>
@@ -2008,6 +2088,7 @@ public partial class ManagedDebugger
         _initialThreadId = null;
         _exceptionStates.Clear();
         _passedOn.Clear();
+        _caughtKept.Clear();
         _exceptionBreakModes.Clear();
         _initializedStaticTypes.Clear();
         _suppressFinalizeFunction = null;

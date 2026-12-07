@@ -21,15 +21,22 @@ public sealed class CallNode(string name, string module, CallNode? parent, Metho
     /// <summary>The callees as <see cref="Ordered"/> lists them, once asked for.</summary>
     private CallNode[]? ordered;
 
-    /// <summary>Its method's name, or a thread's in English, as an agent reads it.</summary>
+    /// <summary>Its method's name as the trace gives it, or a thread's in English.</summary>
     public string Name { get; internal set; } = name;
 
-    /// <summary>A thread's name in words, said in the person's language (<see cref="ProfilerWords.MainThread"/>); null for a
+    /// <summary>A thread's name in words, said in the person's language (<see cref="ThreadWords.Main"/>); null for a
     /// method, whose name is its code's.</summary>
     public Words? NameWords { get; internal set; }
 
+    /// <summary>A method the compiler made of a lambda, a local function or top-level statements, as its code names it
+    /// (<see cref="ProfiledNames"/>); null for a thread or any other method.</summary>
+    public Words? Written => NameWords is null ? ProfiledNames.Written(Name) : null;
+
     /// <summary>Its name as a person reads it: a thread's in their language, a method's as its code names it.</summary>
-    public string NameShown => NameWords?.Shown ?? Name;
+    public string NameShown => NameWords?.Shown ?? Written?.Shown ?? Name;
+
+    /// <summary>Its name as an agent reads it: a thread's or a method's as its code names it, in English.</summary>
+    public string NameSaid => Written?.English ?? Name;
 
     /// <summary>Whether it is the thread that runs the program's entry point.</summary>
     public bool RunsMain { get; internal set; }
@@ -84,6 +91,13 @@ public sealed class CallNode(string name, string module, CallNode? parent, Metho
 /// anywhere on the stack, counted once however deep it recurses (Total).</summary>
 public sealed record HotSpot(string Name, string Module, int Self, int Total)
 {
+    /// <summary>A method the compiler made of a lambda, a local function or top-level statements, as its code names it
+    /// (<see cref="ProfiledNames"/>); null for any other.</summary>
+    public Words? Written => ProfiledNames.Written(Name);
+
+    /// <summary>Its name as an agent reads it: as its code names it, in English.</summary>
+    public string NameSaid => Written?.English ?? Name;
+
     /// <summary>Where the method is: its module's file and its metadata token, which <see cref="MethodSources"/> finds
     /// its source by; none for a native frame.</summary>
     public MethodCode? Code { get; init; }
@@ -435,7 +449,7 @@ public sealed class Snapshot
         {
             if (!threads.TryGetValue(thread, out CallNode? node))
             {
-                Words named = ThreadWords(thread);
+                Words named = NamedThread(thread);
                 threads[thread] = node = all.Child(named.English, string.Empty, null);
                 node.NameWords = named;
             }
@@ -465,7 +479,7 @@ public sealed class Snapshot
         {
             if (RunsEntryPoint(thread, 4) && thread.NameWords is { } named)
             {
-                thread.NameWords = ProfilerWords.MainThreadOf(named);
+                thread.NameWords = ThreadWords.Told(ThreadWords.Main, named);
                 thread.Name = thread.NameWords.English;
                 thread.RunsMain = true;
             }
@@ -478,10 +492,10 @@ public sealed class Snapshot
     }
 
     /// <summary>A thread's name in words: by its id, and by what the runtime calls it where it named it.</summary>
-    private Words ThreadWords(int thread)
+    private Words NamedThread(int thread)
     {
-        Words id = Words.Verbatim(thread.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        return threadNames.TryGetValue(thread, out string? info) ? ProfilerWords.ThreadNamed(id, info) : ProfilerWords.Thread(id);
+        Words numbered = ThreadWords.Numbered(Words.Verbatim(thread.ToString(System.Globalization.CultureInfo.InvariantCulture))).Capitalized();
+        return threadNames.TryGetValue(thread, out string? info) ? ThreadWords.Told(numbered, Words.Verbatim(info)) : numbered;
     }
 
     /// <summary>The timeline's rows: each thread sampled in the stretch, with its runs there, the busiest first.</summary>
@@ -495,8 +509,8 @@ public sealed class Snapshot
             {
                 // The whole run's rows are its own runs; a stretch's, those it holds.
                 IReadOnlyList<SampleRun> held = ReferenceEquals(Whole, this) ? taken : [.. taken.Where(r => r.Within(StartMs, EndMs) > 0)];
-                Words name = byId.TryGetValue(thread, out CallNode? named) && named.NameWords is { } words ? words : ThreadWords(thread);
-                lines.Add(new ThreadLine(thread, name.English, samples, held) { NameWords = name, Label = named is { RunsMain: true } ? ProfilerWords.MainThread : name });
+                Words name = byId.TryGetValue(thread, out CallNode? named) && named.NameWords is { } words ? words : NamedThread(thread);
+                lines.Add(new ThreadLine(thread, name.English, samples, held) { NameWords = name, Label = named is { RunsMain: true } ? ThreadWords.Main : name });
             }
         }
         return [.. lines.OrderByDescending(t => t.Samples)];

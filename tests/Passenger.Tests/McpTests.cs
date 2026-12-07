@@ -788,8 +788,8 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
         """;
 
     /// <summary>The Unit Tests actions an agent runs through ide_action answer what the run came to, as tests_run's tally says
-    /// it: Run All Tests with one test failing, Rerun Failed Tests of that one, and again once it is mended; Rerun Failed Tests
-    /// with none failed, and Run All Tests in a folder of no tests, fail saying why, as tests_run does where nothing runs.</summary>
+    /// it: after tests_run with one test failing, Rerun Failed Tests of that one, and again once it is mended; Rerun Failed
+    /// Tests with none failed fails saying why, as tests_run does in a folder of no tests.</summary>
     private async Task An_agents_unit_test_actions_answer_what_the_run_came_to()
     {
         string tests = PathNames.Canonical(TestFolders.Create("mcp-test-actions-"));
@@ -812,7 +812,7 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
 
         await using (McpClient client = await Start(["--mcp", tests], languageServer: false))
         {
-            string all = (await Call(client, McpTools.IdeAction, new() { ["action"] = AppActions.RunAllTests })).GetString()!;
+            string all = (await Call(client, McpTools.TestsRun)).GetProperty("summary").GetString()!;
             Assert.StartsWith("Tests passed: 1, failed: 1 of 2", all, StringComparison.Ordinal);
             string failed = (await Call(client, McpTools.IdeAction, new() { ["action"] = AppActions.RerunFailedTests })).GetString()!;
             Assert.StartsWith("Tests passed: 0, failed: 1 of 1", failed, StringComparison.Ordinal);
@@ -825,9 +825,9 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
         }
         await using (McpClient client = await Start(["--mcp", none], languageServer: false))
         {
-            CallToolResult nowhere = await Result(client, McpTools.IdeAction, new() { ["action"] = AppActions.RunAllTests });
+            CallToolResult nowhere = await Result(client, McpTools.TestsRun);
             Assert.True(nowhere.IsError == true && Text(nowhere).Contains("There are no test projects: none references a test SDK or adapter", StringComparison.Ordinal),
-                $"Run All Tests in a folder of no tests answered an agent: {Text(nowhere)}");
+                $"tests_run in a folder of no tests answered an agent: {Text(nowhere)}");
         }
     }
 
@@ -1107,7 +1107,8 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
     /// <summary>An agent's Passenger started on a folder whose design-time build is held, its head start waiting for every
     /// build before its language server loads anything, says past its limit (its own, 2 s) that C# is still starting and
     /// for what, in the workspace's state and the status bar; once the build ends C# is ready, the status bar says so, and
-    /// solution-wide analysis turned on while it started lists the warning of a file nobody opened.</summary>
+    /// solution-wide analysis turned on while it started lists the warning of a file nobody opened, and at once an error
+    /// another program wrote; a file's marks are listed by place.</summary>
     private async Task A_head_start_past_its_limit_is_said_to_be_still_starting_and_once_its_builds_end_the_solution_is_ready_and_analysed()
     {
         string folder = await TakeFolderAsync();
@@ -1130,6 +1131,23 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
         string[] solution = [.. (await Call(client, McpTools.Diagnostics)).GetProperty("solution").EnumerateArray()
             .Select(p => $"{p.GetProperty("code").GetString()} {p.GetProperty("path").GetString()}:{p.GetProperty("line").GetInt32()}")];
         Assert.True(solution.Contains("CS0219 Helper.cs:5"), $"Solution-wide analysis turned on as C# started did not reach its server: {string.Join("; ", solution)}");
+        // A file read by an agent's call is held open after it, which the server's workspace pull then leaves out.
+        await Call(client, McpTools.Outline, new() { ["path"] = "Helper.cs" });
+        solution = [.. (await Call(client, McpTools.Diagnostics)).GetProperty("solution").EnumerateArray()
+            .Select(p => $"{p.GetProperty("code").GetString()} {p.GetProperty("path").GetString()}:{p.GetProperty("line").GetInt32()}")];
+        Assert.True(solution.Contains("CS0219 Helper.cs:5"), $"Solution-wide analysis lost Helper.cs's warning once an agent's outline of it held it open: {string.Join("; ", solution)}");
+
+        // A file's marks by place, as the editor marks them, where the server lists its analyzers' after the compiler's.
+        File.WriteAllText(Path.Combine(folder, "Ordered.cs"), "static class Ordered\n{\n    static int First()\n    {\n        int x = 1;\n        x = 2;\n        return 0;\n    }\n\n"
+            + "    static void Second()\n    {\n        int y = 1;\n    }\n}\n");
+        (int Line, int Column)[] places = [.. (await Call(client, McpTools.Diagnostics, new() { ["path"] = "Ordered.cs" })).EnumerateArray()
+            .Select(d => (d.GetProperty("line").GetInt32(), d.GetProperty("column").GetInt32()))];
+        Assert.True(places.Length > 2 && places.SequenceEqual(places.Order()), $"diagnostics listed Ordered.cs's marks out of place: {string.Join(", ", places)}");
+        // Another program's write a moment before is in the solution's problems at once, never as they were before it.
+        File.WriteAllText(Path.Combine(folder, "Program.cs"), "int broken = \"no\";\n" + File.ReadAllText(Path.Combine(folder, "Program.cs")));
+        solution = [.. (await Call(client, McpTools.Diagnostics)).GetProperty("solution").EnumerateArray()
+            .Select(p => $"{p.GetProperty("code").GetString()} {p.GetProperty("path").GetString()}:{p.GetProperty("line").GetInt32()}")];
+        Assert.True(solution.Contains("CS0029 Program.cs:1"), $"diagnostics right after another program wrote an error into Program.cs listed the solution as before: {string.Join("; ", solution)}");
     }
 
     /// <summary>A load past its limit holds the IDE's background work only until its warning is said: a screenshot of the
@@ -1730,8 +1748,9 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
     }
 
     /// <summary>terminal_run waits up to waitSeconds for the shell to prompt again: a command quiet for longer than a moment
-    /// answers what it printed once it ended; one still running as the wait ends says so, leaving out what it prints later;
-    /// and a cd typed behind it, whose prompt names another folder, answers once it has run, its output there too.</summary>
+    /// answers what it printed once it ended, one clearing the screen too, a line wider than the terminal whole there and in
+    /// output of terminal; one still running as the wait ends says so, leaving out what it prints later; and a cd typed
+    /// behind it, whose prompt names another folder, answers once it has run, its output there too.</summary>
     private async Task An_agents_terminal_command_is_waited_for_until_the_shell_prompts_and_one_still_running_says_so()
     {
         string folder = TestFolders.Create("mcp-terminal-wait-");
@@ -1745,6 +1764,21 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
         string slept = (await Call(client, McpTools.TerminalRun, new() { ["command"] = $"{sleep} 4; {Product(41)}", ["waitSeconds"] = 60 })).GetString()!;
         Assert.True(Printed(slept, 41) && !slept.Contains("Still running", StringComparison.Ordinal),
             $"terminal_run of a command quiet for 4 s, given 60 s, answered before it ended:\n{slept}");
+
+        // A clear writes what follows it on the lines the screen's top keeps, above the line the command was typed on.
+        string clear = OperatingSystem.IsWindows() ? "Clear-Host" : "clear";
+        string cleared = (await Call(client, McpTools.TerminalRun, new() { ["command"] = $"{clear}; {Product(43)}", ["waitSeconds"] = 60 })).GetString()!;
+        Assert.True(Printed(cleared, 43) && !cleared.Contains("Still running", StringComparison.Ordinal),
+            $"terminal_run of a command that clears the screen, given 60 s, did not answer what it printed once it ended:\n{cleared}");
+
+        // Wider than the terminal, so its rows wrap: read whole, as the window copies it, in the answer and the screen alike.
+        string numbers = string.Join(' ', Enumerable.Range(1, 150));
+        string wide = (await Call(client, McpTools.TerminalRun, new() { ["command"] = OperatingSystem.IsWindows() ? "(1..150) -join ' '" : "echo $(seq 1 150)" })).GetString()!;
+        string shown = (await Call(client, McpTools.Output, new() { ["of"] = "terminal" })).GetString()!;
+        foreach ((string what, string said) in (ReadOnlySpan<(string, string)>)[(McpTools.TerminalRun, wide), ($"{McpTools.Output} of terminal", shown)])
+        {
+            Assert.True(said.Split('\n').Any(line => line.Trim() == numbers), $"{what} gave a line wider than the terminal cut into its rows:\n{said}");
+        }
 
         string held = (await Call(client, McpTools.TerminalRun, new() { ["command"] = $"{sleep} 6; {Product(42)}", ["waitSeconds"] = 2 })).GetString()!;
         Assert.True(held.Contains($"\nStill running after 2 s: {McpTools.Output} of terminal shows what it prints from here", StringComparison.Ordinal) && !Printed(held, 42),
@@ -1848,9 +1882,9 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
 
     /// <summary>settings names what an agent may give a choosing setting, and settings_set takes one and refuses as Settings
     /// does, nothing changed: the editor's and the window's fonts (saying how many installed families it left out), the
-    /// Ctrl keys Vim mode may give the keymap (saying what each does on either side), and a theme by its source and name,
-    /// one its source does not list refused naming those it lists, a code colour scheme kept before settings_set answers,
-    /// the carried Cubicle taken and one of the themes repository's fetched and kept.</summary>
+    /// Ctrl keys Vim mode may give the keymap (saying what each does on either side), the window's language by its tags, and
+    /// a theme by its source and name; a tag or theme it lists none of refused naming those it lists, a code colour scheme
+    /// kept before settings_set answers, the carried Cubicle taken and one of the themes repository's fetched and kept.</summary>
     private async Task Settings_names_each_choice_an_agent_may_give_and_settings_set_takes_one_refusing_what_settings_refuses()
     {
         string folder = TestFolders.Create("mcp-settings-");
@@ -1897,6 +1931,14 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
             && (!given.TryGetProperty("note", out JsonElement note) || note.ValueKind == JsonValueKind.Null),
             $"settings_set giving the keymap Ctrl+O and Ctrl+V answered: {given.GetRawText()}");
         Assert.Equal("<C-o> <C-v>", (await ListedAsync("vimKeysToKeymap")).GetProperty("value").GetString());
+
+        JsonElement language = await ListedAsync("displayLanguage");
+        Assert.True(language.GetProperty("choices").EnumerateArray().Select(c => c.GetString()).SequenceEqual(LanguageSetting.Values.OfType<string>())
+            && language.GetProperty("note").GetString()!.Contains("null follows the system's languages", StringComparison.Ordinal),
+            $"settings listed the window's language, which Settings chooses from a list, as: {language.GetRawText()}");
+        CallToolResult noLanguage = await Result(client, McpTools.SettingsSet, new() { ["changes"] = new Dictionary<string, object> { ["displayLanguage"] = "xx" } });
+        Assert.True(noLanguage.IsError == true && Text(noLanguage).Contains($"Language (Settings | General) has no language xx: its languages are {Plural.Listed([.. LanguageSetting.Values.OfType<string>()])}", StringComparison.Ordinal),
+            $"settings_set of a language Passenger does not carry answered: {Text(noLanguage)}");
 
         foreach (string name in (string[])["Slat", "Cubicle"])
         {
@@ -1982,8 +2024,8 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
     }
 
     /// <summary>An agent's ide_action of an action that reads before it asks is answered once it has asked, as one asking at
-    /// once is: Commit Signing's dialog, opened once git's config is read, closed unanswered and said, none left open, and
-    /// Unstash Changes' list of the stashes shown as the action answers. One that does its work at once says what it came to:
+    /// once is: Commit Signing's dialog, opened once git's config is read, closed unanswered and said, none left open. One that
+    /// does its work at once says what it came to:
     /// Convert Indentation the lines it converted, or that none needed it, Save once the file is saved, and Check for Updates
     /// why it could not check.</summary>
     private async Task An_agents_action_that_reads_before_it_asks_answers_once_it_asks_and_one_that_works_says_what_it_came_to()
@@ -1993,8 +2035,6 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
         TestFolders.Write(repository, "Notes.txt", "notes\n");
         TestFolders.Write(repository, "Indented.cs", "class Indented\n{\n    int one;\n}\n");
         await TestGit.InitAsync(repository);
-        File.WriteAllText(Path.Combine(repository, "Notes.txt"), "notes, stashed\n");
-        await TestGit.RunAsync(repository, "stash");
         await using McpClient client = await Start(["--mcp", repository], languageServer: false);
         await Call(client, McpTools.VcsStatus);
 
@@ -2003,11 +2043,6 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
             $"Commit Signing… in an agent's own IDE answered before its dialog asked: {Text(signing)}");
         Assert.True(await Waiting.UntilAsync(async () => (await Call(client, McpTools.AppWindows, new() { ["app"] = "ide" })).GetProperty("windows").GetArrayLength() == 1, TimeSpan.FromSeconds(10), Cancel),
             $"Commit Signing's dialog was left open: {(await Call(client, McpTools.AppWindows, new() { ["app"] = "ide" })).GetRawText()}");
-
-        Assert.Equal($"Ran {AppActions.Unstash}", Text(await Call(client, McpTools.IdeAction, new() { ["action"] = AppActions.Unstash })));
-        string listed = Text(await Call(client, McpTools.AppTree, new() { ["app"] = "ide", ["filter"] = "UnstashPopup" }));
-        Assert.False(listed.StartsWith("Nothing in", StringComparison.Ordinal), $"Unstash Changes answered before its list of stashes showed: {listed}");
-        await Call(client, McpTools.AppKey, new() { ["app"] = "ide", ["keys"] = "escape" });
 
         await Call(client, McpTools.Open, new() { ["path"] = "Indented.cs" });
         string converted = Text(await Call(client, McpTools.IdeAction, new() { ["action"] = AppActions.ConvertIndentationToTabs }));
@@ -2022,7 +2057,7 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
 
         CallToolResult updates = await Result(client, McpTools.IdeAction, new() { ["action"] = AppActions.CheckForUpdates });
         Assert.True(updates.IsError == true && Text(updates).Contains("Could not check for updates", StringComparison.Ordinal),
-            $"Check for Updates… with no release feed to ask answered: {Text(updates)}");
+            $"Check for Updates with no release feed to ask answered: {Text(updates)}");
     }
 
     /// <summary>A renamed file's diff names where it was and where it is, a new file's and a deleted one's are git's own,
@@ -2667,8 +2702,8 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
     /// <summary>An agent's format, Code Cleanup and Optimize Imports of a file the editor shows read-only, a library's XAML
     /// as Source Link gave it and a framework type the language server decompiled, are refused saying so: nothing there
     /// changes, so nothing is said to be reformatted, tidied or already so; and each other refactoring, rename and code
-    /// action there are refused up front in the same words. Reformat Code, Code Cleanup, Optimize Imports, the
-    /// refactorings and the Edit menu's changes grey on the decompiled file, saying why.</summary>
+    /// action there are refused up front in the same words. Extract Method and the Edit menu's changes grey on the decompiled
+    /// file, saying why.</summary>
     private async Task An_agents_format_tidy_refactorings_rename_and_code_actions_of_a_read_only_xaml_or_cs_file_are_refused_saying_it_is_read_only()
     {
         string folder = await TakeFolderAsync();
@@ -2738,8 +2773,7 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
         Assert.True(File.ReadAllText(decompiled) == written, "A refactoring, rename or code action wrote a decompiled C# file");
 
         await Call(client, McpTools.Open, new() { ["path"] = decompiled });
-        foreach (string id in new[] { AppActions.Reformat, AppActions.CodeCleanup, AppActions.OptimizeUsings, AppActions.Rename, AppActions.ExtractMethod, AppActions.ChangeSignature,
-            EditorActions.Paste, EditorActions.Duplicate, EditorActions.JoinLines })
+        foreach (string id in new[] { AppActions.ExtractMethod, EditorActions.Paste, EditorActions.Duplicate, EditorActions.JoinLines })
         {
             string action = Assert.Single((await Call(client, McpTools.IdeActions, new() { ["query"] = id })).EnumerateArray(),
                 a => a.GetString()!.StartsWith($"{id}:", StringComparison.Ordinal)).GetString()!;
@@ -3154,8 +3188,9 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
             $"editor_text given a word for a line answered: {Text(typed)}");
     }
 
-    /// <summary>An agent's view of the IDE's actions: every one the IDE declares, listed with why it cannot run now, those an
-    /// answer has no room for read on through the groups it names, and run by its id as its shortcut would.</summary>
+    /// <summary>An agent's view of the IDE's actions: every one the IDE declares but those a tool does, listed with why it
+    /// cannot run now, those an answer has no room for read on through the groups it names, and run by its id as its shortcut
+    /// would; each a tool does refused, naming that tool, so an agent has one way to do it.</summary>
     private async Task An_agent_lists_every_action_the_ide_declares_and_one_it_runs_says_why_when_it_cannot()
     {
         await TakeFolderAsync();
@@ -3179,25 +3214,33 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
         HashSet<string> ids = [.. listed.Select(Id)];
         string[] declared = [.. typeof(AppActions).GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(f => f.IsLiteral && f.FieldType == typeof(string)).Select(f => (string)f.GetRawConstantValue()!)];
-        string[] missing = [.. declared.Where(id => !ids.Contains(id))];
+        string[] missing = [.. declared.Where(id => !ids.Contains(id) && !McpTools.Covered.ContainsKey(id))];
         Assert.True(missing.Length == 0, $"ide_actions leaves out {string.Join(", ", missing)}, read on through the groups it named: {Text(all).Length:N0} characters, its last words {Text(all)[^Math.Min(300, Text(all).Length)..]}");
 
-        string hotReload = Assert.Single(listed, l => l.StartsWith($"{AppActions.ApplyHotReloadChanges}: ", StringComparison.Ordinal));
-        Assert.Contains(" - cannot run: Nothing runs", hotReload, StringComparison.Ordinal);
-        CallToolResult refused = await Result(client, McpTools.IdeAction, new() { ["action"] = AppActions.ApplyHotReloadChanges });
-        Assert.True(refused.IsError == true && Text(refused).Contains($"{AppActions.ApplyHotReloadChanges} did not run: Nothing runs", StringComparison.Ordinal),
-            $"Apply Hot Reload Changes with nothing running answered: {Text(refused)}");
+        // The rule: an action a tool does is the tool's alone, left out of the list and refused naming the tool.
+        string[] tools = [.. (await client.ListToolsAsync(cancellationToken: Cancel)).Select(t => t.Name)];
+        Assert.Empty(McpTools.Covered.Where(c => !declared.Contains(c.Key) || !tools.Contains(c.Value)).Select(c => $"{c.Key} by {c.Value}"));
+        Assert.DoesNotContain(McpTools.Covered.Keys, ids.Contains);
+        foreach ((string action, string tool) in McpTools.Covered)
+        {
+            CallToolResult covered = await Result(client, McpTools.IdeAction, new() { ["action"] = action });
+            Assert.True(covered.IsError == true && Text(covered) == PassengerTools.CoveredBy(action, tool), $"ide_action of {action}, which {tool} does, answered: {Text(covered)}");
+        }
+
+        // A console app's folder holds no Godot project, which the Game window serves.
+        string game = Assert.Single(listed, l => l.StartsWith($"{AppActions.ShowGame}: ", StringComparison.Ordinal));
+        Assert.Contains($" - cannot run: {Refusals.NoGodotProject.English}", game, StringComparison.Ordinal);
+        CallToolResult refused = await Result(client, McpTools.IdeAction, new() { ["action"] = AppActions.ShowGame });
+        Assert.True(refused.IsError == true && Text(refused) == $"{AppActions.ShowGame} did not run: {Refusals.NoGodotProject.English}",
+            $"Show Game with no Godot project answered: {Text(refused)}");
         string selectElement = Assert.Single(listed, l => l.StartsWith($"{AppActions.SelectElement}: ", StringComparison.Ordinal));
-        Assert.Contains("cannot run: No Avalonia, WPF or WinUI app is being debugged", selectElement, StringComparison.Ordinal);
+        Assert.Contains($" - cannot run: {App.LiveTree.LiveTreeWords.NothingDebugged.English}", selectElement, StringComparison.Ordinal);
         string restart = Assert.Single(listed, l => l.StartsWith($"{AppActions.RestartCSharpServer}: Restart C# Language Server [IDE]", StringComparison.Ordinal));
         Assert.Contains($" - cannot run: {Refusals.NoCSharp.English}", restart, StringComparison.Ordinal);
         // An action that turns something on and off says which it is, so an agent never turns one blind.
         Assert.Contains(listed, l => l.StartsWith($"{AppActions.ContinuousTesting}: Continuous Testing [Unit Tests] (off)", StringComparison.Ordinal));
 
         Assert.Equal($"Ran {AppActions.ShowStructure}", (await Call(client, McpTools.IdeAction, new() { ["action"] = AppActions.ShowStructure })).GetString());
-        // A console app's folder holds no Godot project, which the Game window serves.
-        string game = Assert.Single(listed, l => l.StartsWith($"{AppActions.ShowGame}: ", StringComparison.Ordinal));
-        Assert.Contains($" - cannot run: {Refusals.NoGodotProject.English}", game, StringComparison.Ordinal);
 
         // An action's id, which its line begins with.
         static string Id(string line) => line[..line.IndexOf(": ", StringComparison.Ordinal)];

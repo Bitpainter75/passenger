@@ -100,7 +100,19 @@ public sealed partial class CSharpService : IAsyncDisposable
         this.headStart = headStart;
         Generated = new GeneratedCode(() => session);
         othersPause = new Debounce(Editors.TypingPauses.Diagnostics, PullOthers);
+        UiLanguage.Changed += FollowLanguage;
     }
+
+    /// <summary>The server speaks the language it was started in: one speaking another than the language in force now is
+    /// started again in it (<see cref="ServerLocales"/>), its titles and messages read in the person's words.</summary>
+    private void FollowLanguage(object? sender, EventArgs e) => UiThread.Post(() =>
+    {
+        if (!disposed && session is { } running && running.Server.Locale != ServerLocales.InForce)
+        {
+            IdeErrors.Write($"The C# language server, speaking {running.Server.Locale}, is started again in {ServerLocales.InForce}, the language now in force");
+            Restart();
+        }
+    });
 
     /// <summary>The code source generators made, copied where places lead into it and shown read-only.</summary>
     public GeneratedCode Generated { get; }
@@ -702,8 +714,18 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// <summary>The problems the server met loading the projects changed; raised on the UI thread.</summary>
     public event EventHandler? ProjectProblemsChanged;
 
-    /// <summary>The warnings and errors each project last loaded with, as the server logged them, by project.</summary>
-    public IReadOnlyList<ProjectLoadProblem> ProjectProblems => [.. loadProblems.Values.SelectMany(p => p)];
+    /// <summary>The warnings and errors each project last loaded with, as the server logged them, by project: what its own
+    /// restore said as it failed once, left out where the project it names lists those words already (its load read
+    /// them again from what the restore wrote, or the solution's restore said them as the project's did).</summary>
+    public IReadOnlyList<ProjectLoadProblem> ProjectProblems
+    {
+        get
+        {
+            ProjectLoadProblem[] all = [.. loadProblems.Values.SelectMany(p => p)];
+            HashSet<(string, string)> listed = [.. all.Where(p => !p.RestoreSaid && p.Told is not null).Select(p => (p.Listed, p.Told!))];
+            return [.. all.Where(p => !p.RestoreSaid || p.Told is not { } told || !told.Split('\n').All(line => listed.Contains((p.Listed, line))) && listed.Add((p.Listed, told)))];
+        }
+    }
 
     /// <summary>What each project's last load reported, by its project file; a project that loads again without any
     /// problem leaves.</summary>
@@ -776,6 +798,49 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// held open for a change that came before it, and the round never answered.</summary>
     private readonly HashSet<CancellationTokenSource> keptThroughMoves = [];
 
+    /// <summary>Where the server's answers stood (<see cref="LanguageServer.Changes"/>) as each pull under way was asked.</summary>
+    private readonly Dictionary<CancellationTokenSource, long> askedAt = [];
+
+    /// <summary>Where the server's answers stood as each source's latest pull to have analysed every document was asked (none
+    /// named: the empty name): its problems are of every change the server was told before then.</summary>
+    private readonly Dictionary<string, long> analysedAt = new(StringComparer.Ordinal);
+
+    /// <summary>A source's pull analysed every document, or answered (<see cref="AnalysedSince"/>); raised on the UI thread.</summary>
+    public event EventHandler? PullAnalysed;
+
+    /// <summary>Whether every source's problems are of a pull asked once the server's answers stood at <paramref name="changes"/>
+    /// or later (<see cref="LanguageServer.Changes"/>), so of every change it was told before then.</summary>
+    public bool AnalysedSince(long changes)
+    {
+        UiThread.Check();
+        return session is not { } running
+            || running.Server.WorkspaceDiagnosticSources.All(source => analysedAt.GetValueOrDefault(source ?? string.Empty, -1) >= changes);
+    }
+
+    /// <summary>Lets go of every pull asked before the server's answers stood at <paramref name="changes"/>, each asked again at
+    /// once, as the server's word that its solution moved lets them go (<see cref="SolutionMoved"/>): a question of the
+    /// solution's problems takes in every change heard before it, never waiting for that word, which comes seconds after.</summary>
+    public void AskAgainSince(long changes)
+    {
+        UiThread.Check();
+        // Taken apart first: a pull let go may end at once, leaving the list as it does.
+        foreach (CancellationTokenSource asked in askedAt.Where(a => a.Value < changes && !keptThroughMoves.Contains(a.Key)).Select(a => a.Key).ToList())
+        {
+            asked.Cancel();
+        }
+    }
+
+    /// <summary>A source's pull asked at <paramref name="changes"/> has analysed every document, or answered.</summary>
+    private void Analysed(string? source, long changes)
+    {
+        string key = source ?? string.Empty;
+        if (changes > analysedAt.GetValueOrDefault(key, -1))
+        {
+            analysedAt[key] = changes;
+        }
+        PullAnalysed?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>How many pulls the analysis has asked of each source (none named: the empty name).</summary>
     private readonly Dictionary<string, int> pullsAsked = new(StringComparer.Ordinal);
 
@@ -828,6 +893,9 @@ public sealed partial class CSharpService : IAsyncDisposable
             asked.Cancel();
         }
     }
+
+    /// <summary>Whether an open file's pull is under way, whose problems solution-wide analysis lists once it lands.</summary>
+    public bool PullsFiles => filesPulling > 0;
 
     /// <summary>Done once no open file's pull is under way.</summary>
     private Task FilesPulled() => filesPulling == 0 ? Task.CompletedTask
@@ -899,6 +967,11 @@ public sealed partial class CSharpService : IAsyncDisposable
             analysing?.Cancel();
             session?.Server.SetOptions(ScopeSettings(value));
             StartAnalysis();
+            // The open files no tab shows, whose problems the analysis lists from now on, as they stand.
+            foreach (CSharpDocument features in value ? documents.Values.Where(d => d.Stale) : [])
+            {
+                features.RefreshDiagnostics();
+            }
             SolutionProblemsChanged?.Invoke(this, null);
         }
     }
@@ -1057,6 +1130,7 @@ public sealed partial class CSharpService : IAsyncDisposable
         solutionReports.Clear();
         reportsOf.Clear();
         analysed.Clear();
+        analysedAt.Clear();
     }
 
     /// <summary>The reports a pull changed, each URI made a path once and each file with problems looked at as the server read
@@ -1175,11 +1249,13 @@ public sealed partial class CSharpService : IAsyncDisposable
                     .Select(r => r.Value.Previous!)];
                 IReadOnlyDictionary<string, string>? frameworks = running.Server.ExtensionProblem is null ? AnalysedFrameworks() : null;
                 long asked = Stopwatch.GetTimestamp();
+                long stood = running.Server.Changes;
                 Channel<IReadOnlyList<WorkspaceDocumentDiagnosticReport>> streamed = Channel.CreateUnbounded<IReadOnlyList<WorkspaceDocumentDiagnosticReport>>(
                     new UnboundedChannelOptions { SingleReader = true });
                 using CancellationTokenSource round = CancellationTokenSource.CreateLinkedTokenSource(cancel);
                 // The first round is the analysis's start: no open file's change lets it go, however long it takes.
                 askedPulls[round] = !first;
+                askedAt[round] = stood;
                 if (first && frameworks is null)
                 {
                     keptThroughMoves.Add(round);
@@ -1209,6 +1285,7 @@ public sealed partial class CSharpService : IAsyncDisposable
                             changed += await TakeAsync(Drain(streamed.Reader));
                             Step(AnalysisStepKind.Analysed, source, first ? 1 : 0);
                             Answered();
+                            Analysed(source, stood);
                             continue;
                         }
                         askedPulls[round] = false;
@@ -1228,6 +1305,7 @@ public sealed partial class CSharpService : IAsyncDisposable
                 finally
                 {
                     askedPulls.Remove(round);
+                    askedAt.Remove(round);
                     keptThroughMoves.Remove(round);
                     streamed.Writer.TryComplete();
                     if (!pull.IsCompleted)
@@ -1253,6 +1331,7 @@ public sealed partial class CSharpService : IAsyncDisposable
                 }
                 pause = RefusedPull;
                 Answered();
+                Analysed(source, stood);
                 // A source with nothing to hold a pull open on answers at once: it is asked again only now and then.
                 if (changed == 0 && Stopwatch.GetElapsedTime(asked) < TimeSpan.FromSeconds(1))
                 {
@@ -1435,6 +1514,34 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// <summary>The open files of Passenger's own copies of a library's code the server is being asked to hold.</summary>
     private readonly HashSet<OpenDocument> libraryHolds = [];
 
+    /// <summary>Where Go to Declaration in C# finds a library's type or member a file names (a XAML file, a C# file's compiled
+    /// code), asked of the project holding it (<see cref="Roslyn.Extension.LibraryAsked"/>): its source, else the code the server
+    /// writes of its metadata, a generated document in its copy. Null where no server can say or the compilation has no such
+    /// type: Passenger's own decompile (<see cref="Xaml.LibrarySources.Decompile(string, string, string, string, bool)"/>)
+    /// goes there in its place.</summary>
+    public async Task<LspLocation?> LibraryDeclaredAsync(string from, string type, string? member, string? kind, string? id = null)
+    {
+        if (session is not { IsLoaded: true, Server.ExtensionProblem: null } loaded)
+        {
+            return null;
+        }
+        try
+        {
+            IReadOnlyList<LspLocation> places = await loaded.LibraryDeclarationAsync(from, type, member, kind, id);
+            if (places.Count == 0)
+            {
+                return null;
+            }
+            (places, _) = await UnloadedSources.OfAsync(places, UnloadedNow?.Invoke() ?? []);
+            LspLocation place = (await Generated.CopiedAsync(places))[0];
+            return DocumentUris.GeneratedName(place.Uri) is null ? place : null;
+        }
+        catch (LanguageServerFailed)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Opens in the server a file of Passenger's own copy of a library's code once the server holds it as it holds
     /// its own copies, with the solution's projects loaded to read it for (<see cref="RoslynSession.HoldLibraryAsync"/>), so
     /// it is never one of its Miscellaneous Files; as one where the server can't hold it.</summary>
@@ -1570,6 +1677,7 @@ public sealed partial class CSharpService : IAsyncDisposable
     {
         UiThread.Check();
         disposed = true;
+        UiLanguage.Changed -= FollowLanguage;
         othersPause.Stop();
         typedIn = null;
         Generated.Stop();
@@ -1712,6 +1820,8 @@ public sealed partial class CSharpService : IAsyncDisposable
                 IdeErrors.Observe(TimeFirstColoursAsync(started, began, cancel));
                 IdeErrors.Observe(TimeActiveFileAsync(started, began));
             }
+            // Its own titles of the actions Passenger runs, in the language it speaks, asked as it begins to load.
+            IdeErrors.Observe(ServerTitles.LearnAsync(started, CancellationToken.None));
             TaskCompletionSource loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
             TaskCompletionSource gone = new(TaskCreationOptions.RunContinuationsAsynchronously);
             EventHandler onLoaded = (_, _) => loaded.TrySetResult();
@@ -1986,7 +2096,8 @@ public sealed partial class CSharpService : IAsyncDisposable
     }
 
     /// <summary>The server said its diagnostics moved: the solution's analysis and each shown file's are pulled again, a file
-    /// no tab shows once shown or asked; held while a test holds it (<see cref="HoldRefreshesPastRestore"/>).</summary>
+    /// no tab shows once shown or asked (<see cref="PullsWhenShown"/>); held while a test holds it (<see
+    /// cref="HoldRefreshesPastRestore"/>).</summary>
     private void Refreshed(RoslynSession from)
     {
         if (refreshesHeld is { } held)
@@ -2011,7 +2122,7 @@ public sealed partial class CSharpService : IAsyncDisposable
         foreach ((OpenDocument open, CSharpDocument features) in documents)
         {
             // A file no tab shows (one an agent's calls keep open) is pulled once shown or asked, not at each refresh.
-            if (Unseen(open))
+            if (PullsWhenShown(open))
             {
                 features.Stale = true;
             }
@@ -2250,7 +2361,7 @@ public sealed partial class CSharpService : IAsyncDisposable
         saidProject = first.Project;
         int more = batch.Distinct().Count() - 1;
         string kind = first.Severity == ProblemSeverity.Error ? "error" : "warning";
-        Words project = Words.Verbatim(Shown(first.Project));
+        Words project = Words.Verbatim(Shown(first.Listed));
         Words message = first.Said;
         Said?.Invoke(this, new ServerSaid(more == 0 ? AssistWords.MetLoading(kind, project, message)
             : AssistWords.MetLoadingAndMore(kind, project, message, first.Message.EndsWith('.') ? "sentence" : "clause", more), first.Severity, first));
@@ -2582,6 +2693,11 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// <summary>Whether no tab shows an open file, which the server's refresh leaves to be pulled once shown or asked.</summary>
     public Func<OpenDocument, bool> Unseen { get; init; } = _ => false;
 
+    /// <summary>Whether an open file's pull waits until a tab shows it or a tool asks (<see cref="Unseen"/>): never while
+    /// solution-wide analysis is on, which lists every open file's problems from its own pull alone, as the server's
+    /// workspace pull leaves open files out.</summary>
+    internal bool PullsWhenShown(OpenDocument open) => !solutionWide && Unseen(open);
+
     /// <summary>A file's text changed: the server's diagnostics of another file may depend on it (a global using it
     /// declares, a type or member it holds), of which the server says nothing, so the others are pulled again once typing
     /// pauses (<see cref="PullOthers"/>).</summary>
@@ -2597,7 +2713,8 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// <summary>The file typed in last, which pulls its own diagnostics after the same pause.</summary>
     private OpenDocument? typedIn;
 
-    /// <summary>Each file shown but the one typed in last pulled again, one no tab shows once shown.</summary>
+    /// <summary>Each file shown but the one typed in last pulled again, one no tab shows once shown (<see
+    /// cref="PullsWhenShown"/>).</summary>
     private Task PullOthers()
     {
         if (disposed)
@@ -2610,7 +2727,7 @@ public sealed partial class CSharpService : IAsyncDisposable
             {
                 continue;
             }
-            if (Unseen(open))
+            if (PullsWhenShown(open))
             {
                 features.Stale = true;
             }

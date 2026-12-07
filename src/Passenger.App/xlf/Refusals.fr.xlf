@@ -234,7 +234,7 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="NoMembersListed">
         <source>No completion list of a type's members of that kind is open</source>
-        <target state="translated" state-qualifier="leveraged-mt">Aucune liste de saisie semi-automatique des membres d’un type de ce genre n’est ouverte</target>
+        <target state="translated" state-qualifier="leveraged-mt">Aucune liste de complétion des membres d’un type de ce genre n’est ouverte</target>
         <note>A completion list's filter by the kind of member asked for where none is offered.</note>
       </trans-unit>
       <trans-unit id="NoOverloadsShown">
@@ -404,7 +404,7 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="NoDependencyMapRead">
         <source>The Dependency Map has read nothing yet: Show Dependency Map reads it</source>
-        <target state="translated" state-qualifier="leveraged-mt">La carte des dépendances n’a encore rien lu : Afficher la carte des dépendances la lit</target>
+        <target state="translated" state-qualifier="leveraged-mt">La carte des dépendances n’a encore rien lu : Afficher la carte des dépendances la lit</target>
         <note>Read Dependency Map Again before the Dependency Map has read any level of the code.</note>
       </trans-unit>
       <trans-unit id="NoMemberAbove">
@@ -613,8 +613,8 @@ Les bases de données que ses fichiers désignent</target>
         <note>The Step Library, in a folder holding no project that takes Reqnroll's or SpecFlow's packages.</note>
       </trans-unit>
       <trans-unit id="NoInspectedApp">
-        <source>The open folder holds no Avalonia, WPF, Windows Forms, .NET MAUI or Godot app, and no app is inspected</source>
-        <target state="translated" state-qualifier="leveraged-mt">Le dossier ouvert ne contient aucune application Avalonia, WPF, Windows Forms, .NET MAUI ou Godot, et aucune application n’est inspectée</target>
+        <source>The open folder holds no Avalonia, WPF, WinUI, Windows Forms, .NET MAUI or Godot app, and no app is inspected</source>
+        <target state="translated" state-qualifier="leveraged-mt">Le dossier ouvert ne contient aucune application Avalonia, WPF, WinUI, Windows Forms, .NET MAUI ou Godot, et aucune application n’est inspectée</target>
         <note>Live Visual Tree, in a folder holding no app Passenger's inspector looks into, with none inspected now.</note>
       </trans-unit>
       <trans-unit id="InspectorGone">
@@ -663,9 +663,9 @@ Les bases de données que ses fichiers désignent</target>
         <note>A Unity action asked while no running Unity editor has the folder's project open: {project} the project's name.</note>
       </trans-unit>
       <trans-unit id="UnityEditorSilent">
-        <source>The Unity Editor on {project} is not linked to this window: install Passenger's Unity package in the project (Tools), or let its External Script Editor be Visual Studio Code or Visual Studio, whose package's messages Passenger also sends</source>
-        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {project} n’est pas lié à cette fenêtre : installez le package Unity de Passenger dans le projet (Outils), ou choisissez Visual Studio Code ou Visual Studio comme son External Script Editor, dont Passenger envoie aussi les messages du package</target>
-        <note>A Unity action whose editor neither linked through Passenger's package nor answered the Visual Studio Editor package's message; Tools is Passenger's menu, External Script Editor Unity's setting.</note>
+        <source>The Unity Editor on {project} is not connected to this window: install Passenger's Unity package in the project (Tools), or let its External Script Editor be Visual Studio Code or Visual Studio, whose package's messages Passenger also sends</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity sur {project} n’est pas connecté à cette fenêtre : installez le package Unity de Passenger dans le projet (Outils), ou choisissez Visual Studio Code ou Visual Studio comme son External Script Editor, dont Passenger envoie aussi les messages du package</target>
+        <note>A Unity action whose editor neither connected through Passenger's package nor answered the Visual Studio Editor package's message; Tools is Passenger's menu, External Script Editor Unity's setting.</note>
       </trans-unit>
       <trans-unit id="UnityStepNeedsPackage">
         <source>The Unity Editor on {project} plays through the Visual Studio Editor package's messages, which run no single frame: install Passenger's Unity package in the project (Tools) to step its Play mode</source>
@@ -889,7 +889,7 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="WslcNoImageLoad">
         <source>the .NET SDK loads an image into Docker or Podman, not WSL Containers: publish it to a registry, then pull it with wslc</source>
-        <target state="translated" state-qualifier="leveraged-mt">le SDK .NET charge une image dans Docker ou Podman, pas dans WSL Containers : publiez-la dans un registre, puis tirez-la avec wslc</target>
+        <target state="translated" state-qualifier="leveraged-mt">le SDK .NET charge une image dans Docker ou Podman, pas dans WSL Containers : publiez-la dans un registre, puis faites-en un pull avec wslc</target>
         <note>A container image published into the engine on WSL Containers: the .NET SDK loads one into Docker or Podman alone.</note>
       </trans-unit>
       <trans-unit id="Profiling">
@@ -969,7 +969,7 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="DuckDbFileOutside">
         <source>DuckDB reads and writes files only inside the open folder, once it is trusted, each named by its full path: {file} is not one</source>
-        <target state="translated" state-qualifier="leveraged-mt">DuckDB ne lit et n’écrit des fichiers que dans le dossier ouvert, une fois celui-ci approuvé, chacun désigné par son chemin complet : {file} n’en fait pas partie</target>
+        <target state="translated" state-qualifier="leveraged-mt">DuckDB ne lit et n’écrit des fichiers que dans le dossier ouvert, une fois celui-ci approuvé, chacun désigné par son chemin complet : {file} n’en fait pas partie</target>
         <note>A statement in DB Deck, the databases' tool window, refused because DuckDB, which runs inside Passenger, was asked for a file or address outside the open folder (or a path not written in full, or any file while the folder is not trusted). {file} the file or address as the statement wrote it.</note>
       </trans-unit>
       <trans-unit id="SqliteReachOutside">
@@ -979,12 +979,12 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="DuckDbHeldWider">
         <source>{database} is open in another window, reaching files of another folder: close its consoles and tables there first</source>
-        <target state="translated" state-qualifier="leveraged-mt">{database} est ouverte dans une autre fenêtre, avec accès aux fichiers d’un autre dossier : fermez d’abord ses consoles et ses tables là-bas</target>
+        <target state="translated" state-qualifier="leveraged-mt">{database} est ouverte dans une autre fenêtre, avec accès aux fichiers d’un autre dossier : fermez d’abord ses consoles et ses tables là-bas</target>
         <note>A DuckDB connection in DB Deck, the databases' tool window, not opened because another window of Passenger holds the same DuckDB database open, reaching files of another folder (or of this one where this one is no longer trusted). {database} the database file's name.</note>
       </trans-unit>
       <trans-unit id="DuckDbSettingRefused">
         <source>DuckDB was not opened with its {setting} setting, which Passenger holds itself: take it out of the connection string</source>
-        <target state="translated" state-qualifier="leveraged-mt">DuckDB n’a pas été ouvert avec son paramètre {setting}, que Passenger fixe lui-même : retirez-le de la chaîne de connexion</target>
+        <target state="translated" state-qualifier="leveraged-mt">DuckDB n’a pas été ouvert avec son paramètre {setting}, que Passenger fixe lui-même : retirez-le de la chaîne de connexion</target>
         <note>A DuckDB connection in DB Deck, the databases' tool window, not opened because its connection string gives a setting of DuckDB's that Passenger sets itself, holding what DuckDB may reach. {setting} the setting's name as written (log_query_path).</note>
       </trans-unit>
       <trans-unit id="DuckDbLinkOutside">
@@ -994,7 +994,7 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="AgentWroteConnection">
         <source>{connection} was found in a file an agent wrote, so it may reach a server the agent chose with your credentials: an agent connects it only once you have connected it in DB Deck yourself</source>
-        <target state="translated" state-qualifier="leveraged-mt">{connection} a été trouvée dans un fichier écrit par un agent et peut donc atteindre, avec vos identifiants, un serveur choisi par l’agent : un agent ne la connecte qu’une fois que vous l’avez connectée vous-même dans DB Deck</target>
+        <target state="translated" state-qualifier="leveraged-mt">{connection} a été trouvée dans un fichier écrit par un agent et peut donc atteindre, avec vos identifiants, un serveur choisi par l’agent : un agent ne la connecte qu’une fois que vous l’avez connectée vous-même dans DB Deck</target>
         <note>An AI agent's connection to a database in DB Deck, the databases' tool window, refused because the connection string was found in a file (appsettings.json, a launch profile, a compose file) an agent's edit wrote, until the person connects it themselves. {connection} the connection's name.</note>
       </trans-unit>
       <trans-unit id="NotSql">
@@ -1196,6 +1196,11 @@ Les bases de données que ses fichiers désignent</target>
         <source>Choose a row first</source>
         <target state="translated" state-qualifier="leveraged-mt">Choisissez d’abord une ligne</target>
         <note>Delete Rows with no row chosen in a table that may change.</note>
+      </trans-unit>
+      <trans-unit id="NothingToPutBack">
+        <source>Every file is as it was then: nothing to put back</source>
+        <target state="translated" state-qualifier="leveraged-mt">Chaque fichier est tel qu'il était alors : rien à rétablir</target>
+        <note>Local History's Revert Selected and Later Changes on a folder's change set whose files are all now as they were before it.</note>
       </trans-unit>
       <trans-unit id="UnderWay">
         <source>Already under way</source>
@@ -1619,7 +1624,7 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="NothingFetched">
         <source>No branch of {remote} is fetched yet: Fetch reads them</source>
-        <target state="translated" state-qualifier="leveraged-mt">Aucune branche de {remote} n’est encore récupérée : Récupérer les lit</target>
+        <target state="translated" state-qualifier="leveraged-mt">Aucun fetch n’a encore lu les branches de {remote} : Fetch les lit</target>
         <note>A remote's menu in the branch popup, with none of its branches fetched.</note>
       </trans-unit>
       <trans-unit id="DiscardIsThePersons">
@@ -1779,7 +1784,7 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="NoTestSessionAt">
         <source>No unit test session is made yet: {place} makes one of the tests chosen or at the caret</source>
-        <target state="translated" state-qualifier="leveraged-mt">Aucune session de tests unitaires n’est encore créée : {place} en crée une avec les tests choisis ou celui au curseur</target>
+        <target state="translated" state-qualifier="leveraged-mt">Aucune session de tests unitaires n’est encore créée : {place} en crée une avec les tests choisis ou celui au curseur</target>
         <note>Append to Unit Test Session, Run Current Unit Test Session, Show Current Unit Test Session or Rename Unit Test Session before any test session is made; {place} is where New Unit Test Session is in the menus (Tests | New Unit Test Session).</note>
       </trans-unit>
       <trans-unit id="NoSessionShown">
@@ -1885,12 +1890,32 @@ Les bases de données que ses fichiers désignent</target>
       <trans-unit id="CoverageDebugged">
         <source>Coverage is not measured while debugging: a debugged test host runs its code as built, for breakpoints and Hot Reload</source>
         <target state="translated" state-qualifier="leveraged-mt">La couverture n’est pas mesurée pendant le débogage : un hôte de test débogué exécute son code tel que généré, pour les points d’arrêt et le rechargement à chaud</target>
-        <note>tests_run asked to debug and measure coverage at once.</note>
+        <note>tests_run asked to debug and measure coverage at once; and, where a run with coverage debugs its tests, why they are not measured, in the Coverage window's summary.</note>
       </trans-unit>
       <trans-unit id="CoverageOnDevice">
         <source>A device test project's tests run in its app, where coverage is not measured</source>
         <target state="translated" state-qualifier="leveraged-mt">Les tests d’un projet de test sur appareil s’exécutent dans son application, où la couverture n’est pas mesurée</target>
         <note>A run with coverage of a device test project's tests, which its app runs on a device, emulator or simulator.</note>
+      </trans-unit>
+      <trans-unit id="CoverageInGame">
+        <source>GoDotTest's tests run inside the game, whose code Godot's own .NET host loads where Coverlet cannot measure it</source>
+        <target state="translated" state-qualifier="leveraged-mt">Les tests de GoDotTest s’exécutent dans le jeu, dont le code est chargé par l’hôte .NET propre à Godot, où Coverlet ne peut pas le mesurer</target>
+        <note>A run with coverage of a Godot game's GoDotTest tests, which the game runs itself. GoDotTest, Godot and Coverlet are names, as written in every language.</note>
+      </trans-unit>
+      <trans-unit id="CoverageInGodot">
+        <source>GdUnit4's tests run in Godot, where coverage is not measured</source>
+        <target state="translated" state-qualifier="leveraged-mt">Les tests de GdUnit4 s’exécutent dans Godot, où la couverture n’est pas mesurée</target>
+        <note>A run with coverage of a Godot game's GdUnit4 tests, which run in Godot. GdUnit4 and Godot are names, as written in every language.</note>
+      </trans-unit>
+      <trans-unit id="CoverageOfGdScript">
+        <source>GUT's tests run GDScript, which coverage does not measure</source>
+        <target state="translated" state-qualifier="leveraged-mt">Les tests de GUT exécutent du GDScript, dont la couverture n’est pas mesurée</target>
+        <note>A run with coverage of a Godot project's GUT tests, written in GDScript. GUT and GDScript are names, as written in every language.</note>
+      </trans-unit>
+      <trans-unit id="CoverageInUnity">
+        <source>Unity's tests run in the Unity Editor, which coverage does not reach</source>
+        <target state="translated" state-qualifier="leveraged-mt">Les tests de Unity s’exécutent dans l’éditeur Unity, que la couverture n’atteint pas</target>
+        <note>A run with coverage of a Unity project's tests, which the Unity Editor runs. Unity is a name, as written in every language.</note>
       </trans-unit>
       <trans-unit id="FrameUnplaced">
         <source>The frame has no source file the debugger knows</source>
@@ -1909,7 +1934,7 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="NothingRecorded">
         <source>Nothing is recorded before this stop: the program's own code has made no call yet</source>
-        <target state="translated" state-qualifier="leveraged-mt">Rien n’est enregistré avant cet arrêt : le code propre au programme n’a encore fait aucun appel</target>
+        <target state="translated" state-qualifier="leveraged-mt">Rien n’est enregistré avant cet arrêt : le code propre au programme n’a encore fait aucun appel</target>
         <note>A step back with no moment recorded before the stop, in a program that records its calls.</note>
       </trans-unit>
       <trans-unit id="EarliestMoment">
@@ -1924,17 +1949,17 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="LiveStop">
         <source>This is the live stop: the steps back go to the moments recorded before it</source>
-        <target state="translated" state-qualifier="leveraged-mt">Ceci est l’arrêt actuel : les pas en arrière vont aux moments enregistrés avant lui</target>
+        <target state="translated" state-qualifier="leveraged-mt">Ceci est l’arrêt actuel : reculer mène aux moments enregistrés avant lui</target>
         <note>Step Forward at the live stop.</note>
       </trans-unit>
       <trans-unit id="NextStatementAtLiveStop">
         <source>Only the live stop takes Set Next Statement: a recorded moment has passed, and the program goes on from where it stopped</source>
-        <target state="translated" state-qualifier="leveraged-mt">Seul l’arrêt actuel accepte Définir l’instruction suivante : un moment enregistré est passé, et le programme reprend là où il s’est arrêté</target>
+        <target state="translated" state-qualifier="leveraged-mt">Seul l’arrêt actuel accepte Définir l’instruction suivante : un moment enregistré est passé, et le programme reprend là où il s’est arrêté</target>
         <note>Set Next Statement asked while a recorded moment of step back debugging is shown in place of the live stop.</note>
       </trans-unit>
       <trans-unit id="NoMomentAhead">
         <source>No moment recorded ahead stands at line {line}: the recording keeps calls, not each line, and Back to Live Stop shows where the program stopped</source>
-        <target state="translated" state-qualifier="leveraged-mt">Aucun moment enregistré plus loin ne se trouve à la ligne {line} : l’enregistrement garde les appels, pas chaque ligne, et Revenir à l’arrêt actuel montre où le programme s’est arrêté</target>
+        <target state="translated" state-qualifier="leveraged-mt">Aucun moment enregistré plus loin ne se trouve à la ligne {line} : l’enregistrement garde les appels, et non chaque ligne, et Revenir à l’arrêt actuel montre où le programme s’est arrêté</target>
         <note>Run to Cursor asked while a recorded moment of step back debugging is shown, where no call, return, exception or breakpoint recorded after it stands at the caret's line ({line}, its number), nor the live stop.</note>
       </trans-unit>
       <trans-unit id="NoCallRecordedAtLine">
@@ -1949,12 +1974,12 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="ThrowUnrecorded">
         <source>No throw of this exception is recorded: it was thrown outside the program's own code and has not passed through it</source>
-        <target state="translated" state-qualifier="leveraged-mt">Aucune levée de cette exception n’est enregistrée : elle a été levée hors du code propre au programme et ne l’a pas traversé</target>
+        <target state="translated" state-qualifier="leveraged-mt">Aucune levée de cette exception n’est enregistrée : elle a été levée hors du code propre au programme et ne l’a pas traversé</target>
         <note>Step Back to the Throw at a stop on an exception the recording holds no throw of (thrown in a library's code and stopped there, before it reached the program's own).</note>
       </trans-unit>
       <trans-unit id="ThrownAtStop">
         <source>The program stopped where this exception was thrown: the stop shows the values it was thrown with</source>
-        <target state="translated" state-qualifier="leveraged-mt">Le programme s’est arrêté là où cette exception a été levée : l’arrêt montre les valeurs avec lesquelles elle a été levée</target>
+        <target state="translated" state-qualifier="leveraged-mt">Le programme s’est arrêté là où cette exception a été levée : l’arrêt montre les valeurs avec lesquelles elle a été levée</target>
         <note>Step Back to the Throw at a stop on an exception thrown in the stopped frame at its statement, so the stop itself stands at the throw, with the frame's values as it was thrown, where the throw's recorded moment keeps only the exception.</note>
       </trans-unit>
       <trans-unit id="RecordsDotnet">
@@ -1974,23 +1999,28 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="RecordsNoFunctionsWorker">
         <source>Calls are not recorded in an Azure Functions app's worker: func starts it with startup hooks of its own in place of Passenger's, which a recorded program needs to start its threads under the debugger</source>
-        <target state="translated" state-qualifier="leveraged-mt">Les appels ne sont pas enregistrés dans le worker d’une application Azure Functions : func le démarre avec ses propres hooks de démarrage à la place de celui de Passenger, dont un programme enregistré a besoin pour démarrer ses threads sous le débogueur</target>
+        <target state="translated" state-qualifier="leveraged-mt">Les appels ne sont pas enregistrés dans le worker d’une application Azure Functions : func le démarre avec ses propres hooks de démarrage à la place de celui de Passenger, dont un programme enregistré a besoin pour démarrer ses threads sous le débogueur</target>
         <note>The Timeline, a step back and Restart to Record where the program debugged is the worker of an Azure Functions app, which Azure Functions Core Tools' func starts (the app's own Debug, or an AppHost's that adds it): func's debug start sets the worker's startup hooks (DOTNET_STARTUP_HOOKS), so Passenger's own hook, without which a recorded program on .NET 9 or 10 may end as the debugger follows a new thread's start, never reaches it. func is the tool's command, kept as written.</note>
       </trans-unit>
       <trans-unit id="RecordsBesideProfiler">
         <source>This program loads a .NET profiler of its own (CORECLR_ENABLE_PROFILING in its environment), and .NET loads only one, so its calls are not recorded: debug it without that profiler to record them</source>
-        <target state="translated" state-qualifier="leveraged-mt">Ce programme charge son propre profileur .NET (CORECLR_ENABLE_PROFILING dans son environnement), et .NET n’en charge qu’un seul, donc ses appels ne sont pas enregistrés : déboguez-le sans ce profileur pour les enregistrer</target>
+        <target state="translated" state-qualifier="leveraged-mt">Ce programme charge son propre profileur .NET (CORECLR_ENABLE_PROFILING dans son environnement), et .NET n’en charge qu’un seul, donc ses appels ne sont pas enregistrés : déboguez-le sans ce profileur pour les enregistrer</target>
         <note>The Timeline, a step back and Restart to Record where the program debugged names a CLR profiler of its own in its environment (its launch profile's, its run configuration's, or Passenger's own it inherits), which .NET loads in place of Passenger's recorder of calls; CORECLR_ENABLE_PROFILING is the variable's name, kept as written.</note>
       </trans-unit>
       <trans-unit id="RecordsFromItsStart">
         <source>Calls are recorded from a program's start, and only what started this one starts it again: run the tests or play the game again under the debugger, with recording on in Settings</source>
-        <target state="translated" state-qualifier="leveraged-mt">Les appels sont enregistrés depuis le démarrage d’un programme, et seul ce qui a démarré celui-ci le redémarre : relancez les tests ou rejouez le jeu sous le débogueur, avec l’enregistrement activé dans les Paramètres</target>
+        <target state="translated" state-qualifier="leveraged-mt">Les appels sont enregistrés depuis le démarrage d’un programme, et seul ce qui a démarré celui-ci le redémarre : relancez les tests ou rejouez le jeu sous le débogueur, avec l’enregistrement activé dans les Paramètres</target>
         <note>Restart to Record where the program debugged was started by a test run or by Godot's editor's Play, which Passenger does not start again; Settings is Passenger's Settings window, where Debugger | Record calls turns recording on.</note>
       </trans-unit>
       <trans-unit id="StartedUnrecorded">
         <source>This run started with recording off in Settings, so it records nothing: Restart to Record starts it again, recording</source>
-        <target state="translated" state-qualifier="leveraged-mt">Cette exécution a démarré avec l’enregistrement désactivé dans les Paramètres, elle n’enregistre donc rien : Redémarrer pour enregistrer la relance en enregistrant</target>
+        <target state="translated" state-qualifier="leveraged-mt">Cette exécution a démarré avec l’enregistrement désactivé dans les Paramètres, elle n’enregistre donc rien : Redémarrer pour enregistrer la relance en enregistrant</target>
         <note>Why a run records nothing where Settings (Debugger | Record calls) was off as it started (the recorder loads only as a program starts); Restart to Record is the action's title.</note>
+      </trans-unit>
+      <trans-unit id="StartedUnrecordedAsked">
+        <source>The agent that started this run asked for no recording, so it records nothing: Restart to Record starts it again, recording</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’agent qui a démarré cette exécution a demandé de ne rien enregistrer, elle n’enregistre donc rien : Redémarrer pour enregistrer la relance en enregistrant</target>
+        <note>Why a run records nothing where the AI agent that started it, through Passenger's MCP server, asked for no recording, whatever Settings (Debugger | Record calls) says (the recorder loads only as a program starts); Restart to Record is the action's title.</note>
       </trans-unit>
       <trans-unit id="RecordsAlready">
         <source>This run records its calls already</source>
@@ -2129,12 +2159,12 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="UntrustedInRepositoryNamed">
         <source>The folder is not trusted: Passenger runs none of its code until the Git repository it is in, {repository}, is trusted</source>
-        <target state="translated" state-qualifier="leveraged-mt">Le dossier n’est pas approuvé : Passenger n’exécute pas son code tant que le dépôt Git dans lequel il se trouve, {repository}, ne l’est pas</target>
+        <target state="translated" state-qualifier="leveraged-mt">Le dossier n’est pas approuvé : Passenger n’exécute pas son code tant que le dépôt Git dans lequel il se trouve, {repository}, ne l’est pas</target>
         <note>The banner over a folder not trusted below the top of a Git repository, whose Trust Folder trusts the repository; {repository} is its folder's name.</note>
       </trans-unit>
       <trans-unit id="UntrustedWhileRunning">
         <source>The folder is no longer trusted: {running} {count, plural, one {runs on until it ends} other {run on until they end}} or this window closes</source>
-        <target state="translated" state-qualifier="leveraged-mt">Le dossier n’est plus approuvé : {running} {count, plural, one {continue de s’exécuter jusqu’à sa fin} other {continuent de s’exécuter jusqu’à leur fin}} ou à la fermeture de cette fenêtre</target>
+        <target state="translated" state-qualifier="leveraged-mt">Le dossier n’est plus approuvé : {running} {count, plural, one {continue de s’exécuter jusqu’à sa fin} other {continuent de s’exécuter jusqu’à leur fin}} ou à la fermeture de cette fenêtre</target>
         <note>The banner over a folder no longer trusted while what the person started there runs on; {running} lists those programs, {count} counts them.</note>
       </trans-unit>
       <trans-unit id="CheckedOutInWorktree">
@@ -2336,6 +2366,11 @@ Les bases de données que ses fichiers désignent</target>
         <source>The folders agents join unasked are the person's to change, by the window's question and in Settings, never an agent's</source>
         <target state="translated" state-qualifier="leveraged-mt">Les dossiers que les agents rejoignent sans demander se changent par la personne, par la question de la fenêtre et dans les Paramètres, jamais par un agent</target>
         <note>An agent's settings_set of the folders agents join without asking the person.</note>
+      </trans-unit>
+      <trans-unit id="UpdateChecksAreThePersons">
+        <source>Check for updates is the person's to change in Settings, never an agent's: turned off, Passenger hears of no newer release, a security release included</source>
+        <target state="translated" state-qualifier="leveraged-mt">Rechercher les mises à jour se change par la personne dans les Paramètres, jamais par un agent : désactivé, Passenger n'apprend l'existence d'aucune version plus récente, pas même d'une version de sécurité</target>
+        <note>An agent's settings_set of Check for Updates, which decides whether Passenger asks for its newer releases and downloads them.</note>
       </trans-unit>
       <trans-unit id="SettingNamesProgram">
         <source>{setting} names a program Passenger runs, or code it loads: the person sets it in Settings, never an agent</source>
@@ -2717,6 +2752,16 @@ Les bases de données que ses fichiers désignent</target>
         <target state="translated" state-qualifier="leveraged-mt">Git ne peut pas les emporter : {to} modifie aussi {files}, que son extraction écraserait</target>
         <note>A checkout's question of uncommitted changes, where git refuses to carry them, naming the files it would write over.</note>
       </trans-unit>
+      <trans-unit id="UncommittedInTheWay">
+        <source>Your uncommitted changes to {files} are in the way of {what}: commit, stash or discard them first</source>
+        <target state="translated" state-qualifier="leveraged-mt">Vos modifications non commitées de {files} gênent {what} : commitez-les, remisez-les ou abandonnez-les d’abord</target>
+        <note>Why a checkout, a cherry-pick, a revert or a merge nobody could be asked of was not made: git would write over the files named. {what} is the operation, as a clause (the cherry-pick of a1b2c3d).</note>
+      </trans-unit>
+      <trans-unit id="UncommittedInTheWaySaying">
+        <source>Your uncommitted changes are in the way of {what}: {said}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Vos modifications non commitées gênent {what} : {said}</target>
+        <note>Why a checkout, a cherry-pick, a revert or a merge nobody could be asked of was not made, in git's own words where it named no file. {what} is the operation, as a clause (the cherry-pick of a1b2c3d).</note>
+      </trans-unit>
       <trans-unit id="TwoFilesAndMore">
         <source>{first}, {second} and {more, plural, one {# more file} other {# more files}}</source>
         <target state="translated" state-qualifier="leveraged-mt">{first}, {second} et {more, plural, one {# autre fichier} many {# d’autres fichiers} other {# autres fichiers}}</target>
@@ -2863,9 +2908,9 @@ Les bases de données que ses fichiers désignent</target>
         <note>Profile asked of a configuration that plays a Unity project in the Unity Editor: {configuration} its name; Attach Profiler is Passenger's action.</note>
       </trans-unit>
       <trans-unit id="UnityEditorBuildsUnlinked">
-        <source>The Unity Editor open on {project} is not linked to this window, so it cannot build the player, and Unity lets no second editor open the project: install Passenger's Unity package in it (Tools), or close the editor</source>
-        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity ouvert sur {project} n’est pas lié à cette fenêtre ; il ne peut donc pas générer le player, et Unity ne laisse aucun second éditeur ouvrir le projet : installez le package Unity de Passenger dans le projet (Outils), ou fermez l’éditeur</target>
-        <note>Why a Unity player configuration did not start: an editor has the project open without Passenger's package linked; Tools is Passenger's menu. {project} the Unity project's name.</note>
+        <source>The Unity Editor open on {project} is not connected to this window, so it cannot build the player, and Unity lets no second editor open the project: install Passenger's Unity package in it (Tools), or close the editor</source>
+        <target state="translated" state-qualifier="leveraged-mt">L’éditeur Unity ouvert sur {project} n’est pas connecté à cette fenêtre ; il ne peut donc pas générer le player, et Unity ne laisse aucun second éditeur ouvrir le projet : installez le package Unity de Passenger dans le projet (Outils), ou fermez l’éditeur</target>
+        <note>Why a Unity player configuration did not start: an editor has the project open without Passenger's package connected; Tools is Passenger's menu. {project} the Unity project's name.</note>
       </trans-unit>
       <trans-unit id="UnityPackageBuildsPlayer">
         <source>Passenger's Unity package builds {project}'s player, and the project lacks it: install it (Tools, Install Passenger's Unity Package…)</source>
@@ -2883,13 +2928,13 @@ Les bases de données que ses fichiers désignent</target>
         <note>Why the Run window could not show what an engine's editor says (the Unity Editor's console): a program Run started still runs there.</note>
       </trans-unit>
       <trans-unit id="NoUnityEditorLog">
-        <source>No Unity Editor on {project} is linked to this window through Passenger's package, and the editor's log file is not there: install Passenger's Unity package in the project (Tools)</source>
-        <target state="translated" state-qualifier="leveraged-mt">Aucun éditeur Unity sur {project} n’est lié à cette fenêtre par le package de Passenger, et le fichier journal de l’éditeur est absent : installez le package Unity de Passenger dans le projet (Outils)</target>
+        <source>No Unity Editor on {project} is connected to this window through Passenger's package, and the editor's log file is not there: install Passenger's Unity package in the project (Tools)</source>
+        <target state="translated" state-qualifier="leveraged-mt">Aucun éditeur Unity sur {project} n’est connecté à cette fenêtre par le package de Passenger, et le fichier journal de l’éditeur est absent : installez le package Unity de Passenger dans le projet (Outils)</target>
         <note>Why Show Unity Editor Console found nothing to show: {project} the Unity project's name; Tools is Passenger's menu.</note>
       </trans-unit>
       <trans-unit id="UnityTestsNeedLinkedEditor">
-        <source>{project}'s tests run in the Unity Editor open on it, and none is linked to this window: open the project in Unity with Passenger's Unity package in it (Tools)</source>
-        <target state="translated" state-qualifier="leveraged-mt">Les tests de {project} s’exécutent dans l’éditeur Unity ouvert sur ce projet, et aucun n’est lié à cette fenêtre : ouvrez le projet dans Unity avec le package Unity de Passenger installé (Outils)</target>
+        <source>{project}'s tests run in the Unity Editor open on it, and none is connected to this window: open the project in Unity with Passenger's Unity package in it (Tools)</source>
+        <target state="translated" state-qualifier="leveraged-mt">Les tests de {project} s’exécutent dans l’éditeur Unity ouvert sur ce projet, et aucun n’est connecté à cette fenêtre : ouvrez le projet dans Unity avec le package Unity de Passenger installé (Outils)</target>
         <note>Why the Tests window did not run a Unity project's tests: {project} the Unity project's name; Tools is Passenger's menu.</note>
       </trans-unit>
       <trans-unit id="UnityTestsRunning">
@@ -2899,17 +2944,17 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="CellNotWritten">
         <source>This cell is not written in place: change it in a query console</source>
-        <target state="translated" state-qualifier="leveraged-mt">Cette cellule ne s’écrit pas sur place : modifiez-la dans une console de requêtes</target>
+        <target state="translated" state-qualifier="leveraged-mt">Cette cellule ne s’écrit pas sur place : modifiez-la dans une console de requêtes</target>
         <note>Enter, F2 or a double click on a cell of a table in DB Deck, the databases' tool window, that no cell writes, where nothing more says why: a query's result, or a row its key does not find again.</note>
       </trans-unit>
       <trans-unit id="CellOfTypeNotWritten">
         <source>A {type} value is not written in a cell: change it in a query console</source>
-        <target state="translated" state-qualifier="leveraged-mt">Une valeur {type} ne s’écrit pas dans une cellule : modifiez-la dans une console de requêtes</target>
+        <target state="translated" state-qualifier="leveraged-mt">Une valeur {type} ne s’écrit pas dans une cellule : modifiez-la dans une console de requêtes</target>
         <note>Enter, F2 or a double click on a cell of a table in DB Deck, the databases' tool window, whose value is of a kind no cell writes (bytes, a date, a vector, an array). {type} the column's type as its database names it (vector(3, float32), integer[], bytea).</note>
       </trans-unit>
       <trans-unit id="KeyCellNotWritten">
         <source>{column} is in the primary key, by which the row is found again: change it in a query console</source>
-        <target state="translated" state-qualifier="leveraged-mt">{column} fait partie de la clé primaire, qui permet de retrouver la ligne : modifiez la valeur dans une console de requêtes</target>
+        <target state="translated" state-qualifier="leveraged-mt">{column} fait partie de la clé primaire, qui permet de retrouver la ligne : modifiez la valeur dans une console de requêtes</target>
         <note>Enter, F2 or a double click on a cell of a primary key's column of a table in DB Deck, the databases' tool window. {column} the column's name.</note>
       </trans-unit>
       <trans-unit id="GeneratedCellNotWritten">
@@ -2919,7 +2964,7 @@ Les bases de données que ses fichiers désignent</target>
       </trans-unit>
       <trans-unit id="DeletedRowNotWritten">
         <source>This row is marked to be deleted: undo that to write in it</source>
-        <target state="translated" state-qualifier="leveraged-mt">Cette ligne est marquée pour suppression : annulez-le pour y écrire</target>
+        <target state="translated" state-qualifier="leveraged-mt">Cette ligne est marquée pour suppression : annulez-le pour y écrire</target>
         <note>Enter, F2 or a double click on a cell of a row of a table in DB Deck, the databases' tool window, marked to be deleted when its changes are submitted.</note>
       </trans-unit>
     </body>

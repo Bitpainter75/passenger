@@ -387,12 +387,12 @@ Klicken, um {place}</target>
       </trans-unit>
       <trans-unit id="ClosesOnceLetGoAnswered">
         <source>The solution closes once you answer whether to stop the containers of the runs Detach let go of</source>
-        <target state="translated" state-qualifier="leveraged-mt">Die Projektmappe wird geschlossen, sobald Sie beantworten, ob die Container der von „Trennen“ freigegebenen Läufe beendet werden sollen</target>
+        <target state="translated" state-qualifier="leveraged-mt">Die Projektmappe wird geschlossen, sobald du beantwortest, ob die Container der von „Trennen“ freigegebenen Läufe beendet werden sollen</target>
         <note>Why Close Solution has not closed it yet: it asks first whether to stop the containers of runs Detach let go of.</note>
       </trans-unit>
       <trans-unit id="ClosesOnceDatabaseAnswered">
         <source>The solution closes once you answer whether to write or drop its database changes not yet written</source>
-        <target state="translated" state-qualifier="leveraged-mt">Die Projektmappe wird geschlossen, sobald Sie beantworten, ob ihre noch nicht geschriebenen Datenbankänderungen geschrieben oder verworfen werden sollen</target>
+        <target state="translated" state-qualifier="leveraged-mt">Die Projektmappe wird geschlossen, sobald du beantwortest, ob ihre noch nicht geschriebenen Datenbankänderungen geschrieben oder verworfen werden sollen</target>
         <note>Why Close Solution has not closed it yet: it asks first whether to write or drop DB Deck's changes not yet written.</note>
       </trans-unit>
       <trans-unit id="SolutionNotClosedUnsaved">
@@ -416,7 +416,7 @@ Klicken, um {place}</target>
 {count, plural, one {Stop it, or Cancel to go on debugging it.} other {Stop them, or Cancel to go on debugging them.}}</source>
         <target state="translated" state-qualifier="leveraged-mt">{held}.
 
-{count, plural, one {Beenden Sie es, oder klicken Sie auf „Abbrechen“, um es weiter zu debuggen.} other {Beenden Sie sie, oder klicken Sie auf „Abbrechen“, um sie weiter zu debuggen.}}</target>
+{count, plural, one {Beende es, oder klicke auf „Abbrechen“, um es weiter zu debuggen.} other {Beende sie, oder klicke auf „Abbrechen“, um sie weiter zu debuggen.}}</target>
         <note>The question before leaving the folder stops programs Hot Reload changed: {held} says why it would stop them, then what each answer does.</note>
       </trans-unit>
       <trans-unit id="StopAndClose">
@@ -445,7 +445,7 @@ Klicken, um {place}</target>
 Stop takes them down, {leaving, select, quit {as Passenger quits} window {as the window closes} solution {as the solution closes} other {as {folder} opens here}}, as Passenger takes down all it started. Leave Running leaves them running as yours, beyond Passenger, until you stop them (the Containers window lists them).</source>
         <target state="translated" state-qualifier="leveraged-mt">{count, plural, one {„Trennen“ hat {names} freigegeben, und seine Container laufen noch.} other {„Trennen“ hat {names} freigegeben, und ihre Container laufen noch.}}
 
-„Beenden“ fährt sie herunter, {leaving, select, quit {wenn Passenger beendet wird} window {wenn das Fenster geschlossen wird} solution {wenn die Projektmappe geschlossen wird} other {wenn {folder} hier geöffnet wird}}, so wie Passenger alles herunterfährt, was es gestartet hat. „Weiterlaufen lassen“ lässt sie als Ihre eigenen weiterlaufen, über Passenger hinaus, bis Sie sie beenden (das Fenster „Container“ listet sie auf).</target>
+„Beenden“ fährt sie herunter, {leaving, select, quit {wenn Passenger beendet wird} window {wenn das Fenster geschlossen wird} solution {wenn die Projektmappe geschlossen wird} other {wenn {folder} hier geöffnet wird}}, so wie Passenger alles herunterfährt, was es gestartet hat. „Weiterlaufen lassen“ lässt sie als deine eigenen weiterlaufen, über Passenger hinaus, bis du sie beendest (das Fenster „Container“ listet sie auf).</target>
         <note>The question, as the folder is left, of the containers of runs Detach let go of: {names} lists the runs; {leaving} is how the folder is left (quit: Passenger quitting, window: the window closing, solution: Close Solution, other: another folder, {folder}, opened in the window).</note>
       </trans-unit>
       <trans-unit id="StopContainers">
@@ -490,12 +490,12 @@ Stop takes them down, {leaving, select, quit {as Passenger quits} window {as the
       </trans-unit>
       <trans-unit id="ReportErrorTip">
         <source>Opens GitHub's new issue page in your browser, filled in with this error and what Passenger runs on, for you to read, change and submit: nothing is sent until you do</source>
-        <target state="translated" state-qualifier="leveraged-mt">Öffnet die GitHub-Seite für ein neues Issue in Ihrem Browser, ausgefüllt mit diesem Fehler und dem System, auf dem Passenger läuft, damit Sie sie lesen, ändern und absenden: Nichts wird gesendet, bevor Sie das tun</target>
+        <target state="translated" state-qualifier="leveraged-mt">Öffnet die GitHub-Seite für ein neues Issue in deinem Browser, ausgefüllt mit diesem Fehler und dem System, auf dem Passenger läuft, damit du sie liest, änderst und absendest: Nichts wird gesendet, bevor du das tust</target>
         <note>The tip of IDE Internal Errors' Report button.</note>
       </trans-unit>
       <trans-unit id="ReportOpened">
         <source>GitHub's new issue page is open in your browser, filled in for you to read, change and submit</source>
-        <target state="translated" state-qualifier="leveraged-mt">Die GitHub-Seite für ein neues Issue ist in Ihrem Browser geöffnet, ausgefüllt, damit Sie sie lesen, ändern und absenden</target>
+        <target state="translated" state-qualifier="leveraged-mt">Die GitHub-Seite für ein neues Issue ist in deinem Browser geöffnet, ausgefüllt, damit du sie liest, änderst und absendest</target>
         <note>The status bar once Report a Problem (Help's, or IDE Internal Errors' Report) has handed GitHub's new issue page, filled in, to the person's browser.</note>
       </trans-unit>
       <trans-unit id="ErrorTimes">
@@ -535,18 +535,38 @@ Stop takes them down, {leaving, select, quit {as Passenger quits} window {as the
       </trans-unit>
       <trans-unit id="WhereToOpen">
         <source>Where would you like to open the solution ''{name}''?</source>
-        <target state="translated" state-qualifier="leveraged-mt">Wo möchten Sie die Projektmappe „{name}“ öffnen?</target>
+        <target state="translated" state-qualifier="leveraged-mt">Wo möchtest du die Projektmappe „{name}“ öffnen?</target>
         <note>The question of where to open a solution while another is open; {name} is the solution's.</note>
+      </trans-unit>
+      <trans-unit id="OpenProjectAsked">
+        <source>Open Project</source>
+        <target state="translated" state-qualifier="leveraged-mt">Projekt öffnen</target>
+        <note>The title of the question of where to open a C# project (a .csproj opened alone) while another is open.</note>
+      </trans-unit>
+      <trans-unit id="WhereToOpenProject">
+        <source>Where would you like to open the project ''{name}''?</source>
+        <target state="translated" state-qualifier="leveraged-mt">Wo möchtest du das Projekt „{name}“ öffnen?</target>
+        <note>The question of where to open a C# project while another is open; {name} is the project's.</note>
+      </trans-unit>
+      <trans-unit id="OpenFolderAsked">
+        <source>Open Folder</source>
+        <target state="translated" state-qualifier="leveraged-mt">Ordner öffnen</target>
+        <note>The title of the question of where to open a folder (one with no solution named) while another is open.</note>
+      </trans-unit>
+      <trans-unit id="WhereToOpenFolder">
+        <source>Where would you like to open the folder ''{name}''?</source>
+        <target state="translated" state-qualifier="leveraged-mt">Wo möchtest du den Ordner „{name}“ öffnen?</target>
+        <note>The question of where to open a folder while another is open; {name} is the folder's.</note>
       </trans-unit>
       <trans-unit id="ThisWindow">
         <source>This Window</source>
         <target state="translated" state-qualifier="leveraged-mt">Dieses Fenster</target>
-        <note>The answer that opens a solution in the window asking, in place of the one open there.</note>
+        <note>The answer that opens a solution, project or folder in the window asking, in place of the one open there.</note>
       </trans-unit>
       <trans-unit id="NewWindow">
         <source>New Window</source>
         <target state="translated" state-qualifier="leveraged-mt">Neues Fenster</target>
-        <note>The answer that opens a solution in a new window.</note>
+        <note>The answer that opens a solution, project or folder in a new window.</note>
       </trans-unit>
       <trans-unit id="AnalysedAs">
         <source>{file} is analyzed as {context}: click to choose another target framework</source>
@@ -575,12 +595,12 @@ Stop takes them down, {leaving, select, quit {as Passenger quits} window {as the
       </trans-unit>
       <trans-unit id="TrustedRuns">
         <source>Trusted, Passenger builds, runs, tests and debugs its code as you work, and starts the tools its files name.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Mit Vertrauen erstellt Passenger seinen Code, führt ihn aus, testet und debuggt ihn, während Sie arbeiten, und startet die Tools, die seine Dateien nennen.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Mit Vertrauen erstellt Passenger seinen Code, führt ihn aus, testet und debuggt ihn, während du arbeitest, und startet die Tools, die seine Dateien nennen.</target>
         <note>The question a folder opened untrusted asks: what Trust lets run, in a sentence, its What runs listing all of it.</note>
       </trans-unit>
       <trans-unit id="TrustedRunsParent">
         <source>Trusted, Passenger builds, runs, tests and debugs its code as you work, and starts the tools its files name; {trustParent} trusts every folder in {parent} too.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Mit Vertrauen erstellt Passenger seinen Code, führt ihn aus, testet und debuggt ihn, während Sie arbeiten, und startet die Tools, die seine Dateien nennen; {trustParent} vertraut auch jedem Ordner in {parent}.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Mit Vertrauen erstellt Passenger seinen Code, führt ihn aus, testet und debuggt ihn, während du arbeitest, und startet die Tools, die seine Dateien nennen; „{trustParent}“ vertraut auch jedem Ordner in {parent}.</target>
         <note>The question a folder opened untrusted asks: what Trust lets run, in a sentence, its What runs listing all of it, and what Trust Parent Folder ({trustParent}, its button's words) trusts; {parent} is the folder it is in.</note>
       </trans-unit>
       <trans-unit id="WhatRuns">
@@ -590,12 +610,12 @@ Stop takes them down, {leaving, select, quit {as Passenger quits} window {as the
       </trans-unit>
       <trans-unit id="UntrustedReads">
         <source>Untrusted, you read and edit its files, and none of its code runs until you trust it.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Ohne Vertrauen können Sie seine Dateien lesen und bearbeiten, und nichts von seinem Code wird ausgeführt, bis Sie ihm vertrauen.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Ohne Vertrauen kannst du seine Dateien lesen und bearbeiten, und nichts von seinem Code wird ausgeführt, bis du ihm vertraust.</target>
         <note>The question a folder opened untrusted asks: what Open Without Trusting leaves you.</note>
       </trans-unit>
       <trans-unit id="TrustInRepository">
         <source>You opened {repository}/{folder}: trusting it trusts the Git repository it is in, {repository}, whose build files (Directory.Build.props, Directory.Packages.props) {name}'s projects take in.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Sie haben {repository}/{folder} geöffnet: Wer ihm vertraut, vertraut dem Git-Repository, in dem er liegt, {repository}, dessen Builddateien (Directory.Build.props, Directory.Packages.props) die Projekte von {name} übernehmen.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Du hast {repository}/{folder} geöffnet: Wer ihm vertraut, vertraut dem Git-Repository, in dem er liegt, {repository}, dessen Builddateien (Directory.Build.props, Directory.Packages.props) die Projekte von {name} übernehmen.</target>
         <note>The question a folder opened untrusted below the top of a Git repository asks: why Trust trusts the repository; {folder} is the folder's path in it, {name} its name.</note>
       </trans-unit>
       <trans-unit id="Trust">
@@ -900,7 +920,7 @@ Stop takes them down, {leaving, select, quit {as Passenger quits} window {as the
       </trans-unit>
       <trans-unit id="ColourEditedMeanwhile">
         <source>The color was edited meanwhile: choose it again</source>
-        <target state="translated" state-qualifier="leveraged-mt">Die Farbe wurde inzwischen bearbeitet: Wählen Sie sie erneut aus</target>
+        <target state="translated" state-qualifier="leveraged-mt">Die Farbe wurde inzwischen bearbeitet: Wähle sie erneut aus</target>
         <note>The status bar as a colour picked in the editor could not be written: its text changed while the picker was open.</note>
       </trans-unit>
       <trans-unit id="ClearReadOnlyTitle">
@@ -1234,7 +1254,7 @@ Beschreibbar machen?</target>
       </trans-unit>
       <trans-unit id="TypeNoLongerDeclared">
         <source>{file} no longer declares {type}: turn renaming the type off to rename the file alone</source>
-        <target state="translated" state-qualifier="leveraged-mt">{file} deklariert {type} nicht mehr: Deaktivieren Sie das Umbenennen des Typs, um nur die Datei umzubenennen</target>
+        <target state="translated" state-qualifier="leveraged-mt">{file} deklariert {type} nicht mehr: Deaktiviere das Umbenennen des Typs, um nur die Datei umzubenennen</target>
         <note>Why Rename refused to rename a file with its type: the file it was named after no longer declares it.</note>
       </trans-unit>
       <trans-unit id="NotSourceExtension">
@@ -1722,6 +1742,26 @@ Beschreibbar machen?</target>
         <target state="translated" state-qualifier="leveraged-mt">Verweis auf {other} aus {name} entfernen</target>
         <note>The name Undo gives Remove on a project reference.</note>
       </trans-unit>
+      <trans-unit id="LinkRemoved">
+        <source>Removed the link to {file} from {name}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Link auf {file} aus {name} entfernt</target>
+        <note>The status bar once Delete took a file a project links from outside its folder out of the project, the file staying on disk; {file} the file's path from the project's folder (../Shared/Util.cs), {name} the project's name.</note>
+      </trans-unit>
+      <trans-unit id="RemoveLinkTitle">
+        <source>Remove Link</source>
+        <target state="translated" state-qualifier="leveraged-mt">Link entfernen</target>
+        <note>The title of the question before Delete takes a file a project links from outside its folder out of the project.</note>
+      </trans-unit>
+      <trans-unit id="RemoveLinkAsked">
+        <source>Remove the link to {file} from {name}{nested, plural, =0 {? The file stays where it is.} one {, with the link to # file nested under it? The files stay where they are.} other {, with the links to # files nested under it? The files stay where they are.}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Den Link auf {file} aus {name} entfernen{nested, plural, =0 {? Die Datei bleibt, wo sie ist.} one {, mit dem Link auf # darunter verschachtelte Datei? Die Dateien bleiben, wo sie sind.} other {, mit den Links auf # darunter verschachtelte Dateien? Die Dateien bleiben, wo sie sind.}}</target>
+        <note>The question before Delete takes a file a project links from outside its folder out of the project, other projects perhaps linking it too; {file} the file's path from the project's folder (../Shared/Util.cs), {name} the project's name, {nested} how many files nested under it (View.xaml.cs under View.xaml) the project links too, whose links go with it.</note>
+      </trans-unit>
+      <trans-unit id="RemoveLinkCommand">
+        <source>Remove the Link to {file} from {name}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Link auf {file} aus {name} entfernen</target>
+        <note>The name Undo gives Delete on a file a project links from outside its folder; {file} the file's path from the project's folder (../Shared/Util.cs), {name} the project's name.</note>
+      </trans-unit>
       <trans-unit id="NothingToPaste">
         <source>Nothing to paste: no files or folders were cut or copied</source>
         <target state="translated" state-qualifier="leveraged-mt">Nichts einzufügen: Es wurden keine Dateien oder Ordner ausgeschnitten oder kopiert</target>
@@ -1867,6 +1907,11 @@ Beschreibbar machen?</target>
         <target state="translated" state-qualifier="leveraged-mt">Projektmappenordner {name} hinzugefügt</target>
         <note>The status bar once New Solution Folder made one.</note>
       </trans-unit>
+      <trans-unit id="AddSolutionFolderCommand">
+        <source>New Solution Folder {name}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Neuer Projektmappenordner {name}</target>
+        <note>The name Undo gives New Solution Folder.</note>
+      </trans-unit>
       <trans-unit id="SolutionFolderRenamed">
         <source>Renamed solution folder {old} to {name}</source>
         <target state="translated" state-qualifier="leveraged-mt">Projektmappenordner {old} in {name} umbenannt</target>
@@ -1884,7 +1929,7 @@ Beschreibbar machen?</target>
       </trans-unit>
       <trans-unit id="RemoveSolutionFolderAsked">
         <source>Remove the solution folder {name} from {solution}, and with it {going}? Their files stay on disk.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Den Projektmappenordner {name} aus {solution} entfernen und mit ihm {going}? Ihre Dateien bleiben auf dem Datenträger.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Den Projektmappenordner {name} aus {solution} entfernen und mit ihm {going}? Die Dateien bleiben auf dem Datenträger.</target>
         <note>The question before a solution folder leaves the solution with what it holds: its projects, folders and files, each kind named.</note>
       </trans-unit>
       <trans-unit id="SolutionEntriesNamed">
@@ -1917,10 +1962,20 @@ Beschreibbar machen?</target>
         <target state="translated" state-qualifier="leveraged-mt">{name} aus {folder} entfernt</target>
         <note>The status bar once a file left a solution folder.</note>
       </trans-unit>
+      <trans-unit id="RemoveItemCommand">
+        <source>Remove Item {name}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Element {name} entfernen</target>
+        <note>The name Undo gives Remove on a file a solution folder lists.</note>
+      </trans-unit>
       <trans-unit id="AddExistingProjectCommand">
         <source>Add Existing Project {names}</source>
         <target state="translated" state-qualifier="leveraged-mt">Vorhandenes Projekt {names} hinzufügen</target>
         <note>The name Undo gives Add Existing Project.</note>
+      </trans-unit>
+      <trans-unit id="AddExistingItemCommand">
+        <source>Add Existing Item {names}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Vorhandenes Element {names} hinzufügen</target>
+        <note>The name Undo gives Add Existing Item.</note>
       </trans-unit>
       <trans-unit id="SolutionNotChanged">
         <source>{solution} could not be changed: {why}</source>
@@ -1986,7 +2041,7 @@ Beschreibbar machen?</target>
         <source>The encoding you've chosen (''{encoding}'') may change the contents of ''{file}''. Do you want to
 1. Reload the file from disk in the new encoding ''{encoding}'' and overwrite editor contents or
 2. Convert the text and overwrite file in the new encoding?</source>
-        <target state="translated" state-qualifier="leveraged-mt">Die gewählte Codierung („{encoding}“) kann den Inhalt von „{file}“ ändern. Möchten Sie
+        <target state="translated" state-qualifier="leveraged-mt">Die gewählte Codierung („{encoding}“) kann den Inhalt von „{file}“ ändern. Möchtest du
 1. die Datei in der neuen Codierung „{encoding}“ vom Datenträger neu laden und den Inhalt des Editors überschreiben oder
 2. den Text konvertieren und die Datei in der neuen Codierung überschreiben?</target>
         <note>The question choosing how a file takes another encoding.</note>
@@ -2003,7 +2058,7 @@ Beschreibbar machen?</target>
       </trans-unit>
       <trans-unit id="NotReloadedOtherBom">
         <source>File ''{file}'' can't be reloaded in the ''{encoding}'' encoding: it starts with the byte-order mark of another</source>
-        <target state="translated" state-qualifier="leveraged-mt">Die Datei „{file}“ kann nicht in der Codierung „{encoding}“ neu geladen werden: Sie beginnt mit der Bytereihenfolgemarkierung einer anderen</target>
+        <target state="translated" state-qualifier="leveraged-mt">Die Datei „{file}“ kann nicht in der Codierung „{encoding}“ neu geladen werden, denn sie beginnt mit der Bytereihenfolgemarkierung einer anderen</target>
         <note>Why a file was not read again in the encoding chosen.</note>
       </trans-unit>
       <trans-unit id="IncompatibleEncoding">
@@ -2146,7 +2201,7 @@ Die Codierung „{encoding}“ unterstützt einige Zeichen des Textes nicht, als
       </trans-unit>
       <trans-unit id="NoOpenApiDocument">
         <source>{project} has no OpenAPI document to read: run it, where MapOpenApi serves one at {path}, or have its build write one (Microsoft.Extensions.ApiDescription.Server)</source>
-        <target state="translated" state-qualifier="leveraged-mt">{project} hat kein lesbares OpenAPI-Dokument: Führen Sie es aus, wenn MapOpenApi eines unter {path} bereitstellt, oder lassen Sie seinen Build eines schreiben (Microsoft.Extensions.ApiDescription.Server)</target>
+        <target state="translated" state-qualifier="leveraged-mt">{project} hat kein lesbares OpenAPI-Dokument: Führe es aus, wenn MapOpenApi eines unter {path} bereitstellt, oder lass seinen Build eines schreiben (Microsoft.Extensions.ApiDescription.Server)</target>
         <note>Why Generate Requests from OpenAPI wrote nothing: no document was found.</note>
       </trans-unit>
       <trans-unit id="GenerateOpenApiCommand">
@@ -2201,7 +2256,7 @@ Die Codierung „{encoding}“ unterstützt einige Zeichen des Textes nicht, als
       </trans-unit>
       <trans-unit id="NothingRunsForRequests">
         <source>Nothing runs: Run, Debug or Profile a web app, or start its containers or AppHost, to see its requests</source>
-        <target state="translated" state-qualifier="leveraged-mt">Nichts läuft: Starten Sie eine Web-App mit „Ausführen“, „Debuggen“ oder „Profil erstellen“ oder starten Sie ihre Container oder ihren AppHost, um ihre Anforderungen zu sehen</target>
+        <target state="translated" state-qualifier="leveraged-mt">Nichts läuft: Starte eine Web-App mit „Ausführen“, „Debuggen“ oder „Profil erstellen“ oder starte ihre Container oder ihren AppHost, um ihre Anforderungen zu sehen</target>
         <note>The Requests window's line while no web app runs.</note>
       </trans-unit>
       <trans-unit id="ReachedNoRoute">
@@ -2215,13 +2270,13 @@ Die Codierung „{encoding}“ unterstützt einige Zeichen des Textes nicht, als
         <note>A database command a request ran, as what could not be opened.</note>
       </trans-unit>
       <trans-unit id="OpeningCommandConsole">
-        <source>Opening the command in a SQL console of {database}…</source>
-        <target state="translated" state-qualifier="leveraged-mt">Befehl wird in einer SQL-Konsole von {database} geöffnet…</target>
+        <source>Opening the command in a query console of {database}…</source>
+        <target state="translated" state-qualifier="leveraged-mt">Befehl wird in einer Abfragekonsole von {database} geöffnet…</target>
         <note>What Open in SQL Console is doing.</note>
       </trans-unit>
       <trans-unit id="OpenedCommandConsole">
-        <source>Opened the command in a SQL console of {database}</source>
-        <target state="translated" state-qualifier="leveraged-mt">Befehl in einer SQL-Konsole von {database} geöffnet</target>
+        <source>Opened the command in a query console of {database}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Befehl in einer Abfragekonsole von {database} geöffnet</target>
         <note>What Open in SQL Console came to.</note>
       </trans-unit>
       <trans-unit id="TheQuerySql">
@@ -2383,7 +2438,7 @@ Die Codierung „{encoding}“ unterstützt einige Zeichen des Textes nicht, als
       </trans-unit>
       <trans-unit id="RouteIsGrpc">
         <source>{route} is a gRPC method: it takes a gRPC client, not an HTTP request</source>
-        <target state="translated" state-qualifier="leveraged-mt">{route} ist eine gRPC-Methode: Sie erfordert einen gRPC-Client, keine HTTP-Anforderung</target>
+        <target state="translated" state-qualifier="leveraged-mt">{route} ist eine gRPC-Methode und erfordert einen gRPC-Client, keine HTTP-Anforderung</target>
         <note>Why a route's Send did not send: the route is a gRPC service's method.</note>
       </trans-unit>
       <trans-unit id="NoLongerConfiguration">
@@ -2448,17 +2503,17 @@ Die Codierung „{encoding}“ unterstützt einige Zeichen des Textes nicht, als
       </trans-unit>
       <trans-unit id="SoundMacPlaysNone">
         <source>macOS's player plays no {extension} file: open it in Godot's editor to hear it</source>
-        <target state="translated" state-qualifier="leveraged-mt">Der Audioplayer von macOS spielt keine {extension}-Dateien ab: Öffnen Sie die Datei im Godot-Editor, um sie anzuhören</target>
+        <target state="translated" state-qualifier="leveraged-mt">Der Audioplayer von macOS spielt keine {extension}-Dateien ab: Öffne die Datei im Godot-Editor, um sie anzuhören</target>
         <note>Why a sound file did not play on macOS: its player takes no file of that kind.</note>
       </trans-unit>
       <trans-unit id="SoundWindowsPlaysWav">
         <source>Windows' player plays WAV files alone, not {extension}: open it in Godot's editor to hear it</source>
-        <target state="translated" state-qualifier="leveraged-mt">Der Audioplayer von Windows spielt nur WAV-Dateien ab, keine {extension}-Dateien: Öffnen Sie die Datei im Godot-Editor, um sie anzuhören</target>
+        <target state="translated" state-qualifier="leveraged-mt">Der Audioplayer von Windows spielt nur WAV-Dateien ab, keine {extension}-Dateien: Öffne die Datei im Godot-Editor, um sie anzuhören</target>
         <note>Why a sound file did not play on Windows: its player takes only WAV files.</note>
       </trans-unit>
       <trans-unit id="SoundNoPlayer">
         <source>No sound player was found (pw-play, paplay or aplay): install PipeWire's or PulseAudio's tools to hear it</source>
-        <target state="translated" state-qualifier="leveraged-mt">Kein Audioplayer gefunden (pw-play, paplay oder aplay): Installieren Sie die Tools von PipeWire oder PulseAudio, um die Datei anzuhören</target>
+        <target state="translated" state-qualifier="leveraged-mt">Kein Audioplayer gefunden (pw-play, paplay oder aplay): Installiere die Tools von PipeWire oder PulseAudio, um die Datei anzuhören</target>
         <note>Why a sound file did not play on Linux: none of the players Passenger hands sounds to is installed.</note>
       </trans-unit>
       <trans-unit id="SoundPlayerUnstarted">
@@ -2613,12 +2668,12 @@ Die Codierung „{encoding}“ unterstützt einige Zeichen des Textes nicht, als
       </trans-unit>
       <trans-unit id="AnalysisUnderWayErrorsTip">
         <source>Solution-wide analysis is under way, {count, plural, one {# error} other {# errors}} so far: click to list them in Problems as it finds them. Its menu turns it off</source>
-        <target state="translated" state-qualifier="leveraged-mt">Die projektmappenweite Analyse läuft, bisher {count, plural, one {# Fehler} other {# Fehler}}: Klicken, um sie in „Probleme“ aufzulisten, sobald sie gefunden werden. Ihr Menü schaltet sie aus</target>
+        <target state="translated" state-qualifier="leveraged-mt">Die projektmappenweite Analyse läuft, bisher {count, plural, one {# Fehler} other {# Fehler}}: Klicken, um sie in „Probleme“ aufzulisten, sobald sie gefunden werden. Über ihr Menü lässt sie sich ausschalten</target>
         <note>The tip of the status bar's solution-wide analysis button while it analyses, {count} errors found so far.</note>
       </trans-unit>
       <trans-unit id="AnalysisUnderWayTip">
         <source>Solution-wide analysis is under way: click to list what it finds in Problems as it goes. Its menu turns it off</source>
-        <target state="translated" state-qualifier="leveraged-mt">Die projektmappenweite Analyse läuft: Klicken, um in „Probleme“ aufzulisten, was sie findet, sobald sie es findet. Ihr Menü schaltet sie aus</target>
+        <target state="translated" state-qualifier="leveraged-mt">Die projektmappenweite Analyse läuft: Klicken, um in „Probleme“ aufzulisten, was sie findet, sobald sie es findet. Über ihr Menü lässt sie sich ausschalten</target>
         <note>The tip of the status bar's solution-wide analysis button while it analyses and has found no error yet.</note>
       </trans-unit>
       <trans-unit id="AnalysisNoErrorsTip">

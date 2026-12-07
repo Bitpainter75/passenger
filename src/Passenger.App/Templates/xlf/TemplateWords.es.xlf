@@ -412,6 +412,11 @@
         <target state="translated" state-qualifier="leveraged-mt">{app} solo se ejecuta en Windows: Passenger compila el proyecto aquí para su ayuda de código, y Ejecutar, Depurar y Generar perfiles necesitan Windows</target>
         <note>Under a Windows-only template off Windows; {app} is its kind (WPF, Windows Forms).</note>
       </trans-unit>
+      <trans-unit id="OneFramework">
+        <source>The template offers no other target framework</source>
+        <target state="translated" state-qualifier="leveraged-mt">La plantilla no ofrece otra plataforma de destino</target>
+        <note>Why New Project's Framework drop-down is greyed: the template chosen, in the language chosen, targets one framework alone.</note>
+      </trans-unit>
       <trans-unit id="NoContainers">
         <source>{why}: Docker and Docker Compose are not offered</source>
         <target state="translated" state-qualifier="leveraged-mt">{why}: no se ofrecen Docker ni Docker Compose</target>
@@ -716,6 +721,11 @@
         <source>How Windows runs the app</source>
         <target state="translated" state-qualifier="leveraged-mt">Cómo ejecuta Windows la aplicación</target>
         <note>What the Packaging option of Passenger's own WinUI App template is for: whether Windows runs the app as a package or as a plain program.</note>
+      </trans-unit>
+      <trans-unit id="ConfigureForHttps">
+        <source>Configure for HTTPS</source>
+        <target state="translated" state-qualifier="leveraged-mt">Configurar para HTTPS</target>
+        <note>New Project's option of a web template whose host file names its HTTPS switch (disableHttpsSymbol) but gives it no name of its own: on, the project is made to serve HTTPS.</note>
       </trans-unit>
     </body>
   </file>

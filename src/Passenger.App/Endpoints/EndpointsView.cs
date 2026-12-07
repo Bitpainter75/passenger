@@ -343,9 +343,11 @@ public sealed class EndpointsView : DockPanel
             IReadOnlyList<SchemaBreak> breaks = document is null ? [] : OpenApiSources.Check(document, call.Method, call.Url, response);
             shown.Show(response, [.. criteria.Select(c => c.Check(response))], breaks);
             string status = response.Status.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            Told(shown.Passed, response.Error is { } error ? EndpointWords.TestFailed(request.Title, error)
-                : shown.Passed ? EndpointWords.TestAnswered(request.Title, status, response.Reason, Durations.Words(response.Elapsed))
-                : EndpointWords.TestAnsweredUnexpected(request.Title, status, response.Reason, Durations.Words(response.Elapsed)));
+            // A request with no name is said by the URL it went to, its variables filled.
+            string named = request.Name.Length > 0 ? request.Name : call.Url;
+            Told(shown.Passed, response.Error is { } error ? EndpointWords.TestFailed(named, error)
+                : shown.Passed ? EndpointWords.TestAnswered(named, status, response.Reason, Durations.Words(response.Elapsed))
+                : EndpointWords.TestAnsweredUnexpected(named, status, response.Reason, Durations.Words(response.Elapsed)));
             return EndpointSent.Answered;
         }
         catch (OperationCanceledException)
@@ -521,7 +523,7 @@ public sealed class EndpointsView : DockPanel
         Border method = MethodTag(string.Empty);
         DockPanel.SetDock(method, Dock.Left);
         TextBlock title = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        // A named request shows its URL after the name, muted, ending in an ellipsis first.
+        // What follows the title (a named request's URL, an unnamed one's host) shows after it, muted, ending in an ellipsis first.
         TextBlock url = new() { Classes = { StyleClasses.Caption }, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(Gaps.Normal, 0, 0, 0) };
         url.Classes.Add(StyleClasses.Muted);
         // The title takes what the row leaves, so a narrow window ends it in an ellipsis and keeps the buttons.
@@ -533,12 +535,12 @@ public sealed class EndpointsView : DockPanel
             outcome.DataKey = passed is not { } done ? null : done ? IconKeys.TestPassed : IconKeys.TestFailed;
             outcome.ForegroundKey = passed is not { } ran ? null : ran ? TokenKeys.Test_Passed : TokenKeys.Test_Failed;
             ShowMethod(method, ref methodColour, request.Method);
-            title.Text = request.Title;
+            (string lead, string after) = request.Shown;
+            title.Text = lead;
             ShownWords.Set(line, ToolTip.TipProperty, Words.Verbatim($"{request.Method} {request.Url}"));
-            bool named = request.Name.Length > 0;
-            title.MaxWidth = named ? 220 : double.PositiveInfinity;
-            url.IsVisible = named;
-            url.Text = named ? request.Url : string.Empty;
+            title.MaxWidth = request.Name.Length > 0 ? 220 : double.PositiveInfinity;
+            url.IsVisible = after.Length > 0;
+            url.Text = after;
         });
     }
 

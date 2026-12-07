@@ -136,6 +136,11 @@ public sealed record AppSettings : IStateDocument<AppSettings>
     /// Tree, an element chosen in any of the three chosen in the others.</summary>
     public bool XamlWorkspace { get; init; }
 
+    /// <summary>On Windows, a Windows Forms form or user control opened whole (from the Explorer, Go to File or the system)
+    /// shows its design, the form layout turned to it where it showed the code alone; off, it shows its code. Opened at a
+    /// place in its code, it shows its code either way.</summary>
+    public bool OpenFormsInDesigner { get; init; } = true;
+
     /// <summary>Parameter name hints: an argument's parameter shown before it where the call does not say it.</summary>
     public bool ParameterHints { get; init; } = true;
 
@@ -184,6 +189,10 @@ public sealed record AppSettings : IStateDocument<AppSettings>
     /// <summary>"Change font size with Ctrl+Mouse Wheel" (Command on macOS): off at first, so the wheel only
     /// scrolls.</summary>
     public bool WheelZoom { get; init; }
+
+    /// <summary>"Middle click": what a middle click on the editor's text does with no modifier held, the keymap's gesture at
+    /// first (Go to Declaration, a column's drag), or autoscroll.</summary>
+    public MiddleClick MiddleClick { get; init; }
 
     /// <summary>"Reformat on save": a save (File, Save All) first reformats each changed file as Reformat Code does, but one
     /// a language's own on-save formatting takes (Prettier's Run on save, GDScript's Reformat on save).</summary>
@@ -638,11 +647,12 @@ public sealed record AppSettings : IStateDocument<AppSettings>
 
     /// <summary>Why a setting (a property's name) is the person's alone to change, in Refusals' words naming it as
     /// settings.json does (<paramref name="name"/>), which settings_set refuses an agent: whether agents are let in and
-    /// where, a program Passenger runs (<see cref="NamingPrograms"/>), a server it asks (<see cref="NamingServers"/>); null
-    /// for one an agent may change.</summary>
+    /// where, whether Passenger hears of its own releases (security releases among them), a program Passenger runs
+    /// (<see cref="NamingPrograms"/>), a server it asks (<see cref="NamingServers"/>); null for one an agent may change.</summary>
     public static Passenger.Core.Words? PersonsAlone(string property, string name) =>
         property == nameof(McpServer) ? Refusals.McpServerIsThePersons
         : property == nameof(AgentFolders) ? Refusals.AgentFoldersAreThePersons
+        : property == nameof(CheckForUpdates) ? Refusals.UpdateChecksAreThePersons
         : NamingPrograms.Contains(property) ? Refusals.SettingNamesProgram(name)
         : NamingServers.Contains(property) ? Refusals.SettingNamesServers(name)
         : null;
@@ -952,6 +962,13 @@ public enum DiffPlace
 {
     Window,
     Tab,
+}
+
+/// <summary>What a middle click on the editor's text does with no modifier held, in the order Settings lists them.</summary>
+public enum MiddleClick
+{
+    Gesture,
+    Autoscroll,
 }
 
 /// <summary>When the sound cues play, in the order Settings lists them.</summary>

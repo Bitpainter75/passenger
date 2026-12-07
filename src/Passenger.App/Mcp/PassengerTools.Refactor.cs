@@ -447,7 +447,7 @@ public sealed partial class PassengerTools
             if (uses.Count > 0 && !anyway)
             {
                 throw new InvalidOperationException($"Safe Delete left {what} where it is: it has {Plural.Of(uses.Count, "usage")} that would no longer compile "
-                    + $"once it is deleted ({string.Join("; ", uses.Select(u => string.Create(CultureInfo.InvariantCulture, $"{u.Path}:{u.Line}: {u.Text}")))}). Fix them first, or give options {{\"deleteAnyway\": true}}");
+                    + $"once it is deleted:{AgentAnswers.PlacesLines(uses.Select(u => (u.Path, u.Line, u.Text)))}\nFix them first, or give options {{\"deleteAnyway\": true}}");
             }
             return Applied("safe_delete", await window.Assist.Actions.DeleteAsync(doomed)) with { Usages = uses.Count > 0 ? uses : null };
         }
@@ -471,31 +471,33 @@ public sealed partial class PassengerTools
         {
             throw new InvalidOperationException(AssistWords.NotAvailableHereBecause(refactoring.Name, refactoring.Missing).English);
         }
+        // An agent reads the server's titles and choices in English, and names them so.
+        IReadOnlyList<SpokenAction> spoken = await InEnglishAsync(lsp, offered);
+        string Said(ActionChoice choice) => spoken.SelectMany(a => a.Choices).FirstOrDefault(c => c.Choice.Text == choice.Text).Text ?? choice.Text;
         if (describing)
         {
             return Described(kind, $"{refactoring.Name.English} here", new
             {
-                Actions = offered.Select(a => new { a.Title, Choices = CSharp.CodeActions.ChoicesOf(a, refactoring).Select(c => c.Text) }),
+                Actions = spoken.Select(a => new { a.Title, Choices = CSharp.CodeActions.ChoicesOf(a.Action, refactoring).Select(Said) }),
             });
         }
         string? title = JsonMembers.Text(options, "action");
         string? choice = JsonMembers.Text(options, "choice");
-        CodeAction action = title is null
-            ? offered.Count == 1 ? offered[0] : throw new ArgumentException($"{refactoring.Name.English} offers {Numbers.Said(offered.Count)} actions here; name one as action: {string.Join("; ", offered.Select(a => a.Title))}")
-            : offered.FirstOrDefault(a => a.Title == title) ?? throw new ArgumentException($"{refactoring.Name.English} offers no '{title}' here; it offers {string.Join("; ", offered.Select(a => a.Title))}");
-        IReadOnlyList<ActionChoice> all = ClientCommands.Choices(action);
-        IReadOnlyList<ActionChoice> choices = CSharp.CodeActions.ChoicesOf(action, refactoring);
-        if (all.Count > 0 && choices.Count == 0)
+        SpokenAction action = title is null
+            ? spoken.Count == 1 ? spoken[0] : throw new ArgumentException($"{refactoring.Name.English} offers {Numbers.Said(spoken.Count)} actions here; name one as action: {string.Join("; ", spoken.Select(a => a.Title))}")
+            : spoken.FirstOrDefault(a => a.Title == title) ?? throw new ArgumentException($"{refactoring.Name.English} offers no '{title}' here; it offers {string.Join("; ", spoken.Select(a => a.Title))}");
+        IReadOnlyList<ActionChoice> choices = CSharp.CodeActions.ChoicesOf(action.Action, refactoring);
+        if (action.Choices.Count > 0 && choices.Count == 0)
         {
             throw new InvalidOperationException($"{refactoring.Name.English} is not available here: the language server offers none of its kind");
         }
-        (CodeAction chosen, string? scope) = (action, null);
+        (CodeAction chosen, string? scope) = (action.Action, null);
         if (choices.Count > 0)
         {
             ActionChoice taken = choice is null
                 ? choices.Count == 1 && refactoring.Keep is not null ? choices[0]
-                    : throw new ArgumentException($"'{action.Title}' needs a choice: {string.Join("; ", choices.Select(c => c.Text))}")
-                : choices.FirstOrDefault(c => c.Text == choice) ?? throw new ArgumentException($"'{action.Title}' offers no choice '{choice}'; it offers {string.Join("; ", choices.Select(c => c.Text))}");
+                    : throw new ArgumentException($"'{action.Title}' needs a choice: {string.Join("; ", choices.Select(Said))}")
+                : choices.FirstOrDefault(c => Said(c) == choice) ?? throw new ArgumentException($"'{action.Title}' offers no choice '{choice}'; it offers {string.Join("; ", choices.Select(Said))}");
             (chosen, scope) = (taken.Action, taken.Scope);
         }
         (RefactorOutcome made, _) = await window.Assist.Actions.ApplyAsync(document, chosen, scope, refactoring.Name, asked, patience);

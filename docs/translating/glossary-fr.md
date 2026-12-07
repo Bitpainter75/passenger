@@ -17,14 +17,19 @@ Passenger's words in Français: how the language is written, and the word each t
 **Apostrophes:** typographic, ’ (decisions.md), which never quotes a brace. A straight `'` right before `{` or `}`
 must be doubled: `l''{file}`, `d''{app}` (README.md, "Messages").
 
-**Words developers keep:** Microsoft's French says *génération* for a build and *Générer* for Build, and so does this
-glossary; *commit*, *cherry-pick*, *rebase*, *diff* and *thread* stay as French developers write them.
+**Words developers keep:** each term is the word French .NET developers write, weighed against Microsoft Learn's French
+pages, Visual Studio's French interface and French developers' own writing. Where Visual Studio's French names an item a
+developer sees every day, this glossary takes its word (*point d’arrêt*, *pas à pas principal*, *Générer la solution*,
+*génération*, *espion*, *pile des appels*), so a developer coming from it meets the same words. Where developers write
+the English word, and Microsoft's French does too, the glossary keeps it (*commit*, *push*, *pull*, *fetch*, *diff*,
+*thread*, *frame*, *cherry-pick*, *package*, *runtime*, *worktree*, *complétion*, *inliner*). A row's note says which,
+where the word alone could leave it in doubt.
 
 **Plurals:** `one`, `many`, `other` (CLDR): `one` is 0 and 1 (and 1.5), `many` a whole million and more in round millions (1 000 000 *de* fichiers), `other` the rest. Write `many` wherever a noun follows the count (`many {# de fichiers}`).
 
 ## Using this glossary
 
-- A term here is the translation, wherever the English says it, in every file: the eight languages each read one way.
+- A term here is the translation, wherever the English says it, in every file: the nine languages each read one way.
   The English column is how Passenger says it; the note says what it is in Passenger where the word alone could mislead.
 - **Keep** says `keep` for a word written exactly as in English (Latin letters, its own capitals), `translit` (Hindi,
   Punjabi) for the English word written in the language's script, as the language's developers say it.
@@ -56,13 +61,13 @@ glossary; *commit*, *cherry-pick*, *rebase*, *diff* and *thread* stay as French 
 | template | modèle |  | a project or item template |
 | workload | charge de travail |  | a .NET workload (Android, iOS) |
 | SDK | SDK | keep | the .NET SDK |
-| runtime | runtime |  | the .NET runtime |
+| runtime | runtime |  | the .NET runtime; Microsoft's French writes *runtime .NET* |
 
 ### Build and run
 
 | English | Français | Keep | Note |
 |---|---|---|---|
-| build | génération (n.), générer (v.) |  | noun; and the verb (Build Solution) |
+| build | génération (n.), générer (v.) |  | noun; and the verb (Build Solution): Visual Studio's French, *Générer la solution* and the Output window's *Génération* |
 | rebuild | régénérer |  | Rebuild Solution |
 | clean | nettoyer |  | Clean Solution |
 | run | exécuter; Exécution (window) |  | the verb; the Run window takes the noun |
@@ -90,29 +95,29 @@ glossary; *commit*, *cherry-pick*, *rebase*, *diff* and *thread* stay as French 
 |---|---|---|---|
 | debug | déboguer; Débogage (window) |  | the verb; the Debug window |
 | debugger | débogueur |  |  |
-| breakpoint | point d’arrêt |  |  |
+| breakpoint | point d’arrêt |  | Visual Studio's French |
 | method breakpoint | point d’arrêt de méthode |  |  |
 | data breakpoint | point d’arrêt sur données |  | breaks when a value changes |
 | condition | condition |  | a breakpoint's |
 | tracepoint | point de trace |  | a breakpoint that logs a message |
 | exception | exception |  |  |
 | exception settings | paramètres d’exception |  |  |
-| watch | espion |  | an expression watched while paused |
+| watch | espion |  | an expression watched while paused; Visual Studio's French (*Ajouter un espion*) |
 | evaluate expression | évaluer l’expression |  |  |
 | expression | expression |  |  |
 | value | valeur |  |  |
 | variable | variable |  |  |
 | local variable | variable locale |  | also the Locals |
-| call stack | pile des appels |  | the Frames |
-| frame (stack) | frame |  | a stack frame |
-| thread | thread |  |  |
-| step over | pas à pas principal |  |  |
+| call stack | pile des appels |  | the Frames; Visual Studio's French |
+| frame (stack) | frame |  | a stack frame; Visual Studio's French writes *frame* in the Call Stack window |
+| thread | thread |  | as developers and Visual Studio's French write it |
+| step over | pas à pas principal |  | Visual Studio's French, as the two below |
 | step into | pas à pas détaillé |  |  |
 | step out | pas à pas sortant |  |  |
 | smart step into | pas à pas détaillé intelligent |  | chooses which call to step into |
 | run to cursor | exécuter jusqu’au curseur |  |  |
 | set next statement | définir l’instruction suivante |  |  |
-| Just My Code | Uniquement mon code |  |  |
+| Just My Code | Uniquement mon code |  | Visual Studio 2022's French option, *Activer uniquement mon code* |
 | attach to process | attacher au processus |  |  |
 | detach | détacher |  |  |
 | pause | suspendre |  | Pause Program |
@@ -120,10 +125,10 @@ glossary; *commit*, *cherry-pick*, *rebase*, *diff* and *thread* stay as French 
 | stop | arrêter |  |  |
 | restart | redémarrer |  |  |
 | Hot Reload | rechargement à chaud |  | applies code changes to a running app |
-| Step Back | pas en arrière |  | goes back to a recorded moment |
-| Step Forward | pas en avant |  |  |
+| Step Back | reculer d’un pas |  | goes back to a recorded moment; a verb, as *reprendre* and *suspendre* are; Step Back to … is *reculer jusqu’à …* |
+| Step Forward | avancer d’un pas |  | never *pas en arrière*, *pas en avant*: *pas* first reads as a negation |
 | Record Calls | enregistrer les appels |  | turns step back debugging's recording on |
-| step back debugging | débogage pas en arrière |  | the feature's name; never historical debugging |
+| step back debugging | débogage à rebours |  | the feature's name (decisions.md 6); never historical debugging |
 | decompile | décompiler |  |  |
 | Compiled Code | Code compilé |  | tool window: IL and decompiled C# |
 | module | module |  | a loaded assembly (Modules) |
@@ -140,7 +145,7 @@ glossary; *commit*, *cherry-pick*, *rebase*, *diff* and *thread* stay as French 
 | refactor | refactorisation (n.), refactoriser (v.) |  | Refactor This… |
 | rename | renommer |  |  |
 | extract method | extraire la méthode |  |  |
-| inline | incorporer |  |  |
+| inline | inliner |  | Inline…; Visual Studio's French writes *Méthode inline*, *Variable temporaire inline* and *à inliner*, as developers say it |
 | change signature | modifier la signature |  |  |
 | safe delete | suppression sécurisée |  |  |
 | move | déplacer |  | Move… (a type, a file) |
@@ -149,7 +154,7 @@ glossary; *commit*, *cherry-pick*, *rebase*, *diff* and *thread* stay as French 
 | code cleanup | nettoyage du code |  |  |
 | reformat code | reformater le code |  |  |
 | context actions | actions contextuelles |  | Show Context Actions |
-| completion | saisie semi-automatique |  | the code completion list |
+| completion | complétion |  | the code completion list; Visual Studio 2026's French (*Complétion d'instruction*) and developers' word, where Visual Studio 2022's *saisie semi-automatique* is older and longer |
 | parameter info | info sur les paramètres |  |  |
 | go to declaration | atteindre la déclaration |  |  |
 | find usages | rechercher les utilisations |  |  |
@@ -298,17 +303,17 @@ glossary; *commit*, *cherry-pick*, *rebase*, *diff* and *thread* stay as French 
 | English | Français | Keep | Note |
 |---|---|---|---|
 | repository | dépôt |  |  |
-| commit | commit (n.), commiter (v.) |  | noun and verb |
-| amend | modifier le commit |  | change the last commit |
-| push | envoyer (push) |  |  |
-| pull | tirer (pull) |  |  |
-| fetch | récupérer (fetch) |  |  |
+| commit | commit (n.), commiter (v.) |  | noun and verb, as developers and Microsoft's French Git pages write them (decisions.md 9) |
+| amend | amender; amendement (n.) |  | change the last commit; Visual Studio's Git window says *Amender* |
+| push | push (n.); Push (action); faire un push | keep | as Visual Studio's French Git window shows its buttons Fetch, Pull, Push and Sync (Microsoft Learn's French "git fetch, pull, push & sync"), and French developers say it; a noun in a sentence (*le push de main*, *faire un push*), *pusher* only where no noun fits |
+| pull | pull (n.); Pull (action); faire un pull | keep | as push |
+| fetch | fetch (n.); Fetch (action); faire un fetch | keep | as push; *au dernier fetch* for "as last fetched" |
 | branch | branche |  |  |
 | tag | étiquette |  | a Git tag |
 | remote | dépôt distant |  |  |
 | merge | fusionner |  |  |
-| rebase | rebaser |  |  |
-| cherry-pick | cherry-pick |  |  |
+| rebase | rebaser |  | Visual Studio's French *Rebaser … sur …* |
+| cherry-pick | cherry-pick |  | Visual Studio's French *Cherry-Pick*, and developers' word |
 | stash, unstash | remiser (stash), réappliquer la remise |  |  |
 | stage, unstage | indexer, désindexer |  | Git's index |
 | conflict | conflit |  |  |
@@ -316,7 +321,7 @@ glossary; *commit*, *cherry-pick*, *rebase*, *diff* and *thread* stay as French 
 | Accept Yours, Accept Theirs | Accepter l’actuel, Accepter l’entrant |  | a conflict's sides: the branch checked out, the one coming in |
 | working tree | arbre de travail |  | the files checked out |
 | worktree | worktree | keep | git worktree |
-| diff | diff |  | Show Diff |
+| diff | diff |  | Show Diff; Visual Studio's French writes *Diff* |
 | compare | comparer |  | Compare Files, Compare with Branch |
 | revision | révision |  |  |
 | history | historique |  | Show History, the log |
@@ -333,7 +338,7 @@ glossary; *commit*, *cherry-pick*, *rebase*, *diff* and *thread* stay as French 
 
 | English | Français | Keep | Note |
 |---|---|---|---|
-| package | package |  | a NuGet package |
+| package | package |  | a NuGet package; Microsoft's French writes *package NuGet* |
 | feed | flux |  | a NuGet feed |
 | version | version |  |  |
 | vulnerability | vulnérabilité |  |  |
@@ -432,7 +437,7 @@ glossary; *commit*, *cherry-pick*, *rebase*, *diff* and *thread* stay as French 
 | Search Everywhere; Go to Everything | Rechercher partout; Atteindre tout |  | ActionTitles, GoToEverything |
 | recent locations | emplacements récents |  | ActionTitles, RecentLocations |
 | mute breakpoints | Ignorer les points d’arrêt |  | ActionTitles, MuteBreakpoints |
-| pull (a container image) | Tirer |  | ActionTitles, ContainerPull |
+| pull, push (a container image) | Pull; faire un pull, un push |  | ActionTitles, ContainerPull: as Git's |
 | a tool window named in a title (Build Tool Window) | Fenêtre Génération |  | ActionTitles, ShowBuild |
 | Click to {place} | Cliquez pour {place} (infinitive) |  | WindowWords, ClickTo |
 | outline (the Structure window's) | structure |  | ToolWindowWords, OutlineShowsHere |
@@ -494,8 +499,8 @@ glossary; *commit*, *cherry-pick*, *rebase*, *diff* and *thread* stay as French 
 | Maintainability Index; cyclomatic complexity; class coupling | index de maintenabilité; complexité cyclomatique; couplage de classe |  | CodeMetricsWords |
 | Settings pages: Typing / Analysis and Hints / Code Folding / Saving / Code Style | Saisie / Analyse et indicateurs / Mode Plan / Enregistrement / Style de code |  | SettingsWords, *Page |
 | Settings pages: Accessibility / General / Trusted Folders / Diagnostics / Version Control | Accessibilité / Général / Dossiers approuvés / Diagnostics / Contrôle de version |  | SettingsWords, *Page |
-| Settings pages: Build, Run and Debug / Languages and Frameworks / Agents | Générer, exécuter et déboguer / Langages et frameworks / Agents |  | SettingsWords, *Page |
-| live template; postfix completion | modèle dynamique; saisie semi-automatique postfixée |  | SettingsWords, LiveTemplatesPage |
+| Settings pages: Build, Run and Debug / Languages and Frameworks / Agents | Générer, exécuter, déboguer / Langages et frameworks / Agents |  | SettingsWords, *Page |
+| live template; postfix completion | modèle dynamique; complétion postfixée |  | SettingsWords, LiveTemplatesPage |
 | signposts; cognitive complexity | repères; complexité cognitive |  | SettingsWords, SignpostsLabel |
 | sound cue | signal sonore |  | SettingsWords, SoundCuesLabel |
 | screen reader | lecteur d’écran |  | SettingsWords, SoundCuesNote |
@@ -581,7 +586,7 @@ glossary; *commit*, *cherry-pick*, *rebase*, *diff* and *thread* stay as French 
 | hook (Reqnroll); step phrase | hook; phrase |  | BddWords, Hooks |
 | design-time factory (EF Core) | fabrique au moment du design |  | MigrationsWords, FactoryFix |
 | a menu path in a sentence | Fichier \| Enregistrer (steps apart by a bar, Part 0) |  | SettingsWords, ReformatOnSaveNote |
-| force push | envoi forcé; Forcer l'envoi |  | VcsWords, ForcePushTitle |
+| force push | push forcé; Push forcé |  | VcsWords, ForcePushTitle |
 | Accept Left / Accept Right (merge window) | Accepter la gauche / Accepter la droite |  | VcsWords, AcceptLeft |
 | annotated / lightweight tag | étiquette annotée / légère |  | VcsWords, Annotated |
 | interactive rebase; Pick, Reword, Edit, Squash, Fixup, Drop | rebasage interactif; git's commands kept |  | VcsWords, InteractiveRebaseTitle |

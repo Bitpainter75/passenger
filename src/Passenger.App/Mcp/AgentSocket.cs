@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net.Sockets;
 using System.Text.Json;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Passenger.Core;
@@ -587,6 +588,13 @@ internal sealed class ConnectedTool(McpServerTool tool, MainWindow? window, Agen
             told.Ended(cancellationToken.IsCancellationRequested ? "given up by the agent" : "ended as the agent went");
             throw;
         }
+        catch (Exception refused) when (refused is McpException and not McpProtocolException or ArgumentException)
+        {
+            // Every tool's refusal in Passenger's words alone, where the SDK would wrap them, or hide an argument's; the log has it whole.
+            told.Ended("answered an error");
+            IdeErrors.Write($"An agent's {shown.Name} failed: {refused}");
+            return Refused(PassengerTools.RefusalWords(refused));
+        }
         catch (Exception error)
         {
             told.Ended($"failed ({error.GetType().Name})");
@@ -653,10 +661,12 @@ internal sealed class ConnectedTool(McpServerTool tool, MainWindow? window, Agen
     internal static bool Asks(Tool tool) => tool.Annotations is not ({ ReadOnlyHint: true } or { DestructiveHint: false });
 
     /// <summary>Whether a call of a tool that may change something changes nothing by what it is given, and so asks nobody:
-    /// godot_editor's reads (<see cref="PassengerTools.GodotEditorReads"/>).</summary>
+    /// godot_editor's reads (<see cref="PassengerTools.GodotEditorReads"/>), and ide_action of an action a tool does, which it
+    /// refuses (<see cref="McpTools.Covered"/>).</summary>
     private static bool ChangesNothing(Tool tool, IDictionary<string, JsonElement>? arguments) =>
-        tool.Name == McpTools.GodotEditor && arguments is not null && arguments.TryGetValue("action", out JsonElement action)
-        && action.ValueKind == JsonValueKind.String && PassengerTools.GodotEditorReads.Contains(action.GetString()!.Trim().ToLowerInvariant());
+        arguments is not null && arguments.TryGetValue("action", out JsonElement action) && action.ValueKind == JsonValueKind.String
+        && (tool.Name == McpTools.GodotEditor && PassengerTools.GodotEditorReads.Contains(action.GetString()!.Trim().ToLowerInvariant())
+            || tool.Name == McpTools.IdeAction && McpTools.Covered.ContainsKey(action.GetString()!));
 
     /// <summary>What is wrong with a call's arguments by its tool's schema (a parameter it lacks, a required one missing, a
     /// value of another type), with every parameter it takes, else null: the SDK answers each with no word of which.</summary>

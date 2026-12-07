@@ -1,7 +1,7 @@
 # Translating Passenger
 
-Passenger is read in English and in eight more languages: German (`de`), French (`fr`), Spanish (`es`), Italian (`it`),
-Hindi (`hi`), Punjabi (`pa`), Simplified Chinese (`zh-Hans`) and Brazilian Portuguese (`pt`). Their first translations
+Passenger is read in English and in nine more languages: German (`de`), French (`fr`), Spanish (`es`), Italian (`it`),
+Hindi (`hi`), Punjabi (`pa`), Simplified Chinese (`zh-Hans`), Japanese (`ja`) and Brazilian Portuguese (`pt`). Their first translations
 were made by machine and are marked so, for people who speak each language to make better. This guide is how a
 translation is written, so every language reads the same way and every change builds. Beside it:
 
@@ -28,7 +28,7 @@ order, with the English as `<source>`, the translation as `<target>` and the com
 As Passenger builds, each XLIFF file becomes a satellite resource of its language, taking the target of every unit not
 marked `new`. Passenger then shows a key in the language a person chose in Settings | General | Language (or by
 `--language`), or in English where that language has no translation of it. A region's language reaches its language by
-.NET's chain (fr-CA reaches fr, pt-PT and pt-BR reach pt, zh-CN and zh-SG reach zh-Hans), never across a change of
+.NET's chain (fr-CA reaches fr, pt-PT and pt-BR reach pt, zh-CN and zh-SG reach zh-Hans, ja-JP reaches ja), never across a change of
 script (zh-TW reaches no zh-Hans).
 
 The same words also describe Passenger outside its window: `src/Passenger.App/DesktopWords.resx` names it in the Linux
@@ -106,7 +106,9 @@ Every value is a message as ICU's MessageFormat writes it (`src/Passenger.Core/M
 - **Plurals** choose by the language's CLDR categories, not English's: `{count, plural, one {# file} other {# files}}`,
   `#` the count written in the language's digits. Write each category your language has (its glossary's "Plurals"),
   `other` always, and keep every exact case the English has (`=0 {No file found}`), as it says something no category
-  does. Never a category your language lacks (`few` in German).
+  does. Never a category your language lacks (`few` in German). Where the English's `other` says the count (`#`), so
+  does yours: a language of `other` alone writes an English `one` naming the one thing as `=1`
+  (`{count, plural, =1 {{name}} other {これら # 個のファイル}}`), which `just xlf check` holds.
 - **Selects** choose by a value from the code: `{kind, select, file {The file moved} folder {The folder moved} other
   {It moved}}`. The keys (`file`, `folder`, `other`, `mac`, `true`) are the code's: never translate them; translate each
   case's words, and keep every case.
@@ -172,13 +174,13 @@ Then look at it, headless, in both themes, beside the pseudo-locale (from the re
 B=artifacts/bin/Passenger.App/debug/Passenger
 mkdir -p /tmp/shot && cp README.md /tmp/shot/
 $B /tmp/shot --language de --file /tmp/shot/README.md --screenshot de-light.png --size 1400x880 --scale 2 --theme light
-$B /tmp/shot --language de --file /tmp/shot/README.md --screenshot de-narrow.png --size 640x880 --scale 2 --theme dark
+$B /tmp/shot --language de --file /tmp/shot/README.md --screenshot de-narrow.png --size 960x880 --scale 2 --theme dark
 $B /tmp/shot --language de --key "meta+," --screenshot de-settings.png --size 1400x880 --scale 2
 $B /tmp/shot --language de --key "meta+shift+a" --type "debug" --screenshot de-actions.png --size 1400x880 --scale 2
 $B /tmp/shot --language qps-ploc --file /tmp/shot/README.md --screenshot pseudo.png --size 1400x880 --scale 2
 ```
 
-640 wide is the narrowest window, where words are cut first. `meta+,` opens Settings and `meta+shift+a` Find Action
+960 wide is the narrowest window, where words are cut first. `meta+,` opens Settings and `meta+shift+a` Find Action
 on macOS (elsewhere, the keys your keymap gives them). Words cut off, overlapping, or left in English where the
 pseudo-locale shows them accented are the translation's to fix; a layout that cuts the pseudo-locale's words too is
 Passenger's, for an issue.

@@ -18,12 +18,15 @@ public class SyntheticVariablesTests(ITestOutputHelper testOutputHelper)
 
     /// <summary>What a step over or out lists as returned (in the order the calls returned, named for an expression;
     /// out of a call part way through its statement, of an async method on either kind of state machine, of an
-    /// attached program) and an exception's stop: a returned int runs nothing in the program, and a box of a returned
-    /// struct held unfinished stops in the caller or goes on to the next line once it returns.</summary>
+    /// attached program; over an await, what it gave) and an exception's stop: a returned int runs nothing in the
+    /// program, and a box of a returned struct held unfinished stops in the caller or goes on to the next line once it
+    /// returns.</summary>
     [Fact]
     public async Task A_step_lists_what_each_call_returned_running_nothing_in_the_program_and_a_box_held_unfinished_never_holds_the_step()
     {
         await Flow.StepApartAsync<SyntheticVariablesTests>("a step over lists what each call returned in the order they returned and names them for an expression", () => new SyntheticVariablesTests(testOutputHelper), t => t.A_step_over_lists_what_each_call_returned_in_the_order_they_returned_and_names_them_for_an_expression());
+        await Flow.StepApartAsync<SyntheticVariablesTests>("a step over a call returning by reference or taking a params span goes to the next line at once listing what the line's own calls returned", () => new SyntheticVariablesTests(testOutputHelper), t => t.A_step_over_a_call_returning_by_reference_or_taking_a_params_span_goes_to_the_next_line_at_once_listing_what_the_lines_own_calls_returned());
+        await Flow.StepApartAsync<SyntheticVariablesTests>("a step over an await lists what the await gave as a step out of the awaited method does", () => new SyntheticVariablesTests(testOutputHelper), t => t.A_step_over_an_await_lists_what_the_await_gave_as_a_step_out_of_the_awaited_method_does());
         await Flow.StepApartAsync<SyntheticVariablesTests>("a step out lists what the method stepped out of returned", () => new SyntheticVariablesTests(testOutputHelper), t => t.A_step_out_lists_what_the_method_stepped_out_of_returned());
         await Flow.StepApartAsync<SyntheticVariablesTests>("a step out of a method returning an int runs nothing in the program and only an expression naming it boxes it", () => new SyntheticVariablesTests(testOutputHelper), t => t.A_step_out_of_a_method_returning_an_int_runs_nothing_in_the_program_and_only_an_expression_naming_it_boxes_it());
         await Flow.StepApartAsync<SyntheticVariablesTests>("a step out whose box of the returned struct is held unfinished stops in the caller saying why it was not kept", () => new SyntheticVariablesTests(testOutputHelper), t => t.A_step_out_whose_box_of_the_returned_struct_is_held_unfinished_stops_in_the_caller_saying_why_it_was_not_kept());
@@ -33,6 +36,35 @@ public class SyntheticVariablesTests(ITestOutputHelper testOutputHelper)
         await Flow.StepApartAsync<SyntheticVariablesTests>("a step out of an async method lists the value it returned, the runtime's own", () => new SyntheticVariablesTests(testOutputHelper), t => t.A_step_out_of_an_async_method_lists_the_value_it_returned("RuntimeAsyncConsoleApp"));
         await Flow.StepApartAsync<SyntheticVariablesTests>("an attached program's step out lists what the method returned", () => new SyntheticVariablesTests(testOutputHelper), t => t.An_attached_programs_step_out_lists_what_the_method_returned());
         await Flow.StepApartAsync<SyntheticVariablesTests>("a stop at an exception lists it as exception and an expression reads its message", () => new SyntheticVariablesTests(testOutputHelper), t => t.A_stop_at_an_exception_lists_it_as_exception_and_an_expression_reads_its_message());
+    }
+
+    /// <summary>A step over a line whose call returns by reference lists what the reference refers to, and over one whose
+    /// call takes a params span the calls the line writes alone, never the helpers the compiler fills the span with, each
+    /// step going to the next line at once: reading what those returned once stopped the step on its own line (#2670).
+    /// The ref local the first sets reads null, a ref int, before it refers to anything, then the int it refers to (#2688).</summary>
+    private async Task A_step_over_a_call_returning_by_reference_or_taking_a_params_span_goes_to_the_next_line_at_once_listing_what_the_lines_own_calls_returned()
+    {
+        int line = Line("ref int slot = ref Slot(2);");
+        int summed = Line("int summed = Sum(Halved(4), Halved(8));");
+        await using DebugSession host = await DebugSession.LaunchToBreakpoint(testOutputHelper, Stepping, line, []);
+        StoppedEvent stop = await host.WaitForStoppedEvent();
+        int thread = stop.ThreadId!.Value;
+        DapVariable unset = Assert.Single(await host.LocalsAsync(stop), v => v.Name == "slot");
+        Assert.True((unset.Value, unset.Type) == ("null", "ref int"), $"The ref local not yet set reads {unset.Value} ({unset.Type}), where it refers to nothing yet: null, a ref int");
+
+        stop = await host.StepOverAsync(thread).WaitForStoppedEvent();
+        Assert.True(stop.ReadStopInfo().line == summed,
+            $"The step over a call returning by reference stopped at line {stop.ReadStopInfo().line}, not the next line {summed}: a person presses Step Over again on the same line");
+        List<DapVariable> rows = await host.LocalsAsync(stop);
+        Assert.Equal(("Slot() returned", "3"), (rows[0].Name, rows[0].Value));
+        DapVariable slot = Assert.Single(rows, v => v.Name == "slot");
+        Assert.Equal(("3", "int"), (slot.Value, slot.Type));
+
+        stop = await host.StepOverAsync(thread).WaitForStoppedEvent();
+        Assert.True(stop.ReadStopInfo().line == summed + 1,
+            $"The step over a call taking a params span stopped at line {stop.ReadStopInfo().line}, not the next line {summed + 1}");
+        List<DapVariable> locals = await host.LocalsAsync(stop);
+        Assert.Equal(["Halved() returned", "Halved() returned", "Sum() returned"], locals.Where(v => v.Name.EndsWith(" returned", StringComparison.Ordinal)).Select(v => v.Name));
     }
 
     private async Task A_step_over_lists_what_each_call_returned_in_the_order_they_returned_and_names_them_for_an_expression()
@@ -84,6 +116,29 @@ public class SyntheticVariablesTests(ITestOutputHelper testOutputHelper)
         Assert.Equal(Line("Console.WriteLine(across);"), stop.ReadStopInfo().line);
         string[] listed = [.. (await host.LocalsAsync(stop)).Select(v => v.Name).Where(name => name.EndsWith(" returned", StringComparison.Ordinal))];
         Assert.True(listed is ["Count() returned"], $"The step over spot.X + Count() listed [{string.Join(", ", listed)}], where Count's call alone is the person's");
+    }
+
+    /// <summary>A step over an await of an async method's call lists the value the await gave, the task's result, as a step
+    /// out of that method lists it, never the task, each reading ComputeAsync() returned 12 as an int (#2685).</summary>
+    private async Task A_step_over_an_await_lists_what_the_await_gave_as_a_step_out_of_the_awaited_method_does()
+    {
+        int line = Line("int computed = await ComputeAsync(Seed());");
+        (string Name, string Value, string Type) expected = ("ComputeAsync() returned", "12", "int");
+        await using (DebugSession host = await DebugSession.LaunchToBreakpoint(testOutputHelper, Stepping, line, []))
+        {
+            StoppedEvent stop = await host.WaitForStoppedEvent();
+            stop = await host.StepOverAsync(stop.ThreadId!.Value).WaitForStoppedEvent();
+            List<DapVariable> returned = [.. (await host.LocalsAsync(stop)).Where(v => v.Name.EndsWith(" returned", StringComparison.Ordinal))];
+            Assert.True(returned is [{ Name: "Seed() returned", Value: "4" }, var awaited] && (awaited.Name, awaited.Value, awaited.Type) == expected,
+                $"The step over the await listed {string.Join(", ", returned.Select(v => $"{v.Name} = {v.Value} ({v.Type})"))}, where the await gave {expected.Value}, as a step out of ComputeAsync lists it");
+        }
+        await using (DebugSession host = await DebugSession.LaunchToBreakpoint(testOutputHelper, Stepping, Line("return value * 3;"), []))
+        {
+            StoppedEvent stop = await host.WaitForStoppedEvent();
+            stop = await host.StepOutAsync(stop.ThreadId!.Value).WaitForStoppedEvent();
+            DapVariable returned = (await host.LocalsAsync(stop))[0];
+            Assert.Equal(expected, (returned.Name, returned.Value, returned.Type));
+        }
     }
 
     private async Task A_step_out_lists_what_the_method_stepped_out_of_returned()

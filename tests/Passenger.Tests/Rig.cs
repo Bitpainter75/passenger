@@ -1825,7 +1825,7 @@ public static class Ui
     public static void ClickAcross(Control control, Action meanwhile)
     {
         (TopLevel top, Point point) = Aim(control, null);
-        Apart(top, point);
+        (top, point) = Apart(control, null, top, point);
         top.MouseDown(point, MouseButton.Left);
         meanwhile();
         top.MouseUp(point, MouseButton.Left);
@@ -1913,7 +1913,7 @@ public static class Ui
             return;
         }
         (TopLevel top, Point point) = Aim(control, at);
-        Apart(top, point);
+        (top, point) = Apart(control, at, top, point);
         List<int> counts = [];
         EventHandler<PointerPressedEventArgs> pressed = (_, e) => counts.Add(e.ClickCount);
         top.AddHandler(InputElement.PointerPressedEvent, pressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -1946,7 +1946,7 @@ public static class Ui
     public static void DoubleClick(Control control, Point? at = null)
     {
         (TopLevel top, Point point) = Aim(control, at);
-        Apart(top, point);
+        (top, point) = Apart(control, at, top, point);
         for (int i = 0; i < 2; i++)
         {
             top.MouseDown(point, MouseButton.Left);
@@ -2015,7 +2015,7 @@ public static class Ui
         {
             point = Beside(top, control, point);
         }
-        Apart(top, point);
+        (top, point) = Apart(control, at, top, point);
         string? doubled = Pressed(top, point, button, modifiers) is > 1 and int count ? Doubled(top, point, count, "A click") : null;
         top.MouseUp(point, button, modifiers);
         Clicked(top, point);
@@ -2067,8 +2067,8 @@ public static class Ui
     /// <summary>Waits out twice the double-click time after the window's last click at the same place, so a second click
     /// there is a click of its own, as two a person makes apart are, never the second of a double click
     /// (<see cref="DoubleClick"/> makes one): the platform counts each window's clicks apart from another's, and over a
-    /// time longer than the double-click time it says.</summary>
-    private static void Apart(TopLevel top, Point point)
+    /// time longer than the double-click time it says. Whether it waited.</summary>
+    private static bool Apart(TopLevel top, Point point)
     {
         Avalonia.Platform.IPlatformSettings? platform = Application.Current?.PlatformSettings;
         TimeSpan between = 2 * (platform?.GetDoubleTapTime(PointerType.Mouse) ?? TimeSpan.FromMilliseconds(500));
@@ -2078,12 +2078,20 @@ public static class Ui
             && DateTime.UtcNow - last.Value.At is { } since && since < between)
         {
             Hold(between - since, "a second click at the same place to be a click of its own, not a double click");
+            return true;
         }
+        return false;
     }
+
+    /// <summary>A click's aim at a control kept apart from the window's last click there (<see cref="Apart(TopLevel, Point)"/>),
+    /// aimed again once it waited, as a person looks again after a pause: the wait let the window go on (a tooltip opening
+    /// under the pointer resting there), so what was aimed at may stand covered.</summary>
+    private static (TopLevel Top, Point Point) Apart(Control control, Point? at, TopLevel top, Point point) =>
+        Apart(top, point) ? Aim(control, at) : (top, point);
 
     /// <summary>Where on a button a click goes that the platform counts as a click of its own: its centre, or, where the
     /// window's last click went there a moment ago, a point of the button just beyond the double-click size from it, which
-    /// the pointer finds the button at; a button does the same wherever it is clicked, so <see cref="Apart"/> need not wait
+    /// the pointer finds the button at; a button does the same wherever it is clicked, so <see cref="Apart(TopLevel, Point)"/> need not wait
     /// out the double-click time. A button too small for such a point is clicked at its centre, once that time has passed.</summary>
     private static Point Beside(TopLevel top, Control button, Point centre)
     {
@@ -2795,8 +2803,12 @@ public static class TestPackages
     /// <summary>MSTest's framework and adapter on its own runner.</summary>
     public static string MSTestRunner { get; } = AvaloniaApp.Metadata("MSTestRunnerVersion");
 
-    /// <summary>xunit v3 on the Testing Platform alone, its second line (the tests' own xunit v3 is on its first).</summary>
+    /// <summary>xunit v3's newest line, on the Testing Platform's second line alone (xunit.v3, xunit.v3.mtp-v2) or on VSTest
+    /// (xunit.v3.mtp-off beside <see cref="TestSdk"/> and <see cref="XunitRunner"/>); the tests' own xunit v3 is on 3.</summary>
     public static string XunitApp { get; } = AvaloniaApp.Metadata("XunitAppVersion");
+
+    /// <summary>xunit.runner.visualstudio at the tests' own version, which runs xunit v3 on VSTest, 3 and 4 alike.</summary>
+    public static string XunitRunner { get; } = AvaloniaApp.Metadata("XunitRunnerVersion");
 
     /// <summary>Reqnroll on xunit v3 (Reqnroll.xunit.v3), beside the tests' own xunit v3, adapter and test SDK.</summary>
     public static string Reqnroll { get; } = AvaloniaApp.Metadata("ReqnrollVersion");

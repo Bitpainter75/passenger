@@ -5,12 +5,12 @@ to it, read every line's values, change the code while it runs, see where the ti
 databases, watch your XAML take shape as you type, and debug every service of a compose file or an Aspire app. Your
 coding agent can use all of it too. Built on .NET 11, it reads C# 15 and steps runtime async as written
 ([.NET 11](#net-11-and-c-15)). Free and open source under MIT, for Windows, macOS and Linux ([installing](#installing)),
-in English and eight more languages ([your language](#in-your-language)).
+in English and nine more languages ([your language](#in-your-language)).
 
 <p align="center">
   <a href="https://passenger-ide.net">Website</a> •
   <a href="https://passenger-ide.net/#download">Download</a> •
-  <a href="docs/release-notes/0.5.0.md">What's new in 0.5.0</a> •
+  <a href="docs/release-notes/0.5.1.md">What's new in 0.5.1</a> •
   <a href="#what-it-does">What it does</a> •
   <a href="#installing">Installing</a> •
   <a href="#your-coding-agent-using-the-ide-as-you-do">Your coding agent</a> •
@@ -20,7 +20,7 @@ in English and eight more languages ([your language](#in-your-language)).
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="site/images/step-back-light.webp">
-  <img src="site/images/step-back-dark.webp" alt="Passenger stopped on an unhandled exception in a C# method: the exception's card under the line that threw it, with its message, Step Back to the Throw, Step Back to the Call That Threw and its stack trace, and below it the Debug window's Timeline listing the method's three recorded calls with their arguments and results, beside the frames and the values">
+  <img src="site/images/step-back-dark.webp" alt="Passenger stopped on an unhandled exception in a C# method: the exception's card under the line that threw it, with its message, Step Back to the Call That Threw and its stack trace, and below it the Debug window's Timeline listing the method's three recorded calls with their arguments and results, beside the frames and the values">
 </picture>
 
 Tools like these are usually found in paid IDEs or add-ons. In Passenger they are part of the IDE, free and open source
@@ -272,11 +272,11 @@ its own, each dark and light, and every file with an icon in each look's colors.
 
 ### In your language
 
-Passenger speaks German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi as well
-as English, following your system's language or the one Settings | General | Language names, switched at once with no
-restart. Numbers, dates, sorting and search follow the language too, and .NET's common failures read in it. Every
-translation is machine-made and marked so, and [docs/translating](docs/translating/README.md) says how a native speaker
-can improve one.
+Passenger speaks German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi
+as well as English, following your system's language or the one Settings | General | Language names, switched at once
+with no restart. Numbers, dates, sorting and search follow the language too, and .NET's common failures read in it.
+Every translation is machine-made and marked so, and [docs/translating](docs/translating/README.md) says how a native
+speaker can improve one.
 
 ### And the rest
 

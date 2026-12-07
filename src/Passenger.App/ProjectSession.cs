@@ -150,6 +150,7 @@ public sealed class ProjectSession : IAsyncDisposable
         Tests = new TestController(setup.Views.TestTree, setup.BuildForTests, () => Projects, () => Workspace, line => setup.Views.Build.Say(line))
         {
             Work = setup.Work,
+            Refused = () => Trusted ? null : Refusals.Untrusted,
             // The Godot Run starts the game on, found off the window's thread, with the window's user folders for Godot.
             GodotVariables = cancel => BackgroundWork.Run(() => GodotTestRuns.Variables(setup.Settings().GodotExecutable,
                 setup.GodotEnvironment ?? new Dictionary<string, string>(), setup.Settings().GodotTestsWindowed && !setup.Unseen), cancel),
@@ -272,6 +273,7 @@ public sealed class ProjectSession : IAsyncDisposable
         Packages = new FolderPackages(() => Projects, () => Solution?.Path is { } solution ? Path.GetDirectoryName(solution) : Folder)
         {
             Work = setup.Work,
+            Unread = () => Trusted ? null : Refusals.Untrusted,
             SaveFirst = setup.Editors.SaveAllLandedAsync,
             Commands = setup.Editors.Commands,
             History = () => LocalHistory,
@@ -1705,6 +1707,10 @@ public sealed class ProjectSession : IAsyncDisposable
     /// <summary>The open .feature files read and their steps matched to their project's bindings.</summary>
     internal Bdd.FeatureChecks Features => field ??= new Bdd.FeatureChecks(this);
 
+    /// <summary>For a test: the next check of an AppHost of another language holds once it has read its Aspire secrets,
+    /// until let go.</summary>
+    public CheckHold HoldNextAppHostCheck() => AppHostChecks.HoldNextCheck();
+
     /// <summary>The open AppHosts of another language than C# read for their resource names (<see cref="Passenger.App.Aspire.AppHostChecks"/>).</summary>
     internal AppHostChecks AppHostChecks => field ??= Checking(new AppHostChecks(
         path => AspireAppHosts.RunsThroughCli(path) && Configurations.SingleFileAppHosts.Contains(path, PathNames.Comparer), document => Web?.For(document),
@@ -2077,8 +2083,9 @@ public sealed class ProjectSession : IAsyncDisposable
     }
 
     /// <summary>A folder another program moved, which open files followed: its bookmarks and breakpoints, the recent
-    /// files and the places follow it too, and the language servers know the open files at their new paths. Git and
-    /// Local History read that move from the disk themselves.</summary>
+    /// files and the places follow it too, and the language servers know the open files at their new paths, a C# file
+    /// held back from its server until its project's load takes it in. Git and Local History read that move from the disk
+    /// themselves.</summary>
     public void Followed(FileMove move)
     {
         Bookmarks.Move(move.From, move.To);
@@ -2088,6 +2095,8 @@ public sealed class ProjectSession : IAsyncDisposable
         {
             recent[i] = PathNames.Moved(recent[i], move.From, move.To);
         }
+        // Told first: a C# file moved into a project waits for the project's load, never opened as a program of its own.
+        CSharp?.FilesCameOrWent([.. move.Documents.Select(d => d.Path)]);
         foreach (OpenDocument document in move.Documents)
         {
             foreach ((Action<OpenDocument> attach, Action<OpenDocument> detach) in PathFollowers())
@@ -2275,10 +2284,23 @@ public sealed class ProjectSession : IAsyncDisposable
         if (CSharp is { } csharp)
         {
             csharp.FilesChanged(changes);
+            IdeErrors.Observe(ReloadTypedAsync(csharp, [.. changes.Paths]));
         }
         else if (ahead is not null && Folder is { } folder)
         {
             (unheardAhead ??= new HeldChanges(folder)).Add(changes);
+        }
+    }
+
+    /// <summary>The server loads again each project whose last design-time builds made a class of a .resx changed (written in
+    /// place or put in its place), so the project is built again and its class made anew (<see
+    /// cref="ProjectBuilds.TypedOfAsync"/>).</summary>
+    private async Task ReloadTypedAsync(CSharpService csharp, IReadOnlyList<string> changed)
+    {
+        IReadOnlyList<string> typed = await DesignTimeBuilds.TypedOfAsync(changed);
+        if (typed.Count > 0 && CSharp == csharp)
+        {
+            csharp.Reload(typed);
         }
     }
 

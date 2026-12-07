@@ -37,9 +37,9 @@
         <target state="translated" state-qualifier="leveraged-mt">Cobertura de código y pruebas continuas</target>
         <note>index: JSON-LD featureList 4</note>
       </trans-unit>
-      <trans-unit id="e90dae9aead5">
-        <source>The interface in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi</source>
-        <target state="translated" state-qualifier="leveraged-mt">La interfaz en inglés, alemán, francés, español, italiano, portugués de Brasil, chino simplificado, hindi y punyabí</target>
+      <trans-unit id="d50c64bb0546">
+        <source>The interface in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi</source>
+        <target state="translated" state-qualifier="leveraged-mt">La interfaz en inglés, alemán, francés, español, italiano, portugués de Brasil, chino simplificado, japonés, hindi y punyabí</target>
         <note>index: JSON-LD featureList 5</note>
       </trans-unit>
       <trans-unit id="1cda8c2a16ee">
@@ -167,14 +167,14 @@
         <target state="translated" state-qualifier="leveraged-mt">Descargar</target>
         <note>index: a 11 (and 9 more pages)</note>
       </trans-unit>
-      <trans-unit id="eea1beafa0d6">
-        <source>New in 0.5.0</source>
-        <target state="translated" state-qualifier="leveraged-mt">Novedades de la 0.5.0</target>
+      <trans-unit id="d4fcb5aa96c1">
+        <source>New in 0.5.1</source>
+        <target state="translated" state-qualifier="leveraged-mt">Novedades de la 0.5.1</target>
         <note>index: span 1</note>
       </trans-unit>
-      <trans-unit id="49c1f3502602">
-        <source>Step back debugging, DB Deck, a Windows Forms designer, and Passenger in nine languages</source>
-        <target state="translated" state-qualifier="leveraged-mt">Depuración con paso atrás, Cubierta BD, un diseñador de Windows Forms y Passenger en nueve idiomas</target>
+      <trans-unit id="a3c9e41826ec">
+        <source>Passenger in Japanese, the C# server in your language, and step back through main loops</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger en japonés, el servidor de C# en su idioma y paso atrás por los bucles principales</target>
         <note>index: span 2</note>
       </trans-unit>
       <trans-unit id="135e912e8905">
@@ -212,14 +212,19 @@
         <target state="translated" state-qualifier="leveraged-mt">Passenger detenido en un punto de interrupción al inicio de un método de C#: el retorno anticipado y el límite de 30 minutos, que según los valores de la detención no se ejecutarán, aparecen atenuados, y los valores que tomarán las variables locales se muestran tras las líneas siguientes, missing en 0.4 y minutes en 1</target>
         <note>index: img alt 1 (and 1 more page)</note>
       </trans-unit>
+      <trans-unit id="eea1beafa0d6">
+        <source>New in 0.5.0</source>
+        <target state="translated" state-qualifier="leveraged-mt">Novedades de la 0.5.0</target>
+        <note>index: p 4</note>
+      </trans-unit>
       <trans-unit id="acde9be8ffca">
         <source>The largest release yet</source>
         <target state="translated" state-qualifier="leveraged-mt">La versión más grande hasta ahora</target>
         <note>index: h2 1</note>
       </trans-unit>
-      <trans-unit id="8edde5f8f37b">
-        <source>A debugger that goes back as well as forward, database tools, a Windows Forms designer, tests that rerun as you edit, and Passenger in eight more languages. All of it free, as everything in Passenger is. &lt;a href="https://github.com/Zaneris/passenger/releases/tag/v0.5.0"&gt;Read the release notes&lt;/a&gt;.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Un depurador que avanza y retrocede, herramientas de bases de datos, un diseñador de Windows Forms, pruebas que se vuelven a ejecutar mientras edita y Passenger en ocho idiomas más. Todo gratis, como todo en Passenger. &lt;a href="https://github.com/Zaneris/passenger/releases/tag/v0.5.0"&gt;Lea las notas de la versión&lt;/a&gt;.</target>
+      <trans-unit id="23a6c6748487">
+        <source>A debugger that goes back as well as forward, database tools, a Windows Forms designer, tests that rerun as you edit, and Passenger in nine more languages. All of it free, as everything in Passenger is. &lt;a href="https://github.com/Zaneris/passenger/releases/tag/v0.5.0"&gt;Read the release notes&lt;/a&gt;.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Un depurador que avanza y retrocede, herramientas de bases de datos, un diseñador de Windows Forms, pruebas que se vuelven a ejecutar mientras edita y Passenger en nueve idiomas más. Todo gratis, como todo en Passenger. &lt;a href="https://github.com/Zaneris/passenger/releases/tag/v0.5.0"&gt;Lea las notas de la versión&lt;/a&gt;.</target>
         <note>index: p 5</note>
       </trans-unit>
       <trans-unit id="b1ca6e996d53">
@@ -227,9 +232,9 @@
         <target state="translated" state-qualifier="leveraged-mt">Depuración con paso atrás</target>
         <note>index: h3 1 (and 1 more page)</note>
       </trans-unit>
-      <trans-unit id="c0949f891147">
-        <source>Nothing to set up and nothing to remember to turn on: every program you debug records as it runs, so whenever it stops, Step Back and Step Forward walk the moments that led there: each call your code made with its arguments and return value, async methods followed across threads, the values beside the code as they were. Stopped on an unhandled exception, its card's Step Back to the Throw goes straight to where it was thrown.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Nada que configurar ni que acordarse de activar: cada programa que depura graba mientras se ejecuta, así que en cada detención Paso atrás y Paso adelante recorren los momentos que llevaron hasta ella: cada llamada que hizo su código con sus argumentos y su valor devuelto, los métodos async seguidos de un subproceso a otro, y los valores junto al código tal como eran. Detenido en una excepción no controlada, Paso atrás hasta el lanzamiento, en su tarjeta, lleva directo a donde se lanzó.</target>
+      <trans-unit id="8b9ee5657c6f">
+        <source>Nothing to set up and nothing to remember to turn on: every program you debug records as it runs, so whenever it stops, Step Back and Step Forward walk the moments that led there: each call your code made with its arguments and return value, async methods followed across threads, the values beside the code as they were. Stopped on an unhandled exception, its card's Step Back to the Call That Threw goes straight to the call it was thrown in, with the arguments it was given.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nada que configurar ni que acordarse de activar: cada programa que depura graba mientras se ejecuta, así que en cada detención Paso atrás y Paso adelante recorren los momentos que llevaron hasta ella: cada llamada que hizo su código con sus argumentos y su valor devuelto, los métodos async seguidos de un subproceso a otro, y los valores junto al código tal como eran. Detenido en una excepción no controlada, Paso atrás hasta la llamada que la produjo, en su tarjeta, lleva directo a la llamada en la que se lanzó, con los argumentos que recibió.</target>
         <note>index: p 6</note>
       </trans-unit>
       <trans-unit id="ffb835999a9e">
@@ -277,9 +282,9 @@
         <target state="translated" state-qualifier="leveraged-mt">Passenger en su idioma</target>
         <note>index: h3 5</note>
       </trans-unit>
-      <trans-unit id="99029a3ec413">
-        <source>German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi, following your system's, switched at once.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Alemán, francés, español, italiano, portugués de Brasil, chino simplificado, hindi y punyabí, según el idioma de su sistema y con cambio inmediato.</target>
+      <trans-unit id="48d89aa6a90a">
+        <source>German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi, following your system's, switched at once.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Alemán, francés, español, italiano, portugués de Brasil, chino simplificado, japonés, hindi y punyabí, según el idioma de su sistema y con cambio inmediato.</target>
         <note>index: p 10</note>
       </trans-unit>
       <trans-unit id="af38f27ec9cb">
@@ -1557,9 +1562,9 @@
         <target state="translated" state-qualifier="leveraged-mt">¿Está listo para el trabajo diario?</target>
         <note>index: summary 2</note>
       </trans-unit>
-      <trans-unit id="f1df80503edb">
-        <source>Passenger is young (0.5.0), and its own development runs through it every day: the coding agents that write much of it work through its MCP server. Its tests drive the whole IDE, a window with real keys and clicks, on macOS, Windows and Linux, and a release ships only once its core tests pass on all three. Each release's notes say what it does and its known limits, so you can judge for your own projects.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Passenger es joven (0.5.0), y su propio desarrollo pasa por él cada día: los agentes de programación que escriben buena parte de él trabajan a través de su servidor MCP. Sus pruebas manejan el IDE entero, una ventana con teclas y clics reales, en macOS, Windows y Linux, y una versión solo se publica cuando sus pruebas principales pasan en los tres. Las notas de cada versión dicen lo que hace y sus límites conocidos, para que usted juzgue para sus propios proyectos.</target>
+      <trans-unit id="9cd0fe63675a">
+        <source>Passenger is young (0.5.1), and its own development runs through it every day: the coding agents that write much of it work through its MCP server. Its tests drive the whole IDE, a window with real keys and clicks, on macOS, Windows and Linux, and a release ships only once its core tests pass on all three. Each release's notes say what it does and its known limits, so you can judge for your own projects.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger es joven (0.5.1), y su propio desarrollo pasa por él cada día: los agentes de programación que escriben buena parte de él trabajan a través de su servidor MCP. Sus pruebas manejan el IDE entero, una ventana con teclas y clics reales, en macOS, Windows y Linux, y una versión solo se publica cuando sus pruebas principales pasan en los tres. Las notas de cada versión dicen lo que hace y sus límites conocidos, para que usted juzgue para sus propios proyectos.</target>
         <note>index: p 114</note>
       </trans-unit>
       <trans-unit id="6707ed22cdf8">
@@ -1597,9 +1602,9 @@
         <target state="translated" state-qualifier="leveraged-mt">¿Está en mi idioma?</target>
         <note>index: summary 6</note>
       </trans-unit>
-      <trans-unit id="8627fffa1bc0">
-        <source>Passenger speaks English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi, following your system's language by default. &lt;a href="/languages"&gt;The languages&lt;/a&gt;, and how to help make a translation better.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Passenger habla inglés, alemán, francés, español, italiano, portugués de Brasil, chino simplificado, hindi y punyabí, y sigue de forma predeterminada el idioma de su sistema. &lt;a href="/languages"&gt;Los idiomas&lt;/a&gt;, y cómo ayudar a mejorar una traducción.</target>
+      <trans-unit id="b78a12921ecf">
+        <source>Passenger speaks English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi, following your system's language by default. &lt;a href="/languages"&gt;The languages&lt;/a&gt;, and how to help make a translation better.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger habla inglés, alemán, francés, español, italiano, portugués de Brasil, chino simplificado, japonés, hindi y punyabí, y sigue de forma predeterminada el idioma de su sistema. &lt;a href="/languages"&gt;Los idiomas&lt;/a&gt;, y cómo ayudar a mejorar una traducción.</target>
         <note>index: p 118</note>
       </trans-unit>
       <trans-unit id="b938cfabc362">
@@ -2387,9 +2392,9 @@
         <target state="translated" state-qualifier="leveraged-mt">Un contenedor es un lugar más donde se ejecuta un servicio .NET. Passenger ejecuta los servicios de un archivo de Compose, de un Dockerfile o de una aplicación Aspire como uno solo, cada servicio .NET bajo su depurador, su Recarga activa y su generador de perfiles, sin nada que configurar aparte de los archivos que ya tiene, y Nueva solución los escribe para un servicio nuevo. Gratuito y de código abierto, en Windows, macOS y Linux.</target>
         <note>containers: p 2</note>
       </trans-unit>
-      <trans-unit id="0a5ec6858db1">
-        <source>What's new in 0.5.0</source>
-        <target state="translated" state-qualifier="leveraged-mt">Novedades de la 0.5.0</target>
+      <trans-unit id="6cf2e0c5ec67">
+        <source>What's new in 0.5.1</source>
+        <target state="translated" state-qualifier="leveraged-mt">Novedades de la 0.5.1</target>
         <note>containers: a 7 (and 4 more pages)</note>
       </trans-unit>
       <trans-unit id="1856076a1717">
@@ -3282,6 +3287,11 @@
         <target state="translated" state-qualifier="leveraged-mt">Todo lo que hace el diseñador se puede hacer desde el teclado, con Tab para recorrer los componentes y las flechas para mover y cambiar el tamaño, y se comunica a un lector de pantalla.</target>
         <note>designers: p 9</note>
       </trans-unit>
+      <trans-unit id="2f3fd65e0b45">
+        <source>A Windows Forms form in Passenger's designer on Windows, drawn by Windows Forms itself: its Water now button chosen with its handles, the Toolbox's controls beside the design and the button's properties in the Properties window</source>
+        <target state="translated" state-qualifier="leveraged-mt">Un formulario de Windows Forms en el diseñador de Passenger en Windows, dibujado por el propio Windows Forms: su botón Water now elegido con sus controladores de tamaño, los controles del Cuadro de herramientas junto al diseño y las propiedades del botón en la ventana Propiedades</target>
+        <note>designers: img alt 2</note>
+      </trans-unit>
       <trans-unit id="4194b239e005">
         <source>XAML, as you write it</source>
         <target state="translated" state-qualifier="leveraged-mt">XAML, mientras lo escribe</target>
@@ -3722,14 +3732,14 @@
         <target state="translated" state-qualifier="leveraged-mt">Passenger es gratuito y de código abierto con licencia MIT. No está afiliado a la Godot Foundation.</target>
         <note>godot: p 23</note>
       </trans-unit>
-      <trans-unit id="f530e74b7df6">
-        <source>Passenger in your language: a free C# IDE in nine languages</source>
-        <target state="translated" state-qualifier="leveraged-mt">Passenger en su idioma: un IDE de C# gratuito en nueve idiomas</target>
+      <trans-unit id="140dfdb2bee6">
+        <source>Passenger in your language: a free C# IDE in ten languages</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger en su idioma: un IDE de C# gratuito en diez idiomas</target>
         <note>languages: title 1</note>
       </trans-unit>
-      <trans-unit id="07c2803f656f">
-        <source>Passenger, the free C# and .NET IDE, in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Passenger, el IDE de C# y .NET gratuito, en inglés, alemán, francés, español, italiano, portugués de Brasil, chino simplificado, hindi y punyabí.</target>
+      <trans-unit id="e9697bb186ff">
+        <source>Passenger, the free C# and .NET IDE, in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger, el IDE de C# y .NET gratuito, en inglés, alemán, francés, español, italiano, portugués de Brasil, chino simplificado, japonés, hindi y punyabí.</target>
         <note>languages: meta description 1</note>
       </trans-unit>
       <trans-unit id="90edbd1e8efa">
@@ -3747,9 +3757,9 @@
         <target state="translated" state-qualifier="leveraged-mt">Passenger, en su idioma</target>
         <note>languages: h1 1</note>
       </trans-unit>
-      <trans-unit id="497ada6efad8">
-        <source>Every word of Passenger's window, from its menus and dialogs to its refusals and Settings, in nine languages. It follows your system's language, falls back to the nearest one it carries, and switches at once, with no restart. Free and open source, on Windows, macOS and Linux.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Cada palabra de la ventana de Passenger, desde sus menús y cuadros de diálogo hasta sus rechazos y Configuración, en nueve idiomas. Sigue el idioma de su sistema, recurre al más cercano que incluye y cambia al instante, sin reiniciar. Gratuito y de código abierto, en Windows, macOS y Linux.</target>
+      <trans-unit id="a85d6adc6b9a">
+        <source>Every word of Passenger's window, from its menus and dialogs to its refusals and Settings, in ten languages. It follows your system's language, falls back to the nearest one it carries, and switches at once, with no restart. Free and open source, on Windows, macOS and Linux.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Cada palabra de la ventana de Passenger, desde sus menús y cuadros de diálogo hasta sus rechazos y Configuración, en diez idiomas. Sigue el idioma de su sistema, recurre al más cercano que incluye y cambia al instante, sin reiniciar. Gratuito y de código abierto, en Windows, macOS y Linux.</target>
         <note>languages: p 2</note>
       </trans-unit>
       <trans-unit id="dba525cff50f">
@@ -3757,9 +3767,9 @@
         <target state="translated" state-qualifier="leveraged-mt">La ventana de Passenger en alemán, detenida en un punto de interrupción en C#: las Abhängigkeiten del Explorador, las pestañas Konsole, Arbeitsspeicher y Momentaufnahmen de la ventana Depuración y el Diese Methode de su Escala de tiempo, el tiempo desde que empezó la depuración dicho en alemán en la línea de la detención, y el angehalten de la barra de estado</target>
         <note>languages: img alt 1</note>
       </trans-unit>
-      <trans-unit id="c4488bca4962">
-        <source>Nine languages, whole</source>
-        <target state="translated" state-qualifier="leveraged-mt">Nueve idiomas, completos</target>
+      <trans-unit id="a382152e8a26">
+        <source>Ten languages, whole</source>
+        <target state="translated" state-qualifier="leveraged-mt">Diez idiomas, completos</target>
         <note>languages: h2 1</note>
       </trans-unit>
       <trans-unit id="41561d67d345">
@@ -3802,15 +3812,20 @@
         <target state="translated" state-qualifier="leveraged-mt">Chino simplificado.</target>
         <note>languages: dd 7</note>
       </trans-unit>
+      <trans-unit id="b0d839e8debf">
+        <source>Japanese.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Japonés.</target>
+        <note>languages: dd 8</note>
+      </trans-unit>
       <trans-unit id="5937b8b2fdbc">
         <source>Hindi, in Devanagari.</source>
         <target state="translated" state-qualifier="leveraged-mt">Hindi, en devanagari.</target>
-        <note>languages: dd 8</note>
+        <note>languages: dd 9</note>
       </trans-unit>
       <trans-unit id="31919fa4af00">
         <source>Punjabi, in Gurmukhi.</source>
         <target state="translated" state-qualifier="leveraged-mt">Punyabí, en gurmukhi.</target>
-        <note>languages: dd 9</note>
+        <note>languages: dd 10</note>
       </trans-unit>
       <trans-unit id="a73ddbb6d9e7">
         <source>The language you read in, chosen for you</source>
@@ -3852,9 +3867,9 @@
         <target state="translated" state-qualifier="leveraged-mt">Escrituras que se dibujan</target>
         <note>languages: h3 4</note>
       </trans-unit>
-      <trans-unit id="f821ca179f64">
-        <source>Chinese, Hindi and Punjabi are drawn in your system's own fonts, and on a Linux with no font for their script, Passenger says so and names the package to install.</source>
-        <target state="translated" state-qualifier="leveraged-mt">El chino, el hindi y el punyabí se dibujan con las fuentes de su propio sistema, y en un Linux sin fuente para su escritura, Passenger lo dice y nombra el paquete que hay que instalar.</target>
+      <trans-unit id="5aeb89587627">
+        <source>Chinese, Japanese, Hindi and Punjabi are drawn in your system's own fonts, and on a Linux with no font for their script, Passenger says so and names the package to install.</source>
+        <target state="translated" state-qualifier="leveraged-mt">El chino, el japonés, el hindi y el punyabí se dibujan con las fuentes de su propio sistema, y en un Linux sin fuente para su escritura, Passenger lo dice y nombra el paquete que hay que instalar.</target>
         <note>languages: p 7</note>
       </trans-unit>
       <trans-unit id="196a5a5752aa">
@@ -4147,9 +4162,9 @@
         <target state="translated" state-qualifier="leveraged-mt">&lt;span&gt;Depuración con paso atrás.&lt;/span&gt;El IDE gratuito para&lt;br&gt;C# y .NET.</target>
         <note>social-card: h1 1</note>
       </trans-unit>
-      <trans-unit id="e19ed21ff815">
-        <source>DB Deck for your databases, a Windows Forms designer, tests that rerun as you edit, and nine languages, with your coding agent driving it all.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Cubierta BD para sus bases de datos, un diseñador de Windows Forms, pruebas que se vuelven a ejecutar mientras edita y nueve idiomas, todo al alcance de su agente de programación.</target>
+      <trans-unit id="18fd75118929">
+        <source>DB Deck for your databases, a Windows Forms designer, tests that rerun as you edit, and ten languages, with your coding agent driving it all.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Cubierta BD para sus bases de datos, un diseñador de Windows Forms, pruebas que se vuelven a ejecutar mientras edita y diez idiomas, todo al alcance de su agente de programación.</target>
         <note>social-card: p 1</note>
       </trans-unit>
       <trans-unit id="078be6f76791">

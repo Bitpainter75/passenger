@@ -37,9 +37,9 @@
         <target state="translated" state-qualifier="leveraged-mt">कोड कवरेज और कंटीन्यूअस टेस्टिंग</target>
         <note>index: JSON-LD featureList 4</note>
       </trans-unit>
-      <trans-unit id="e90dae9aead5">
-        <source>The interface in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi</source>
-        <target state="translated" state-qualifier="leveraged-mt">इंटरफ़ेस अंग्रेज़ी, जर्मन, फ़्रेंच, स्पेनिश, इतालवी, ब्राज़ीलियाई पुर्तगाली, सरलीकृत चीनी, हिन्दी और पंजाबी में</target>
+      <trans-unit id="d50c64bb0546">
+        <source>The interface in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi</source>
+        <target state="translated" state-qualifier="leveraged-mt">इंटरफ़ेस अंग्रेज़ी, जर्मन, फ़्रेंच, स्पेनिश, इतालवी, ब्राज़ीलियाई पुर्तगाली, सरलीकृत चीनी, जापानी, हिन्दी और पंजाबी में</target>
         <note>index: JSON-LD featureList 5</note>
       </trans-unit>
       <trans-unit id="1cda8c2a16ee">
@@ -167,14 +167,14 @@
         <target state="translated" state-qualifier="leveraged-mt">डाउनलोड</target>
         <note>index: a 11 (and 9 more pages)</note>
       </trans-unit>
-      <trans-unit id="eea1beafa0d6">
-        <source>New in 0.5.0</source>
-        <target state="translated" state-qualifier="leveraged-mt">0.5.0 में नया</target>
+      <trans-unit id="d4fcb5aa96c1">
+        <source>New in 0.5.1</source>
+        <target state="translated" state-qualifier="leveraged-mt">0.5.1 में नया</target>
         <note>index: span 1</note>
       </trans-unit>
-      <trans-unit id="49c1f3502602">
-        <source>Step back debugging, DB Deck, a Windows Forms designer, and Passenger in nine languages</source>
-        <target state="translated" state-qualifier="leveraged-mt">स्टेप बैक डीबगिंग, DB डेक, Windows Forms डिज़ाइनर, और नौ भाषाओं में Passenger</target>
+      <trans-unit id="a3c9e41826ec">
+        <source>Passenger in Japanese, the C# server in your language, and step back through main loops</source>
+        <target state="translated" state-qualifier="leveraged-mt">जापानी में Passenger, आपकी भाषा में C# सर्वर, और मेन लूप में स्टेप बैक</target>
         <note>index: span 2</note>
       </trans-unit>
       <trans-unit id="135e912e8905">
@@ -212,14 +212,19 @@
         <target state="translated" state-qualifier="leveraged-mt">Passenger एक C# मेथड की शुरुआत में ब्रेकपॉइंट पर रुका हुआ: जल्दी रिटर्न और 30 मिनट की सीमा, जो रुकने की वैल्यू के हिसाब से नहीं चलेंगी, धूसर हैं, और लोकल वेरिएबल जो वैल्यू लेंगे वे आगे की पंक्तियों के बाद दिख रही हैं, missing 0.4 और minutes 1</target>
         <note>index: img alt 1 (and 1 more page)</note>
       </trans-unit>
+      <trans-unit id="eea1beafa0d6">
+        <source>New in 0.5.0</source>
+        <target state="translated" state-qualifier="leveraged-mt">0.5.0 में नया</target>
+        <note>index: p 4</note>
+      </trans-unit>
       <trans-unit id="acde9be8ffca">
         <source>The largest release yet</source>
         <target state="translated" state-qualifier="leveraged-mt">अब तक का सबसे बड़ा रिलीज़</target>
         <note>index: h2 1</note>
       </trans-unit>
-      <trans-unit id="8edde5f8f37b">
-        <source>A debugger that goes back as well as forward, database tools, a Windows Forms designer, tests that rerun as you edit, and Passenger in eight more languages. All of it free, as everything in Passenger is. &lt;a href="https://github.com/Zaneris/passenger/releases/tag/v0.5.0"&gt;Read the release notes&lt;/a&gt;.</source>
-        <target state="translated" state-qualifier="leveraged-mt">ऐसा डीबगर जो आगे के साथ पीछे भी जाता है, डेटाबेस टूल, Windows Forms डिज़ाइनर, एडिट करते समय दोबारा चलने वाले टेस्ट, और आठ और भाषाओं में Passenger। सब कुछ मुफ़्त, जैसे Passenger में सब कुछ है। &lt;a href="https://github.com/Zaneris/passenger/releases/tag/v0.5.0"&gt;रिलीज़ नोट्स पढ़ें&lt;/a&gt;।</target>
+      <trans-unit id="23a6c6748487">
+        <source>A debugger that goes back as well as forward, database tools, a Windows Forms designer, tests that rerun as you edit, and Passenger in nine more languages. All of it free, as everything in Passenger is. &lt;a href="https://github.com/Zaneris/passenger/releases/tag/v0.5.0"&gt;Read the release notes&lt;/a&gt;.</source>
+        <target state="translated" state-qualifier="leveraged-mt">ऐसा डीबगर जो आगे के साथ पीछे भी जाता है, डेटाबेस टूल, Windows Forms डिज़ाइनर, एडिट करते समय दोबारा चलने वाले टेस्ट, और नौ और भाषाओं में Passenger। सब कुछ मुफ़्त, जैसे Passenger में सब कुछ है। &lt;a href="https://github.com/Zaneris/passenger/releases/tag/v0.5.0"&gt;रिलीज़ नोट्स पढ़ें&lt;/a&gt;।</target>
         <note>index: p 5</note>
       </trans-unit>
       <trans-unit id="b1ca6e996d53">
@@ -227,9 +232,9 @@
         <target state="translated" state-qualifier="leveraged-mt">स्टेप बैक डीबगिंग</target>
         <note>index: h3 1 (and 1 more page)</note>
       </trans-unit>
-      <trans-unit id="c0949f891147">
-        <source>Nothing to set up and nothing to remember to turn on: every program you debug records as it runs, so whenever it stops, Step Back and Step Forward walk the moments that led there: each call your code made with its arguments and return value, async methods followed across threads, the values beside the code as they were. Stopped on an unhandled exception, its card's Step Back to the Throw goes straight to where it was thrown.</source>
-        <target state="translated" state-qualifier="leveraged-mt">न कुछ सेट अप करना, न कुछ चालू करना याद रखना: आप जिस भी प्रोग्राम को डीबग करते हैं, वह चलते हुए रिकॉर्ड करता है, इसलिए जब भी वह रुके, स्टेप बैक और स्टेप फ़ॉरवर्ड उन पलों से गुज़रते हैं जो वहाँ तक ले गए: आपके कोड की हर कॉल अपने आर्ग्युमेंट और रिटर्न वैल्यू के साथ, एक थ्रेड से दूसरे तक फ़ॉलो किए गए async मेथड, और कोड के साथ वैल्यू जैसी वे तब थीं। किसी अनहैंडल्ड एक्सेप्शन पर रुकने पर उसके कार्ड का throw तक स्टेप बैक सीधे वहीं ले जाता है जहाँ उसे थ्रो किया गया था।</target>
+      <trans-unit id="8b9ee5657c6f">
+        <source>Nothing to set up and nothing to remember to turn on: every program you debug records as it runs, so whenever it stops, Step Back and Step Forward walk the moments that led there: each call your code made with its arguments and return value, async methods followed across threads, the values beside the code as they were. Stopped on an unhandled exception, its card's Step Back to the Call That Threw goes straight to the call it was thrown in, with the arguments it was given.</source>
+        <target state="translated" state-qualifier="leveraged-mt">न कुछ सेट अप करना, न कुछ चालू करना याद रखना: आप जिस भी प्रोग्राम को डीबग करते हैं, वह चलते हुए रिकॉर्ड करता है, इसलिए जब भी वह रुके, स्टेप बैक और स्टेप फ़ॉरवर्ड उन पलों से गुज़रते हैं जो वहाँ तक ले गए: आपके कोड की हर कॉल अपने आर्ग्युमेंट और रिटर्न वैल्यू के साथ, एक थ्रेड से दूसरे तक फ़ॉलो किए गए async मेथड, और कोड के साथ वैल्यू जैसी वे तब थीं। किसी अनहैंडल्ड एक्सेप्शन पर रुकने पर उसके कार्ड का throw करने वाली कॉल तक स्टेप बैक सीधे उस कॉल पर ले जाता है जिसमें उसे थ्रो किया गया था, उन आर्ग्युमेंट के साथ जो उसे मिले थे।</target>
         <note>index: p 6</note>
       </trans-unit>
       <trans-unit id="ffb835999a9e">
@@ -277,9 +282,9 @@
         <target state="translated" state-qualifier="leveraged-mt">आपकी भाषा में Passenger</target>
         <note>index: h3 5</note>
       </trans-unit>
-      <trans-unit id="99029a3ec413">
-        <source>German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi, following your system's, switched at once.</source>
-        <target state="translated" state-qualifier="leveraged-mt">जर्मन, फ़्रेंच, स्पेनिश, इतालवी, ब्राज़ीलियाई पुर्तगाली, सरलीकृत चीनी, हिन्दी और पंजाबी, आपके सिस्टम की भाषा के हिसाब से, तुरंत बदलने वाली।</target>
+      <trans-unit id="48d89aa6a90a">
+        <source>German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi, following your system's, switched at once.</source>
+        <target state="translated" state-qualifier="leveraged-mt">जर्मन, फ़्रेंच, स्पेनिश, इतालवी, ब्राज़ीलियाई पुर्तगाली, सरलीकृत चीनी, जापानी, हिन्दी और पंजाबी, आपके सिस्टम की भाषा के हिसाब से, तुरंत बदलने वाली।</target>
         <note>index: p 10</note>
       </trans-unit>
       <trans-unit id="af38f27ec9cb">
@@ -1557,9 +1562,9 @@
         <target state="translated" state-qualifier="leveraged-mt">क्या यह रोज़ के काम के लिए तैयार है?</target>
         <note>index: summary 2</note>
       </trans-unit>
-      <trans-unit id="f1df80503edb">
-        <source>Passenger is young (0.5.0), and its own development runs through it every day: the coding agents that write much of it work through its MCP server. Its tests drive the whole IDE, a window with real keys and clicks, on macOS, Windows and Linux, and a release ships only once its core tests pass on all three. Each release's notes say what it does and its known limits, so you can judge for your own projects.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Passenger अभी नया है (0.5.0), और उसका अपना विकास हर दिन उसी में होता है: उसका ज़्यादातर कोड लिखने वाले कोडिंग एजेंट उसके MCP सर्वर से काम करते हैं। उसके टेस्ट पूरे IDE को चलाते हैं, असली कुंजियों और क्लिक वाली विंडो के साथ, macOS, Windows और Linux पर, और कोई रिलीज़ तभी आता है जब उसके मुख्य टेस्ट तीनों पर पास हों। हर रिलीज़ के नोट्स बताते हैं कि वह क्या करता है और उसकी ज्ञात सीमाएँ क्या हैं, ताकि आप अपने प्रोजेक्ट के लिए ख़ुद फ़ैसला कर सकें।</target>
+      <trans-unit id="9cd0fe63675a">
+        <source>Passenger is young (0.5.1), and its own development runs through it every day: the coding agents that write much of it work through its MCP server. Its tests drive the whole IDE, a window with real keys and clicks, on macOS, Windows and Linux, and a release ships only once its core tests pass on all three. Each release's notes say what it does and its known limits, so you can judge for your own projects.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger अभी नया है (0.5.1), और उसका अपना विकास हर दिन उसी में होता है: उसका ज़्यादातर कोड लिखने वाले कोडिंग एजेंट उसके MCP सर्वर से काम करते हैं। उसके टेस्ट पूरे IDE को चलाते हैं, असली कुंजियों और क्लिक वाली विंडो के साथ, macOS, Windows और Linux पर, और कोई रिलीज़ तभी आता है जब उसके मुख्य टेस्ट तीनों पर पास हों। हर रिलीज़ के नोट्स बताते हैं कि वह क्या करता है और उसकी ज्ञात सीमाएँ क्या हैं, ताकि आप अपने प्रोजेक्ट के लिए ख़ुद फ़ैसला कर सकें।</target>
         <note>index: p 114</note>
       </trans-unit>
       <trans-unit id="6707ed22cdf8">
@@ -1597,9 +1602,9 @@
         <target state="translated" state-qualifier="leveraged-mt">क्या यह मेरी भाषा में है?</target>
         <note>index: summary 6</note>
       </trans-unit>
-      <trans-unit id="8627fffa1bc0">
-        <source>Passenger speaks English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi, following your system's language by default. &lt;a href="/languages"&gt;The languages&lt;/a&gt;, and how to help make a translation better.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Passenger अंग्रेज़ी, जर्मन, फ़्रेंच, स्पेनिश, इतालवी, ब्राज़ीलियाई पुर्तगाली, सरलीकृत चीनी, हिन्दी और पंजाबी बोलता है, और डिफ़ॉल्ट रूप से आपके सिस्टम की भाषा अपनाता है। &lt;a href="/languages"&gt;भाषाएँ&lt;/a&gt;, और अनुवाद बेहतर बनाने में मदद कैसे करें।</target>
+      <trans-unit id="b78a12921ecf">
+        <source>Passenger speaks English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi, following your system's language by default. &lt;a href="/languages"&gt;The languages&lt;/a&gt;, and how to help make a translation better.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger अंग्रेज़ी, जर्मन, फ़्रेंच, स्पेनिश, इतालवी, ब्राज़ीलियाई पुर्तगाली, सरलीकृत चीनी, जापानी, हिन्दी और पंजाबी बोलता है, और डिफ़ॉल्ट रूप से आपके सिस्टम की भाषा अपनाता है। &lt;a href="/languages"&gt;भाषाएँ&lt;/a&gt;, और अनुवाद बेहतर बनाने में मदद कैसे करें।</target>
         <note>index: p 118</note>
       </trans-unit>
       <trans-unit id="b938cfabc362">
@@ -2387,9 +2392,9 @@
         <target state="translated" state-qualifier="leveraged-mt">कंटेनर बस एक और जगह है जहाँ .NET सर्विस चलती है। Passenger किसी Compose फ़ाइल, Dockerfile या Aspire ऐप की सर्विस को एक की तरह चलाता है, हर .NET सर्विस उसके डीबगर, Hot Reload और प्रोफ़ाइलर के तहत, आपकी मौजूदा फ़ाइलों के अलावा कुछ सेट किए बिना, और नया सॉल्यूशन नई सर्विस के लिए ये फ़ाइलें लिख देता है। मुफ़्त और ओपन सोर्स, Windows, macOS और Linux पर।</target>
         <note>containers: p 2</note>
       </trans-unit>
-      <trans-unit id="0a5ec6858db1">
-        <source>What's new in 0.5.0</source>
-        <target state="translated" state-qualifier="leveraged-mt">0.5.0 में नया क्या है</target>
+      <trans-unit id="6cf2e0c5ec67">
+        <source>What's new in 0.5.1</source>
+        <target state="translated" state-qualifier="leveraged-mt">0.5.1 में नया क्या है</target>
         <note>containers: a 7 (and 4 more pages)</note>
       </trans-unit>
       <trans-unit id="1856076a1717">
@@ -3282,6 +3287,11 @@
         <target state="translated" state-qualifier="leveraged-mt">डिज़ाइनर जो कुछ करता है वह सब कीबोर्ड से हो सकता है, कंपोनेंट में Tab से, खिसकाने और आकार देने के लिए ऐरो कुंजियाँ, और यह स्क्रीन रीडर को बताया जाता है।</target>
         <note>designers: p 9</note>
       </trans-unit>
+      <trans-unit id="2f3fd65e0b45">
+        <source>A Windows Forms form in Passenger's designer on Windows, drawn by Windows Forms itself: its Water now button chosen with its handles, the Toolbox's controls beside the design and the button's properties in the Properties window</source>
+        <target state="translated" state-qualifier="leveraged-mt">Windows पर Passenger के डिज़ाइनर में एक Windows Forms फ़ॉर्म, जिसे ख़ुद Windows Forms ने बनाया है: उसका Water now बटन अपने हैंडल के साथ चुना हुआ, डिज़ाइन के बगल में टूलबॉक्स के कंट्रोल और प्रॉपर्टी विंडो में बटन की प्रॉपर्टी</target>
+        <note>designers: img alt 2</note>
+      </trans-unit>
       <trans-unit id="4194b239e005">
         <source>XAML, as you write it</source>
         <target state="translated" state-qualifier="leveraged-mt">XAML, लिखते-लिखते</target>
@@ -3722,14 +3732,14 @@
         <target state="translated" state-qualifier="leveraged-mt">Passenger, MIT लाइसेंस के तहत मुफ़्त और ओपन सोर्स है। यह Godot Foundation से संबद्ध नहीं है।</target>
         <note>godot: p 23</note>
       </trans-unit>
-      <trans-unit id="f530e74b7df6">
-        <source>Passenger in your language: a free C# IDE in nine languages</source>
-        <target state="translated" state-qualifier="leveraged-mt">आपकी भाषा में Passenger: नौ भाषाओं में एक मुफ़्त C# IDE</target>
+      <trans-unit id="140dfdb2bee6">
+        <source>Passenger in your language: a free C# IDE in ten languages</source>
+        <target state="translated" state-qualifier="leveraged-mt">आपकी भाषा में Passenger: दस भाषाओं में एक मुफ़्त C# IDE</target>
         <note>languages: title 1</note>
       </trans-unit>
-      <trans-unit id="07c2803f656f">
-        <source>Passenger, the free C# and .NET IDE, in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi.</source>
-        <target state="translated" state-qualifier="leveraged-mt">मुफ़्त C# और .NET IDE, Passenger, अंग्रेज़ी, जर्मन, फ़्रेंच, स्पेनिश, इतालवी, ब्राज़ीलियाई पुर्तगाली, सरलीकृत चीनी, हिन्दी और पंजाबी में।</target>
+      <trans-unit id="e9697bb186ff">
+        <source>Passenger, the free C# and .NET IDE, in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi.</source>
+        <target state="translated" state-qualifier="leveraged-mt">मुफ़्त C# और .NET IDE, Passenger, अंग्रेज़ी, जर्मन, फ़्रेंच, स्पेनिश, इतालवी, ब्राज़ीलियाई पुर्तगाली, सरलीकृत चीनी, जापानी, हिन्दी और पंजाबी में।</target>
         <note>languages: meta description 1</note>
       </trans-unit>
       <trans-unit id="90edbd1e8efa">
@@ -3747,9 +3757,9 @@
         <target state="translated" state-qualifier="leveraged-mt">आपकी भाषा में Passenger</target>
         <note>languages: h1 1</note>
       </trans-unit>
-      <trans-unit id="497ada6efad8">
-        <source>Every word of Passenger's window, from its menus and dialogs to its refusals and Settings, in nine languages. It follows your system's language, falls back to the nearest one it carries, and switches at once, with no restart. Free and open source, on Windows, macOS and Linux.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Passenger की विंडो का हर शब्द, उसके मेनू और डायलॉग से लेकर उसके इनकार और सेटिंग्स तक, नौ भाषाओं में। यह आपके सिस्टम की भाषा अपनाता है, अपने साथ आने वाली सबसे नज़दीकी भाषा पर लौटता है, और तुरंत बदलता है, बिना रीस्टार्ट के। मुफ़्त और ओपन सोर्स, Windows, macOS और Linux पर।</target>
+      <trans-unit id="a85d6adc6b9a">
+        <source>Every word of Passenger's window, from its menus and dialogs to its refusals and Settings, in ten languages. It follows your system's language, falls back to the nearest one it carries, and switches at once, with no restart. Free and open source, on Windows, macOS and Linux.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger की विंडो का हर शब्द, उसके मेनू और डायलॉग से लेकर उसके इनकार और सेटिंग्स तक, दस भाषाओं में। यह आपके सिस्टम की भाषा अपनाता है, अपने साथ आने वाली सबसे नज़दीकी भाषा पर लौटता है, और तुरंत बदलता है, बिना रीस्टार्ट के। मुफ़्त और ओपन सोर्स, Windows, macOS और Linux पर।</target>
         <note>languages: p 2</note>
       </trans-unit>
       <trans-unit id="dba525cff50f">
@@ -3757,9 +3767,9 @@
         <target state="translated" state-qualifier="leveraged-mt">जर्मन में Passenger की विंडो, C# के एक ब्रेकपॉइंट पर रुकी हुई: एक्सप्लोरर का Abhängigkeiten, डीबग विंडो के Konsole, Arbeitsspeicher और Momentaufnahmen टैब और उसकी टाइमलाइन का Diese Methode, स्टॉप वाली पंक्ति पर जर्मन में डीबगिंग शुरू होने के बाद का समय, और स्टेटस बार का angehalten</target>
         <note>languages: img alt 1</note>
       </trans-unit>
-      <trans-unit id="c4488bca4962">
-        <source>Nine languages, whole</source>
-        <target state="translated" state-qualifier="leveraged-mt">नौ भाषाएँ, पूरी</target>
+      <trans-unit id="a382152e8a26">
+        <source>Ten languages, whole</source>
+        <target state="translated" state-qualifier="leveraged-mt">दस भाषाएँ, पूरी</target>
         <note>languages: h2 1</note>
       </trans-unit>
       <trans-unit id="41561d67d345">
@@ -3802,15 +3812,20 @@
         <target state="translated" state-qualifier="leveraged-mt">सरलीकृत चीनी।</target>
         <note>languages: dd 7</note>
       </trans-unit>
+      <trans-unit id="b0d839e8debf">
+        <source>Japanese.</source>
+        <target state="translated" state-qualifier="leveraged-mt">जापानी।</target>
+        <note>languages: dd 8</note>
+      </trans-unit>
       <trans-unit id="5937b8b2fdbc">
         <source>Hindi, in Devanagari.</source>
         <target state="translated" state-qualifier="leveraged-mt">हिन्दी, देवनागरी में।</target>
-        <note>languages: dd 8</note>
+        <note>languages: dd 9</note>
       </trans-unit>
       <trans-unit id="31919fa4af00">
         <source>Punjabi, in Gurmukhi.</source>
         <target state="translated" state-qualifier="leveraged-mt">पंजाबी, गुरमुखी में।</target>
-        <note>languages: dd 9</note>
+        <note>languages: dd 10</note>
       </trans-unit>
       <trans-unit id="a73ddbb6d9e7">
         <source>The language you read in, chosen for you</source>
@@ -3852,9 +3867,9 @@
         <target state="translated" state-qualifier="leveraged-mt">ऐसी लिपियाँ जो ठीक दिखें</target>
         <note>languages: h3 4</note>
       </trans-unit>
-      <trans-unit id="f821ca179f64">
-        <source>Chinese, Hindi and Punjabi are drawn in your system's own fonts, and on a Linux with no font for their script, Passenger says so and names the package to install.</source>
-        <target state="translated" state-qualifier="leveraged-mt">चीनी, हिन्दी और पंजाबी आपके सिस्टम के अपने फ़ॉन्ट में दिखती हैं, और जिस Linux पर उनकी लिपि का फ़ॉन्ट न हो, वहाँ Passenger यह बताता है और इंस्टॉल करने वाले पैकेज का नाम देता है।</target>
+      <trans-unit id="5aeb89587627">
+        <source>Chinese, Japanese, Hindi and Punjabi are drawn in your system's own fonts, and on a Linux with no font for their script, Passenger says so and names the package to install.</source>
+        <target state="translated" state-qualifier="leveraged-mt">चीनी, जापानी, हिन्दी और पंजाबी आपके सिस्टम के अपने फ़ॉन्ट में दिखती हैं, और जिस Linux पर उनकी लिपि का फ़ॉन्ट न हो, वहाँ Passenger यह बताता है और इंस्टॉल करने वाले पैकेज का नाम देता है।</target>
         <note>languages: p 7</note>
       </trans-unit>
       <trans-unit id="196a5a5752aa">
@@ -4147,9 +4162,9 @@
         <target state="translated" state-qualifier="leveraged-mt">&lt;span&gt;स्टेप बैक डीबगिंग।&lt;/span&gt;C# और .NET के लिए&lt;br&gt;मुफ़्त IDE।</target>
         <note>social-card: h1 1</note>
       </trans-unit>
-      <trans-unit id="e19ed21ff815">
-        <source>DB Deck for your databases, a Windows Forms designer, tests that rerun as you edit, and nine languages, with your coding agent driving it all.</source>
-        <target state="translated" state-qualifier="leveraged-mt">आपके डेटाबेस के लिए DB डेक, Windows Forms डिज़ाइनर, एडिट करते-करते दोबारा चलने वाले टेस्ट, और नौ भाषाएँ, और यह सब आपका कोडिंग एजेंट भी चला सकता है।</target>
+      <trans-unit id="18fd75118929">
+        <source>DB Deck for your databases, a Windows Forms designer, tests that rerun as you edit, and ten languages, with your coding agent driving it all.</source>
+        <target state="translated" state-qualifier="leveraged-mt">आपके डेटाबेस के लिए DB डेक, Windows Forms डिज़ाइनर, एडिट करते-करते दोबारा चलने वाले टेस्ट, और दस भाषाएँ, और यह सब आपका कोडिंग एजेंट भी चला सकता है।</target>
         <note>social-card: p 1</note>
       </trans-unit>
       <trans-unit id="078be6f76791">

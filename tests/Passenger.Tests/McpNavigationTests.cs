@@ -739,7 +739,7 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
     /// class Word_0), before the solution's own names that start with it, so no limit cuts it; the solution's own come before
     /// the rest of what generators declare. A class the project's own generator makes whole of a .resx, as Passenger's words
     /// classes are made (Passenger.Core.Clauses), is found by its name exactly and by a name like it, and so is the class
-    /// MSBuild writes of a .resx it is asked to (StronglyTypedLanguage), which code using it reads with no build.</summary>
+    /// MSBuild writes of a .resx (StronglyTypedLanguage), read with no build and made again as the .resx changes.</summary>
     private async Task An_agents_find_symbol_lists_a_generated_symbol_it_names_first_before_the_solutions_own_names_like_it()
     {
         await TakeFolderAsync();
@@ -767,6 +767,12 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
             $"find_symbol did not find the class MSBuild writes of Strings.resx by its name: {string.Join(", ", typed.Select(s => s.GetRawText()))}");
         JsonElement read = await Call(client, McpTools.Diagnostics, new() { ["path"] = "Greeting.cs" });
         Assert.True(read.EnumerateArray().All(d => d.GetProperty("severity").GetString() != "error"), $"Greeting.cs, which uses Strings, is marked: {read.GetRawText()}");
+        // Its key renamed, as a person renames one in the .resx's table and saves: the class is made again, without Hello.
+        Write("Strings.resx", "<root>\n  <resheader name=\"resmimetype\">\n    <value>text/microsoft-resx</value>\n  </resheader>\n"
+            + "  <data name=\"Hi\" xml:space=\"preserve\">\n    <value>Hello</value>\n  </data>\n</root>\n");
+        await Until(async () => (await Call(client, McpTools.Diagnostics, new() { ["path"] = "Greeting.cs" })).EnumerateArray()
+            .Any(d => d.TryGetProperty("code", out JsonElement code) && code.GetString() == "CS0117"),
+            "Greeting.cs marked for Strings.Hello once the .resx's key was renamed, its class made again");
 
         JsonElement[] found = [.. (await Call(client, McpTools.FindSymbol, new() { ["query"] = "Word_0" })).EnumerateArray()];
         // The generator's class and its constructor, both named Word_0.
@@ -888,7 +894,9 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
     }
 
     /// <summary>A partial member's two halves are one member to hierarchy: asked at the half that declares it or the half with
-    /// its body, it answers the callers, bound to the one, and the callees, written in the other.</summary>
+    /// its body, it answers the callers, bound to the one, a caller at each of its calls, and the callees, written in the
+    /// other; a program's top-level statements among callers are named as the debugger names them, never by the compiler's
+    /// method.</summary>
     private async Task Either_half_of_a_partial_method_answers_its_callers_and_what_its_body_calls()
     {
         await TakeFolderAsync();
@@ -897,11 +905,14 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
         await using McpClient client = await Start(["--mcp", Folder]);
         foreach (int line in new[] { 3, 10 })
         {
-            Assert.Equal(["Halves.Quad(int)"], (await Call(client, McpTools.Hierarchy, new() { ["path"] = "Halves.cs", ["line"] = line, ["column"] = 31 }))
-                .EnumerateArray().Select(c => c.GetProperty("name").GetString()));
+            // Quad calls Twice twice, each call its own entry.
+            Assert.Equal(["Halves.Quad(int) Halves.cs:5:42", "Halves.Quad(int) Halves.cs:5:48"], (await Call(client, McpTools.Hierarchy, new() { ["path"] = "Halves.cs", ["line"] = line, ["column"] = 31 }))
+                .EnumerateArray().Select(c => $"{c.GetProperty("name").GetString()} {c.GetProperty("path").GetString()}:{c.GetProperty("line").GetInt32()}:{c.GetProperty("column").GetInt32()}"));
             Assert.Equal(["Halves.Helper(int)"], (await Call(client, McpTools.Hierarchy, new() { ["path"] = "Halves.cs", ["line"] = line, ["column"] = 31, ["direction"] = "callees" }))
                 .EnumerateArray().Select(c => c.GetProperty("name").GetString()));
         }
+        Assert.Equal(["Program (top-level statements)"], (await Call(client, McpTools.Hierarchy, new() { ["symbol"] = "Helper.Twice" }))
+            .EnumerateArray().Select(c => c.GetProperty("name").GetString()));
     }
 
     private async Task An_agent_names_a_symbol_in_place_of_its_place_finds_names_exactly_and_tells_overloads_apart_by_their_documentation_ids()
@@ -993,7 +1004,7 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
     }
 
     /// <summary>hierarchy of a record's positional property answers its callers, the members that read or set it, each at
-    /// its first use, from a use of it in another file, by name and at its declaration, as for any property, where it
+    /// each of its uses, from a use of it in another file, by name and at its declaration, as for any property, where it
     /// answered that the record was a type with no callers; its callees none, as an auto-property's. A method asked about at
     /// a use in another file answers as at its declaration, its callees the positional properties it reads; the record's
     /// parameter read in its own body is no member, and said to be none.</summary>
@@ -1018,7 +1029,7 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
         Assert.Equal(["Readers.Of(ReleaseFeed, Spot) Readers.cs:3:93"], await CallsAsync(new() { ["symbol"] = "Spot.Down" }));
 
         Dictionary<string, object?> ofUsed = new() { ["path"] = "Both.cs", ["line"] = 3, ["column"] = 69 };
-        Assert.Equal(["Both.Of(ReleaseFeed, Spot) Both.cs:3:69"], await CallsAsync(ofUsed));
+        Assert.Equal(["Both.Of(ReleaseFeed, Spot) Both.cs:3:69", "Both.Of(ReleaseFeed, Spot) Both.cs:3:94"], await CallsAsync(ofUsed));
         Assert.Equal(["ReleaseFeed.Latest Feeds.cs:1:41", "ReleaseFeed.Count Feeds.cs:1:53", "Spot.Down Feeds.cs:6:52"],
             await CallsAsync(new(ofUsed) { ["direction"] = "callees" }));
 

@@ -148,8 +148,8 @@ public sealed partial class PassengerTools
 
     [McpServerTool(Name = McpTools.VcsCommit, Title = "Commit", Destructive = true), Description(
         "Commits the paths given (a folder's, every change under it, new files too), else what git's index holds where it holds staged changes, else every changed file but the unversioned (saved first), with message; amend changes the " +
-        "last commit (with paths [], its message alone), push pushes after; signed and signed off as the Commit window does. lines maps a modified file to its lines to commit (\"3,12-14\", as vcs_status's diff " +
-        "numbers it now), each changed line they name (a deletion beside one whole), the rest left uncommitted; with lines and no paths, only its files. " +
+        "last commit (with paths [], its message alone), push pushes after; signed and signed off as the Commit window does. lines maps a modified file to its lines to commit (\"3,12-14\", as vcs_status given " +
+        "its path numbers its diff now), each changed line they name (a deletion beside one whole), the rest left uncommitted; with lines and no paths, only its files. " +
         "stage true stages the paths and lines given into git's index instead (false unstages them), each one Undo in the window. With movesFirst, where git would no " +
         "longer see a moved file as moved once committed with its edits, the moves go first in a commit of their own with that message. " +
         "Returns the commit (the moves' before it, where made) and how the push went; a push the remote refuses is an error with git's reason, the commit made all the same.")]
@@ -785,11 +785,11 @@ public sealed partial class PassengerTools
         List<ProfileFrame> path = [];
         if (snapshot.Threads.FirstOrDefault() is { } busiest)
         {
-            path.Add(Frame(busiest.Name, busiest.Total, busiest.Self));
+            path.Add(Frame(busiest.NameSaid, busiest.Total, busiest.Self));
             for (Passenger.Profiler.CallNode at = busiest; at.Children.Count > 0 && path.Count < 80;)
             {
                 at = at.Ordered[0];
-                path.Add(Frame(at.Name, at.Total, at.Self));
+                path.Add(Frame(at.NameSaid, at.Total, at.Self));
             }
         }
         // The folder's own methods by their place, from their PDBs (read in its container for a program there).
@@ -801,7 +801,7 @@ public sealed partial class PassengerTools
             Math.Round(snapshot.Duration.TotalMilliseconds),
             snapshot.Samples,
             snapshot.Threads.Count,
-            [.. spots.Select(h => Frame(h.Name, h.Total, h.Self) with { Source = Source(h) })],
+            [.. spots.Select(h => Frame(h.NameSaid, h.Total, h.Self) with { Source = Source(h) })],
             path,
             snapshot.TracePath,
             heap)
@@ -902,7 +902,7 @@ public sealed partial class PassengerTools
             Math.Round(frames.Sum(f => Math.Max(0, f.FrameMs - f.ProcessMs)), 1), Math.Round(frames.Sum(f => f.ScriptMs), 1), Math.Round(joined.FrameMs.Sum(), 1),
             [.. game.Spots(frames).Take(top).Select(s => new ScriptFunctionInfo(s.Function.Name, s.Function.IsEngineCall ? null : string.Create(CultureInfo.InvariantCulture, $"{s.Function.File}:{s.Function.Line}"),
                 s.Calls, Math.Round(s.SelfMs, 2), Math.Round(s.TotalMs, 2)))],
-            [.. joined.CSharp.Take(top).Select(m => new ProfileFrame(m.Name, (int)Math.Round(m.Total * joined.SampleMs), (int)Math.Round(m.Self * joined.SampleMs)))])
+            [.. joined.CSharp.Take(top).Select(m => new ProfileFrame(m.NameSaid, (int)Math.Round(m.Total * joined.SampleMs), (int)Math.Round(m.Self * joined.SampleMs)))])
         {
             Drawn = game.Draws ? null : "The game ran headless, so Godot drew nothing: no render stages",
             Slowest = SlowestOf(snapshot, game, frames.MaxBy(f => f.FrameMs)!),
@@ -918,7 +918,7 @@ public sealed partial class PassengerTools
         IReadOnlyList<Passenger.Profiler.CallNode> roots = [.. within.Threads,
             .. game.CallRoots(within.GameFrames, within.Samples > 0 ? within.Joined(within.GameFrames).FrameMs : [], period)];
         Passenger.Profiler.CallNode? costliest = Profiling.ProfilerView.Costliest(roots);
-        return new SlowFrameInfo(frame.Number, Math.Round(frame.FrameMs, 2), costliest?.Name, costliest is null ? null : costliest.Script is not null ? "GDScript" : "C#",
+        return new SlowFrameInfo(frame.Number, Math.Round(frame.FrameMs, 2), costliest?.NameSaid, costliest is null ? null : costliest.Script is not null ? "GDScript" : "C#",
             costliest is null ? 0 : Math.Round(costliest.Self * period, 2), costliest?.Script is { } function ? string.Create(CultureInfo.InvariantCulture, $"{function.File}:{function.Line}") : null);
     }
 
@@ -1051,6 +1051,8 @@ public sealed partial class PassengerTools
         TerminalScreen screen = shell.Screen;
         // By its number, which stays the line's own as the scrollback's oldest drop past its limit.
         long before = screen.ScreenTop + screen.CursorRow;
+        long from = before;
+        int erasures = screen.Erasures;
         string prompt = ToolWindows.TerminalPanel.Prompt(screen);
         int version = screen.Version;
         shell.Write(command + "\r");
@@ -1064,6 +1066,13 @@ public sealed partial class PassengerTools
         while (!ended && !until.Passed && shell.IsRunning)
         {
             await Task.Delay(100, cancel);
+            if (screen.Erasures != erasures)
+            {
+                // A clear's rows keep their numbers: what follows it is read from the screen's top, past the command's line.
+                erasures = screen.Erasures;
+                from = screen.ErasedTop;
+                before = from - 1;
+            }
             if (screen.Version != version)
             {
                 version = screen.Version;
@@ -1087,13 +1096,7 @@ public sealed partial class PassengerTools
                 ended = await BackgroundWork.Run(() => DotnetProcesses.ShellInFront(id), cancel) == true;
             }
         }
-        long end = screen.ScreenTop + screen.CursorRow;
-        List<string> lines = [];
-        for (long line = Math.Max(before, screen.FirstLine); line <= end; line++)
-        {
-            lines.Add(screen.LineAt(line).Text());
-        }
-        string printed = string.Join('\n', lines).TrimEnd();
+        string printed = string.Join('\n', screen.TextOf(Math.Max(from, screen.FirstLine), screen.ScreenTop + screen.CursorRow)).TrimEnd();
         return ended || !shell.IsRunning ? (printed, true)
             : ($"{printed}\nStill running after {Durations.Said(limit)}: {McpTools.Output} of terminal shows what it prints from here, and the next {McpTools.TerminalRun}'s line goes to it", false);
     }

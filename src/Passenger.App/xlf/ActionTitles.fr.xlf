@@ -253,8 +253,8 @@
         <note>The title of the action app.about in macOS's application menu.</note>
       </trans-unit>
       <trans-unit id="CheckForUpdates">
-        <source>Check for Updates…</source>
-        <target state="translated" state-qualifier="leveraged-mt">Rechercher des mises à jour…</target>
+        <source>Check for Updates</source>
+        <target state="translated" state-qualifier="leveraged-mt">Rechercher des mises à jour</target>
         <note>The title of the action app.checkForUpdates, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="RestartToUpdate">
@@ -458,8 +458,8 @@
         <note>The title of the action app.endpoints.openApiDocument, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="RequestsCommandConsole">
-        <source>Open Command in SQL Console</source>
-        <target state="translated" state-qualifier="leveraged-mt">Ouvrir la commande dans la console SQL</target>
+        <source>Open Command in Query Console</source>
+        <target state="translated" state-qualifier="leveraged-mt">Ouvrir la commande en console de requêtes</target>
         <note>The title of the action app.requests.commandConsole, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="DatabaseRefresh">
@@ -804,7 +804,7 @@
       </trans-unit>
       <trans-unit id="ContainerPull">
         <source>Pull</source>
-        <target state="translated" state-qualifier="leveraged-mt">Tirer</target>
+        <target state="translated" state-qualifier="leveraged-mt">Pull</target>
         <note>The title of the action app.containers.pull, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="ContainerPrune">
@@ -1459,7 +1459,7 @@
       </trans-unit>
       <trans-unit id="Complete">
         <source>Basic Completion</source>
-        <target state="translated" state-qualifier="leveraged-mt">Saisie semi-automatique de base</target>
+        <target state="translated" state-qualifier="leveraged-mt">Complétion de base</target>
         <note>The title of the action app.code.complete, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="QuickFix">
@@ -1569,7 +1569,7 @@
       </trans-unit>
       <trans-unit id="Inline">
         <source>Inline…</source>
-        <target state="translated" state-qualifier="leveraged-mt">Incorporer…</target>
+        <target state="translated" state-qualifier="leveraged-mt">Inliner…</target>
         <note>The title of the action app.code.inline, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="ParameterInfo">
@@ -1589,7 +1589,7 @@
       </trans-unit>
       <trans-unit id="CompletionFilter">
         <source>Completion Filter: {kind}</source>
-        <target state="translated" state-qualifier="leveraged-mt">Filtre de saisie semi-automatique : {kind}</target>
+        <target state="translated" state-qualifier="leveraged-mt">Filtre de complétion : {kind}</target>
         <note>The title of each of the completion list's filters by kind of member; {kind} is the kind (Methods, Properties).</note>
       </trans-unit>
       <trans-unit id="SurroundWith">
@@ -1764,22 +1764,22 @@
       </trans-unit>
       <trans-unit id="StepBackToThrow">
         <source>Step Back to the Throw</source>
-        <target state="translated" state-qualifier="leveraged-mt">Pas en arrière jusqu’à la levée</target>
+        <target state="translated" state-qualifier="leveraged-mt">Reculer jusqu’à la levée</target>
         <note>The title of the action app.debug.stepBackToThrow, as Find Action, its tips and the offer at a stop on an exception show it: the recorded moment the exception was thrown, shown as a past stop.</note>
       </trans-unit>
       <trans-unit id="StepBackToThrowingCall">
         <source>Step Back to the Call That Threw</source>
-        <target state="translated" state-qualifier="leveraged-mt">Pas en arrière jusqu’à l’appel qui l’a levée</target>
+        <target state="translated" state-qualifier="leveraged-mt">Reculer jusqu’à l’appel qui l’a levée</target>
         <note>The title of the action app.debug.stepBackToThrowingCall, as Find Action, its tips and the offer at a stop on an exception show it: the recorded call the exception was thrown in, shown as a past stop with its arguments.</note>
       </trans-unit>
       <trans-unit id="StepBack">
         <source>Step Back</source>
-        <target state="translated" state-qualifier="leveraged-mt">Pas en arrière</target>
+        <target state="translated" state-qualifier="leveraged-mt">Reculer d’un pas</target>
         <note>The title of the action app.debug.stepBack, as the menus, Find Action and its tips show it: one step back through the recorded calls on the shown method's own lines (a call it made, its start, the line that called it), shown as a past stop.</note>
       </trans-unit>
       <trans-unit id="StepForward">
         <source>Step Forward</source>
-        <target state="translated" state-qualifier="leveraged-mt">Pas en avant</target>
+        <target state="translated" state-qualifier="leveraged-mt">Avancer d’un pas</target>
         <note>The title of the action app.debug.stepForward, as the menus, Find Action and its tips show it: one step forward through the recorded calls from a past stop shown, to the live stop past the newest.</note>
       </trans-unit>
       <trans-unit id="ShowLiveStop">
@@ -1964,7 +1964,7 @@
       </trans-unit>
       <trans-unit id="SmartTypeCompletion">
         <source>Smart Type Completion</source>
-        <target state="translated" state-qualifier="leveraged-mt">Saisie semi-automatique intelligente par type</target>
+        <target state="translated" state-qualifier="leveraged-mt">Complétion intelligente par type</target>
         <note>The title of the action app.code.smartTypeCompletion, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="NewBranch">
@@ -1974,7 +1974,7 @@
       </trans-unit>
       <trans-unit id="CommitAndPush">
         <source>Commit and Push…</source>
-        <target state="translated" state-qualifier="leveraged-mt">Commiter et envoyer…</target>
+        <target state="translated" state-qualifier="leveraged-mt">Commit et push…</target>
         <note>The title of the action app.vcs.commitAndPush, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="VcsOperations">
@@ -2624,7 +2624,7 @@
       </trans-unit>
       <trans-unit id="Push">
         <source>Push…</source>
-        <target state="translated" state-qualifier="leveraged-mt">Envoyer…</target>
+        <target state="translated" state-qualifier="leveraged-mt">Push…</target>
         <note>The title of the action app.vcs.push, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="Branches">
@@ -2684,7 +2684,7 @@
       </trans-unit>
       <trans-unit id="Fetch">
         <source>Fetch</source>
-        <target state="translated" state-qualifier="leveraged-mt">Récupérer</target>
+        <target state="translated" state-qualifier="leveraged-mt">Fetch</target>
         <note>The title of the action app.vcs.fetch, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="UpdateSubmodules">
@@ -2769,7 +2769,7 @@
       </trans-unit>
       <trans-unit id="PushTo">
         <source>Push to…</source>
-        <target state="translated" state-qualifier="leveraged-mt">Envoyer vers…</target>
+        <target state="translated" state-qualifier="leveraged-mt">Push vers…</target>
         <note>The title of the action app.vcs.pushTo, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="ShowHistory">
@@ -2808,23 +2808,23 @@
         <note>The title of the action app.vcs.goToIgnoringLine, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="ShowLocalHistory">
-        <source>Show Local History…</source>
-        <target state="translated" state-qualifier="leveraged-mt">Afficher l’historique local…</target>
+        <source>Show Local History</source>
+        <target state="translated" state-qualifier="leveraged-mt">Afficher l’historique local</target>
         <note>The title of the action app.localHistory.show, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="ShowLocalHistoryInMenu">
-        <source>Show History…</source>
-        <target state="translated" state-qualifier="leveraged-mt">Afficher l’historique…</target>
+        <source>Show History</source>
+        <target state="translated" state-qualifier="leveraged-mt">Afficher l’historique</target>
         <note>Show Local History's title in the Local History menus.</note>
       </trans-unit>
       <trans-unit id="ShowProjectHistory">
-        <source>Show Local History for Project…</source>
-        <target state="translated" state-qualifier="leveraged-mt">Afficher l’historique local du projet…</target>
+        <source>Show Local History for Project</source>
+        <target state="translated" state-qualifier="leveraged-mt">Afficher l’historique local du projet</target>
         <note>The title of the action app.localHistory.showProject, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="ShowProjectHistoryInMenu">
-        <source>Show Project History…</source>
-        <target state="translated" state-qualifier="leveraged-mt">Afficher l’historique du projet…</target>
+        <source>Show Project History</source>
+        <target state="translated" state-qualifier="leveraged-mt">Afficher l’historique du projet</target>
         <note>Show Project History's title in the Local History menus.</note>
       </trans-unit>
       <trans-unit id="RecentChanges">

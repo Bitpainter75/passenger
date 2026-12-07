@@ -29,8 +29,8 @@
     <comment>Settings | General | Language: the choice that follows the system, naming the language it comes to in that language's own name.</comment>
   </data>
   <data name="LanguageName" xml:space="preserve">
-    <value>{language, select, en {English} de {German} es {Spanish} fr {French} hi {Hindi} it {Italian} pa {Punjabi} pt {Brazilian Portuguese} zh_Hans {Simplified Chinese} other {}}</value>
-    <comment>Settings | General | Language: a language Passenger can be read in, named as the Unicode CLDR names it in a list of languages, by its tag: en English, de German, es Spanish, fr French, hi Hindi, it Italian, pa Punjabi, pt Brazilian Portuguese, zh_Hans Simplified Chinese. The translation into a language names that language as it names itself (in German: de {Deutsch}), and every other as it names them.</comment>
+    <value>{language, select, en {English} de {German} es {Spanish} fr {French} hi {Hindi} it {Italian} ja {Japanese} pa {Punjabi} pt {Brazilian Portuguese} zh_Hans {Simplified Chinese} other {}}</value>
+    <comment>Settings | General | Language: a language Passenger can be read in, named as the Unicode CLDR names it in a list of languages, by its tag: en English, de German, es Spanish, fr French, hi Hindi, it Italian, ja Japanese, pa Punjabi, pt Brazilian Portuguese, zh_Hans Simplified Chinese. The translation into a language names that language as it names itself (in German: de {Deutsch}), and every other as it names them.</comment>
   </data>
   <data name="LanguageNamedInBoth" xml:space="preserve">
     <value>{own} — {yours}</value>
@@ -319,6 +319,14 @@
   <data name="XamlWorkspaceNote" xml:space="preserve">
     <value>An Avalonia or WPF file opens beside its preview and, while its app runs, the Live Visual Tree, an element chosen in any of them chosen in the others.</value>
     <comment>Settings row note: XamlWorkspace.</comment>
+  </data>
+  <data name="OpenFormsInDesignerLabel" xml:space="preserve">
+    <value>Open forms in the designer</value>
+    <comment>Settings row label: OpenFormsInDesigner. A form is a Windows Forms form or user control; the designer is the Windows Forms designer.</comment>
+  </data>
+  <data name="OpenFormsInDesignerNote" xml:space="preserve">
+    <value>A Windows Forms form or user control opened from the {explorer}, {goToFile} or the system shows its design and the {toolbox}, its code a key away ({viewCode}). Opened at a place in its code (a declaration, a search result, a breakpoint), it shows its code. Off, a form opens as its code.</value>
+    <comment>Settings row note: OpenFormsInDesigner; {explorer} and {toolbox} are the tool windows' titles (Explorer, Toolbox), {goToFile} and {viewCode} the actions' (Go to File, View Code).</comment>
   </data>
   <data name="SolutionWideAnalysisLabel" xml:space="preserve">
     <value>Solution-wide analysis</value>
@@ -996,6 +1004,14 @@
     <value>Mouse Wheel</value>
     <comment>The mouse wheel, as a gesture's words name it beside the keys held with it.</comment>
   </data>
+  <data name="MiddleClickLabel" xml:space="preserve">
+    <value>Middle click</value>
+    <comment>Settings row label: MiddleClick, what a press of the mouse's middle button (often its wheel) does on the editor's text.</comment>
+  </data>
+  <data name="MiddleClickNote" xml:space="preserve">
+    <value>Autoscroll marks where you press and scrolls the text toward the pointer, faster the farther it goes, until a click or a key; held and dragged, until you let go. A middle click with a modifier key held does what the keymap gives it either way.</value>
+    <comment>Settings row note: MiddleClick.</comment>
+  </data>
   <data name="ReformatOnSaveNote" xml:space="preserve">
     <value>{save} and {saveAll} reformat each changed file first, as Reformat Code does, as one undoable edit; autosave never does. A web file whose folder names Oxfmt or Biome is laid out by it, one Prettier's Run on save covers otherwise by Prettier alone, and GDScript's own Reformat on save ({page}) turns this on for scripts alone.</value>
     <comment>Settings row note: ReformatOnSave; {save} and {saveAll} are where Save and Save All are in the menus (File | Save, File | Save All), {page} is GDScript's code style page.</comment>
@@ -1304,6 +1320,10 @@
     <value>xaml workspace axaml preview designer live visual tree selection properties avalonia wpf layout side by side</value>
     <comment>Settings' search: the words that find the row “Open XAML files in the XAML workspace”, apart by spaces; add your language's own words for it.</comment>
   </data>
+  <data name="OpenFormsInDesignerWords" xml:space="preserve">
+    <value>windows forms winforms form user control designer design view code toolbox open layout</value>
+    <comment>Settings' search: the words that find the row “Open forms in the designer”, apart by spaces; add your language's own words for it.</comment>
+  </data>
   <data name="SolutionWideAnalysisWords" xml:space="preserve">
     <value>errors problems whole solution analysis inspections without build cost memory processor slow large</value>
     <comment>Settings' search: the words that find the row “Solution-wide analysis”, apart by spaces; add your language's own words for it.</comment>
@@ -1359,6 +1379,10 @@
   <data name="WheelZoomWords" xml:space="preserve">
     <value>zoom font size mouse wheel scroll ctrl control command cmd</value>
     <comment>Settings' search: the words that find the row “Change font size with {keys}”, apart by spaces; add your language's own words for it.</comment>
+  </data>
+  <data name="MiddleClickWords" xml:space="preserve">
+    <value>middle click mouse button autoscroll auto scroll pan go to declaration column selection gesture</value>
+    <comment>Settings' search: the words that find the row “Middle click”, apart by spaces; add your language's own words for it.</comment>
   </data>
   <data name="ReformatOnSaveWords" xml:space="preserve">
     <value>save actions on save format on save reformat code formatting layout c# xaml</value>
@@ -1771,6 +1795,14 @@
   <data name="ConfirmBeforeClosingEveryWindowChoice" xml:space="preserve">
     <value>Every window</value>
     <comment>Settings | Confirm before closing: the name of the choice EveryWindow.</comment>
+  </data>
+  <data name="MiddleClickGestureChoice" xml:space="preserve">
+    <value>Keymap's gesture</value>
+    <comment>Settings | Middle click: the name of the choice Gesture, doing what the keymap gives a middle click (Go to Declaration, a column's drag).</comment>
+  </data>
+  <data name="MiddleClickAutoscrollChoice" xml:space="preserve">
+    <value>Autoscroll</value>
+    <comment>Settings | Middle click: the name of the choice Autoscroll, the text scrolling toward the pointer until a click or a key.</comment>
   </data>
   <data name="CSharpFormatterPassengerChoice" xml:space="preserve">
     <value>Passenger's own</value>

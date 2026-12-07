@@ -64,7 +64,7 @@
       </trans-unit>
       <trans-unit id="PropertiesShowHere">
         <source>The properties of what is chosen in a design show here: a form's component, the XAML element at the caret, a scene's node in Structure</source>
-        <target state="translated" state-qualifier="leveraged-mt">Les propriétés de ce qui est choisi dans une conception s’affichent ici : un composant d’un formulaire, l’élément XAML à l’emplacement du curseur, un nœud d’une scène dans Structure</target>
+        <target state="translated" state-qualifier="leveraged-mt">Les propriétés de ce qui est choisi dans une conception s’affichent ici : un composant d’un formulaire, l’élément XAML à l’emplacement du curseur, un nœud d’une scène dans Structure</target>
         <note>The Properties window's words while nothing it shows the properties of is chosen. Structure is the Structure tool window's name.</note>
       </trans-unit>
       <trans-unit id="NothingToOutline">
@@ -105,7 +105,7 @@
       <trans-unit id="More">
         <source>More</source>
         <target state="translated" state-qualifier="leveraged-mt">Plus</target>
-        <note>The tip of the button at the foot of a tool window's toolbar down its left, listing the buttons it has no room for.</note>
+        <note>The tip of the button listing the buttons a tool window's toolbar has no room for: at the foot of its toolbar down its left, or at the end of a row of its tools (the Debug window's steps).</note>
       </trans-unit>
       <trans-unit id="CloseSession">
         <source>Close Session</source>
@@ -272,6 +272,11 @@
         <target state="translated" state-qualifier="leveraged-mt">Aucun problème dans ce fichier</target>
         <note>Problems' words while the current file has no problems.</note>
       </trans-unit>
+      <trans-unit id="FileProjectNotLoaded">
+        <source>Nothing checked this file: its project, {project}, did not load, and {toolset} says why</source>
+        <target state="translated" state-qualifier="leveraged-mt">Rien n’a vérifié ce fichier : son projet, {project}, ne s’est pas chargé, et {toolset} indique pourquoi</target>
+        <note>Problems' File tab's words for a C# file whose project's load failed, so the C# language server checked nothing in it; {project} is the project's name, {toolset} the title of Problems' tab listing what its load met.</note>
+      </trans-unit>
       <trans-unit id="NoProblemsInSolution">
         <source>No problems in the solution</source>
         <target state="translated" state-qualifier="leveraged-mt">Aucun problème dans la solution</target>
@@ -429,7 +434,7 @@
       </trans-unit>
       <trans-unit id="NotMeasured">
         <source>not measured: {projects}</source>
-        <target state="translated" state-qualifier="leveraged-mt">projets non mesurés : {projects}</target>
+        <target state="translated" state-qualifier="leveraged-mt">projets non mesurés : {projects}</target>
         <note>The Coverage window's summary goes on to say the projects a run with coverage could not measure, listed as a sentence lists them.</note>
       </trans-unit>
       <trans-unit id="TestedLinesShownHere">
@@ -445,7 +450,7 @@
       <trans-unit id="NothingMeasuredFits">
         <source>Nothing measured fits the filter</source>
         <target state="translated" state-qualifier="leveraged-mt">Aucune mesure ne correspond au filtre</target>
-        <note>The Coverage window's words when its filter hides every row.</note>
+        <note>The Coverage and Code Metrics windows' words when the filter hides every row.</note>
       </trans-unit>
       <trans-unit id="CoveredTip">
         <source>{name}
@@ -766,9 +771,9 @@
         <note>A snapshot's or a recorded moment's menu item showing its frames and values, as Enter does.</note>
       </trans-unit>
       <trans-unit id="SnapshotNamed">
-        <source>{point} #{number}</source>
-        <target state="translated" state-qualifier="leveraged-mt">{point} #{number}</target>
-        <note>A snapshot's row in the Debug window's Snapshots, before what it read: {point} its snapshot point's place (Program.cs:12), {number} its number among the folder's snapshots.</note>
+        <source>Snapshot {number} of {point}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Instantané {number} de {point}</target>
+        <note>A snapshot's row in the Debug window's Snapshots, before what it read, as its banner names it: {number} its number among the folder's snapshots, {point} its snapshot point's place (Program.cs:12).</note>
       </trans-unit>
       <trans-unit id="SnapshotTaken">
         <source>{time} · {program} · {thread} · held {paused}</source>
@@ -782,7 +787,7 @@
       </trans-unit>
       <trans-unit id="MomentsLetGo">
         <source>{kept}; {dropped, number} were let go, the oldest of the methods called most first, as a recording keeps {most, number} moments and {size} of values</source>
-        <target state="translated" state-qualifier="leveraged-mt">{kept} ; {dropped, number} ont été abandonnés, en commençant par les plus anciens des méthodes les plus appelées, car un enregistrement conserve {most, number} moments et {size} de valeurs</target>
+        <target state="translated" state-qualifier="leveraged-mt">{kept} ; {dropped, number} ont été abandonnés, en commençant par les plus anciens des méthodes les plus appelées, car un enregistrement conserve {most, number} moments et {size} de valeurs</target>
         <note>What a timeline keeps, then what it let go: {kept} is how many moments it keeps, {size} how much of values a recording keeps. Past them, the methods holding the most moments (a query's lambda called thousands of times) let their oldest go first, so a method called a few times keeps its calls.</note>
       </trans-unit>
       <trans-unit id="TimelineSaid">
@@ -932,7 +937,7 @@
       </trans-unit>
       <trans-unit id="CallHeldTip">
         <source>Held {held} by the debugger as it ran (a stop, a breakpoint's condition or message, an evaluation), left out of the {took} it took</source>
-        <target state="translated" state-qualifier="leveraged-mt">Suspendu {held} par le débogueur pendant son exécution (un arrêt, la condition ou le message d’un point d’arrêt, une évaluation) ; non compté dans les {took} qu’il a pris</target>
+        <target state="translated" state-qualifier="leveraged-mt">Suspendu {held} par le débogueur pendant son exécution (un arrêt, la condition ou le message d’un point d’arrêt, une évaluation) ; non compté dans les {took} qu’il a pris</target>
         <note>The tip of a row of the Debug window's Timeline's calls marked held: how long the debugger held the program while the call ran ({held}: 23.5 ms), at a stop, a breakpoint's condition or log message, or an evaluation, which the call's time ({took}: 0.2 ms) leaves out.</note>
       </trans-unit>
       <trans-unit id="PlotColumn">
@@ -1327,7 +1332,7 @@
       </trans-unit>
       <trans-unit id="NothingStashed">
         <source>Nothing is stashed: changes put away wait here to be popped back later</source>
-        <target state="translated" state-qualifier="leveraged-mt">Rien n’est remisé : les modifications mises de côté attendent ici d’être réappliquées plus tard avec Pop</target>
+        <target state="translated" state-qualifier="leveraged-mt">Rien n’est remisé : les modifications mises de côté attendent ici d’être réappliquées plus tard avec Pop</target>
         <note>The Stashes tab's words while there is no stash, above a link to Stash Changes.</note>
       </trans-unit>
       <trans-unit id="ChooseStashFirst">
@@ -1427,7 +1432,7 @@
       </trans-unit>
       <trans-unit id="Amend">
         <source>Amend</source>
-        <target state="translated" state-qualifier="leveraged-mt">Modifier le commit</target>
+        <target state="translated" state-qualifier="leveraged-mt">Amender</target>
         <note>A check box over the commit message: the commit replaces the last one.</note>
       </trans-unit>
       <trans-unit id="SignOff">
@@ -2084,6 +2089,11 @@ Maintenez {key} pour sélectionner plusieurs filtres</target>
         <target state="translated" state-qualifier="leveraged-mt">Aucun package des flux ne correspond à la recherche</target>
         <note>The NuGet window's words while a search found nothing.</note>
       </trans-unit>
+      <trans-unit id="NoFeedAnswered">
+        <source>No feed answered the search</source>
+        <target state="translated" state-qualifier="leveraged-mt">Aucun flux n’a répondu à la recherche</target>
+        <note>The NuGet window's words while every feed a search asked failed to answer it.</note>
+      </trans-unit>
       <trans-unit id="NoPackagesInstalled">
         <source>No packages installed: search the feeds to add one</source>
         <target state="translated" state-qualifier="leveraged-mt">Aucun package installé : recherchez dans les flux pour en ajouter un</target>
@@ -2120,14 +2130,9 @@ Maintenez {key} pour sélectionner plusieurs filtres</target>
         <note>Part of the NuGet window's status, after a semicolon: the feeds that did not say which versions are deprecated.</note>
       </trans-unit>
       <trans-unit id="UnableToFetch">
-        <source>Unable to fetch packages: {feeds} {count, plural, one {is invalid} other {are invalid}}</source>
-        <target state="translated" state-qualifier="leveraged-mt">Impossible de récupérer les packages : {feeds} {count, plural, one {n’est pas valide} many {ne sont pas valides} other {ne sont pas valides}}</target>
+        <source>Unable to fetch packages: {feeds} {count, plural, other {did not answer}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Impossible de récupérer les packages : {feeds} {count, plural, one {n’a pas répondu} many {n’ont pas répondu} other {n’ont pas répondu}}</target>
         <note>The NuGet window's status where feeds did not answer a search.</note>
-      </trans-unit>
-      <trans-unit id="UnableToFetchWhy">
-        <source>Unable to fetch packages: {feed} is invalid ({why})</source>
-        <target state="translated" state-qualifier="leveraged-mt">Impossible de récupérer les packages : {feed} n’est pas valide ({why})</target>
-        <note>The NuGet window's status where one feed did not answer a search, and why.</note>
       </trans-unit>
       <trans-unit id="NothingFound">
         <source>Nothing found</source>

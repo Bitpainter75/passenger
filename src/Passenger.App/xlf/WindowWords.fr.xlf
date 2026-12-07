@@ -538,15 +538,35 @@ Arrêter les éteint {leaving, select, quit {quand Passenger se ferme} window {q
         <target state="translated" state-qualifier="leveraged-mt">Où voulez-vous ouvrir la solution « {name} » ?</target>
         <note>The question of where to open a solution while another is open; {name} is the solution's.</note>
       </trans-unit>
+      <trans-unit id="OpenProjectAsked">
+        <source>Open Project</source>
+        <target state="translated" state-qualifier="leveraged-mt">Ouvrir un projet</target>
+        <note>The title of the question of where to open a C# project (a .csproj opened alone) while another is open.</note>
+      </trans-unit>
+      <trans-unit id="WhereToOpenProject">
+        <source>Where would you like to open the project ''{name}''?</source>
+        <target state="translated" state-qualifier="leveraged-mt">Où voulez-vous ouvrir le projet « {name} » ?</target>
+        <note>The question of where to open a C# project while another is open; {name} is the project's.</note>
+      </trans-unit>
+      <trans-unit id="OpenFolderAsked">
+        <source>Open Folder</source>
+        <target state="translated" state-qualifier="leveraged-mt">Ouvrir un dossier</target>
+        <note>The title of the question of where to open a folder (one with no solution named) while another is open.</note>
+      </trans-unit>
+      <trans-unit id="WhereToOpenFolder">
+        <source>Where would you like to open the folder ''{name}''?</source>
+        <target state="translated" state-qualifier="leveraged-mt">Où voulez-vous ouvrir le dossier « {name} » ?</target>
+        <note>The question of where to open a folder while another is open; {name} is the folder's.</note>
+      </trans-unit>
       <trans-unit id="ThisWindow">
         <source>This Window</source>
         <target state="translated" state-qualifier="leveraged-mt">Cette fenêtre</target>
-        <note>The answer that opens a solution in the window asking, in place of the one open there.</note>
+        <note>The answer that opens a solution, project or folder in the window asking, in place of the one open there.</note>
       </trans-unit>
       <trans-unit id="NewWindow">
         <source>New Window</source>
         <target state="translated" state-qualifier="leveraged-mt">Nouvelle fenêtre</target>
-        <note>The answer that opens a solution in a new window.</note>
+        <note>The answer that opens a solution, project or folder in a new window.</note>
       </trans-unit>
       <trans-unit id="AnalysedAs">
         <source>{file} is analyzed as {context}: click to choose another target framework</source>
@@ -580,7 +600,7 @@ Arrêter les éteint {leaving, select, quit {quand Passenger se ferme} window {q
       </trans-unit>
       <trans-unit id="TrustedRunsParent">
         <source>Trusted, Passenger builds, runs, tests and debugs its code as you work, and starts the tools its files name; {trustParent} trusts every folder in {parent} too.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Approuvé, Passenger génère, exécute, teste et débogue son code pendant que vous travaillez, et lance les outils que ses fichiers désignent ; {trustParent} approuve aussi tous les dossiers de {parent}.</target>
+        <target state="translated" state-qualifier="leveraged-mt">Approuvé, Passenger génère, exécute, teste et débogue son code pendant que vous travaillez, et lance les outils que ses fichiers désignent ; {trustParent} approuve aussi tous les dossiers de {parent}.</target>
         <note>The question a folder opened untrusted asks: what Trust lets run, in a sentence, its What runs listing all of it, and what Trust Parent Folder ({trustParent}, its button's words) trusts; {parent} is the folder it is in.</note>
       </trans-unit>
       <trans-unit id="WhatRuns">
@@ -1722,6 +1742,26 @@ Autoriser l’écriture ?</target>
         <target state="translated" state-qualifier="leveraged-mt">Retirer la référence à {other} de {name}</target>
         <note>The name Undo gives Remove on a project reference.</note>
       </trans-unit>
+      <trans-unit id="LinkRemoved">
+        <source>Removed the link to {file} from {name}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Lien vers {file} retiré de {name}</target>
+        <note>The status bar once Delete took a file a project links from outside its folder out of the project, the file staying on disk; {file} the file's path from the project's folder (../Shared/Util.cs), {name} the project's name.</note>
+      </trans-unit>
+      <trans-unit id="RemoveLinkTitle">
+        <source>Remove Link</source>
+        <target state="translated" state-qualifier="leveraged-mt">Retirer le lien</target>
+        <note>The title of the question before Delete takes a file a project links from outside its folder out of the project.</note>
+      </trans-unit>
+      <trans-unit id="RemoveLinkAsked">
+        <source>Remove the link to {file} from {name}{nested, plural, =0 {? The file stays where it is.} one {, with the link to # file nested under it? The files stay where they are.} other {, with the links to # files nested under it? The files stay where they are.}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Retirer le lien vers {file} de {name}{nested, plural, =0 { ? Le fichier reste où il est.} one {, avec le lien vers # fichier imbriqué dessous ? Les fichiers restent où ils sont.} many {, avec les liens vers # de fichiers imbriqués dessous ? Les fichiers restent où ils sont.} other {, avec les liens vers # fichiers imbriqués dessous ? Les fichiers restent où ils sont.}}</target>
+        <note>The question before Delete takes a file a project links from outside its folder out of the project, other projects perhaps linking it too; {file} the file's path from the project's folder (../Shared/Util.cs), {name} the project's name, {nested} how many files nested under it (View.xaml.cs under View.xaml) the project links too, whose links go with it.</note>
+      </trans-unit>
+      <trans-unit id="RemoveLinkCommand">
+        <source>Remove the Link to {file} from {name}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Retirer le lien vers {file} de {name}</target>
+        <note>The name Undo gives Delete on a file a project links from outside its folder; {file} the file's path from the project's folder (../Shared/Util.cs), {name} the project's name.</note>
+      </trans-unit>
       <trans-unit id="NothingToPaste">
         <source>Nothing to paste: no files or folders were cut or copied</source>
         <target state="translated" state-qualifier="leveraged-mt">Rien à coller : aucun fichier ni dossier n’a été coupé ou copié</target>
@@ -1814,7 +1854,7 @@ Autoriser l’écriture ?</target>
       </trans-unit>
       <trans-unit id="ReplacingForGoodAsked">
         <source>{name} is too large for Undo to keep, and the Trash cannot take it ({why}), so replacing it cannot be undone. Replace it?</source>
-        <target state="translated" state-qualifier="leveraged-mt">{name} est trop volumineux pour qu’Annuler le conserve, et la Corbeille ne peut pas le recevoir ({why}) : le remplacer est irréversible. Le remplacer ?</target>
+        <target state="translated" state-qualifier="leveraged-mt">{name} est trop volumineux pour qu’Annuler le conserve, et la Corbeille ne peut pas le recevoir ({why}) : le remplacer est irréversible. Le remplacer ?</target>
         <note>The question before an export replaces a file ({name}) where it or the export is larger than Undo keeps and the file cannot go to the Trash; {why} is the system's words or OtherLinksShareIt. Its button is ReplaceAnswer.</note>
       </trans-unit>
       <trans-unit id="OtherLinksShareIt">
@@ -1867,6 +1907,11 @@ Autoriser l’écriture ?</target>
         <target state="translated" state-qualifier="leveraged-mt">Dossier de solution {name} ajouté</target>
         <note>The status bar once New Solution Folder made one.</note>
       </trans-unit>
+      <trans-unit id="AddSolutionFolderCommand">
+        <source>New Solution Folder {name}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nouveau dossier de solution {name}</target>
+        <note>The name Undo gives New Solution Folder.</note>
+      </trans-unit>
       <trans-unit id="SolutionFolderRenamed">
         <source>Renamed solution folder {old} to {name}</source>
         <target state="translated" state-qualifier="leveraged-mt">Dossier de solution {old} renommé en {name}</target>
@@ -1917,10 +1962,20 @@ Autoriser l’écriture ?</target>
         <target state="translated" state-qualifier="leveraged-mt">{name} retiré de {folder}</target>
         <note>The status bar once a file left a solution folder.</note>
       </trans-unit>
+      <trans-unit id="RemoveItemCommand">
+        <source>Remove Item {name}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Retirer l’élément {name}</target>
+        <note>The name Undo gives Remove on a file a solution folder lists.</note>
+      </trans-unit>
       <trans-unit id="AddExistingProjectCommand">
         <source>Add Existing Project {names}</source>
         <target state="translated" state-qualifier="leveraged-mt">Ajouter le projet existant {names}</target>
         <note>The name Undo gives Add Existing Project.</note>
+      </trans-unit>
+      <trans-unit id="AddExistingItemCommand">
+        <source>Add Existing Item {names}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Ajouter l’élément existant {names}</target>
+        <note>The name Undo gives Add Existing Item.</note>
       </trans-unit>
       <trans-unit id="SolutionNotChanged">
         <source>{solution} could not be changed: {why}</source>
@@ -2215,13 +2270,13 @@ L’encodage « {encoding} » ne prend pas en charge certains caractères du t
         <note>A database command a request ran, as what could not be opened.</note>
       </trans-unit>
       <trans-unit id="OpeningCommandConsole">
-        <source>Opening the command in a SQL console of {database}…</source>
-        <target state="translated" state-qualifier="leveraged-mt">Ouverture de la commande dans une console SQL de {database}…</target>
+        <source>Opening the command in a query console of {database}…</source>
+        <target state="translated" state-qualifier="leveraged-mt">Ouverture de la commande dans une console de requêtes de {database}…</target>
         <note>What Open in SQL Console is doing.</note>
       </trans-unit>
       <trans-unit id="OpenedCommandConsole">
-        <source>Opened the command in a SQL console of {database}</source>
-        <target state="translated" state-qualifier="leveraged-mt">Commande ouverte dans une console SQL de {database}</target>
+        <source>Opened the command in a query console of {database}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Commande ouverte dans une console de requêtes de {database}</target>
         <note>What Open in SQL Console came to.</note>
       </trans-unit>
       <trans-unit id="TheQuerySql">
@@ -2608,27 +2663,27 @@ L’encodage « {encoding} » ne prend pas en charge certains caractères du t
       </trans-unit>
       <trans-unit id="AnalysisOffTip">
         <source>Solution-wide analysis is off: click to analyze every file of the solution and list its problems</source>
-        <target state="translated" state-qualifier="leveraged-mt">L’analyse de toute la solution est désactivée : cliquez pour analyser chaque fichier de la solution et lister ses problèmes</target>
+        <target state="translated" state-qualifier="leveraged-mt">L’analyse de toute la solution est désactivée : cliquez pour analyser chaque fichier de la solution et lister ses problèmes</target>
         <note>The tip of the status bar's solution-wide analysis button while the analysis is off.</note>
       </trans-unit>
       <trans-unit id="AnalysisUnderWayErrorsTip">
         <source>Solution-wide analysis is under way, {count, plural, one {# error} other {# errors}} so far: click to list them in Problems as it finds them. Its menu turns it off</source>
-        <target state="translated" state-qualifier="leveraged-mt">L’analyse de toute la solution est en cours, {count, plural, one {# erreur} many {# d’erreurs} other {# erreurs}} jusqu’ici : cliquez pour les lister dans Problèmes à mesure qu’elle les trouve. Son menu la désactive</target>
+        <target state="translated" state-qualifier="leveraged-mt">L’analyse de toute la solution est en cours, {count, plural, one {# erreur} many {# d’erreurs} other {# erreurs}} jusqu’ici : cliquez pour les lister dans Problèmes à mesure qu’elle les trouve. Son menu la désactive</target>
         <note>The tip of the status bar's solution-wide analysis button while it analyses, {count} errors found so far.</note>
       </trans-unit>
       <trans-unit id="AnalysisUnderWayTip">
         <source>Solution-wide analysis is under way: click to list what it finds in Problems as it goes. Its menu turns it off</source>
-        <target state="translated" state-qualifier="leveraged-mt">L’analyse de toute la solution est en cours : cliquez pour lister dans Problèmes ce qu’elle trouve au fur et à mesure. Son menu la désactive</target>
+        <target state="translated" state-qualifier="leveraged-mt">L’analyse de toute la solution est en cours : cliquez pour lister dans Problèmes ce qu’elle trouve au fur et à mesure. Son menu la désactive</target>
         <note>The tip of the status bar's solution-wide analysis button while it analyses and has found no error yet.</note>
       </trans-unit>
       <trans-unit id="AnalysisNoErrorsTip">
         <source>Solution-wide analysis: no errors. Click to open its list in Problems; its menu turns it off</source>
-        <target state="translated" state-qualifier="leveraged-mt">Analyse de toute la solution : aucune erreur. Cliquez pour ouvrir sa liste dans Problèmes ; son menu la désactive</target>
+        <target state="translated" state-qualifier="leveraged-mt">Analyse de toute la solution : aucune erreur. Cliquez pour ouvrir sa liste dans Problèmes ; son menu la désactive</target>
         <note>The tip of the status bar's solution-wide analysis button once it found no error.</note>
       </trans-unit>
       <trans-unit id="AnalysisErrorsTip">
         <source>Solution-wide analysis: {count, plural, one {# error} other {# errors}}. Click to list them in Problems; its menu turns it off</source>
-        <target state="translated" state-qualifier="leveraged-mt">Analyse de toute la solution : {count, plural, one {# erreur} many {# d’erreurs} other {# erreurs}}. Cliquez pour les lister dans Problèmes ; son menu la désactive</target>
+        <target state="translated" state-qualifier="leveraged-mt">Analyse de toute la solution : {count, plural, one {# erreur} many {# d’erreurs} other {# erreurs}}. Cliquez pour les lister dans Problèmes ; son menu la désactive</target>
         <note>The tip of the status bar's solution-wide analysis button once it found {count} errors.</note>
       </trans-unit>
       <trans-unit id="OptionMatchCase">

@@ -1,7 +1,7 @@
 <script module>
     export const title = "Passenger: free C# and .NET IDE for Windows, macOS and Linux";
     export const description = "A free, open-source C# and .NET IDE for Windows, macOS and Linux: step back debugging, Hot Reload, a profiler, database tools, a Windows Forms designer and an MCP server for agents.";
-    export const modified = "2026-12-04";
+    export const modified = "2026-12-07";
     export const nav = {
         label: "Sections",
         links: [
@@ -26,9 +26,9 @@
         "url": null,
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Windows, macOS, Linux",
-        "softwareVersion": "0.5.0",
+        "softwareVersion": "0.5.1",
         "downloadUrl": "https://github.com/Zaneris/passenger/releases",
-        "releaseNotes": "https://github.com/Zaneris/passenger/releases/tag/v0.5.0",
+        "releaseNotes": "https://github.com/Zaneris/passenger/releases/tag/v0.5.1",
         "offers": {
             "@type": "Offer",
             "price": "0",
@@ -40,7 +40,7 @@
             "DB Deck: database tools for SQL Server, PostgreSQL, MySQL, SQLite, Azure, AWS, MongoDB, Redis, DynamoDB and more",
             "Windows Forms designer, and WinUI apps run, debugged and inspected",
             "Code coverage and continuous testing",
-            "The interface in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi",
+            "The interface in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi",
             ".NET MAUI, Android and iOS apps run, debugged and Hot Reloaded on a device, emulator or simulator",
             "CPU and memory profiler",
             "XAML tooling for Avalonia and WPF, with previews, the Live Visual Tree and XAML Hot Reload",
@@ -80,8 +80,8 @@
 <main id="main">
     <div class="hero">
         <div class="wrap">
-            <a class="news" href="#new"><span class="tag">New in 0.5.0</span>
-                <span class="what">Step back debugging, DB Deck, a Windows Forms designer, and Passenger in nine languages</span><span class="short">What's
+            <a class="news" href="https://github.com/Zaneris/passenger/releases/tag/v0.5.1"><span class="tag">New in 0.5.1</span>
+                <span class="what">Passenger in Japanese, the C# server in your language, and step back through main loops</span><span class="short">What's
                 new</span><span class="arrow" aria-hidden="true">→</span></a>
             <h1><span class="lead">Debugger, profiler and Hot&nbsp;Reload, built&nbsp;in.</span> The free IDE for C# and .NET.</h1>
             <p class="lede">Step back through a debug session to what led to the bug, see which code a stop won't run,
@@ -102,7 +102,7 @@
             <p class="kicker">New in 0.5.0</p>
             <h2>The largest release yet</h2>
             <p class="intro">A debugger that goes back as well as forward, database tools, a Windows Forms designer, tests that
-                rerun as you edit, and Passenger in eight more languages. All of it free, as everything in Passenger is.
+                rerun as you edit, and Passenger in nine more languages. All of it free, as everything in Passenger is.
                 <a href="https://github.com/Zaneris/passenger/releases/tag/v0.5.0">Read the release notes</a>.</p>
 
             <div class="feature">
@@ -111,8 +111,8 @@
                     <p>Nothing to set up and nothing to remember to turn on: every program you debug records as it runs, so
                         whenever it stops, Step Back and Step Forward walk the moments that led there: each call your code
                         made with its arguments and return value, async methods followed across threads, the values beside
-                        the code as they were. Stopped on an unhandled exception, its card's Step Back to the Throw goes
-                        straight to where it was thrown.</p>
+                        the code as they were. Stopped on an unhandled exception, its card's Step Back to the Call That Threw
+                        goes straight to the call it was thrown in, with the arguments it was given.</p>
                     <h3>The code ahead, before it runs</h3>
                     <p>At every stop the editor grays the code the current values say won't run, and shows the values its
                         locals will take, in async methods too, worked out without running any of yours.</p>
@@ -131,7 +131,7 @@
                         change written to its <code>.Designer.cs</code> as Windows Forms' own designer writes it.</p>
                 </Card>
                 <Card title="Passenger in your language" more={["/languages", "The languages"]}>
-                    <p>German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Hindi and Punjabi,
+                    <p>German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi,
                         following your system's, switched at once.</p>
                 </Card>
                 <Card title="Coverage, as you edit">
@@ -829,7 +829,7 @@
                 </details>
                 <details>
                     <summary>Is it ready for daily work?</summary>
-                    <p>Passenger is young (0.5.0), and its own development runs through it every day: the coding agents
+                    <p>Passenger is young (0.5.1), and its own development runs through it every day: the coding agents
                         that write much of it work through its MCP server. Its tests drive the whole IDE, a window with real
                         keys and clicks, on macOS, Windows and Linux, and a release ships only once its core tests pass
                         on all three. Each release's notes say what it does and its known limits, so you can judge for
@@ -858,7 +858,7 @@
                 <details>
                     <summary>Is it in my language?</summary>
                     <p>Passenger speaks English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese,
-                        Hindi and Punjabi, following your system's language by default. <a href="/languages">The
+                        Japanese, Hindi and Punjabi, following your system's language by default. <a href="/languages">The
                         languages</a>, and how to help make a translation better.</p>
                 </details>
                 <details>

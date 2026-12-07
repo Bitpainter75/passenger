@@ -154,10 +154,10 @@ public sealed class SettingsTests : IDisposable
             ComboBox languages = Editor<ComboBox>(dialog, "Language");
             ComboBoxItem[] choices = [.. languages.Items.Cast<ComboBoxItem>()];
             string?[] offered = Choices(languages);
-            // A language no installed face draws (Chinese or Punjabi on a Linux without their fonts) is named in the language in force instead.
+            // A language no installed face draws (Chinese, Japanese or Punjabi on a Linux without their fonts) is named in the language in force instead.
             string Listed(string value, string own, string english) =>
                 ScriptFonts.Lacking(UiLanguage.Of(value, LanguageSetting.Carried)!) is null ? own : english;
-            string[] named = ["Deutsch", "Português (Brasil)", Listed("zh-Hans", "简体中文", "Simplified Chinese"), Listed("pa", "ਪੰਜਾਬੀ", "Punjabi")];
+            string[] named = ["Deutsch", "Português", Listed("zh-Hans", "简体中文", "Simplified Chinese"), Listed("ja", "日本語", "Japanese"), Listed("pa", "ਪੰਜਾਬੀ", "Punjabi")];
             Assert.True(offered is ["System (English)", "English", ..] && offered.Length == 2 + LanguageSetting.Carried.Count && named.All(offered.Contains)
                 && !offered.Any(o => o?.Contains('—', StringComparison.Ordinal) == true),
                 $"The Language row offers [{string.Join(", ", offered)}], where System and English come first and each carried language is named in itself alone "
@@ -555,7 +555,7 @@ public sealed class SettingsTests : IDisposable
 
     /// <summary>A display scale is chosen from a list that closes as the pointer chooses one, so the size the window then
     /// takes moves nothing the pointer is on; the list goes down to 75%, where the smallest words still read. At each the
-    /// list's popup and the dialog take the scale, the main window holds its layout's least (640 by 500 units of content
+    /// list's popup and the dialog take the scale, the main window holds its layout's least (960 by 500 units of content
     /// however large they are drawn), and Settings stays on its screen by the windows' one rule; at 75% and 150% Settings,
     /// and Live Templates' Availability opened at that scale, hold their content's least as at 100%.</summary>
     private void A_display_scale_is_chosen_from_a_list_that_closes_and_every_window_holds_its_layout_and_its_screen_at_each()
@@ -835,7 +835,7 @@ public sealed class SettingsTests : IDisposable
         Assert.True(found.Count == 0, string.Join("\n", found.Distinct()));
     }
 
-    /// <summary>In the pseudo-locale's longer words, with the dialog at the window's smallest width, every page cuts no word
+    /// <summary>In the pseudo-locale's longer words, with the dialog at its least width, every page cuts no word
     /// and lays nothing over anything (LayoutFaults), each page's name in the tree reading whole or ending in an ellipsis,
     /// its whole words in its tip as the pointer rests on it, where a long name ran on past the tree's column cut
     /// mid-letter (#2461), a theme's name past its drop-down and Open Project In's last choice past the page's edge.</summary>
@@ -848,13 +848,13 @@ public sealed class SettingsTests : IDisposable
         List<string> cut = [];
         try
         {
-            dialog.Width = MainWindow.SmallestWidth;
+            dialog.Width = dialog.MinWidth;
             Ui.Settle();
             foreach (string page in SettingsDialog.EveryPage)
             {
                 dialog.Page = page;
                 Ui.Settle();
-                found.AddRange(LayoutFaults.Of(dialog, dialog, $"Settings | {page}, in the pseudo-locale at {MainWindow.SmallestWidth} wide,"));
+                found.AddRange(LayoutFaults.Of(dialog, dialog, $"Settings | {page}, in the pseudo-locale at {dialog.MinWidth} wide,"));
                 string whole = SettingsDialog.NameOf(page).Shown;
                 TextBlock name = PageRow(dialog, page).GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == whole);
                 if (!TrimmedTip.IsCutShort(name))
@@ -877,7 +877,7 @@ public sealed class SettingsTests : IDisposable
             UiLanguage.Put(LanguageSetting.InForce(null));
         }
         Assert.True(found.Count == 0, string.Join("\n", found.Distinct()));
-        Assert.True(cut.Count > 0, $"Every page's name in the pseudo-locale reads whole in the tree at {MainWindow.SmallestWidth} wide, so nothing here holds a name cut short to its ellipsis and its tip");
+        Assert.True(cut.Count > 0, $"Every page's name in the pseudo-locale reads whole in the tree at {dialog.MinWidth} wide, so nothing here holds a name cut short to its ellipsis and its tip");
     }
 
     private void The_pages_stand_in_a_tree_and_a_search_keeps_the_pages_and_options_it_matches_under_the_pages_above_them()
@@ -1270,7 +1270,8 @@ public sealed class SettingsTests : IDisposable
 
     /// <summary>A shell path naming no program ("" alone) is refused where it is set: Settings says why under its box and
     /// greys OK and Apply, putting nothing in force. Met in settings.json, a new terminal tab says why no shell started
-    /// (where its start threw, unsaid), Settings shows why under the box, and a shell named there starts.</summary>
+    /// (where its start threw, unsaid), Settings shows why under the box, and a shell named there starts. A path to a
+    /// program not there is taken, and the tab of the shell it could not start stays, saying so, where it closed unsaid.</summary>
     private void A_shell_path_naming_no_program_is_refused_in_settings_and_a_terminal_tab_met_with_it_says_why()
     {
         string plain = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
@@ -1322,6 +1323,23 @@ public sealed class SettingsTests : IDisposable
             Assert.Equal(plain, again.Settings.TerminalShell);
             again.Perform(AppActions.NewTerminalSession);
             Ui.WaitFor(() => again.TerminalPanel.Active is { IsRunning: true }, () => $"{plain} to start in a new terminal tab");
+
+            // A path to a program not there is taken, as it may come later; the tab of the shell it could not start stays, saying so.
+            string missing = OperatingSystem.IsWindows() ? @"C:\no-such-folder\no-such-shell.exe" : "/no-such-folder/no-such-shell";
+            dialog = TerminalPage(again);
+            path = ShellPath(dialog);
+            Ui.Click(path);
+            path.SelectAll();
+            dialog.KeyTextInput(missing);
+            Ui.Settle();
+            dialog.Ok();
+            Ui.Settle();
+            again.Perform(AppActions.NewTerminalSession);
+            Ui.WaitFor(() => again.TerminalPanel.Active is { IsRunning: false } shell && TerminalTests.Screen(shell).Contains("Passenger could not start a shell", StringComparison.Ordinal),
+                () => $"the tab of {missing}, which is not there, to say no shell started; the tabs: {string.Join(", ", again.TerminalPanel.Tabs.Select(t => t.Name))}");
+            Ui.Settle();
+            Assert.True(again.TerminalPanel.Tabs.Count == 3 && again.TerminalPanel.ActiveTab is { HasEnded: true },
+                $"The tab of a shell that could not start did not stay, muted: {string.Join(", ", again.TerminalPanel.Tabs.Select(t => $"{t.Name} {t.HasEnded}"))}");
         }
         finally
         {

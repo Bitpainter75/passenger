@@ -82,7 +82,7 @@ public partial class ManagedDebugger
                 _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"Thread {id}'s name is not read: {error.Message}"));
             }
         }
-        return name is not null ? Words.Verbatim(name) : id == _mainThreadId ? DebuggerWords.MainThread : null;
+        return name is not null ? Words.Verbatim(name) : id == _mainThreadId ? ThreadWords.Main : null;
     }
 
     /// <summary>A thread the program names anew, read again where its name is next asked for.</summary>
@@ -329,6 +329,7 @@ public partial class ManagedDebugger
             RecorderLoaded();
             _coreLibCame.TrySetResult();
         }
+        PlanTurns(moduleInfo);
 
         OnModuleLoaded?.Invoke(Described(moduleInfo));
         if (!metadataReader.HasSymbols && DecompiledBreakpointIn(moduleInfo))
@@ -676,13 +677,29 @@ public partial class ManagedDebugger
         if (_unwinding is { Guard: { } unwound } following && stepCompleteEventArgs.Stepper == unwound)
         {
             FollowUnwinding(corThread, following);
-            Continue(clearVariables: false);
-            return;
+            if (!following.CarriesStep || following.Guard is not null)
+            {
+                _stepper = following.CarriesStep ? following.Guard : _stepper;
+                Continue(clearVariables: false);
+                return;
+            }
+            // The step the guard carried is back in the user's code: it stops here, as a step out does.
+            _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The step on thread {corThread.Id} is back in the user's code below the frame it went from: it stops here"));
+            _unwinding = null;
         }
         if (_returnGuard is ({ } guard, { } guarded, bool runsOn) && _stepper is { } lost && guarded == lost && stepCompleteEventArgs.Stepper == guard)
         {
             _returnGuard = null;
             lost.TryDeactivate();
+            if (runsOn && _asyncStepper?.WaitsForConsumer is true)
+            {
+                _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The step on thread {corThread.Id} leaves the async iterator, none of the user's code below it: the step waits for its consumer"));
+                _stepper = null;
+                EndReturnGuard();
+                EndReturnWatch();
+                Continue(clearVariables: true);
+                return;
+            }
             if (runsOn)
             {
                 _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The step on thread {corThread.Id} ends as its frame returns to code that is not the user's, none of theirs below it: the program runs on"));
@@ -704,9 +721,19 @@ public partial class ManagedDebugger
         }
         if (_unwinding is { } unwinding && unwinding.Thread == corThread.Id && LaterTurn(corThread, unwinding) is { } through)
         {
+            stepCompleteEventArgs.Stepper.TryDeactivate();
+            if (unwinding.Guard is { } carrier && ReturnsWhereSteppedIn(corThread))
+            {
+                _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The step on thread {corThread.Id} reaches the user's code through a new call of {through}, which it had returned from: ")
+                    + "a later turn of what called its frame, which was stepped into from the user's code below, so the step goes on to that code as a step out of it does");
+                unwinding.CarriesStep = true;
+                _stepper = carrier;
+                EndReturnWatch();
+                Continue(clearVariables: true);
+                return;
+            }
             _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The step on thread {corThread.Id} reaches the user's code through a new call of {through}, which it had returned from: ")
                 + "a later turn of what called its frame, not the step's, so the program runs on");
-            stepCompleteEventArgs.Stepper.TryDeactivate();
             _stepper = null;
             EndStepForStop();
             EndReturnWatch();
@@ -714,6 +741,15 @@ public partial class ManagedDebugger
             return;
         }
         EndReturnGuard();
+        if (_asyncStepper?.IteratorAwaits(StoppedFrame(corThread)) is true)
+        {
+            // Out of an async iterator that left at an await: its consumer has nothing yet, and the step goes on where it takes what comes.
+            _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The step on thread {corThread.Id} left the async iterator at an await: it waits for its consumer"));
+            stepCompleteEventArgs.Stepper.Deactivate();
+            _stepper = null;
+            Continue(clearVariables: true);
+            return;
+        }
         if (_asyncStepper?.WaitsAtAwait(corThread) is true)
         {
             // The step's runtime-async method left at an await that suspended: the step goes on where its run does.
@@ -735,6 +771,16 @@ public partial class ManagedDebugger
         {
             // Out of the thread's managed code (past its first method's end): nothing of it is left to stop in.
             _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The step on thread {corThread.Id} ended outside managed code: the program runs on"));
+            Continue(clearVariables: true);
+            return;
+        }
+        if (stepCompleteEventArgs.Reason is CorDebugStepReason.STEP_RETURN && _linelessFrom is (int from, StackRange frame) && from == corThread.Id
+            && RangeOf(ilFrame) == frame)
+        {
+            // Back from a method with no lines it stepped into, which ran none of the user's: on through the statement.
+            _linelessFrom = null;
+            _logger?.Invoke($"The step is back in {FrameTold(ilFrame)} from a call with no lines: it goes on through the rest of its statement");
+            SetupStepper(corThread, StepType.StepIn, ilFrame);
             Continue(clearVariables: true);
             return;
         }
@@ -770,6 +816,10 @@ public partial class ManagedDebugger
         if (module is null || sourceInfo is null)
         {
             // No line to show (no symbols, code the compiler made, an async state machine's start): the step goes on to one.
+            if (stepCompleteEventArgs.Reason is CorDebugStepReason.STEP_CALL && CallerOf(corThread, ilFrame) is { } caller && RangeOf(caller) is { } called)
+            {
+                _linelessFrom ??= (corThread.Id, called);
+            }
             SetupStepper(corThread, StepType.StepIn, ilFrame);
             Continue(clearVariables: true);
             return;
@@ -968,12 +1018,12 @@ public partial class ManagedDebugger
                 {
                     if (_exceptionStates.TryGetValue(threadId, out ExceptionPropagationState? state) is false)
                     {
-                        // Just My Code tells no first chance outside the user's code: this one was thrown there, or thrown again there.
+                        // Just My Code tells no first chance: this comes at the first of the user's frames the exception meets, which threw it or called what did.
                         state = new ExceptionPropagationState
                         {
                             HasReachedUserCode = false,
                             AlwaysStopReported = false,
-                            ThrownInUserCode = PassedOnFromUserCode(corThread),
+                            ThrownInUserCode = PassedOnFromUserCode(corThread) || ThrownIn(corThread, placed),
                         };
                         _exceptionStates[threadId] = state;
                     }
@@ -1251,6 +1301,36 @@ public partial class ManagedDebugger
         {
             _logger?.Invoke(string.Create(CultureInfo.InvariantCulture, $"The frame of a catch found on thread {thread.Id} was not read: {error.Message}"));
             return null;
+        }
+    }
+
+    /// <summary>Whether an exception was thrown in a frame: the innermost of its chain's frames, the runtime's exception
+    /// dispatch running in chains of its own above the frame that threw.</summary>
+    private static bool ThrownIn(ICorDebugThread thread, ICorDebugFrame? frame)
+    {
+        if (frame is null || RangeOf(frame) is not { } range)
+        {
+            return false;
+        }
+        try
+        {
+            foreach (ICorDebugChain chain in thread.EnumerateChains().Where(chain => chain.IsManaged))
+            {
+                bool innermost = true;
+                foreach (ICorDebugFrame each in chain.EnumerateFrames())
+                {
+                    if (RangeOf(each) == range)
+                    {
+                        return innermost;
+                    }
+                    innermost = false;
+                }
+            }
+            return false;
+        }
+        catch (Exception error) when (Failures.OfRuntime(error))
+        {
+            return false;
         }
     }
 

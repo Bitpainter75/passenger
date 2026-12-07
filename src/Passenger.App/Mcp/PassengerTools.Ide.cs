@@ -55,10 +55,12 @@ public sealed partial class PassengerTools
             (double Min, double Max)? range = SettingRange(p.Key, p.Value);
             (IReadOnlyList<string> Choices, string? Note)? font = fonts.TryGetValue(p.Value.Name, out (IReadOnlyList<string>, string?) offered) ? offered : null;
             bool vimKeys = p.Value.Name == Declared.VimKeysToKeymap.Property;
-            IReadOnlyList<string>? choices = type.IsEnum ? Enum.GetNames(type) : vimKeys ? VimKeysSetting.Keys : font?.Choices;
+            bool language = p.Value.Name == nameof(AppSettings.DisplayLanguage);
+            IReadOnlyList<string>? choices = type.IsEnum ? Enum.GetNames(type) : vimKeys ? VimKeysSetting.Keys
+                : language ? [.. LanguageSetting.Values.OfType<string>()] : font?.Choices;
             return new SettingInfo(p.Key, JsonSerializer.SerializeToElement(values[p.Key]), SettingKind(p.Value), choices, range?.Min, range?.Max)
             {
-                Note = font?.Note ?? ThemeNote(p.Value.Name) ?? (vimKeys ? VimKeysNote() : null) ?? ThemesUntilSet(own[p.Key], values[p.Key]),
+                Note = font?.Note ?? ThemeNote(p.Value.Name) ?? (vimKeys ? VimKeysNote() : null) ?? (language ? LanguageNote : null) ?? ThemesUntilSet(own[p.Key], values[p.Key]),
                 EditorConfig = over.GetValueOrDefault(p.Key),
             };
         })]);
@@ -132,6 +134,9 @@ public sealed partial class PassengerTools
     private string VimKeysNote() =>
         "the keys the keymap takes from Vim mode, any of choices with a space between each, the rest Vim mode's: "
         + VimKeysSetting.Described(stroke => SettingsDialog.KeymapDoes(window.Actions, stroke));
+
+    /// <summary>How the language the window's words are in is given: a tag of its choices, as Settings lists them.</summary>
+    private const string LanguageNote = "null follows the system's languages; a language no installed font draws is refused, as Settings greys it";
 
     /// <summary>What says a value in force is the theme's, where the person's own is unset.</summary>
     private static string? ThemesUntilSet(JsonNode? own, JsonNode? inForce) =>
@@ -615,7 +620,8 @@ public sealed partial class PassengerTools
     /// <summary>What the Problems window lists beyond a file's diagnostics, as diagnostics with no path or a folder's answers
     /// it: within the folder, of the severity and project asked, each list's severest first, by file and place, held to
     /// <see cref="AgentAnswers.MostFindings"/> in all, saying what it left out; with C#, once the language server answers
-    /// for the projects as they stand (<see cref="SettledServer"/>), refused as that refuses.</summary>
+    /// for the projects as they stand (<see cref="SettledServer"/>), refused as that refuses, and the solution's analysed
+    /// as of every change the server was told before (<see cref="CSharp.CSharpService.AnalysedSince"/>).</summary>
     private Task<ProblemsInfo> Problems(string? within, string? severity, string? project, CancellationToken cancel) => OnUi(cancel, async () =>
     {
         global::Passenger.Workspace.ProjectModel? named = project is null ? null : Project(project);
@@ -626,10 +632,16 @@ public sealed partial class PassengerTools
             await SettledServer(cancel);
             without = WentWithout(await UntakenAsync(cancel) ?? [])?.English;
         }
-        if (Session.CSharp is { SolutionWide: true })
+        if (Session.CSharp is { SolutionWide: true } wide)
         {
-            // Looked at every 50 ms: the server's solution-wide pulls raise nothing as the last is answered.
-            await Until(() => Session.CSharp is not { IsAnalysing: true }, ServerLimit, cancel);
+            // Looked at every 50 ms: the analysis's pulls and the open files' own, whose problems it lists, raise nothing as they land.
+            await Until(() => Session.CSharp is not ({ IsAnalysing: true } or { PullsFiles: true }), ServerLimit, cancel);
+            // Every change the server was told before now analysed, where its word that the solution moved comes seconds later.
+            if (wide.Session?.Server.Changes is long told && !wide.AnalysedSince(told))
+            {
+                wide.AskAgainSince(told);
+                await When(() => Session.CSharp != wide || wide.AnalysedSince(told), ServerLimit, cancel, On(h => wide.PullAnalysed += h, h => wide.PullAnalysed -= h));
+            }
         }
         ToolWindows.ProblemsModel view = window.BottomPanel.Problems;
         List<Finding> toolset = Asked(view.ToolsetProblems.Where(p => Within(p.Path, p.Project)).Select(Found));
@@ -639,6 +651,12 @@ public sealed partial class PassengerTools
                 .Select(p => new Finding(p.Diagnostic.Severity == Lsp.DiagnosticSeverity.Error ? "error" : "warning", p.Diagnostic.Code,
                 p.Diagnostic.Message, Relative(p.Path), p.At.Line + 1, p.At.Column + 1)))
             : null;
+        if (solution is not null && Session.CSharp?.Session is { } server)
+        {
+            // The server's messages in English, as every word reaches an agent.
+            IReadOnlyList<string> english = await Lsp.RoslynExtension.EnglishAsync(server.Server, [.. solution.Select(f => f.Message)], cancel);
+            solution = [.. solution.Select((f, i) => f with { Message = english[i] })];
+        }
         (IReadOnlyList<Finding>[] kept, int[] left) = AgentAnswers.Severest<Finding>([toolset, build, .. solution is null ? [] : (IReadOnlyList<Finding>[])[solution]],
             f => Rank(f.Severity) ?? 2, 4, AgentAnswers.MostFindings, Size, Room(new ProblemsInfo([], [], solution is null ? null : [])));
         int leftOut = left.Sum();

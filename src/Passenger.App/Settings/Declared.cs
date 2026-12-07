@@ -188,6 +188,10 @@ public static class Declared
         new(D.EditorPage, SettingsWords.WheelZoomLabel(KeyWords.Held(Editor.Keystroke.Command, SettingsWords.MouseWheel)),
             SettingsWords.WheelZoomWords));
 
+    public static readonly ChoiceSetting<MiddleClick> MiddleClick = new(s => s.MiddleClick, (s, v) => s with { MiddleClick = v },
+        [(Passenger.App.Settings.MiddleClick.Gesture, SettingsWords.MiddleClickGestureChoice), (Passenger.App.Settings.MiddleClick.Autoscroll, SettingsWords.MiddleClickAutoscrollChoice)],
+        new(D.EditorPage, SettingsWords.MiddleClickLabel, SettingsWords.MiddleClickWords, SettingsWords.MiddleClickNote));
+
     public static readonly NumberSetting CaretWidth = new(s => s.CaretWidth, (s, v) => s with { CaretWidth = v }, 1, 8, 1,
         new(D.EditorPage, SettingsWords.CaretWidthLabel, SettingsWords.CaretWidthWords,
             SettingsWords.CaretWidthNote), SettingsWords.UnitPixels);
@@ -212,6 +216,10 @@ public static class Declared
         new(D.EditorPage, SettingsWords.XamlWorkspaceLabel,
             SettingsWords.XamlWorkspaceWords,
             SettingsWords.XamlWorkspaceNote));
+
+    public static readonly ToggleSetting OpenFormsInDesigner = new(s => s.OpenFormsInDesigner, (s, v) => s with { OpenFormsInDesigner = v },
+        new(D.EditorPage, SettingsWords.OpenFormsInDesignerLabel, SettingsWords.OpenFormsInDesignerWords,
+            SettingsWords.OpenFormsInDesignerNote(ToolWindowTitles.Explorer, ActionTitles.GoToFile, ToolWindowTitles.Toolbox, ActionTitles.FormCodeOnly)));
 
     public static readonly ToggleSetting VimMode = new(s => s.VimMode, (s, v) => s with { VimMode = v },
         new(D.TypingPage, SettingsWords.VimModeLabel, SettingsWords.VimModeWords));

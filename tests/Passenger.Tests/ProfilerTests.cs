@@ -206,7 +206,7 @@ public sealed class ProfilerTests : IClassFixture<ProfilerTests.Waits>, IDisposa
         Passenger.App.Profiling.ProfilerView view = window.ProfilerView;
         Snapshot snapshot = view.Snapshot!;
         Assert.True(snapshot.CutShort is null, $"The trace of a program that ended by itself was read as cut short: {snapshot.CutShort}");
-        Assert.StartsWith("Main thread", snapshot.Threads[0].Name, StringComparison.Ordinal);
+        Assert.StartsWith("Main Thread", snapshot.Threads[0].Name, StringComparison.Ordinal);
         // The call tree says its threads and its numbers in the person's language, their English kept for an agent.
         UiLanguage.Put(UiLanguage.Of(UiLanguage.PseudoTag, Passenger.App.Settings.LanguageSetting.Carried)!);
         try
@@ -215,10 +215,10 @@ public sealed class ProfilerTests : IClassFixture<ProfilerTests.Waits>, IDisposa
             calls.ScrollIntoView(view.Rows[0]);
             Ui.Settle();
             string[] shown = [.. view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? string.Empty)];
-            Assert.True(shown.Any(t => t.StartsWith("[Ṁåîñ ţĥŕéåđ ([Ţĥŕéåđ ", StringComparison.Ordinal)) && shown.Any(t => t.Contains('%') && t.Contains("] ɱš", StringComparison.Ordinal))
-                && !shown.Any(t => t.Contains("Main thread", StringComparison.Ordinal) || t.EndsWith(" ms", StringComparison.Ordinal)),
+            Assert.True(shown.Any(t => t.StartsWith("[[Ṁåîñ Ţĥŕéåđ", StringComparison.Ordinal) && t.Contains("([Ţĥŕéåđ ", StringComparison.Ordinal)) && shown.Any(t => t.Contains('%') && t.Contains("] ɱš", StringComparison.Ordinal))
+                && !shown.Any(t => t.Contains("Main Thread", StringComparison.Ordinal) || t.EndsWith(" ms", StringComparison.Ordinal)),
                 $"The call tree did not say its main thread and its times in the person's language: {string.Join(" | ", shown.Where(t => t.Length > 0))}");
-            Assert.StartsWith("Main thread", snapshot.Threads[0].Name, StringComparison.Ordinal);
+            Assert.StartsWith("Main Thread", snapshot.Threads[0].Name, StringComparison.Ordinal);
         }
         finally
         {
@@ -289,8 +289,8 @@ public sealed class ProfilerTests : IClassFixture<ProfilerTests.Waits>, IDisposa
 
     /// <summary>Go to Source on a hot spot opens its method where its PDB says it is, at its first statement's line, in a
     /// folder with no language server to look a name up in: an async method's (its state machine's MoveNext), a nested
-    /// type's, a generic type's (shared code, its type argument __Canon) and a lambda's; and Enter on the call tree's row of
-    /// the nested type's method opens it too.</summary>
+    /// type's, a generic type's (shared code, its type argument __Canon) and a lambda's, which its row names as the Call
+    /// Stack does; and Enter on the call tree's row of the nested type's method opens it too.</summary>
     private void Go_to_Source_opens_each_profiled_method_where_its_PDB_says_async_nested_generic_and_lambda_alike()
     {
         string project = Project("Shapes", """
@@ -369,6 +369,9 @@ public sealed class ProfilerTests : IClassFixture<ProfilerTests.Waits>, IDisposa
                 HotSpot spot = view.Snapshot!.HotSpots.FirstOrDefault(h => h.Name.StartsWith(frame, StringComparison.Ordinal))
                     ?? throw new Xunit.Sdk.XunitException($"No hot spot is {frame}…: {string.Join(", ", view.Snapshot.HotSpots.Take(12).Select(h => h.Name))}");
                 window.OpenFile(Path.Combine(project, "Shapes.csproj"));
+                string shown = string.Concat(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Ui.Row(spots, spot)).OfType<Avalonia.Controls.TextBlock>().Select(t => t.Text));
+                Assert.True(!frame.EndsWith("b__", StringComparison.Ordinal) || shown.Contains("Program.Main.lambda(", StringComparison.Ordinal),
+                    $"The lambda's hot spot, {spot.Name}, reads {shown}, where the Call Stack names it Program.Main.lambda");
                 Ui.DoubleClick(Ui.Row(spots, spot));
                 Ui.WaitFor(() => window.EditorArea.Active?.Path is { } open && PathNames.Same(open, program),
                     () => $"Go to Source on {spot.Name} to open Program.cs, where {window.EditorArea.Active?.Path} is open ({window.Status})");
