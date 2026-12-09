@@ -44,6 +44,26 @@
     <value>No form is open: open a Windows Forms form's or user control's code or its .Designer.cs</value>
     <comment>A form's layout asked for of a file that is no Windows Forms form's.</comment>
   </data>
+  <data name="PreviewIsForKinds" xml:space="preserve">
+    <value>The preview is for {kinds}</value>
+    <comment>Why a preview's action is greyed (Editor Only, Editor and Preview, Preview Only; Markdown, SVG, HTML or XAML Preview; Build for XAML Preview): the file shown is of no kind the action takes. {kinds} lists the kinds it takes, each in its own words: "Markdown files", or "Markdown files, SVG files, HTML files and the XAML of an Avalonia, WPF or .NET MAUI project".</comment>
+  </data>
+  <data name="PreviewedMarkdown" xml:space="preserve">
+    <value>Markdown files</value>
+    <comment>A kind of file with a preview, said after "The preview is for", alone or in a list of the kinds.</comment>
+  </data>
+  <data name="PreviewedSvg" xml:space="preserve">
+    <value>SVG files</value>
+    <comment>A kind of file with a preview, said after "The preview is for", alone or in a list of the kinds.</comment>
+  </data>
+  <data name="PreviewedHtml" xml:space="preserve">
+    <value>HTML files</value>
+    <comment>A kind of file with a preview, said after "The preview is for", alone or in a list of the kinds.</comment>
+  </data>
+  <data name="PreviewedXaml" xml:space="preserve">
+    <value>the XAML of an Avalonia, WPF or .NET MAUI project</value>
+    <comment>A kind of file with a preview, said after "The preview is for", alone or in a list of the kinds: a XAML file of a project whose framework Passenger previews.</comment>
+  </data>
   <data name="FormsDrawOnWindows" xml:space="preserve">
     <value>Windows Forms draws only on Windows, where its designer runs</value>
     <comment>A form's design asked for off Windows, where Windows Forms draws nothing.</comment>
@@ -212,6 +232,10 @@ The databases its files name</value>
   <data name="NoSubmodules" xml:space="preserve">
     <value>The repository has no submodules</value>
     <comment>Why Update Submodules cannot run: the repository declares no Git submodule (.gitmodules).</comment>
+  </data>
+  <data name="NoOtherWorktree" xml:space="preserve">
+    <value>The repository has no other worktree</value>
+    <comment>Why Open Worktree… cannot run: the repository has no Git working tree but the one this window shows; New Worktree… makes one.</comment>
   </data>
   <data name="InRepository" xml:space="preserve">
     <value>The folder is in a Git repository already</value>
@@ -672,6 +696,14 @@ The databases its files name</value>
   <data name="SharedProject" xml:space="preserve">
     <value>{name} is a shared project: its files build in the projects importing it</value>
     <comment>A shared project (named as it is shown), which an action on a project that builds was asked of.</comment>
+  </data>
+  <data name="ExistingItemsNotShared" xml:space="preserve">
+    <value>{name} is a shared project: put the file in its folder, then choose {include}</value>
+    <comment>Why Add Existing Item is greyed on a shared project (named as it is shown) or a folder of one; {include} the title of the action that writes a file in its folder into its items (Include in Project).</comment>
+  </data>
+  <data name="LinkedOnShare" xml:space="preserve">
+    <value>{name} is on a share, where Passenger never follows a project's paths: copy it here instead</value>
+    <comment>Why Add Existing Item's Add as Link left out a file picked (its name): it lies on another computer's share outside the open folder, which Passenger never asks of for a path a project names.</comment>
   </data>
   <data name="NoAspireCli" xml:space="preserve">
     <value>{appHost} runs through the aspire CLI, which is not on the PATH: install Aspire 17 or later</value>
@@ -1144,6 +1176,14 @@ The databases its files name</value>
   <data name="OutputReadOnly" xml:space="preserve">
     <value>The output is read-only</value>
     <comment>A console's or a test's output, which only its program writes; a line typed at its end goes to a program reading its input.</comment>
+  </data>
+  <data name="FilterReplacesNothing" xml:space="preserve">
+    <value>{window} has nothing to replace: Find filters its list</value>
+    <comment>Why Replace is greyed in a tool window ({window}, its title, such as Problems) whose Find puts the keys in the filter over its list, where no text can be changed.</comment>
+  </data>
+  <data name="SearchReplacesNothing" xml:space="preserve">
+    <value>{window} has nothing to replace: Find goes to its search</value>
+    <comment>Why Replace is greyed in a tool window ({window}, its title, such as NuGet or Local History) whose Find puts the keys in its search (for packages on the feeds, for a file's past versions), where no text can be changed.</comment>
   </data>
   <data name="InputFromStarter" xml:space="preserve">
     <value>{name}'s Debug console takes no input: the debugger attached to it, so it reads its standard input {from}</value>
@@ -2093,6 +2133,26 @@ The databases its files name</value>
     <value>A file of the package {package}, as NuGet restored it for every project, read-only</value>
     <comment>The banner over a NuGet package's file, shown read-only.</comment>
   </data>
+  <data name="NamedOfUnityPackage" xml:space="preserve">
+    <value>{name} is a file of the package {package}, as Unity fetched it into the project's Library</value>
+    <comment>Why a change of a file of a Unity package is refused: Unity fetched the package into the Unity project's Library folder (Library is that folder's name) and keeps it as fetched. {name} is the file's name, {package} the package's name and version.</comment>
+  </data>
+  <data name="OfUnityPackageCache" xml:space="preserve">
+    <value>a file of the package {package}, as Unity fetched it into the project's Library</value>
+    <comment>What a file of a Unity package is, said after its name where a list names each file left as it was (Library is the name of the Unity project's folder the package was fetched into). {package} is the package's name and version.</comment>
+  </data>
+  <data name="UnityPackagesFileShownReadOnly" xml:space="preserve">
+    <value>A file of the package {package}, as Unity fetched it into the project's Library, read-only</value>
+    <comment>The banner over a Unity package's file, shown read-only (Library is the name of the Unity project's folder the package was fetched into). {package} is the package's name and version.</comment>
+  </data>
+  <data name="NamedGeneratedByBuild" xml:space="preserve">
+    <value>{name} is generated by the build, which writes it again</value>
+    <comment>Why a change of code a build wrote for its project to compile (a file under obj: the global usings, a .resx's class, XAML's code) is refused, and what the bar over it says while it is open; {name} is the file's name.</comment>
+  </data>
+  <data name="GeneratedByBuildOpen" xml:space="preserve">
+    <value>{name}, generated by the build, is open read-only: close its tab for the change to reach it</value>
+    <comment>Why a rename or a refactoring across the solution is refused: it would change code a build wrote (a file under obj) whose tab is open, which shows it read-only; with the tab closed the change writes the file. {name} is the file's name.</comment>
+  </data>
   <data name="GeneratedByBuild" xml:space="preserve">
     <value>generated by the build, which writes it again</value>
     <comment>What a file in a build's output (obj, bin) is, said after its name where a list of files Replace in Files left as they were names each: the next build writes it again.</comment>
@@ -2376,5 +2436,9 @@ The databases its files name</value>
   <data name="DeletedRowNotWritten" xml:space="preserve">
     <value>This row is marked to be deleted: undo that to write in it</value>
     <comment>Enter, F2 or a double click on a cell of a row of a table in DB Deck, the databases' tool window, marked to be deleted when its changes are submitted.</comment>
+  </data>
+  <data name="ConnectingIsThePersons" xml:space="preserve">
+    <value>Only the person connects an agent to Passenger or disconnects one, which changes the agent's own settings: ask them to, in {place}</value>
+    <comment>An attached agent's input into the question that connects or disconnects an AI agent, or into the question offering to connect the agents found: only the person answers it. {place} is the Settings page, as Settings | Agents.</comment>
   </data>
 </root>

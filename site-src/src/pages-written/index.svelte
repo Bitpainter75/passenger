@@ -1,7 +1,7 @@
 <script module>
     export const title = "Passenger: free C# and .NET IDE for Windows, macOS and Linux";
-    export const description = "A free, open-source C# and .NET IDE for Windows, macOS and Linux: step back debugging, Hot Reload, a profiler, database tools, a Windows Forms designer and an MCP server for agents.";
-    export const modified = "2026-12-07";
+    export const description = "A free, open-source C# and .NET IDE for Windows, macOS and Linux: step back debugging, Hot Reload, a profiler, database tools, a Windows Forms designer, and tools your AI coding agent can use.";
+    export const modified = "2026-12-08";
     export const nav = {
         label: "Sections",
         links: [
@@ -10,7 +10,6 @@
             ["/databases", "DB Deck"],
             ["/designers", "Designers"],
             ["#mobile", "Mobile"],
-            ["#agents", "Agents"],
             ["/containers", "Containers"],
             ["/languages", "Languages"],
             ["/accessibility", "Accessibility"],
@@ -26,9 +25,9 @@
         "url": null,
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Windows, macOS, Linux",
-        "softwareVersion": "0.5.1",
+        "softwareVersion": "0.5.2",
         "downloadUrl": "https://github.com/Zaneris/passenger/releases",
-        "releaseNotes": "https://github.com/Zaneris/passenger/releases/tag/v0.5.1",
+        "releaseNotes": "https://github.com/Zaneris/passenger/releases/tag/v0.5.2",
         "offers": {
             "@type": "Offer",
             "price": "0",
@@ -40,7 +39,7 @@
             "DB Deck: database tools for SQL Server, PostgreSQL, MySQL, SQLite, Azure, AWS, MongoDB, Redis, DynamoDB and more",
             "Windows Forms designer, and WinUI apps run, debugged and inspected",
             "Code coverage and continuous testing",
-            "The interface in English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi",
+            "The interface in English, German, French, Spanish, Italian, Brazilian Portuguese, Turkish, Simplified Chinese, Japanese, Hindi and Punjabi",
             ".NET MAUI, Android and iOS apps run, debugged and Hot Reloaded on a device, emulator or simulator",
             "CPU and memory profiler",
             "XAML tooling for Avalonia and WPF, with previews, the Live Visual Tree and XAML Hot Reload",
@@ -73,6 +72,7 @@
 </script>
 
 <script>
+    import Asks from "../components/Asks.svelte";
     import Card from "../components/Card.svelte";
     import Shot from "../components/Shot.svelte";
 </script>
@@ -80,8 +80,8 @@
 <main id="main">
     <div class="hero">
         <div class="wrap">
-            <a class="news" href="https://github.com/Zaneris/passenger/releases/tag/v0.5.1"><span class="tag">New in 0.5.1</span>
-                <span class="what">Passenger in Japanese, the C# server in your language, and step back through main loops</span><span class="short">What's
+            <a class="news" href="https://github.com/Zaneris/passenger/releases/tag/v0.5.2"><span class="tag">New in 0.5.2</span>
+                <span class="what">Your AI agents connected in one click, Passenger in Turkish, and Arabic and Hebrew in the Terminal</span><span class="short">What's
                 new</span><span class="arrow" aria-hidden="true">→</span></a>
             <h1><span class="lead">Debugger, profiler and Hot&nbsp;Reload, built&nbsp;in.</span> The free IDE for C# and .NET.</h1>
             <p class="lede">Step back through a debug session to what led to the bug, see which code a stop won't run,
@@ -102,7 +102,7 @@
             <p class="kicker">New in 0.5.0</p>
             <h2>The largest release yet</h2>
             <p class="intro">A debugger that goes back as well as forward, database tools, a Windows Forms designer, tests that
-                rerun as you edit, and Passenger in nine more languages. All of it free, as everything in Passenger is.
+                rerun as you edit, and Passenger in ten more languages. All of it free, as everything in Passenger is.
                 <a href="https://github.com/Zaneris/passenger/releases/tag/v0.5.0">Read the release notes</a>.</p>
 
             <div class="feature">
@@ -131,8 +131,8 @@
                         change written to its <code>.Designer.cs</code> as Windows Forms' own designer writes it.</p>
                 </Card>
                 <Card title="Passenger in your language" more={["/languages", "The languages"]}>
-                    <p>German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi,
-                        following your system's, switched at once.</p>
+                    <p>German, French, Spanish, Italian, Brazilian Portuguese, Turkish, Simplified Chinese, Japanese, Hindi and
+                        Punjabi, following your system's, switched at once.</p>
                 </Card>
                 <Card title="Coverage, as you edit">
                     <p>Run with Coverage marks the lines and branches a run reached, and continuous testing reruns only the
@@ -187,8 +187,8 @@
                     <span>Call trees, flame graphs, and heap snapshots compared.</span></a></li>
                 <li><a href="#xaml"><strong>XAML previews and live trees</strong>
                     <span>Avalonia, WPF and MAUI drawn as you type, the running app's tree, XAML Hot Reload.</span></a></li>
-                <li><a href="#agents"><strong>An agent that drives the IDE</strong>
-                    <span>Claude Code, Codex or OpenCode build, debug and try the running app through it.</span></a></li>
+                <li><a href="#agents"><strong>Your AI agent in the IDE</strong>
+                    <span>Claude Code, Codex, GitHub Copilot or Antigravity debugs, tests and tries the running app through it.</span></a></li>
                 <li><a href="#web"><strong>Live requests with their SQL</strong>
                     <span>Each request a running app serves, the queries it ran, N+1s marked.</span></a></li>
                 <li><a href="#migrations"><strong>EF Core migrations</strong>
@@ -402,26 +402,20 @@
 
     <section id="agents">
         <div class="wrap">
-            <p class="kicker">Agents</p>
-            <h2>A coding agent that uses the IDE and tries the app</h2>
-            <p class="intro">Passenger is an MCP server. Through it an agent works in the IDE, not only in your files: it asks
-                the language server instead of guessing from the text, and checks what it changed by building, testing and
-                running it. It works with Claude Code, Codex, OpenCode and any MCP agent.</p>
+            <p class="kicker">AI agents</p>
+            <h2>Ask your AI agent, and it uses the whole IDE</h2>
+            <p class="intro">Connect Claude Code, Codex, GitHub Copilot, Antigravity or another AI coding agent to Passenger, and
+                it debugs, tests and tries your app as you would, instead of guessing from the text. It asks you before it
+                changes anything in your window.</p>
 
-            <div class="feature">
-                <div class="text">
-                    <h3>It tries what it builds</h3>
-                    <p>When the program is an Avalonia app, a Godot game, or a WPF app on Windows, the agent sees it as a
-                        person testing it would: a picture of each window or frame, the tree of its controls or nodes, and
-                        clicks, typing and keys, which never take your focus or move your pointer.</p>
-                    <h3>It works as you do</h3>
-                    <p>It finds where things are declared and used, renames, fixes and formats as the IDE does, builds, runs
-                        and tests, debugs and profiles, starts a compose service or an Aspire resource, and changes scenes in
-                        your Godot editor, each change one step of Godot's Undo. On your own window it asks you first.</p>
-                    <a class="more" href="/agents">Set up your agent</a>
-                </div>
-                <Shot name="agent" alt="A coding agent in Passenger's terminal driving the Avalonia app it builds over MCP: it starts the app under the debugger, finds its Water button, clicks it and reads the plants' moisture back, while the Live Visual Tree shows the button it clicked and the Properties window its details" />
+            <Asks few />
+            <div class="actions">
+                <a class="button primary" href="/agents#setup">Connect your agent</a>
+                <a class="button" href="/agents">What else it can do</a>
             </div>
+            <p class="under">Passenger is an MCP server, the standard way agents use tools, so any agent that can add one works
+                with it.</p>
+            <Shot name="agent" alt="A coding agent in Passenger's terminal driving the Avalonia app it builds over MCP: it starts the app under the debugger, finds its Water button, clicks it and reads the plants' moisture back, while the Live Visual Tree shows the button it clicked and the Properties window its details" />
         </div>
     </section>
 
@@ -737,7 +731,7 @@
                 for each language and a faint picture behind your code. Passenger carries its own theme and Cubicle, calm
                 and dense for long days, and Settings offers eleven more from Passenger's themes repository, each with a
                 character of its own.</p>
-            <Shot name="themes" width={1864} height={1060} still="themes-still" kind="cycle" alt="Passenger's window changing theme every two seconds, each named in its title bar: Passenger, Cubicle, Harbour, Sorbet, Nocturne, Saffron, Bonbon, Ledger, Slate, Orbit, Nightjar, Moss and Phosphor, the light page passing over Nocturne, Slate and Nightjar, which are dark only" />
+            <Shot name="themes" width={1920} height={1092} still="themes-still" kind="cycle" alt="Passenger's window changing theme every two seconds, each named in its title bar: Passenger, Cubicle, Harbour, Sorbet, Nocturne, Saffron, Bonbon, Ledger, Slate, Orbit, Nightjar, Moss and Phosphor, the light page passing over Nocturne, Slate and Nightjar, which are dark only" />
             <div class="grid">
                 <Card title="Pictures, fonts and layouts">
                     <p>Harbour's tide lines, Nocturne's crescent moon, Ledger's graph paper, Moss's ferns and Phosphor's
@@ -798,8 +792,8 @@
                 </div>
                 <div>
                     <dt>Agents for the whole team</dt>
-                    <dd>A <code>.mcp.json</code> committed to the repository gives every Claude Code user there Passenger's
-                        tools.</dd>
+                    <dd>A <code>.mcp.json</code> committed to the repository gives everyone there who uses Claude Code or
+                        GitHub Copilot Passenger's tools.</dd>
                 </div>
                 <div>
                     <dt>Code that waits for your trust</dt>
@@ -829,7 +823,7 @@
                 </details>
                 <details>
                     <summary>Is it ready for daily work?</summary>
-                    <p>Passenger is young (0.5.1), and its own development runs through it every day: the coding agents
+                    <p>Passenger is young (0.5.2), and its own development runs through it every day: the coding agents
                         that write much of it work through its MCP server. Its tests drive the whole IDE, a window with real
                         keys and clicks, on macOS, Windows and Linux, and a release ships only once its core tests pass
                         on all three. Each release's notes say what it does and its known limits, so you can judge for
@@ -857,8 +851,8 @@
                 </details>
                 <details>
                     <summary>Is it in my language?</summary>
-                    <p>Passenger speaks English, German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese,
-                        Japanese, Hindi and Punjabi, following your system's language by default. <a href="/languages">The
+                    <p>Passenger speaks English, German, French, Spanish, Italian, Brazilian Portuguese, Turkish, Simplified
+                        Chinese, Japanese, Hindi and Punjabi, following your system's language by default. <a href="/languages">The
                         languages</a>, and how to help make a translation better.</p>
                 </details>
                 <details>
@@ -869,9 +863,9 @@
                         yet.</p>
                 </details>
                 <details>
-                    <summary>Can my coding agent use it?</summary>
-                    <p>Yes: Passenger is an MCP server for Claude Code, Codex, OpenCode and any agent that can add one.
-                        <a href="/agents">Set it up</a> in a minute.</p>
+                    <summary>Can my AI coding agent use it?</summary>
+                    <p>Yes: Claude Code, Codex, GitHub Copilot, Antigravity and any agent that can add an MCP server use
+                        Passenger's tools. <a href="/agents#setup">Set it up</a> in a minute.</p>
                 </details>
             </div>
         </div>
@@ -903,7 +897,9 @@
                     </ul>
                     <p class="note">Arm64 for a PC with an Arm processor, such as a Snapdragon, x64 for one with Intel or
                         AMD (Settings | System | About says which). Installs for you alone, with no
-                        administrator, and puts the <code>passenger-ide</code> command on your Path. Each new release
+                        administrator, and puts the <code>passenger-ide</code> command on your Path. Or install it with
+                        WinGet, <code>winget install PassengerIDE.Passenger</code>, which puts the command on your Path
+                        too. Each new release
                         downloads in the background and installs as Passenger closes.</p>
                 </div>
                 <div class="platform">

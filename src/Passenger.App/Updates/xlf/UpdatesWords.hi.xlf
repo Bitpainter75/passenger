@@ -192,6 +192,16 @@
         <target state="translated" state-qualifier="leveraged-mt">Passenger की यह कॉपी {folder} से चलती है, जहाँ इसका आर्काइव खोला गया था, इसलिए इसे हाथ से अपडेट किया जाता है: इसकी जगह नया आर्काइव खोलें, या इसे इसकी install.sh से इंस्टॉल करें, जिसके बाद यह खुद को अपडेट करती है।</target>
         <note>Why this copy does not install a newer release itself on Linux: it runs where its archive was unpacked ({folder}).</note>
       </trans-unit>
+      <trans-unit id="Translocated">
+        <source>macOS runs this copy of Passenger from a hidden copy of its own, as it was opened where it was downloaded, so it cannot update itself: move Passenger to your Applications folder in the Finder, and it updates itself from there.</source>
+        <target state="translated" state-qualifier="leveraged-mt">macOS Passenger की इस कॉपी को उसकी अपनी एक छिपी कॉपी से चलाता है, क्योंकि इसे वहीं खोला गया जहाँ इसे डाउनलोड किया गया था, इसलिए यह खुद को अपडेट नहीं कर सकती: Finder में Passenger को अपने Applications फ़ोल्डर में ले जाएँ, और वहाँ से यह खुद को अपडेट करेगी।</target>
+        <note>Why this copy does not install a newer release itself on macOS: the system runs it from a translocated copy (App Translocation), as it was opened from the folder or disk image it was downloaded to.</note>
+      </trans-unit>
+      <trans-unit id="FolderUnwritable">
+        <source>This copy of Passenger cannot update itself, as this user cannot write in {folder}, a disk image's or another user's folder: copy Passenger to an Applications folder this user can write in, and it updates itself from there.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger की यह कॉपी खुद को अपडेट नहीं कर सकती, क्योंकि यह उपयोगकर्ता {folder} में नहीं लिख सकता, जो किसी डिस्क इमेज का या किसी दूसरे उपयोगकर्ता का फ़ोल्डर है: Passenger को किसी ऐसे Applications फ़ोल्डर में कॉपी करें जिसमें यह उपयोगकर्ता लिख सकता है, और वहाँ से यह खुद को अपडेट करेगी।</target>
+        <note>Why this copy does not install a newer release itself on macOS: this user cannot write in the folder its app is in ({folder}), a mounted disk image or a folder another user owns.</note>
+      </trans-unit>
       <trans-unit id="AsksPassword">
         <source>Installing it in {folder} asks for an administrator's password</source>
         <target state="translated" state-qualifier="leveraged-mt">इसे {folder} में इंस्टॉल करने के लिए एडमिनिस्ट्रेटर का पासवर्ड चाहिए</target>
@@ -347,6 +357,16 @@
         <target state="translated" state-qualifier="leveraged-mt">{what} खोला नहीं जा सका: {why}</target>
         <note>Why a file Passenger's release carries ({what}) could not be had: it did not unpack; {why} is the system's words.</note>
       </trans-unit>
+      <trans-unit id="CarriedMissing">
+        <source>{what} is missing from the app's folder ({path})</source>
+        <target state="translated" state-qualifier="leveraged-mt">ऐप के फ़ोल्डर में {what} नहीं है ({path})</target>
+        <note>Why an archive Passenger carries ({what} names what it holds: the web language servers) could not be unpacked: it, or the SHA-256 its build wrote beside it, is not in the app's folder; {path} is the archive's.</note>
+      </trans-unit>
+      <trans-unit id="CarriedNoMatch">
+        <source>{what} did not match the SHA-256 written beside it in the app's folder ({path}), and nothing of it was used</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} ऐप के फ़ोल्डर में उसके साथ लिखे SHA-256 से मेल नहीं खाया ({path}), और इसका कुछ भी उपयोग नहीं हुआ</target>
+        <note>Why an archive Passenger carries ({what} names what it holds: the web language servers) was refused: its checksum is not the one its build wrote; {path} is the archive's.</note>
+      </trans-unit>
       <trans-unit id="UpToDate">
         <source>Passenger is up to date</source>
         <target state="translated" state-qualifier="leveraged-mt">Passenger अप-टू-डेट है</target>
@@ -501,6 +521,31 @@
         <source>Restart into it now rather than later.</source>
         <target state="translated" state-qualifier="leveraged-mt">बाद में नहीं, अभी इसमें पुनरारंभ करें।</target>
         <note>A line of a security update's tip once it is ready.</note>
+      </trans-unit>
+      <trans-unit id="RestartingTo">
+        <source>Restarting to update to Passenger {version}…</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger {version} में अपडेट करने के लिए पुनरारंभ हो रहा है…</target>
+        <note>The update notice, greyed, from a click on Restart to Update until Passenger has closed to install the release; {version} is its version.</note>
+      </trans-unit>
+      <trans-unit id="RestartingTip">
+        <source>Passenger is closing to install {version}, then starts again.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger, {version} इंस्टॉल करने के लिए बंद हो रहा है, फिर दोबारा शुरू होगा।</target>
+        <note>The tip of the update notice, greyed while Passenger restarts to update; {version} is the release's version.</note>
+      </trans-unit>
+      <trans-unit id="RestartClosing">
+        <source>Saving and closing to install Passenger {version}…</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger {version} इंस्टॉल करने के लिए सहेजा और बंद किया जा रहा है…</target>
+        <note>The status bar's stage of Restart to Update from its click, as every window saves its files and closes; {version} is the release's version.</note>
+      </trans-unit>
+      <trans-unit id="RestartWaitsFor">
+        <source>Waiting for the window on {solution} to close, to install Passenger {version}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger {version} इंस्टॉल करने के लिए {solution} वाली विंडो के बंद होने की प्रतीक्षा की जा रही है</target>
+        <note>The status bar's stage of Restart to Update while a window's close waits (a question it asks, its files being saved); {solution} is the solution or folder the window has open, {version} the release's version.</note>
+      </trans-unit>
+      <trans-unit id="RestartKeptOpen">
+        <source>Did not restart to update to Passenger {version}: the window on {solution} stayed open</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger {version} में अपडेट करने के लिए पुनरारंभ नहीं हुआ: {solution} वाली विंडो खुली रही</target>
+        <note>What Restart to Update came to once a window was kept open (the person answered its question so); {version} is the release's version, {solution} the solution or folder the window has open.</note>
       </trans-unit>
       <trans-unit id="ReadyInstallsAsItCloses">
         <source>Passenger {version} is downloaded and checked. Click to restart into it;

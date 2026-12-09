@@ -1,4 +1,5 @@
 using System.Text;
+using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -36,12 +37,15 @@ public sealed class LongFileAssistTests : IClassFixture<LongFileAssistTests.Proj
     public void A_key_in_a_file_of_twenty_thousand_lines_costs_what_it_changed_and_usages_and_lists_of_thousands_never_hold_the_window()
     {
         Flow.StepApart("typing a dot in a file of twenty thousand lines opens completion without parsing the file again", () => new LongFileAssistTests(project), t => t.Typing_a_dot_in_a_file_of_twenty_thousand_lines_opens_completion_without_parsing_the_file_again());
-        Flow.StepApart("a statement's semicolon in a file of twenty thousand lines is laid out and annotated at a short file's cost", () => new LongFileAssistTests(project), t => t.A_statements_semicolon_in_a_file_of_twenty_thousand_lines_is_laid_out_and_annotated_at_a_short_files_cost());
+        Flow.StepApart("a statement's semicolon in a file of twenty thousand lines is laid out and annotated at a short file's cost, its four thousand members folded too", () => new LongFileAssistTests(project), t => t.A_statements_semicolon_in_a_file_of_twenty_thousand_lines_is_laid_out_and_annotated_at_a_short_files_cost());
         Flow.StepApart("squiggles and colours in a file of twenty thousand lines stay on their words, and a key reads and decodes only what it changed", () => new LongFileAssistTests(project), t => t.Squiggles_and_colours_in_a_file_of_twenty_thousand_lines_stay_on_their_words_and_a_key_reads_and_decodes_only_what_it_changed());
         Flow.StepApart("the usages of a method called thousands of times are read off the window's thread", () => new LongFileAssistTests(project), t => t.The_usages_of_a_method_called_thousands_of_times_are_read_off_the_UI_thread());
         Flow.StepApart("a key above thousands of hinted calls costs what it does above a few and wraps only its line", () => new LongFileAssistTests(project), t => t.A_key_above_thousands_of_hinted_calls_costs_what_it_does_above_a_few_and_wraps_only_its_line());
         Flow.StepApart("diagnostics landing among thousands of warnings cost what they do among a few", () => new LongFileAssistTests(project), t => t.Diagnostics_landing_among_thousands_of_warnings_cost_what_they_do_among_a_few());
         Flow.StepApart("a scroll step down the structure of four thousand members hands the rows other members, never making one again", () => new LongFileAssistTests(project), t => t.A_scroll_step_down_the_structure_of_four_thousand_members_hands_the_rows_other_members_never_making_one_again());
+        Flow.StepApart("Fold All in a file of a thousand members has its signposts ask the server for a screen's worth of declarations at a time", () => new LongFileAssistTests(project), t => t.Fold_All_in_a_file_of_a_thousand_members_has_its_signposts_ask_the_server_for_a_screens_worth_of_declarations_at_a_time());
+        Flow.StepApart("a blame landing among four thousand declarations words the signposts in sight, as one among forty does", () => new LongFileAssistTests(project), t => t.A_blame_landing_among_four_thousand_declarations_words_the_signposts_in_sight_as_one_among_forty_does());
+        Flow.StepApart("a file of twenty thousand lines goes to its language server off the window's thread, and a key typed at once follows it", () => new LongFileAssistTests(project), t => t.A_file_of_twenty_thousand_lines_goes_to_its_language_server_off_the_windows_thread_and_a_key_typed_at_once_follows_it());
     }
 
     /// <summary>Completion after a dot reads the file's syntax (the live templates that fit there, the postfix templates
@@ -79,9 +83,9 @@ public sealed class LongFileAssistTests : IClassFixture<LongFileAssistTests.Proj
 
     /// <summary>A statement's ';' typed in a file of 20,000 lines lays the statement out as it does in a short file whose
     /// screen shows the same code, and costs the UI thread what it does there: the key, from its change, its syntax read
-    /// from the file's own parse off the UI thread, and each frame until its layout is made and its pause has passed, a
-    /// statement's few edits, the file's Git blame carried through them for its signposts' authors and its annotations, open
-    /// (#2658). The least of three rounds, each taken back by one Undo; what the window allocates is the count, never a time.</summary>
+    /// from the file's own parse off the UI thread, and each frame until its layout is made and its pause has passed, the
+    /// file's Git blame carried for its signposts' authors and its annotations, open (#2658); and so with 4,000 members
+    /// folded but the one typed in, against 40, wrapped or not (#2855). The least of three rounds, never a time.</summary>
     private void A_statements_semicolon_in_a_file_of_twenty_thousand_lines_is_laid_out_and_annotated_at_a_short_files_cost()
     {
         MainWindow window = project.Open("Brief.cs");
@@ -94,25 +98,55 @@ public sealed class LongFileAssistTests : IClassFixture<LongFileAssistTests.Proj
             $"A ';' allocated {manyKey:N0} bytes on the UI thread in a file of 20,000 lines, against {fewKey:N0} in a short one: it read the file there");
         Assert.True(manyFrame <= fewFrame + (64 * 1024),
             $"A frame until a ';''s layout was made allocated {manyFrame:N0} bytes on the UI thread in a file of 20,000 lines, against {fewFrame:N0} in a short one");
+        foreach (bool wrapped in new[] { false, true })
+        {
+            (long fewFolded, long fewFoldedFrame) = LaidOut(window, "FewMembers.cs", folded: true, wrapped);
+            (long manyFolded, long manyFoldedFrame) = LaidOut(window, "Members.cs", folded: true, wrapped);
+            string how = wrapped ? "soft-wrapped" : "not wrapped";
+            TestContext.Current.TestOutputHelper?.WriteLine(
+                $"A ';' {how} allocated {fewFolded:N0} bytes on the UI thread with 40 members folded and {manyFolded:N0} with 4,000, the most a frame did until its layout was made {fewFoldedFrame:N0} and {manyFoldedFrame:N0}");
+            // Its lines' ranges read again for a key would take 8 bytes a fold, 32 KB.
+            Assert.True(manyFolded <= fewFolded + (8 * 1024),
+                $"A ';' {how} allocated {manyFolded:N0} bytes on the UI thread in a file of 20,000 lines with its 4,000 members folded but one, against {fewFolded:N0} with 40 folded: it read every fold's lines again");
+            Assert.True(manyFoldedFrame <= fewFoldedFrame + (64 * 1024),
+                $"A frame until a ';''s layout was made {how} allocated {manyFoldedFrame:N0} bytes on the UI thread with 4,000 members folded, against {fewFoldedFrame:N0} with 40");
+        }
         window.Close();
     }
 
     /// <summary>What a statement's ';' typed on a new line of its own in Last() allocates on the UI thread from its change
     /// to the end of its handling, and the most a frame does from then until it is laid out, each frame the headless input
-    /// draws as it settles after the key taking its share of what that ran; the least of three rounds. The file's blame
-    /// lands first, its annotations open, and each round's carries the typed line as not committed yet, the line above as
-    /// committed, the annotations naming it so, as wide as their longest label.</summary>
-    private (long Key, long Frame) LaidOut(MainWindow window, string file)
+    /// draws as it settles taking its share; the least of three rounds. The file's blame lands first, its annotations open,
+    /// each round's naming the typed line as not committed yet, as wide as their longest label. Folded, every region is
+    /// folded first but those around Last(), and the folds' lines and rows carried through the keys are read afresh.</summary>
+    private (long Key, long Frame) LaidOut(MainWindow window, string file, bool folded = false, bool wrapped = false)
     {
         window.OpenFile(project.PathOf(file));
         OpenDocument document = window.EditorArea.Active!;
         Ui.WaitFor(() => window.Vcs.BlameOf(document) is { Count: > 0 }, $"{file}'s Git blame, which its signposts' authors read");
-        Task annotating = window.ToggleAnnotationsAsync(document);
+        Task annotating = window.Vcs.IsAnnotated(document) ? Task.CompletedTask : window.ToggleAnnotationsAsync(document);
         Ui.Landed(() => annotating.IsCompleted && document.GutterAnnotations.Count > 0, $"{file}'s annotations");
         Ui.Settle();
         CodeEditor editor = window.EditorArea.CodeEditor;
         string Line() => editor.Document.Snapshot.GetLineText(editor.CaretPosition.Line);
+        if (document.SoftWrap != wrapped)
+        {
+            Ui.Run(window, AppActions.SoftWrap);
+        }
+        if (folded)
+        {
+            editor.Focus();
+            Ui.Run(window, EditorActions.FoldAll);
+            Ui.Settle();
+        }
         Ui.PlaceAfter(editor, "public static void Last()\n    {");
+        if (folded)
+        {
+            int open = editor.FoldRegions.Count(r => !r.Folded);
+            int lines = editor.Document.Snapshot.LineCount;
+            Assert.True(open == 2 && editor.RowsShown < lines * 7 / 10,
+                $"With the caret in Last(), {file} has {open} of its {editor.FoldRegions.Count} regions open and shows {editor.RowsShown} rows of its {lines} lines");
+        }
         editor.Focus();
         Ui.Press(window, "ENTER");
         window.KeyTextInput("int n=1");
@@ -159,6 +193,8 @@ public sealed class LongFileAssistTests : IClassFixture<LongFileAssistTests.Proj
             least = (Math.Min(least.Key, key), Math.Min(least.Frame, frame));
             Ui.Run(window, EditorActions.Undo);
         }
+        string? misread = editor.CarriedRowsMisread();
+        Assert.True(misread is null, $"Carried through the keys typed in {file}, {misread}");
         return least;
     }
 
@@ -513,6 +549,268 @@ public sealed class LongFileAssistTests : IClassFixture<LongFileAssistTests.Proj
         return scrolled;
     }
 
+    /// <summary>The signposts ask the server to count a screen's worth of declarations a request, however many a screen of
+    /// folded code holds (#2846): Fold All in a file of a thousand members, where the rows left span the file, asks for none
+    /// but what stands, the class; with the class open again, a member a row down the screen, the members in sight are
+    /// counted in turn, those nearest the caret first, and every one in the end.</summary>
+    private void Fold_All_in_a_file_of_a_thousand_members_has_its_signposts_ask_the_server_for_a_screens_worth_of_declarations_at_a_time()
+    {
+        MainWindow window = project.Open("Folded.cs", height: 1300);
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        TextSnapshot text = editor.Document.Snapshot;
+        string Said(int line) => string.Join(" / ", editor.RowsAbove.Where(r => text.GetLineFromOffset(r.Offset) == line).SelectMany(r => r.Words).Select(w => w.Text));
+        bool Counted(int line) => Said(line).StartsWith("no usages", StringComparison.Ordinal);
+        // The members on the rows on screen, by their lines, while the class is open and each stands folded on a row.
+        int[] InSight() => [.. Enumerable.Range(editor.LinesShown.First, editor.LinesShown.Last - editor.LinesShown.First + 1)
+            .Where(line => text.GetLineText(line).StartsWith("    public static int Member", StringComparison.Ordinal))];
+        Ui.WaitFor(() => Counted(0) && Counted(2), () => $"Folded.cs's signposts counted: its class's says '{Said(0)}' and its first member's '{Said(2)}'");
+        Point over = editor.TranslatePoint(new Point(editor.Bounds.Width / 2, editor.Bounds.Height / 2), window)!.Value;
+        window.MouseWheel(over, new Vector(0, -60));
+        Ui.Settle();
+        Assert.True(editor.LinesShown.First > 100, $"The wheel left Folded.cs's line {editor.LinesShown.First + 1} at the top");
+
+        SignpostAsks asks = new(window.CSharpService!.Session!.Server);
+        try
+        {
+            editor.Focus();
+            Ui.Run(window, EditorActions.FoldAll);
+            Ui.Settle();
+            Assert.True(editor.RowsShown <= 4, $"Fold All left Folded.cs {editor.RowsShown} rows, where its class alone stands");
+            Assert.True(asks.Most <= MainWindow.SignpostsAtOnce,
+                $"Fold All in a file of {Project.FoldedMembers:N0} members had its signposts ask the server to count {asks.Most:N0} declarations in one request, "
+                + $"where one asks for {MainWindow.SignpostsAtOnce} at most: the server is held for as long as the whole file takes it");
+
+            // The class opened at the caret, its members a row each; then a scroll to members none of which is counted yet.
+            Ui.Run(window, EditorActions.Unfold);
+            Ui.Settle();
+            Assert.True(editor.RowsShown > Project.FoldedMembers && InSight() is [2, 6, ..], $"Unfold on the class's line left Folded.cs {editor.RowsShown} rows, its members on screen at lines {string.Join(", ", InSight().Take(4))}");
+            window.MouseWheel(over, new Vector(0, -100));
+            // A member is four lines, so the fifth below the last on screen stands within the rows counted past it.
+            int[] shown = InSight();
+            int below = shown[^1] + 20;
+            Assert.True(!Counted(shown[0]) && !Counted(below), $"The wheel brought Folded.cs's members from line {shown[0] + 1} on screen, the first saying '{Said(shown[0])}' already");
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task second = asks.HoldOnce(() => Counted(shown[0]), release.Task);
+            try
+            {
+                Ui.AwaitPumped(second, "the signposts' next request for a screen of folded members, once the first on screen is counted");
+                Assert.True(!Counted(below),
+                    $"With the first of the {shown.Length} members on screen counted and the signposts' next request on its way, the fifth below the last says '{Said(below)}' already, "
+                    + "where the caret is above them all: those nearest it are counted first, the rest in turn");
+            }
+            finally
+            {
+                release.TrySetResult();
+            }
+            Ui.WaitFor(() => InSight().All(Counted) && Counted(below), () => $"every member on screen counted in the end: {InSight().Count(Counted)} of {InSight().Length} are, the fifth below them saying '{Said(below)}'");
+            Ui.Settle();
+            Assert.True(asks.Most <= MainWindow.SignpostsAtOnce && asks.Count >= 2,
+                $"A screen of folded members was counted in {asks.Count} requests, the largest for {asks.Most} declarations, where one asks for {MainWindow.SignpostsAtOnce} at most");
+        }
+        finally
+        {
+            asks.Dispose();
+        }
+        window.Close();
+    }
+
+    /// <summary>Hears each request for signposts' counts a server is sent, from when it is made until disposed: how many
+    /// there were and the most declarations one asked for; and holds one of them unsent for a test of what stands meanwhile.</summary>
+    private sealed class SignpostAsks : IDisposable
+    {
+        private readonly Passenger.Lsp.LanguageServer server;
+        private readonly Lock gate = new();
+        private readonly Task hearing;
+        private int count;
+        private int most;
+        private bool done;
+
+        public SignpostAsks(Passenger.Lsp.LanguageServer server)
+        {
+            this.server = server;
+            hearing = server.HoldNext(Passenger.Lsp.LspMethods.DispatchDocumentExtensionMessage, Hear, Task.CompletedTask);
+        }
+
+        public int Count
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return count;
+                }
+            }
+        }
+
+        public int Most
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return most;
+                }
+            }
+        }
+
+        /// <summary>Holds the first request made once <paramref name="when"/> holds, until <paramref name="until"/> ends; done
+        /// once it is held.</summary>
+        public Task HoldOnce(Func<bool> when, Task until) =>
+            server.HoldNext(Passenger.Lsp.LspMethods.DispatchDocumentExtensionMessage, parameters => Asked(parameters) is not null && when(), until);
+
+        public void Dispose()
+        {
+            lock (gate)
+            {
+                done = true;
+            }
+            UnawaitedWork.Dismiss(hearing);
+        }
+
+        /// <summary>Notes a request for counts; taken as the one it waited for, and so heard no more, only once disposed.</summary>
+        private bool Hear(object parameters)
+        {
+            int? asked = Asked(parameters);
+            lock (gate)
+            {
+                if (asked is int declarations && !done)
+                {
+                    count++;
+                    most = Math.Max(most, declarations);
+                }
+                return done;
+            }
+        }
+
+        /// <summary>How many declarations a message to the extension asks the signposts' counts of; null for any other.</summary>
+        private static int? Asked(object parameters) =>
+            parameters is Passenger.Lsp.RoslynExtension.DispatchExtensionMessageParams { MessageName: Passenger.Roslyn.Extension.Handlers.Signposts } message
+                ? System.Text.Json.JsonSerializer.Deserialize<Passenger.Roslyn.Extension.SignpostsAsked>(message.Message)!.At.Count
+                : null;
+    }
+
+    /// <summary>A file's blame landing costs the window's thread the signposts someone has read, those on screen, never
+    /// every declaration's (#2844): with the last commit given another author, which names each row's authors anew, the
+    /// window's thread allocates among four thousand declarations about what it does among forty in a file as long, the
+    /// rows on screen naming the new author as it lands and a row never read naming it as it is first asked.</summary>
+    private void A_blame_landing_among_four_thousand_declarations_words_the_signposts_in_sight_as_one_among_forty_does()
+    {
+        MainWindow window = project.Open(null);
+        try
+        {
+            long few = Blamed(window, "Forty.cs", "    public static int Method39(int seed)");
+            long many = Blamed(window, "Calls.cs", "    public static int Call3999() => Of(3, 4);");
+            TestContext.Current.TestOutputHelper?.WriteLine(
+                $"A blame landing with another author allocated {few / 1024:N0} KB on the UI thread among 40 declarations, {many / 1024:N0} KB among 4,000");
+            Assert.True(many <= few + (256 * 1024),
+                $"A blame landing with another author allocated {many / 1024:N0} KB on the UI thread among 4,000 declarations, {few / 1024:N0} KB among 40 in a file as long: "
+                + "each declaration's authors were read and worded as it landed, where a screen shows a few");
+        }
+        finally
+        {
+            // The commit as the other steps read it, its author the repository's own.
+            TestGit.Run(project.Folder, "commit", "-q", "--amend", "--no-edit", "--reset-author");
+        }
+        window.Close();
+    }
+
+    /// <summary>What the UI thread allocates from the last commit being given another author to a file's signposts naming
+    /// them, the blame landed and the window settled, the caret's blinks taken out: the least of three rounds. The file's
+    /// last declaration, <paramref name="last"/>, far below the screen and never read, names the last author once asked.</summary>
+    private long Blamed(MainWindow window, string file, string last)
+    {
+        window.Perform(AppActions.CloseAllTabs);
+        window.OpenFile(project.PathOf(file));
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        OpenDocument document = window.EditorArea.Active!;
+        TextSnapshot text = editor.Document.Snapshot;
+        string Said(int line) => string.Join(" / ", editor.RowsAbove.Where(r => text.GetLineFromOffset(r.Offset) == line).SelectMany(r => r.Words).Select(w => w.Text));
+        int top = text.GetLineFromOffset(text.ToString().IndexOf("static class", StringComparison.Ordinal));
+        Ui.WaitFor(() => window.Vcs.BlameOf(document) is { Count: > 0 } && Said(top).Contains("no usages", StringComparison.Ordinal),
+            () => $"{file}'s signposts counted and its blame landed: its class's says '{Said(top)}'");
+        Ui.Settle();
+        editor.Focus();
+        long blink = Ui.BlinkBytes(editor);
+        long least = long.MaxValue;
+        string author = string.Empty;
+        for (int round = 0; round < 3; round++)
+        {
+            author = $"{Path.GetFileNameWithoutExtension(file)} Author {round}";
+            Ui.Settle();
+            GC.Collect();
+            long blinks = editor.Blinks;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            TestGit.Run(project.Folder, "commit", "-q", "--amend", "--no-edit", $"--author={author} <author@passenger.invalid>");
+            Ui.WaitFor(() => Said(top).Contains(author, StringComparison.Ordinal), () => $"{file}'s class's signpost naming {author} once the commit was theirs: '{Said(top)}'");
+            Ui.Settle();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before - ((editor.Blinks - blinks) * blink));
+        }
+        int far = text.GetLineFromOffset(text.ToString().IndexOf(last, StringComparison.Ordinal));
+        Assert.True(far > editor.LinesShown.Last && Said(far).Contains(author, StringComparison.Ordinal),
+            $"{file}'s last declaration, on line {far + 1} below the screen, says '{Said(far)}' once its signpost is asked, where the blame landed last names {author}");
+        return least;
+    }
+
+    /// <summary>A file's text goes to its language server off the window's thread (#2845): opening a file of 20,000 lines
+    /// allocates there, for its server, no more than opening a short one does (what the same open allocates in a window with
+    /// no server taken away), where the text copied and written for it there is megabytes; and a key typed at once, before
+    /// the text has been written, reaches the server after it, which then completes at the key.</summary>
+    private void A_file_of_twenty_thousand_lines_goes_to_its_language_server_off_the_windows_thread_and_a_key_typed_at_once_follows_it()
+    {
+        MainWindow plain = project.Open(null, languageServer: false);
+        long briefAlone = Opened(plain, "Brief.cs");
+        long dottedAlone = Opened(plain, "Dotted.cs");
+        plain.Close();
+
+        MainWindow window = project.Open(null);
+        long brief = Opened(window, "Brief.cs") - briefAlone;
+        long dotted = Opened(window, "Dotted.cs") - dottedAlone;
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"Opening a file allocated on the UI thread, for its language server, {brief / 1024:N0} KB for Brief.cs and {dotted / 1024:N0} KB for Dotted.cs, whose text is {Project.Dotted.Length * 2 / 1024:N0} KB");
+        Assert.True(dotted <= brief + (512 * 1024),
+            $"Opening Dotted.cs allocated {dotted / 1024:N0} KB on the UI thread for its language server, against {brief / 1024:N0} KB for Brief.cs: its text, {Project.Dotted.Length * 2 / 1024:N0} KB, was copied and written for the server there");
+
+        // Opened again with its text held on its way to the server, as a server slow to read holds it, and a dot typed at once.
+        window.Perform(AppActions.CloseAllTabs);
+        Ui.Settle();
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task held = window.CSharpService!.Session!.Server.HoldNext(Passenger.Lsp.LspMethods.DidOpen,
+            sent => sent is Passenger.Lsp.DidOpenTextDocumentParams { TextDocument.Uri: { } uri } && uri.EndsWith("/Dotted.cs", StringComparison.Ordinal), release.Task);
+        try
+        {
+            window.OpenFile(project.PathOf("Dotted.cs"));
+            CodeEditor editor = window.EditorArea.CodeEditor;
+            Ui.PlaceAfter(editor, "        Console");
+            editor.Focus();
+            window.KeyTextInput(".");
+            Ui.AwaitPumped(held, "Dotted.cs's text on its way to the language server, held there");
+            Assert.Equal("        Console.", editor.Document.Snapshot.GetLineText(editor.CaretPosition.Line));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        Ui.WaitFor(() => window.Assist.IsCompletionOpen && window.Assist.CompletionLabels.Contains("WriteLine"),
+            () => $"completion after the dot typed as Dotted.cs opened: {(window.Assist.IsCompletionOpen ? string.Join(", ", window.Assist.CompletionLabels.Take(8)) : "no list")}, "
+                + "where the server must have the file's text first and the dot after it");
+        window.Close();
+    }
+
+    /// <summary>What <see cref="MainWindow.OpenFile(string)"/> of one of the project's files allocates on the UI thread, the
+    /// file opened in the window's language server, where it has one, by the time it returns.</summary>
+    private long Opened(MainWindow window, string file)
+    {
+        Ui.Settle();
+        GC.Collect();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        window.OpenFile(project.PathOf(file));
+        long opened = GC.GetAllocatedBytesForCurrentThread() - before;
+        OpenDocument document = window.EditorArea.Active!;
+        Assert.True(document.Text.Snapshot.Length > 0 && (window.CSharpService is not { } csharp || csharp.For(document)?.Lsp is not null),
+            $"{file} was not read, or not opened in the language server, by the time OpenFile returned: what it allocates for the server is not in the count");
+        return opened;
+    }
+
     /// <summary>A small console project on disk with two files of 20,000 lines and two of calls, restored once for every
     /// test, and the warm server they share on it, which loads and compiles the files once.</summary>
     public sealed class Project : SharedProject
@@ -523,6 +821,12 @@ public sealed class LongFileAssistTests : IClassFixture<LongFileAssistTests.Proj
         public static readonly string Calls = Called("Calls", 4000, 4000);
 
         public static readonly string Few = Called("Few", 4000, 60);
+
+        /// <summary>How many members Folded.cs has.</summary>
+        public const int FoldedMembers = 1000;
+
+        /// <summary>Folded.cs: a thousand members of a body each and no line between them, so each folded is a row.</summary>
+        public static readonly string Folded = Bodied("Folded", FoldedMembers);
 
         /// <summary>Warned.cs: a method of four thousand locals each given a number and never read, a warning each; FewWarned.cs
         /// the same, but for the first forty, the rest of its four thousand lines adding to the total it returns.</summary>
@@ -541,9 +845,18 @@ public sealed class LongFileAssistTests : IClassFixture<LongFileAssistTests.Proj
         /// <summary>Dotted.cs: two hundred methods of a hundred lines with no error, and a last one where a dot goes after Console.</summary>
         public static readonly string Dotted = TwentyThousandLines(errors: false, "Dotted", "    public static void Last()\n    {\n        Console\n    }\n}\n");
 
+        /// <summary>Forty.cs: forty methods of a hundred lines, as long a file as Calls.cs with a hundredth of its declarations.</summary>
+        public static readonly string Forty = Methods(40, errors: false, "Forty", "}\n");
+
         /// <summary>Brief.cs: Dotted.cs's last methods alone, two of a hundred lines and the last, so a screen of it shows what
         /// one of Dotted.cs's does.</summary>
         public static readonly string Brief = Methods(2, errors: false, "Brief", "    public static void Last()\n    {\n        Console\n    }\n}\n");
+
+        /// <summary>Members.cs: four thousand methods of five lines, 20,000 lines, and a last one, each folding to its first
+        /// line; FewMembers.cs its last forty and the last, a screen of them folded.</summary>
+        public static readonly string Members = Short(4000, "Members");
+
+        public static readonly string FewMembers = Short(40, "FewMembers");
 
         public Project()
             : base("long-assist-")
@@ -554,8 +867,12 @@ public sealed class LongFileAssistTests : IClassFixture<LongFileAssistTests.Proj
             File.WriteAllText(PathOf("Long.cs"), Long);
             File.WriteAllText(PathOf("Dotted.cs"), Dotted);
             File.WriteAllText(PathOf("Brief.cs"), Brief);
+            File.WriteAllText(PathOf("Members.cs"), Members);
+            File.WriteAllText(PathOf("FewMembers.cs"), FewMembers);
             File.WriteAllText(PathOf("Calls.cs"), Calls);
             File.WriteAllText(PathOf("Few.cs"), Few);
+            File.WriteAllText(PathOf("Folded.cs"), Folded);
+            File.WriteAllText(PathOf("Forty.cs"), Forty);
             File.WriteAllText(PathOf("Warned.cs"), Warned);
             File.WriteAllText(PathOf("FewWarned.cs"), FewWarned);
             File.WriteAllText(PathOf("FewLocals.cs"), FewLocals);
@@ -579,6 +896,17 @@ public sealed class LongFileAssistTests : IClassFixture<LongFileAssistTests.Proj
             for (int i = 0; i < calls; i++)
             {
                 text.Append(System.Globalization.CultureInfo.InvariantCulture, $"    public static int Call{i}() => {(i < hinted ? "Of(3, 4)" : "Of(width: 3, height: 4)")};\n");
+            }
+            return text.Append("}\n").ToString();
+        }
+
+        /// <summary>A class of <paramref name="members"/> methods, each a body of one statement, one after another.</summary>
+        private static string Bodied(string name, int members)
+        {
+            StringBuilder text = new($"static class {name}\n{{\n");
+            for (int i = 0; i < members; i++)
+            {
+                text.Append(System.Globalization.CultureInfo.InvariantCulture, $"    public static int Member{i}()\n    {{\n        return {i};\n    }}\n");
             }
             return text.Append("}\n").ToString();
         }
@@ -613,6 +941,17 @@ public sealed class LongFileAssistTests : IClassFixture<LongFileAssistTests.Proj
             string source = Methods(200, errors, name, end);
             Assert.True(source.Count(c => c == '\n') > 20_000);
             return source;
+        }
+
+        /// <summary>A class of <paramref name="count"/> methods of five lines with the one before each, and a last one.</summary>
+        private static string Short(int count, string name)
+        {
+            StringBuilder text = new($"static class {name}\n{{\n");
+            for (int i = 0; i < count; i++)
+            {
+                text.Append(System.Globalization.CultureInfo.InvariantCulture, $"    public static int Member{i}(int seed)\n    {{\n        return seed + {i};\n    }}\n\n");
+            }
+            return text.Append("    public static void Last()\n    {\n    }\n}\n").ToString();
         }
 
         /// <summary>A class of <paramref name="count"/> methods of a hundred lines and more, every fiftieth with an error where

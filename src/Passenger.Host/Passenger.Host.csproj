@@ -28,6 +28,9 @@
     <Compile Include="../Passenger.Core/PathNames.cs" Link="PathNames.cs" />
     <!-- The Windows calls PathNames and SessionProcesses make, declared once. -->
     <Compile Include="../Passenger.Core/Kernel32.cs" Link="Kernel32.cs" />
+    <!-- Standard output kept for the protocol alone, the console's writers and the programs started heard in its place. -->
+    <Compile Include="../Passenger.Core/StandardOutput.cs" Link="StandardOutput.cs" />
+    <Compile Include="../Passenger.Core/Libc.cs" Link="Libc.cs" />
     <!-- How PathNames tells a link apart as a walk meets one, as the rest of Passenger does. -->
     <Compile Include="../Passenger.Core/FileLinks.cs" Link="FileLinks.cs" />
     <!-- How long a session's end waits for the processes it started to be gone. -->
@@ -55,6 +58,9 @@
     <!-- A parallel loop's threads of its own, so the host's other requests never wait for an evaluation's loop to end. -->
     <Compile Include="../Passenger.Core/ApartScheduler.cs" Link="ApartScheduler.cs" />
     <Compile Include="../Passenger.Core/ApartThreads.cs" Link="ApartThreads.cs" />
+    <!-- The host's own temporary folder, taken as it starts. -->
+    <Compile Include="../Passenger.Core/HelperTemporary.cs" Link="HelperTemporary.cs" />
+    <Compile Include="../Passenger.Core/OwnEnvironment.cs" Link="OwnEnvironment.cs" />
   </ItemGroup>
 
   <!-- MSBuild's own dependencies come from the SDK with it: copied here, an older one would be loaded in their place. -->

@@ -17,7 +17,9 @@ namespace Passenger.App.State;
 /// Files' mask, Rename's options, the folders trusted),
 /// and each folder's under <c>workspaces/&lt;name&gt;-&lt;hash&gt;/</c>, held only while a window has the folder open. Only
 /// the windows a person uses keep one, all of a process's windows over the same folder sharing it (<see cref="Open"/>), so
-/// each document is held once and what one window keeps another reads at once; a headless IDE starts on the defaults.</summary>
+/// each document is held once and what one window keeps another reads at once; a headless IDE starts on the defaults,
+/// keeping only its folders' caches, and those only on a state of its own (<see cref="NamedApart"/>): with none it reads
+/// the person's, and writes nothing there.</summary>
 public sealed class StateStore
 {
     /// <summary>The settings' file at the store's top.</summary>
@@ -59,6 +61,7 @@ public sealed class StateStore
         Templates = documents.Of<Passenger.App.Templates.RecentTemplatesState>(TemplatesFile);
         NewSolution = documents.Of<Passenger.App.Templates.RepositoryChoices>(NewSolutionFile);
         FirstTimeAnswers = documents.Of<Settings.FirstTimeAnswersState>("firstTimeAnswers.json");
+        AgentOffers = documents.Of<Agents.AgentOffersState>("agentOffers.json");
         // Before this process writes any: a change is written a moment after it is made, and only through this store.
         UsedBefore = new[] { Path.Combine(root, SettingsFile), Layout.Path, Recent.Path, Updates.Path }.Any(File.Exists)
             || Directory.Exists(Path.Combine(root, "workspaces"));
@@ -126,6 +129,11 @@ public sealed class StateStore
     /// which it gave the programs it starts (<see cref="NameWhole"/>).</summary>
     public static string? Named => Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } folder
         && !(ThisCopy.Data is { } data && PathNames.Same(folder, data)) ? folder : null;
+
+    /// <summary>The folder PASSENGER_SETTINGS names where it is not the person's own (<see cref="IsPersons"/>): a state of an
+    /// agent's or a test's own, where a Passenger nobody sees keeps its folders' caches, never a change to its settings;
+    /// null where its state is the person's, whose caches it reads alone.</summary>
+    public static string? NamedApart => Named is { } named && !IsPersons(named) ? named : null;
 
     /// <summary>Makes a folder PASSENGER_SETTINGS names by a relative path the one it names from the folder Passenger was
     /// started in, before Passenger leaves that folder for the person's home, and names a portable copy's data folder where
@@ -222,6 +230,9 @@ public sealed class StateStore
     /// <summary>The first-time questions answered once for every folder (<see cref="Settings.FirstTimeQuestions"/>).</summary>
     public StateDocument<Settings.FirstTimeAnswersState> FirstTimeAnswers { get; }
 
+    /// <summary>The agents the offer to connect them has named, and whether it is never to come again.</summary>
+    public StateDocument<Agents.AgentOffersState> AgentOffers { get; }
+
     /// <summary>A folder's own documents, held for a window that has the folder open or is opening it until it lets them go
     /// (<see cref="LetGo"/>); every window holding the folder shares them.</summary>
     public ProjectState Hold(string folder)
@@ -282,14 +293,17 @@ public sealed class StateStore
 /// built them at design time.</summary>
 public sealed class ProjectState
 {
+    /// <summary>The files of <see cref="ProjectModels"/> and <see cref="ProjectBuilds"/>.</summary>
+    private const string ModelsFile = "projectModels.json", BuildsFile = "projectBuilds.json";
+
     private readonly KeptDocuments documents;
 
     internal ProjectState(string root, string folder)
     {
         Folder = FolderOf(root, folder);
         documents = new(Folder);
-        ProjectModels = documents.Of<ProjectModelCache>("projectModels.json");
-        ProjectBuilds = documents.Of<ProjectBuildCache>("projectBuilds.json");
+        ProjectModels = documents.Of<ProjectModelCache>(ModelsFile);
+        ProjectBuilds = documents.Of<ProjectBuildCache>(BuildsFile);
         Workspace = documents.Of<WorkspaceState>("workspace.json", formerly: Folder + ".json");
         Layout = documents.Of<DockLayout>("layout.json");
         Breakpoints = documents.Of<BreakpointsState>("breakpoints.json");
@@ -317,6 +331,20 @@ public sealed class ProjectState
     {
         string hash = FileNames.Hash(folder, 12);
         return Path.Combine(root, "workspaces", $"{Path.GetFileName(folder)}-{hash}");
+    }
+
+    /// <summary>The folder's projects as MSBuild last evaluated and built them at design time, as the store at
+    /// <paramref name="root"/> keeps them now, each null where none is: read on any thread, holding none of the folder's
+    /// documents, for the opening begun ahead of a window (<see cref="HeadStart"/>), which the window holds once
+    /// it opens the folder; where the store is not this Passenger's to keep (<paramref name="ours"/> false, the person's),
+    /// read with nothing there written (<see cref="StateDocument{T}.KeptUnwritten"/>).</summary>
+    public static (ProjectModelCache? Evaluated, ProjectBuildCache? Built) CachesOf(string root, string folder, bool ours = true)
+    {
+        string kept = FolderOf(root, folder);
+        string models = Path.Combine(kept, ModelsFile);
+        string builds = Path.Combine(kept, BuildsFile);
+        return ours ? (new StateDocument<ProjectModelCache>(models).KeptNow(), new StateDocument<ProjectBuildCache>(builds).KeptNow())
+            : (StateDocument<ProjectModelCache>.KeptUnwritten(models), StateDocument<ProjectBuildCache>.KeptUnwritten(builds));
     }
 
     /// <summary>The editors' splits, tabs and carets, the recent files and the projects unloaded.</summary>

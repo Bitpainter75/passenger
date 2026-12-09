@@ -122,10 +122,16 @@ public partial class MainWindow
     private static Words? NoTree(ActionContext context, Action? does, string verb) =>
         does is not null ? null : context.ToolWindow is { } window ? WindowWords.NoRowsTo(window.Title, verb) : WindowWords.NoTreeHasKeys(verb);
 
+    /// <summary>The filter or search Find's keys go to in the tool window with them, whichever window it is: the one of Find's
+    /// keys showing in its view that the part with the keys is in (<see cref="SearchBox.FindingIn"/>); null where none shows.</summary>
+    private static TextBox? FilterOf(ActionContext context) =>
+        context.ToolWindow is { IsBuilt: true } window ? SearchBox.FindingIn(window.Content, context.Focused as Visual) : null;
+
     /// <summary>Find over the console of the tool window with the keys: the Run and Build windows', the Containers' and
-    /// Aspire's logs'.</summary>
+    /// Aspire's logs', the Terminal's scrollback and screen.</summary>
     private Editors.FindBar? ConsoleFind(ActionContext context) => context.ToolWindow?.Id switch
     {
+        ToolWindowIds.Terminal => TerminalPanel.Find,
         ToolWindowIds.Run => Bottom.Run.Find,
         ToolWindowIds.Build => Bottom.Build.Find,
         ToolWindowIds.Containers => ContainersWindow.Log.Find,
@@ -139,6 +145,13 @@ public partial class MainWindow
     /// <summary>Why Find Next and Find Previous go nowhere: only the editors' bar is at hand, and it finds in nothing shown.</summary>
     private Words? WhyFindGoesNowhere(ActionContext context) =>
         ConsoleFind(context) is not null || DiffWindowOf(context) is not null ? null : NeedsFindBar(context);
+
+    /// <summary>Why Replace greys: the keys are in a console or the Terminal, whose text only its program writes, or in a
+    /// tool window whose Find filters its list or goes to its search, or the editors' find bar finds in nothing shown.</summary>
+    private Words? WhyNotReplace(ActionContext context) =>
+        ConsoleFind(context) is not null ? Refusals.OutputReadOnly
+        : FilterOf(context) is { } field ? SearchBox.Searches(field) ? Refusals.SearchReplacesNothing(context.ToolWindow!.Title) : Refusals.FilterReplacesNothing(context.ToolWindow!.Title)
+        : DiffWindowOf(context) is not null ? null : NeedsFindBar(context);
 
     /// <summary>Why the editors' find bar finds in nothing shown: no file is shown, nor a diff's tab, whose sides it finds in
     /// (<see cref="Editors.EditorArea.FindBar"/>).</summary>
@@ -238,32 +251,12 @@ public partial class MainWindow
             words: [OperatingSystem.IsMacOS() ? "Exit" : "Quit"]);
         Add(A.FindAction, ActionTitles.FindAction, ActionGroups.Ide, _ => ShowFindAction(), menu: ("Help", 0, 0));
 
-        // Unit Tests, Problems, the Explorer, the Step Library and Coverage take Find's keys for their filters, a console its text.
+        // A tool window's filter takes Find's keys, a console or the Terminal its text.
         Add(A.Find, ActionTitles.Find, ActionGroups.Ide, c =>
         {
-            if (c.ToolWindow?.Id == ToolWindowIds.Tests)
+            if (FilterOf(c) is { } filter)
             {
-                Bottom.Tests.FocusSearch();
-            }
-            else if (c.ToolWindow?.Id == ToolWindowIds.Problems)
-            {
-                ProblemsWindow.FocusSearch();
-            }
-            else if (c.ToolWindow?.Id == ToolWindowIds.Explorer && Explorer.Tree.Root is not null)
-            {
-                Explorer.FocusFilter();
-            }
-            else if (c.ToolWindow?.Id == ToolWindowIds.StepLibrary)
-            {
-                StepLibraryWindow.FocusFilter();
-            }
-            else if (c.ToolWindow?.Id == ToolWindowIds.Coverage)
-            {
-                CoverageWindow.FocusFilter();
-            }
-            else if (c.ToolWindow?.Id == ToolWindowIds.Modules)
-            {
-                ModulesWindow.FocusFilter();
+                SearchBox.TakeKeys(filter);
             }
             else if (c.ToolWindow?.Id == ToolWindowIds.Aspire)
             {
@@ -281,10 +274,9 @@ public partial class MainWindow
             {
                 Editors.ShowFind(replace: false);
             }
-        }, c => c.ToolWindow?.Id is ToolWindowIds.Tests or ToolWindowIds.Problems or ToolWindowIds.StepLibrary or ToolWindowIds.Coverage or ToolWindowIds.Modules || c.ToolWindow?.Id == ToolWindowIds.Explorer && Explorer.Tree.Root is not null || ConsoleFind(c) is not null
-            || DiffWindowOf(c) is not null ? null : NeedsFindBar(c), ("Edit/Find", 0, 0));
+        }, c => FilterOf(c) is not null || ConsoleFind(c) is not null || DiffWindowOf(c) is not null ? null : NeedsFindBar(c), ("Edit/Find", 0, 0));
         Add(A.Replace, ActionTitles.Replace, ActionGroups.Ide, c => (DiffWindowOf(c) is { } window ? (Action<bool>)window.ShowFind : Editors.ShowFind)(true),
-            c => DiffWindowOf(c) is not null ? null : NeedsFindBar(c), ("Edit/Find", 0, 1));
+            WhyNotReplace, ("Edit/Find", 0, 1));
         Add(A.FindNext, ActionTitles.FindNext, ActionGroups.Ide, c => FindGoesOn(c).Next(), WhyFindGoesNowhere, ("Edit/Find", 0, 2));
         Add(A.FindPrevious, ActionTitles.FindPrevious, ActionGroups.Ide, c => FindGoesOn(c).Previous(), WhyFindGoesNowhere, ("Edit/Find", 0, 3));
         Add(A.FindWordAtCaret, ActionTitles.FindWordAtCaret, ActionGroups.Ide, _ => Editors.FindBar.FindAtCaret(forward: true), NeedsFindBar, ("Edit/Find", 0, 4));
@@ -694,7 +686,7 @@ public partial class MainWindow
     /// <summary>A key the keymap gives one action where another takes it by place (<see cref="AppActions.KeysIn"/>): New
     /// Item in the Explorer, Rerun in the Run window, Edit Breakpoint on a breakpoint's line, Stop Statement in a console
     /// running one, Query History in a console, New Branch in the Commit and Git windows, Cancel Build while one runs, View Designer in a form's file while the debugger has not stopped,
-    /// Open in Browser on an HTML page. True once taken.</summary>
+    /// Open in Browser on an HTML page, SVG, HTML or XAML Preview in a file of its kind. True once taken.</summary>
     private bool PlaceTakes(string action)
     {
         ActionContext context = actions!.Context();
@@ -709,6 +701,9 @@ public partial class MainWindow
             ?? Here(A.CancelBuild, session.Builder.IsRunning)
             ?? Here(A.FormDesignOnly, context is { ToolWindow: null, File: { } form } && FormOf(form) is not null && session.Debug.Session is not { State: Debugging.DebugState.Paused })
             ?? Here(A.OpenInBrowser, PathOnDisk(context) is { } page && Languages.Language.ForPath(page) == Languages.Language.Html)
+            ?? Here(A.SvgPreview, Shows(context, State.PaneKind.Svg))
+            ?? Here(A.HtmlPreview, Shows(context, State.PaneKind.Html))
+            ?? Here(A.XamlPreview, Shows(context, State.PaneKind.Xaml))
             ?? Here(A.MarkObject, debugView?.VariablesList.IsKeyboardFocusWithin == true)
             ?? Here(A.NextOverload, assist.StepsOverloads)
             ?? Here(A.PreviousOverload, assist.StepsOverloads);
@@ -720,6 +715,8 @@ public partial class MainWindow
         return true;
 
         string? Here(string id, bool place) => place && id != action && AppActions.KeysIn(id) == action ? id : null;
+
+        bool Shows(ActionContext context, State.PaneKind kind) => context is { ToolWindow: null, File: { } shown } && Editors.KindOf(shown) == kind;
     }
 
     /// <summary>Adds one of the window's actions, listed in one place of the menus if given.</summary>

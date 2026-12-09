@@ -40,7 +40,7 @@ public sealed class McpDebuggingTests : McpRig, IClassFixture<RestoredFolders>
         string testsRun = Assert.Single(tools, t => t.Name == McpTools.TestsRun).Description;
         Assert.True(testsRun.Contains("Testing Platform", StringComparison.Ordinal) && testsRun.Contains("xUnit v3", StringComparison.Ordinal),
             $"tests_run tells an agent its tests run otherwise than they do: {testsRun}");
-        // Every session pays to read the list, so it says each thing once, a parameter several share in the instructions, and is held under 61 KB.
+        // Every session pays to read the list, so it says each thing once, a parameter several share in the instructions, and is held under 60.5 KB.
         Assert.Empty(tools.Where(t => JsonSerializer.Serialize(t.ProtocolTool).Contains("#Panel/Button", StringComparison.Ordinal)).Select(t => t.Name));
         Assert.Contains("(#Panel/Button)", client.ServerInstructions, StringComparison.Ordinal);
         Assert.DoesNotContain(tools, t => SaysNothing(t.ProtocolTool.InputSchema));
@@ -48,7 +48,7 @@ public sealed class McpDebuggingTests : McpRig, IClassFixture<RestoredFolders>
         string[] untitled = [.. tools.Where(t => string.IsNullOrWhiteSpace(t.ProtocolTool.Title)).Select(t => t.Name)];
         Assert.True(untitled.Length == 0, $"An agent's client shows these tools by their bare names, as they have no title: {string.Join(", ", untitled)}");
         int listed = tools.Sum(t => JsonSerializer.Serialize(t.ProtocolTool, ModelContextProtocol.McpJsonUtilities.DefaultOptions).Length);
-        Assert.True(listed < 61_000, $"The tools an agent reads as each session starts take {listed} bytes");
+        Assert.True(listed < 60_500, $"The tools an agent reads as each session starts take {listed} bytes");
 
         // A tool's refusal reads alike whichever tool refuses: Passenger's words alone.
         CallToolResult unread = await Result(client, McpTools.Outline, new() { ["path"] = "Nowhere.cs" });
@@ -497,7 +497,7 @@ public sealed class McpDebuggingTests : McpRig, IClassFixture<RestoredFolders>
         Process passenger = LastPassenger();
         string? own = DotnetProcesses.RuntimeFolder(passenger.Id);
         Assert.True(own is not null, $"Passenger's own runtime (process {passenger.Id}) could not be read.{Said()}");
-        // As the system lists what it started: no debugger lists Roslyn's server on Linux, its runtime's pipes in its own TMPDIR.
+        // As the system lists what it started, whatever a debugger could attach to.
         IReadOnlyList<DotnetProcess> under = [.. Processes.Descendants(passenger.Id).Select(DotnetProcesses.Describe).OfType<DotnetProcess>()];
         foreach ((string helper, string assembly) in new[]
         {

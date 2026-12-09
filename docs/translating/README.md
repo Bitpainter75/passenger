@@ -1,9 +1,10 @@
 # Translating Passenger
 
-Passenger is read in English and in nine more languages: German (`de`), French (`fr`), Spanish (`es`), Italian (`it`),
-Hindi (`hi`), Punjabi (`pa`), Simplified Chinese (`zh-Hans`), Japanese (`ja`) and Brazilian Portuguese (`pt`). Their first translations
-were made by machine and are marked so, for people who speak each language to make better. This guide is how a
-translation is written, so every language reads the same way and every change builds. Beside it:
+Passenger is read in English and in ten more languages: German (`de`), French (`fr`), Spanish (`es`), Italian (`it`),
+Hindi (`hi`), Punjabi (`pa`), Simplified Chinese (`zh-Hans`), Japanese (`ja`), Turkish (`tr`) and Brazilian Portuguese
+(`pt`). Their first translations were made by machine and are marked so, for people who speak each language to make
+better. This guide is how a translation is written, so every language reads the same way and every change builds. Beside
+it:
 
 - [`decisions.md`](decisions.md): the choices made once for every language (which Portuguese, which Chinese, how the
   reader is addressed, the names Passenger gives its own features).
@@ -28,7 +29,7 @@ order, with the English as `<source>`, the translation as `<target>` and the com
 As Passenger builds, each XLIFF file becomes a satellite resource of its language, taking the target of every unit not
 marked `new`. Passenger then shows a key in the language a person chose in Settings | General | Language (or by
 `--language`), or in English where that language has no translation of it. A region's language reaches its language by
-.NET's chain (fr-CA reaches fr, pt-PT and pt-BR reach pt, zh-CN and zh-SG reach zh-Hans, ja-JP reaches ja), never across a change of
+.NET's chain (fr-CA reaches fr, pt-PT and pt-BR reach pt, zh-CN and zh-SG reach zh-Hans, ja-JP reaches ja, tr-TR reaches tr), never across a change of
 script (zh-TW reaches no zh-Hans).
 
 The same words also describe Passenger outside its window: `src/Passenger.App/DesktopWords.resx` names it in the Linux
@@ -73,6 +74,10 @@ Pick whichever way suits you; each ends with the checks below.
   just xlf check de --area Passenger.App/Debugging    # 0 errors; read every warning; --notes lists the notes too
   ```
 
+  `import` passes over a translation `check` errs on, naming it, and writes the rest. A record that is not as `export`
+  wrote it (its `resx` no `.resx` of Passenger's words under `src/`, or no `resx` or `id` at all) is named, and then
+  nothing of the file is written.
+
 A unit's `note` says where the words show (a title, a button, a sentence in the status bar, a clause said inside another
 message) and what each `{argument}` will be: read it first, every time, as it decides the grammar.
 
@@ -115,7 +120,7 @@ Every value is a message as ICU's MessageFormat writes it (`src/Passenger.Core/M
 - **Apostrophes:** an apostrophe right before `{` or `}` (or `#` inside a plural) starts a quotation that runs to the
   next one, swallowing the argument: `l'{file}` names no argument and is refused. Write it twice there: `l''{file}`,
   `dell''{app}`. Two apostrophes are always one; one anywhere else stands for itself (`n'est`). The typographic
-  apostrophe ’ (U+2019) is never special, which is why French and Italian write it.
+  apostrophe ’ (U+2019) is never special, which is why French, Italian and Turkish write it.
 - **Braces the English quotes** (`'{'CompiledBinding'}'`) stay quoted exactly as the English quotes them.
 - **Words joined to an argument whose gender or case you cannot know** (`{kind}` naming a file, a folder, a project):
   phrase the sentence so the argument needs no agreement (`Not found: {name}` rather than an adjective agreeing with
@@ -200,6 +205,56 @@ marked for review with your translation kept.
 reviewed and how many a machine made alone (those an agent's commit marked a person's among them). `just xlf status LANG` gives the same per area (`Passenger.App/Debugging`),
 so a reviewer can take an area at a time.
 
+## Release notes
+
+Each release's notes are written in English as `docs/release-notes/X.Y.Z.md`, and translated into every language
+Passenger carries as `docs/release-notes/<language>/X.Y.Z.md` (`docs/release-notes/de/0.5.2.md`). What's New shows a
+version's notes in the language a person reads Passenger in, and the English where that language has none; a patch
+release's earlier notes of its minor version beneath its own, each the same way. The GitHub release's notes stay English.
+
+They are translated at the end of each release's preparation, once the English is final, as the words are, by each
+language's glossary: action names, menus and Settings' places as the window shows them in that language (`Settings ›
+Editor › Middle click`'s steps as Settings names them), DB Deck and step back debugging as `decisions.md` and the
+glossary write them. Links and their addresses, issue and pull request numbers, code, command lines, people's names and
+product names stay as written; a link's own words are translated. Keep the file's shape: the same sections, bullets and
+links in the same order, so one language's notes can be read beside the English. A security release's
+`<!-- Security release -->` line is kept, though only the English's says the release is one.
+
+A machine's translation (an agent's too, however careful) carries this line, first in the file, which What's New never
+shows:
+
+```markdown
+<!-- leveraged-mt: made by machine from the English; a person who speaks the language takes this line out once they have read the notes. -->
+```
+
+A person who speaks the language reads the notes, keeps or rewrites what they read, and takes the line out in their own
+commit, which makes the notes theirs: as with a unit, notes without the line count as a person's only where the commit
+that last changed them is no agent's.
+
+Every translation, a machine's or a person's, also names the English it was translated from, in a line of its own that
+What's New never shows either: the SHA-256 of `docs/release-notes/X.Y.Z.md` as it stood (its line breaks read as LF).
+It comes after the machine's line and stays when that line is taken out:
+
+```markdown
+<!-- translated-from: sha256 a78ef65b…e570c6 of the English notes; this line stays through a person's review, and is written again once the notes follow a changed English (docs/translating/README.md). -->
+```
+
+`just words --notes X.Y.Z --stamp LANGUAGE...` writes it, naming the English as it stands: run it for a language once
+its notes say what the English says, never before. When the English is reworded after a translation was made, the
+check names each language whose notes are of the earlier English, and the `git diff` that shows what changed since;
+bring each language's notes in step with that change, then stamp it again.
+
+```sh
+just words --notes 0.5.2                 # each language's notes of 0.5.2: fails naming each missing, still the stand-in,
+                                         # an agent's unmarked, or translated from an English that changed since
+just words --notes 0.5.2 --stamp de fr   # German's and French's notes of 0.5.2 say what the English now says
+```
+
+A release is refused while a language Passenger carries lacks the version's notes, or has them still the stand-in,
+translated from an English that changed since, or written by an agent without the machine's line (release.yml, before
+any build, and `tools/release-notes.sh` with `PUBLISH=true`); it tells, never refusing, which languages' notes a machine
+made alone.
+
 ## Adding a language
 
 1. `just words --add TAG` begins a translation of every `.resx` beside it, each unit `new`. Take a neutral tag where one
@@ -214,3 +269,5 @@ so a reviewer can take an area at a time.
    language's tag in every language too).
 5. A language named by a script (`zh-Hant`) needs the Linux locales that write it in `LOCALES` in `tools/words.py`, as
    the desktop entry names languages by them; `just words` then writes its lines there and its macOS folder.
+6. The next release's notes in the language (`docs/release-notes/TAG/X.Y.Z.md`), which its release requires, and the
+   earlier notes of that release's minor version, which What's New shows beneath them.

@@ -263,6 +263,10 @@ public partial class ExplorerView : UserControl
     /// <summary>The file-based programs beside the solution, which the Solution view lists after its own.</summary>
     private IReadOnlyList<ProjectModel> programs = [];
 
+    /// <summary>The folder's Godot projects with no C# project in them, those of GDScript alone among which the Solution view
+    /// lists after the programs.</summary>
+    private IReadOnlyList<string> games = [];
+
     /// <summary>The project opened alone, which the Solution view shows at its top.</summary>
     private ProjectModel? project;
 
@@ -416,6 +420,7 @@ public partial class ExplorerView : UserControl
     {
         solution = workspace.Solution;
         programs = [.. workspace.Programs];
+        games = workspace.GodotGames;
         projects = workspace.Projects;
         project = workspace.ProjectFile is null ? null : workspace.Projects.FirstOrDefault();
         ViewSwitch.IsVisible = HasSolutionView;
@@ -425,7 +430,7 @@ public partial class ExplorerView : UserControl
     {
         if (solutionView && solution is not null)
         {
-            Tree.LoadSolution(solution, programs);
+            Tree.LoadSolution(solution, programs, games);
             ShownWords.Set(ViewName, TextBlock.TextProperty, ExplorerWords.SolutionView);
         }
         else if (solutionView && project is not null)
@@ -540,13 +545,6 @@ public partial class ExplorerView : UserControl
     /// <summary>What the line under the rows says of the files the filter matched beyond those the tree shows; null while
     /// it shows them all.</summary>
     public string? MoreMatched => more.IsVisible ? more.Text : null;
-
-    /// <summary>Gives the filter the keys, its text chosen: Find's keys while the Explorer has them.</summary>
-    public void FocusFilter()
-    {
-        filter.Focus();
-        filter.SelectAll();
-    }
 
     /// <summary>The filter matched again among the folder's files as they now are (walked, or files came and went), while
     /// it has text.</summary>
@@ -722,18 +720,24 @@ public partial class ExplorerView : UserControl
     }
 
     /// <summary>A row for whichever file or folder the list hands its container: its chevron, icon, name (waved where it
-    /// has errors) and detail.</summary>
+    /// has errors, quieter and marked where its file is generated code) and detail.</summary>
     private Control Row()
     {
         RowGlyphs glyphs = new();
         glyphs.ChevronPressed += OnChevronPressed;
         ErrorName name = new() { VerticalAlignment = VerticalAlignment.Center };
+        // The one mark of generated code, a build's own or a source generator's, its row's tip saying what made it.
+        RowIcon generated = RowIcon.Glyph(IconKeys.Wand);
+        generated.ForegroundKey = TokenKeys.TextMuted;
+        generated.Margin = new Thickness(Gaps.Small, 0, 0, 0);
+        generated.VerticalAlignment = VerticalAlignment.Center;
         // How version control says the file changed, as its name's colour does (ChangedFileRow's letter).
         TextBlock change = new() { Classes = { StyleClasses.Caption, StyleClasses.Strong }, Margin = new Thickness(Gaps.Small, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         TextBlock detail = ListRow.BesideText();
         ShrinkingRow.SetKeepsWidth(glyphs, true);
+        ShrinkingRow.SetKeepsWidth(generated, true);
         ShrinkingRow.SetKeepsWidth(change, true);
-        ShrinkingRow row = new() { Height = ListRow.Height, Children = { glyphs, name, change, detail } };
+        ShrinkingRow row = new() { Height = ListRow.Height, Children = { glyphs, name, generated, change, detail } };
         return row.Showing<ExplorerNode>(node =>
         {
             row.Margin = node.Indent;
@@ -745,6 +749,8 @@ public partial class ExplorerView : UserControl
             glyphs.IconKey = node.IconKey;
             glyphs.IconBrushKey = node.IconBrushKey;
             ShownWords.Set(name, TextBlock.TextProperty, node.Shown);
+            name.Classes.Set(StyleClasses.Muted, node.MadeBy is not null);
+            generated.IsVisible = node.MadeBy is not null;
             name.HasErrors = node.HasErrors;
             ShownWords.Set(name, AutomationProperties.HelpTextProperty, node.HasErrors ? ExplorerWords.HasErrors : null);
             foreach (TextBlock coloured in (TextBlock[])[name, change])

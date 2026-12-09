@@ -77,6 +77,15 @@ public sealed class LanguageServer : IAsyncDisposable
     private readonly Dictionary<string, (int Left, TaskCompletionSource Spent)> refusing = [];
     private readonly List<Hold> holding = [];
     private readonly Timer watch;
+
+    /// <summary>The last of the sends waiting their turn behind a message made and written off its caller's thread
+    /// (<see cref="NotifyApart"/>), done once each has gone: a send made while one waits goes after it, in the order made.</summary>
+    private Task turn = Task.CompletedTask;
+    private readonly Lock turns = new();
+
+    /// <summary>The watch on what the server's process holds of the machine's memory (<see cref="HeldTooMuch"/>); null for
+    /// a server another program runs.</summary>
+    private readonly IDisposable? memory;
     private long requests;
     private long changes;
 
@@ -154,6 +163,14 @@ public sealed class LanguageServer : IAsyncDisposable
             }
         };
         watch = new Timer(_ => Watch(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        memory = process is null ? null : HelperMemory.Watch(process, () => MemoryBound, held =>
+        {
+            if (!disposing)
+            {
+                Note($"Held {Sizes.Said(held)}, past the {Sizes.Said(MemoryBound)} a helper may hold");
+                HeldTooMuch?.Invoke(this, held);
+            }
+        });
     }
 
     /// <summary>The connection to the server ended without being asked to (it crashed or was killed), with why;
@@ -168,6 +185,14 @@ public sealed class LanguageServer : IAsyncDisposable
     /// it is deadlocked, suspended or thrashing. Raised once, with what waited, on any thread; the server is left running
     /// for the caller to <see cref="Kill"/>.</summary>
     public event EventHandler<string>? NotResponding;
+
+    /// <summary>The server's process held more of the machine's memory than a helper may (<see cref="MemoryBound"/>): raised
+    /// once, with the bytes it held, on any thread; the server is left running for the caller to <see cref="Kill"/>.</summary>
+    public event EventHandler<long>? HeldTooMuch;
+
+    /// <summary>The most the server's process may hold before <see cref="HeldTooMuch"/>: <see cref="HelperMemory.Bound"/>,
+    /// or a test's own for this server alone.</summary>
+    public long MemoryBound { get; set; } = HelperMemory.Bound;
 
     /// <summary>The server's check went unanswered for <see cref="ResponseLimit"/> while it showed it was working
     /// (<see cref="Working"/>), so it is waited for rather than called not responding: raised as such a spell begins, and
@@ -322,7 +347,7 @@ public sealed class LanguageServer : IAsyncDisposable
     public WatchedFiles WatchedFiles { get; }
 
     /// <summary>A line of the client's own in the server's log, timed as the server's are.</summary>
-    internal void Note(string line) => log.Write($"{DateTime.Now:HH:mm:ss.fff} {line}");
+    internal void Note(string line) => log.Write(string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:HH:mm:ss.fff} {line}"));
 
     /// <summary>What the server's log notes as the server says its projects loaded.</summary>
     public const string LoadedNote = "The server said its projects loaded";
@@ -470,6 +495,9 @@ public sealed class LanguageServer : IAsyncDisposable
     /// <summary>The process has ended, or been ended by <see cref="Kill"/>, or let go of (<see cref="DisposeAsync"/>).</summary>
     public bool HasExited => killed || (process is null ? ended is not null || socket is not { Connected: true } : !DotnetProcesses.Runs(process));
 
+    /// <summary>The folder of a state's cache holding its servers' copies of the solutions' own analyzers.</summary>
+    public const string AnalyzerCopiesFolder = "analyzers";
+
     /// <summary>Starts the Roslyn language server Passenger ships (under <c>roslyn/</c> beside the app, run from its copy
     /// in <paramref name="stateCache"/> where it may not write there, <see cref="RoslynServerFolder"/>), initializes it for
     /// a folder, and returns once it has said what it can do. Cancelled or failed, it leaves no process behind, at once
@@ -503,6 +531,8 @@ public sealed class LanguageServer : IAsyncDisposable
         {
             // Its restores take the dotnet its PATH finds first: the folder's, though no window has put it on Passenger's yet.
             ChildProcesses.FindingDotnet(start, folder, stateCache);
+            // A project of the solution's own analyzers given it as copies by content, which a rebuild never loads all again over.
+            start.Environment[Roslyn.Extension.ProjectMethods.AnalyzerCopiesVariable] = Path.Combine(stateCache, AnalyzerCopiesFolder);
         }
         // A temporary folder of its own, where no other server takes away the library code it writes for Go to Declaration.
         if (RoslynServerFolder.GiveTemporary(start, stateCache))
@@ -767,6 +797,7 @@ public sealed class LanguageServer : IAsyncDisposable
         disposing = true;
         Live.TryRemove(this, out _);
         watch.Dispose();
+        memory?.Dispose();
         rpc.Dispose();
         socket?.Dispose();
         if (process is not null)
@@ -876,7 +907,7 @@ public sealed class LanguageServer : IAsyncDisposable
         Changing(method);
         try
         {
-            await rpc.NotifyWithParameterObjectAsync(method, parameters);
+            await (Volatile.Read(ref turn).IsCompleted ? rpc.NotifyWithParameterObjectAsync(method, parameters) : await TellInTurn(method, parameters));
         }
         catch (Exception error) when (Failure(method, error, CancellationToken.None) is { } failed)
         {
@@ -972,7 +1003,8 @@ public sealed class LanguageServer : IAsyncDisposable
                 unsent.Holding.TrySetResult();
                 await unsent.Until.WaitAsync(cancel).ConfigureAwait(false);
             }
-            Task<T?> answer = rpc.InvokeWithParameterObjectAsync<T?>(method, parameters, cancel);
+            Task<T?> answer = Volatile.Read(ref turn).IsCompleted ? rpc.InvokeWithParameterObjectAsync<T?>(method, parameters, cancel)
+                : await AskInTurn<T>(method, parameters, cancel).WaitAsync(cancel).ConfigureAwait(false);
             try
             {
                 T? answered = await answer.WaitAsync(cancel).ConfigureAwait(false);
@@ -1044,7 +1076,8 @@ public sealed class LanguageServer : IAsyncDisposable
         UnawaitedWork.Observe(NotifyOrDropAsync(method, parameters));
     }
 
-    private async Task NotifyOrDropAsync(string method, object parameters)
+    /// <summary>Sends a notification, in its turn unless it is the turn others wait behind (<paramref name="ownTurn"/>).</summary>
+    private async Task NotifyOrDropAsync(string method, object parameters, bool ownTurn = false)
     {
         try
         {
@@ -1053,10 +1086,74 @@ public sealed class LanguageServer : IAsyncDisposable
                 held.Holding.TrySetResult();
                 await held.Until.ConfigureAwait(false);
             }
-            await rpc.NotifyWithParameterObjectAsync(method, parameters);
+            await (ownTurn || Volatile.Read(ref turn).IsCompleted ? rpc.NotifyWithParameterObjectAsync(method, parameters) : await TellInTurn(method, parameters));
         }
         catch (Exception error) when (error is ConnectionLostException or ObjectDisposedException or IOException)
         {
+        }
+    }
+
+    /// <summary>Sends a notification whose parameters are made and written off the caller's thread (a document's whole text
+    /// as it opens), in its place among the sends all the same: whatever is sent after it, from any thread, goes after it.
+    /// Dropped as <see cref="Notify"/> drops one the server can no longer take.</summary>
+    internal void NotifyApart(string method, Func<object> parameters)
+    {
+        Changing(method);
+        Task sent;
+        lock (turns)
+        {
+            Task before = turn;
+            turn = sent = BackgroundWork.Run(async () =>
+            {
+                await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await NotifyOrDropAsync(method, parameters(), ownTurn: true).ConfigureAwait(false);
+            });
+        }
+        UnawaitedWork.Observe(sent);
+    }
+
+    /// <summary>A request made in its turn (<see cref="InTurn"/>): its own task, once it is made.</summary>
+    private Task<Task<T?>> AskInTurn<T>(string method, object parameters, CancellationToken cancel) =>
+        InTurn(() => rpc.InvokeWithParameterObjectAsync<T?>(method, parameters, cancel), cancel);
+
+    /// <summary>A notification made in its turn (<see cref="InTurn"/>): its own task, once it is made.</summary>
+    private Task<Task> TellInTurn(string method, object parameters) => InTurn(() => rpc.NotifyWithParameterObjectAsync(method, parameters), CancellationToken.None);
+
+    /// <summary>Makes a send once those waiting their turn before it have gone, and has those made after it wait for it: the
+    /// connection writes its messages in the order their sends are made. Its task is the send's own; cancelled meanwhile,
+    /// the send is never made.</summary>
+    private Task<TSent> InTurn<TSent>(Func<TSent> send, CancellationToken cancel)
+        where TSent : Task
+    {
+        lock (turns)
+        {
+            if (!turn.IsCompleted)
+            {
+                TaskCompletionSource<TSent> made = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                turn = AfterAsync(turn, send, made, cancel);
+                return made.Task;
+            }
+        }
+        return Task.FromResult(send());
+    }
+
+    private static async Task AfterAsync<TSent>(Task before, Func<TSent> send, TaskCompletionSource<TSent> made, CancellationToken cancel)
+        where TSent : Task
+    {
+        // Never on the thread that asked, which holds the turns' lock.
+        await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ForceYielding);
+        if (cancel.IsCancellationRequested)
+        {
+            made.TrySetCanceled(cancel);
+            return;
+        }
+        try
+        {
+            made.TrySetResult(send());
+        }
+        catch (Exception error)
+        {
+            made.TrySetException(error);
         }
     }
 
@@ -1069,6 +1166,7 @@ public sealed class LanguageServer : IAsyncDisposable
         Live.TryRemove(this, out _);
         // Its callback holds the server, and through it what the client gave it, for as long as the timer runs.
         watch.Dispose();
+        memory?.Dispose();
         socket?.Dispose();
         // Its tree and its process group, so a BuildHost it was loading with goes too.
         if (process is not null)
@@ -1363,11 +1461,13 @@ public sealed class LanguageServer : IAsyncDisposable
             ChildProcesses.Ending(process);
         }
         watch.Dispose();
+        memory?.Dispose();
         try
         {
             if (!HasExited)
             {
                 using CancellationTokenSource limit = new(TimeSpan.FromSeconds(3));
+                await Volatile.Read(ref turn).WaitAsync(limit.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 // Given up at its limit, not cancelled: a cancelled request waits for the server's word, which a hung one never gives.
                 Task<object?> answer = rpc.InvokeWithCancellationAsync<object?>(LspMethods.Shutdown, [], CancellationToken.None);
                 UnawaitedWork.Dismiss(answer);
@@ -1539,7 +1639,7 @@ public sealed class LanguageServer : IAsyncDisposable
                     // Open somewhere that shares no deletion (a reader on Windows): it goes another time.
                 }
             }
-            return new ServerLog(Path.Combine(folder, $"server-{DateTime.Now:yyyyMMdd-HHmmss}-{named}.log"));
+            return new ServerLog(Path.Combine(folder, string.Create(CultureInfo.InvariantCulture, $"server-{DateTime.Now:yyyyMMdd-HHmmss}-{named}.log")));
         }
 
         /// <summary>Whether a log's process, the last part of its name, is running: its own or, its id reused, another's,
@@ -1655,7 +1755,7 @@ public sealed class LanguageServer : IAsyncDisposable
         /// <summary>A message the server logged or asked to show, written in the log and told to whoever listens.</summary>
         private void Heard(LogMessageParams message, bool shown)
         {
-            Owner?.log.Write($"{DateTime.Now:HH:mm:ss.fff} {(shown ? "Shown: " : string.Empty)}{message.Message}");
+            Owner?.log.Write(string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:HH:mm:ss.fff} {(shown ? "Shown: " : string.Empty)}{message.Message}"));
             if (Owner is { } owner)
             {
                 owner.Say(() => (shown ? owner.Shown : owner.Logged)?.Invoke(owner, message));
@@ -1773,7 +1873,7 @@ public sealed class LanguageServer : IAsyncDisposable
 
         private void Say(string method, JsonElement said)
         {
-            Owner?.log.Write($"{DateTime.Now:HH:mm:ss.fff} {method} {(said.ValueKind == JsonValueKind.Undefined ? string.Empty : said.GetRawText())}");
+            Owner?.log.Write(string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:HH:mm:ss.fff} {method} {(said.ValueKind == JsonValueKind.Undefined ? string.Empty : said.GetRawText())}"));
             if (Owner is { } owner)
             {
                 owner.Said?.Invoke(owner, new ServerMessage(method, said.ValueKind == JsonValueKind.Undefined ? said : said.Clone()));
@@ -1790,7 +1890,7 @@ public sealed class LanguageServer : IAsyncDisposable
         [JsonRpcMethod(LspMethods.TypeScriptVersion)]
         public void TypeScriptVersion(JsonElement version)
         {
-            Owner?.log.Write($"{DateTime.Now:HH:mm:ss.fff} TypeScript {version}");
+            Owner?.log.Write(string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:HH:mm:ss.fff} TypeScript {version}"));
             if (Owner is { } owner && JsonMembers.Text(version, "version") is { } number)
             {
                 string? source = JsonMembers.Text(version, "source");

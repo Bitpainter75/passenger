@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Helps translate Passenger's words the same way in every language (docs/translating/README.md):
-
     just xlf status LANG                          # each area's units: untranslated, older, by machine, reviewed
     just xlf export LANG [--file NAME | --area AREA] [--all] > todo.json   # what is still to translate
     just xlf import LANG done.json [--reviewed]   # each record's "target" written into its xlf file
@@ -8,6 +7,7 @@
 
 export writes records {resx, id, source, note, target, state}: fill in each "target" and give them to import, which writes each
 by machine (leveraged-mt), or as a person's review with --reviewed, refusing what check errs on, a review an agent's commit marked too.
+Given a record that is not as export wrote it (its resx none of the .resx export writes from), import names it and writes nothing.
 """
 import argparse
 import importlib.util
@@ -35,11 +35,12 @@ KEPT = ["Passenger", ".NET", "C#", "F#", "NuGet", "MSBuild", "Roslyn", "Git", "G
         "Chrome", "Chromium", "MCP", "SDK", "Dockerfile", "dotnet", "Mac Catalyst", "Windows Forms", "Open VSX"]
 # The owner's names: DB Deck in each language, and words step back debugging is never called.
 DB_DECK = {"de": "DB-Deck", "fr": "Pont BDD", "es": "Cubierta BD", "it": "Ponte DB", "pt": "Convés BD",
-           "zh-Hans": "数据库甲板", "hi": "DB डेक", "pa": "DB ਡੈੱਕ", "ja": "DB デッキ"}
+           "zh-Hans": "数据库甲板", "hi": "DB डेक", "pa": "DB ਡੈੱਕ", "ja": "DB デッキ", "tr": "DB Güvertesi"}
 NEVER = {"de": ["verlaufsbezogenes Debuggen", "Verlaufsdebugging", "historisches Debugging"], "fr": ["débogage historique"],
          "es": ["depuración histórica", "depuración del historial"], "it": ["debug cronologico", "debug storico"],
          "pt": ["depuração histórica", "depuração de histórico"], "zh-Hans": ["历史调试", "历史记录调试"],
-         "hi": ["ऐतिहासिक डीबगिंग"], "pa": ["ਇਤਿਹਾਸਕ ਡੀਬੱਗਿੰਗ"], "ja": ["履歴デバッグ", "ヒストリカル デバッグ"]}
+         "hi": ["ऐतिहासिक डीबगिंग"], "pa": ["ਇਤਿਹਾਸਕ ਡੀਬੱਗਿੰਗ"], "ja": ["履歴デバッグ", "ヒストリカル デバッグ"],
+         "tr": ["geçmiş hata ayıklama", "geçmişe dönük hata ayıklama", "tarihsel hata ayıklama"]}
 CJK = re.compile(r"[㐀-鿿豈-﫿]")
 # Japanese words: kana (the long vowel mark among them) and the Han characters CJK reads.
 JAPANESE = re.compile(r"[\u3041-\u309f\u30a0-\u30ff㐀-鿿豈-﫿]")
@@ -364,6 +365,10 @@ def problems(lang, resx_name, key, source, target, note=""):
         found.append(("note", "reads as its English: right for a name, else translate it"))
     if lang == "de" and re.search(r"\b(?:Sie|Ihr|Ihre|Ihren|Ihrem|Ihrer|Ihres|Ihnen)\b", text_of(translated.parts)):
         found.append(("warn", "a capital Sie or Ihr reads as the formal you, where German says du: name what it stands for, or rephrase so it is lower case"))
+    if lang == "tr" and re.search(r"(?:\}|(?<![CF])#)['’][a-zçğıöşü]", target):
+        found.append(("warn", "a Turkish ending joins an argument or a count, whose last sound Passenger cannot see: let a noun after it take the ending"))
+    if lang == "tr" and re.search(r"[A-Za-zÇĞİÖŞÜçğıöşü]'[a-zçğıöşü]", text_of(translated.parts)):
+        found.append(("note", "Turkish writes the typographic apostrophe ’ before an ending (Passenger’ın), as the glossary says"))
     if lang == "fr" and re.search(r"( |[^\s\u00a0\u202f\d/])[:;?!](\s|$)", text_of(translated.parts)):
         found.append(("note", "French puts a no-break space (U+00A0) before : ; ? and !"))
     if lang in WIDE:
@@ -476,14 +481,58 @@ def command_export(root, words, args):
     print(f"{len(out)} units", file=sys.stderr)
 
 
+def records_of(path):
+    """The records of a file given to import; exits saying why where it can't be read or holds no list of them."""
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            records = json.load(f)
+    except OSError as e:
+        sys.exit(f"{path} can't be read: {e.strerror or e}")
+    except (ValueError, RecursionError) as e:
+        sys.exit(f"{path} is no JSON, as just xlf export writes its records: {e}")
+    if not isinstance(records, list):
+        sys.exit(f"{path} holds no list of records, as just xlf export writes one")
+    return records
+
+
+def said(value):
+    """A value of a record as a refusal names it: as JSON writes it, on one line, cut short where it runs long."""
+    text = json.dumps(value, ensure_ascii=False)
+    return text if len(text) <= 200 else text[:199] + "…"
+
+
+def not_exported(record, files):
+    """Why a record is none export wrote, None where it is one: an object naming one of files, the .resx export writes
+    from, as export spells it ("resx"), with a key ("id") and, where it is translated, its words ("target")."""
+    if not isinstance(record, dict):
+        return f"is {said(record)}, no record of a \"resx\", an \"id\" and a \"target\""
+    for member in ("resx", "id"):
+        if member not in record:
+            return f"has no \"{member}\""
+        if not isinstance(record[member], str):
+            return f"has {said(record[member])} as its \"{member}\", which is no text"
+    if record["resx"] not in files:
+        return f"names {said(record['resx'])} as its \"resx\", which is no .resx of Passenger's words under src"
+    if not isinstance(record.get("target"), (str, type(None))):
+        return f"has {said(record['target'])} as its \"target\", which is no text"
+    return None
+
+
 def command_import(root, words, args):
-    with open(args.records, encoding="utf-8") as f:
-        records = json.load(f)
+    records = records_of(args.records)
+    files = set(neutral_files(words, root))
+    unknown = [f"{args.records}: record {number} {why}" for number, why in
+               ((number, not_exported(record, files)) for number, record in enumerate(records, 1)) if why]
+    if unknown:
+        sys.exit("\n".join(unknown) + f"\nnothing was written: {len(unknown)} of the {len(records)} records in {args.records} "
+                 f"{'is' if len(unknown) == 1 else 'are'} not as just xlf export wrote them; fill in each record's \"target\" "
+                 "and leave the rest as it is")
     by_file = {}
     for r in records:
         if r.get("target"):
             by_file.setdefault(r["resx"], []).append(r)
     refused = written_count = 0
+    texts = {}
     for resx, rs in by_file.items():
         path, entries, units = units_of(words, root, resx, args.lang)
         english = {k: v for k, v, _ in entries}
@@ -500,7 +549,8 @@ def command_import(root, words, args):
                 continue
             units[r["id"]] = (english[r["id"]], r["target"], "translated", None if args.reviewed else MT)
             written_count += 1
-        text, _ = words.written(args.lang, f"../{os.path.basename(resx)}", entries, units)
+        texts[path], _ = words.written(args.lang, f"../{os.path.basename(resx)}", entries, units)
+    for path, text in texts.items():
         with open(path, "w", encoding="utf-8", newline="\n") as out:
             out.write(text)
     print(f"wrote {written_count} translations, refused {refused}")

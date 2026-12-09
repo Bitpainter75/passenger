@@ -9,6 +9,8 @@
     <ProjectReference Include="../Passenger.Core/Passenger.Core.csproj" />
     <!-- Microsoft's own client for SQL Server (MIT), which speaks TDS on every system Passenger runs on. -->
     <PackageReference Include="Microsoft.Data.SqlClient" />
+    <!-- SqlClient asks for 10.0.15, which CVE-2026-128145 names: the release that fixes it, as the App references. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <!-- BACPAC export and import (SqlServer.ExportAsync, ImportAsync): the owner's exception to the open-source rule. -->
     <PackageReference Include="Microsoft.SqlServer.DacFx" />
     <!-- DacFx names MSBuild 15.9 for its build tasks, which a .bacpac never runs: named here at the host's version and

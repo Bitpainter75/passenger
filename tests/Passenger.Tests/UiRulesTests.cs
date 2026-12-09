@@ -219,9 +219,11 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
 
     /// <summary>A widget's menu opens beside the widget that opened it and never over it, wherever the widget stands, by
     /// the window's edges too, where the menu opens the other way: every tool window's Options, and the toolbar's and the
-    /// status bar's widgets.</summary>
+    /// status bar's widgets. Nor does a tip by the window's foot cover what it names, so a click on a widget as its tip
+    /// shows reaches it: what the status bar holds opens its tip above the bar, a stripe's buttons beside the stripe, and
+    /// any other at the pointer above what it names where no room is left below (a bottom tool window's foot).</summary>
     [AvaloniaFact]
-    public void A_widgets_menu_never_covers_the_widget_that_opened_it()
+    public void A_widgets_menu_or_tip_never_covers_the_widget()
     {
         MainWindow window = Open(1200, 800);
         try
@@ -263,11 +265,58 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                 }
             }
             Assert.True(covered.Count == 0, $"A menu covers the widget that opened it, so a second click there lands on the menu: {string.Join("; ", covered)}");
+
+            // Each tip of the status bar, and of each stripe's lowest button, by the bar, where a tip under the pointer finds no room.
+            Border bar = Named<Border>(window, "StatusBarFrame");
+            Rect barAt = Placed(window, bar);
+            List<Control> tipped = [.. bar.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible && ToolTip.GetTip(c) is not null)];
+            tipped.AddRange(dock.GetVisualDescendants().OfType<ToggleButton>().Where(b => b.Classes.Contains(StyleClasses.Stripe) && b.IsEffectivelyVisible)
+                .GroupBy(b => b.Classes.Contains(StyleClasses.Left)).Select(side => side.MaxBy(b => Placed(window, b).Bottom)!));
+            Assert.True(tipped.Count >= 5, $"Only {tipped.Count} tips were found at the window's foot: {string.Join(", ", tipped.Select(c => ToolTip.GetTip(c)))}");
+            foreach (Control widget in tipped)
+            {
+                string what = $"{widget.Name ?? widget.GetType().Name} \"{ToolTip.GetTip(widget)}\"";
+                Ui.Hover(widget);
+                Ui.WaitFor(() => ToolTip.GetIsOpen(widget) && TipOf(widget) is { Bounds.Height: > 0 }, $"{what}'s tip");
+                Rect drawn = Placed(window, TipOf(widget)!);
+                Rect at = Placed(window, widget);
+                if (drawn.Intersects(at) || (bar.IsVisualAncestorOf(widget) && drawn.Bottom > barAt.Top + 0.5))
+                {
+                    covered.Add($"{what}'s tip at {drawn} over it at {at}");
+                }
+            }
+
+            // A tip at the pointer by a bottom tool window's foot, as More's in a short Debug window, opens above it (#2803).
+            dock.Apply(dock.Capture() with { BottomHeight = 140 });
+            dock.Show(ToolWindowIds.Debug);
+            Ui.Settle();
+            Button more = dock[ToolWindowIds.Debug].Content.GetVisualDescendants().OfType<Passenger.App.ToolWindows.ToolColumn>().First().More;
+            Ui.WaitFor(() => more.IsEffectivelyVisible && Placed(window, more) is { Height: > 0 } shown && new Rect(window.Bounds.Size).Contains(shown),
+                () => $"the Debug window's toolbar to put its last buttons behind More in a short bottom area, More at {Placed(window, more)}");
+            Ui.Hover(more);
+            Ui.WaitFor(() => ToolTip.GetIsOpen(more) && TipOf(more) is { Bounds.Height: > 0 }, "the tip of More at the foot of the Debug window's toolbar");
+            Rect tip = Placed(window, TipOf(more)!);
+            Rect under = Placed(window, more);
+            if (tip.Bottom > under.Top + 0.5)
+            {
+                covered.Add($"The tip of More at the foot of the Debug window's toolbar at {tip}, where it stands above More at {under}");
+            }
+            bool reached = false;
+            more.Click += (_, _) => reached = true;
+            Ui.Click(more);
+            Assert.True(reached, "A click on More at the foot of the Debug window's toolbar, as its tip showed, did not reach it");
+            window.GetVisualDescendants().OfType<ContextMenu>().FirstOrDefault(menu => menu.IsOpen)?.Close();
+            Ui.Settle();
+            Assert.True(covered.Count == 0, $"A tip covers what it names, so a click meant for it as the tip shows lands on the tip: {string.Join("; ", covered)}");
         }
         finally
         {
             window.Close();
         }
+
+        // The tip a control shows, laid in the window's overlay.
+        ToolTip? TipOf(Control widget) => window.GetVisualDescendants().OfType<ToolTip>()
+            .FirstOrDefault(t => t.Parent is Avalonia.Controls.Primitives.Popup { PlacementTarget: { } owner } && owner == widget);
 
         // The frame of the menu open over the window: a context menu's, or a menu flyout's (Options, the main menu).
         static Border? OpenFrame(MainWindow window) =>
@@ -905,7 +954,71 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
     public void Every_popup_made_apart_takes_its_room_and_width_from_PopupFrame_and_a_width_of_the_scale() => Cases.All(
         ("Every popup made apart from the searches takes a width of the scale and the frames room", Every_popup_made_apart_from_the_searches_takes_a_width_of_the_scale_and_the_frames_room),
         ("Every popups frame takes its room and width from PopupFrame", Every_popups_frame_takes_its_room_and_width_from_PopupFrame),
-        ("Every card that gives way in height scrolls through PopupFrame", Every_card_that_gives_way_in_height_scrolls_through_PopupFrame));
+        ("Every card that gives way in height scrolls through PopupFrame", Every_card_that_gives_way_in_height_scrolls_through_PopupFrame),
+        ("Every list rows detail gives way before its name", Every_list_rows_detail_gives_way_before_its_name));
+
+    /// <summary>A list row's name stays whole while its row has room for it, its detail standing at the row's end and giving
+    /// way first (#2802): Open Worktree…'s branch beside its folder, a choice popup's words beside what it says, and Go to
+    /// File's file beside its folder, cut among its middle folders, each in its popup at the narrowest window.</summary>
+    private static void Every_list_rows_detail_gives_way_before_its_name()
+    {
+        string folder = TestFolders.Create("detail-gives-way-");
+        string file = "CheckoutRedesignOrderSummaryViewModelTests.cs";
+        string deep = string.Join('/', "src", "Greenhouse.Orders.Checkout", "Redesign", "Presentation", "ViewModels", "OrderSummary");
+        TestFolders.Write(folder, Path.Combine(deep, file), "class Tests;\n");
+        TestFolders.Write(folder, "Notes.txt", "notes\n");
+        MainWindow window = Ui.OpenFolder(folder, width: MainWindow.SmallestWidth, height: 768, languageServer: false, autosaves: false);
+        try
+        {
+            string branch = "feature/checkout-redesign-order-summary";
+            string worktree = "greenhouse-orders-checkout-redesign-worktree-folder";
+            Shown("Open Worktree…", new Passenger.App.Vcs.WorktreesPopup(Passenger.Core.Words.Verbatim("Open Worktree"),
+            [
+                new(Passenger.Core.Words.Verbatim("main"), Passenger.Core.Words.Verbatim("greenhouse"), new Passenger.Vcs.WorktreeInfo(folder, null, "refs/heads/main", IsMain: true), Here: true),
+                new(Passenger.Core.Words.Verbatim(branch), Passenger.Core.Words.Verbatim(worktree), new Passenger.Vcs.WorktreeInfo(Path.Combine(folder, worktree), null, $"refs/heads/{branch}", IsMain: false), Here: false),
+            ]), branch, worktree);
+            string choice = "Check out feature/checkout-redesign as a new branch";
+            string beside = "tracking origin/feature/checkout-redesign-order-summary";
+            Shown("A choice popup", new Passenger.App.Vcs.ChoicePopup(Passenger.Core.Words.Verbatim("Check Out"), Passenger.Core.Words.Verbatim("A branch"),
+                [new Passenger.App.Vcs.Choice(Passenger.Core.Words.Verbatim(choice), Passenger.Core.Words.Verbatim(beside), 1)], Passenger.Core.Words.Verbatim("No branch")), choice, beside);
+
+            // Go to File lists the file opened before the one shown.
+            window.OpenFile(Path.Combine(folder, deep, file));
+            window.OpenFile(Path.Combine(folder, "Notes.txt"));
+            Ui.Settle();
+            window.Perform(AppActions.GoToFile);
+            Ui.WaitFor(() => window.IsPopupOpen, "Go to File");
+            Holds("Go to File", window.Popup!, file, deep.Replace('/', Path.DirectorySeparatorChar));
+            Ui.Press(window, "ESCAPE");
+        }
+        finally
+        {
+            window.Close();
+            TestFolders.Delete(folder);
+        }
+
+        void Shown(string what, Control popup, string name, string detail)
+        {
+            window.Popups.Show(popup);
+            Ui.Settle();
+            Holds(what, popup, name, detail);
+            window.Popups.Close();
+            Ui.Settle();
+        }
+
+        static void Holds(string what, Control popup, string name, string detail)
+        {
+            TextBlock[] words = [.. popup.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible)];
+            TextBlock named = words.FirstOrDefault(t => t.Text == name) ?? throw new Xunit.Sdk.XunitException($"{what} shows no row named {name}");
+            TextBlock said = words.FirstOrDefault(t => t.Text == detail) ?? throw new Xunit.Sdk.XunitException($"{what} shows {name} with no detail {detail}");
+            Assert.True(!TrimmedTip.IsCutShort(named) && TrimmedTip.IsCutShort(said),
+                $"In {what} at the narrowest window, the row's name {(TrimmedTip.IsCutShort(named) ? "is cut" : "is whole")} and its detail {(TrimmedTip.IsCutShort(said) ? "cut" : "whole")}, "
+                + "where the name a person picks by stays whole and its detail gives way first");
+            Visual row = said.GetVisualParent()!;
+            double end = said.Bounds.Right + said.Margin.Right;
+            Assert.True(Math.Abs(row.Bounds.Width - end) < 1, $"In {what}, the row's detail ends at {end:0.#} of its row's {row.Bounds.Width:0.#}, where it stands at the row's end");
+        }
+    }
 
     /// <summary>The popups made apart from the searches hold to the popups' rules as the searches do (HoldsToPopupRules):
     /// Rename's box, a list of fixes, a change's lines, the colour picker, and Godot's resource picker, items form and keep
@@ -1822,8 +1935,8 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
     /// language.</summary>
     private static readonly string[] ShownAsWritten =
     [
-        "Passenger", "Claude Code", "Codex", "Claude Desktop", "OpenCode", "Compose", "Inter", "JetBrains Mono", "Debug", "Release", "Any CPU", "MIT License",
-        "Copyright", "English",
+        "Passenger", "Claude Code", "Codex", "Claude Desktop", "GitHub Copilot", "Antigravity", "Grok Build", "OpenCode", "Pi", "T3 Code", "Compose", "Inter",
+        "JetBrains Mono", "Debug", "Release", "Any CPU", "MIT License", "Copyright", "English",
     ];
 
     /// <summary>Every button that runs one of the window's actions, the toolbar's and every tool window's, names in its tip
@@ -4729,57 +4842,19 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             + $"SettingsDialog.PlaceOfPage and the dialog's constant for it, one of {string.Join(", ", pages)}:\n{string.Join("\n", found)}");
     }
 
-    /// <summary>No editor of a Settings row, nothing it holds and no note under it is given a width of its own, a field by
-    /// a style either: each narrows with the page by its most width, one of the row's (OptionRow.EditorWidth, a number
-    /// box's OptionRow.NumberWidth), a field and what follows it through NarrowingField, a drop-down at the form's most the
-    /// theme gives (FormDropDown). The theme explorer is passed over: it lays itself under the theme picker's row at the
-    /// widths that row took.</summary>
+    /// <summary>Settings' pages lay their rows out one way, in one dialog: no editor or note holds a width of its own, and
+    /// every page ends the same room above the footer's bar.</summary>
     [AvaloniaFact]
-    public void No_settings_editor_or_note_is_given_a_width_of_its_own_each_narrowing_by_the_rows_most()
+    public void Settings_rows_narrow_by_the_rows_most_and_every_page_ends_the_same_room_above_the_footer()
     {
         MainWindow window = Open(1400, 880);
         SettingsDialog? settings = null;
         try
         {
-            settings = window.ShowSettings();
+            SettingsDialog shown = settings = window.ShowSettings();
             Ui.Settle();
-            double[] mosts = [OptionRow.EditorWidth, OptionRow.NumberWidth];
-            double dropDown = (double)window.FindResource(TokenKeys.DropDownWidth)!;
-            List<string> held = [];
-            int rows = 0;
-            foreach (string page in settings.Pages.ToList())
-            {
-                settings.Page = page;
-                Ui.Settle();
-                foreach (OptionRow row in settings.GetVisualDescendants().OfType<OptionRow>())
-                {
-                    rows++;
-                    IEnumerable<Control> parts = row.Editor.GetSelfAndLogicalDescendants().OfType<Control>()
-                        .Where(c => !c.GetSelfAndLogicalAncestors().OfType<ThemeExplorer>().Any());
-                    foreach (Control part in row.Note is null ? parts : parts.Append(row.Note))
-                    {
-                        string what = $"{page}, {row.Label.Text}: a {part.GetType().Name}";
-                        // A field held to a width by a style (as every form's drop-down was) stands past a page narrower than it.
-                        if (double.IsFinite(part.Width) && (part is ComboBox or TextBox or NumericUpDown
-                            || Avalonia.Diagnostics.AvaloniaObjectExtensions.GetDiagnostic(part, Layoutable.WidthProperty).Priority == Avalonia.Data.BindingPriority.LocalValue))
-                        {
-                            held.Add($"{what} given a Width of {part.Width:0}");
-                        }
-                        if (double.IsFinite(part.MaxWidth) && !mosts.Contains(part.MaxWidth) && !(part is FormDropDown && part.MaxWidth == dropDown))
-                        {
-                            held.Add($"{what} given a MaxWidth of {part.MaxWidth:0}");
-                        }
-                        if (part is NarrowingField { Most: var most } && double.IsFinite(most) && !mosts.Contains(most) && most != dropDown)
-                        {
-                            held.Add($"{what} whose field is given a most of {most:0}");
-                        }
-                    }
-                }
-            }
-            Assert.True(rows >= 100, $"Only {rows} rows of Settings were found: the search no longer reads them");
-            Assert.True(held.Count == 0, $"These parts of Settings' rows hold widths of their own, so they stand at widths their neighbours don't and "
-                + $"never narrow with the page: give each a MaxWidth of OptionRow.EditorWidth (a number box OptionRow.NumberWidth), or a field "
-                + $"and its button a NarrowingField:\n{string.Join("\n", held.Distinct().Take(60))}");
+            Flow.Step("No settings editor or note is given a width of its own, each narrowing by the row's most", () => No_settings_editor_or_note_holds_a_width_of_its_own(window, shown));
+            Flow.Step("Every page of Settings scrolled to its end keeps the same room above the footer", () => Every_settings_page_ends_the_same_room_above_the_footer(shown));
         }
         finally
         {
@@ -4787,6 +4862,88 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             Ui.Settle();
             window.Close();
         }
+    }
+
+    /// <summary>Every page of Settings, scrolled to its end, keeps the one room between its last row and the footer's bar
+    /// (SettingsDialog.Edge), whatever the row is: an option's, a setup the dialog builds, a table or a page's own list.
+    /// The dialog stands at its least height, so every page of more than a few rows scrolls.</summary>
+    private static void Every_settings_page_ends_the_same_room_above_the_footer(SettingsDialog settings)
+    {
+        settings.Height = settings.MinHeight;
+        Ui.Settle();
+        ScrollViewer rows = settings.Rows;
+        List<string> scrolled = [];
+        List<string> off = [];
+        foreach (string page in settings.Pages.ToList())
+        {
+            settings.Page = page;
+            Ui.Settle();
+            rows.Offset = new Vector(0, Math.Max(0, rows.Extent.Height - rows.Viewport.Height));
+            Ui.Settle();
+            Control last = ((Panel)rows.Content!).Children.Last(row => row.IsVisible);
+            double room = rows.Bounds.Height - last.TranslatePoint(new Point(0, last.Bounds.Height), rows)!.Value.Y;
+            bool scrolls = rows.Extent.Height > rows.Viewport.Height + 0.5;
+            if (scrolls)
+            {
+                scrolled.Add(page);
+            }
+            // A page with room to spare ends further from the bar; one that scrolls ends exactly the page's room above it.
+            if (scrolls ? Math.Abs(room - SettingsDialog.Edge) > 0.5 : room < SettingsDialog.Edge - 0.5)
+            {
+                off.Add($"{page}: {room:0.#} under its last row, a {last.GetType().Name}");
+            }
+        }
+        Assert.True(scrolled.Count >= 10 && scrolled.Contains(SettingsDialog.AgentsPage) && scrolled.Contains(SettingsDialog.KeymapPage),
+            $"Only {scrolled.Count} pages of Settings scroll in a dialog {settings.Bounds.Height:0} high ({string.Join(", ", scrolled)}), so their ends are not looked at");
+        Assert.True(off.Count == 0, $"These pages of Settings, scrolled to their end, keep another room than {SettingsDialog.Edge:0} between their last row and the "
+            + $"footer's bar, so a row stands flush against the bar, or further from it than the other pages' do: every page's rows go in the dialog's "
+            + $"one panel (SettingsDialog.Rows), whose margin keeps the room:\n{string.Join("\n", off)}");
+    }
+
+    /// <summary>No editor of a Settings row, nothing it holds and no note under it is given a width of its own, a field by
+    /// a style either: each narrows with the page by its most width, one of the row's (OptionRow.EditorWidth, a number
+    /// box's OptionRow.NumberWidth), a field and what follows it through NarrowingField, a drop-down at the form's most the
+    /// theme gives (FormDropDown). The theme explorer is passed over: it lays itself under the theme picker's row at the
+    /// widths that row took.</summary>
+    private static void No_settings_editor_or_note_holds_a_width_of_its_own(MainWindow window, SettingsDialog settings)
+    {
+        double[] mosts = [OptionRow.EditorWidth, OptionRow.NumberWidth];
+        double dropDown = (double)window.FindResource(TokenKeys.DropDownWidth)!;
+        List<string> held = [];
+        int rows = 0;
+        foreach (string page in settings.Pages.ToList())
+        {
+            settings.Page = page;
+            Ui.Settle();
+            foreach (OptionRow row in settings.GetVisualDescendants().OfType<OptionRow>())
+            {
+                rows++;
+                IEnumerable<Control> parts = row.Editor.GetSelfAndLogicalDescendants().OfType<Control>()
+                    .Where(c => !c.GetSelfAndLogicalAncestors().OfType<ThemeExplorer>().Any());
+                foreach (Control part in row.Note is null ? parts : parts.Append(row.Note))
+                {
+                    string what = $"{page}, {row.Label.Text}: a {part.GetType().Name}";
+                    // A field held to a width by a style (as every form's drop-down was) stands past a page narrower than it.
+                    if (double.IsFinite(part.Width) && (part is ComboBox or TextBox or NumericUpDown
+                        || Avalonia.Diagnostics.AvaloniaObjectExtensions.GetDiagnostic(part, Layoutable.WidthProperty).Priority == Avalonia.Data.BindingPriority.LocalValue))
+                    {
+                        held.Add($"{what} given a Width of {part.Width:0}");
+                    }
+                    if (double.IsFinite(part.MaxWidth) && !mosts.Contains(part.MaxWidth) && !(part is FormDropDown && part.MaxWidth == dropDown))
+                    {
+                        held.Add($"{what} given a MaxWidth of {part.MaxWidth:0}");
+                    }
+                    if (part is NarrowingField { Most: var most } && double.IsFinite(most) && !mosts.Contains(most) && most != dropDown)
+                    {
+                        held.Add($"{what} whose field is given a most of {most:0}");
+                    }
+                }
+            }
+        }
+        Assert.True(rows >= 100, $"Only {rows} rows of Settings were found: the search no longer reads them");
+        Assert.True(held.Count == 0, $"These parts of Settings' rows hold widths of their own, so they stand at widths their neighbours don't and "
+            + $"never narrow with the page: give each a MaxWidth of OptionRow.EditorWidth (a number box OptionRow.NumberWidth), or a field "
+            + $"and its button a NarrowingField:\n{string.Join("\n", held.Distinct().Take(60))}");
     }
 
     /// <summary>Every list's rows, a drop-down's choices and a strip's tabs are made once by ReusedRows and handed each item
@@ -5455,6 +5612,47 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         }
         Assert.True(untrimmed.Count == 0, $"{untrimmed.Count} horizontal StackPanels hold words set to trim, which a StackPanel lays at their whole width, so they never "
             + $"end in an ellipsis and run on past their room: lay each out in a ShrinkingRow, what must stay whole kept so (KeepsWidth):\n{string.Join("\n", untrimmed)}");
+
+        // A row's detail (ListRow.DetailText) laid anywhere but last in its ShrinkingRow, as a DockPanel measures it before the name (#2802).
+        SortedSet<string> before = new(StringComparer.Ordinal);
+        int details = 0;
+        foreach ((string path, Microsoft.CodeAnalysis.SyntaxNode root) in files)
+        {
+            foreach (Syntax.TypeDeclarationSyntax type in root.DescendantNodes().OfType<Syntax.TypeDeclarationSyntax>().Where(t => t.Parent is not Syntax.TypeDeclarationSyntax))
+            {
+                HashSet<string> named = [.. type.DescendantNodes().OfType<Syntax.VariableDeclaratorSyntax>().Where(v => IsDetail(v.Initializer?.Value)).Select(v => v.Identifier.ValueText)
+                    .Concat(type.DescendantNodes().OfType<Syntax.AssignmentExpressionSyntax>().Where(a => a.Left is Syntax.IdentifierNameSyntax && IsDetail(a.Right))
+                        .Select(a => ((Syntax.IdentifierNameSyntax)a.Left).Identifier.ValueText))];
+                details += named.Count;
+                bool Detail(Syntax.ExpressionSyntax part) => IsDetail(part) || part is Syntax.IdentifierNameSyntax name && named.Contains(name.Identifier.ValueText);
+                foreach (Syntax.BaseObjectCreationExpressionSyntax made in type.DescendantNodes().OfType<Syntax.BaseObjectCreationExpressionSyntax>())
+                {
+                    if (made.Initializer?.Expressions.OfType<Syntax.AssignmentExpressionSyntax>().FirstOrDefault(a => a.Left is Syntax.IdentifierNameSyntax { Identifier.ValueText: "Children" })?.Right
+                        is Syntax.InitializerExpressionSyntax parts && parts.Expressions.Any(Detail)
+                        && (MadeType(made) != nameof(ShrinkingRow) || !parts.Expressions.SkipWhile(p => !Detail(p)).All(Detail)))
+                    {
+                        before.Add(Place(path, made));
+                    }
+                }
+                foreach (Syntax.InvocationExpressionSyntax call in type.DescendantNodes().OfType<Syntax.InvocationExpressionSyntax>())
+                {
+                    if (call.Expression is Syntax.MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Add" or "Insert" } added
+                        && added.Expression is Syntax.IdentifierNameSyntax { Identifier.ValueText: "Children" } or Syntax.MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Children" }
+                        && call.ArgumentList.Arguments.Any(a => Detail(a.Expression)))
+                    {
+                        before.Add(Place(path, call));
+                    }
+                }
+            }
+        }
+        Assert.True(details > 12, $"Only {details} rows' details were found: the search no longer reads them");
+        Assert.True(before.Count == 0, $"{before.Count} rows' details (ListRow.DetailText) are laid other than last in a ShrinkingRow, so the row cuts its name before "
+            + $"its detail: lay each last in its row's ShrinkingRow, which gives it way first:\n{string.Join("\n", before)}");
+
+        static bool IsDetail(Syntax.ExpressionSyntax? made) => made is Syntax.InvocationExpressionSyntax
+        {
+            Expression: Syntax.MemberAccessExpressionSyntax { Expression: Syntax.IdentifierNameSyntax { Identifier.ValueText: nameof(ListRow) }, Name.Identifier.ValueText: nameof(ListRow.DetailText) },
+        };
 
         static bool Sets(Syntax.BaseObjectCreationExpressionSyntax made, string property, Func<Syntax.ExpressionSyntax, bool> value) =>
             made.Initializer?.Expressions.OfType<Syntax.AssignmentExpressionSyntax>().Any(a => a.Left is Syntax.IdentifierNameSyntax named && named.Identifier.ValueText == property && value(a.Right)) == true;

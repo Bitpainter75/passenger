@@ -28,8 +28,91 @@ the gate until it is rewritten, and a report-lane failure is an issue (`ci-repor
   - Outside the code: 7 (the runner, GitHub, xunit, Rosetta).
   - Unlabelled: 7.
 
+## 2026-12-08
+
+- `DiffTabsTests`' `A_diff_opens_in_a_tab_that_follows_the_Commit_window_saves_its_edits_and_lets_go_once_closed`, step
+  11, CI 48178885249 (Linux report shard 2), at c4ad0bf12, and on the Mac at once: "Waited 180 s for Shop.cs's document,
+  closed after its diff's tab, to be let go". **The IDE**: since 423773b87 a signpost's words are made when first read
+  from what its file keeps, and the editor's slots for the rows above lines kept the last row each drew, a slot let go
+  too, which an editor hidden as its last tab closed never gave another: the closed file's document stayed reachable
+  from the window (CodeEditor.aboveSlots → RowAbove.Words → Signposts.KeptRow → Kept → OpenDocument, as a walk from the
+  window over every field found it). A slot let go lets go of its row, and the editor of them all as it takes other
+  decorations (a4e8541eb).
+- `ExplorerFilesTests`' `Add_Existing_Item_takes_files_into_a_project_copied_linked_or_in_place`, step 1, CI 48178885249
+  (macOS report shard 2), at c4ad0bf12: "Waited 180 s for Lib to hold Extra.cs copied into Models: Added Extra.cs to
+  Lib". **The test**, new in 4cca442f5, looked for the copy by a path made from the temporary folder as the runner
+  spells it, /var/folders/…, a link to /private/var, where the evaluation names the file by its real path; `just test`
+  names its own temporary folder under /private/tmp, so it passed on the Mac, and failed there with CI's words once the
+  temporary folder was left as the shell gives it. The path is canonical now, as the step's other files' are (5d4701af7).
+- `MenuTests`' `The_menus_show_each_actions_keys_run_what_is_chosen_and_give_the_keys_back`, step 1, CI 48178885249
+  (Linux report shard 2, macOS report shard 2), at c4ad0bf12: "Menu entries share a place, so their order is their
+  registration's: Git (0, 12): app.vcs.worktrees, app.vcs.resolveConflicts". **The IDE**: Open Worktree… (422d609bd)
+  took the place Resolve Conflicts… held; the conflicts' and the rebase's entries stand one place on each, in the order
+  the menu showed them (b1d3e62a4).
+- `AboutMacOSRulesTests`, CI 48178885249 (Linux gate shard 2's report lane), at c4ad0bf12: "McpIdeTests reaches macOS's
+  own behaviour, yet macOS's report lane passes it over: it asks whether it runs on macOS: … McpRig.PersonsStateIn →
+  System.OperatingSystem::IsMacOS". **The test**: the step 63095dc13 gave McpIdeTests holds where a Passenger given a
+  home keeps the person's state on macOS, as McpUnityTests does; it is marked [AboutMacOS] now (877470876).
+- `MauiCatalystTests` and `MauiSimulatorTests`, unreached in CI 48178885249 (macOS report shard 3: 1 of 3 and 0 of 1 of
+  their tests ran), as in 47795039187: "No test began or ended for 9 minutes: the test host ends itself before blame
+  would dump it whole", the Catalyst flow 1.2 minutes into its third app's build, the simulator flow starting its second
+  app's debugging after a 1-minute boot and a 1.2-minute install. **Outside the code: the runner starved**, three
+  processors and 7 GB with 0.8 GB free at the least, load averages 178 to 450 as the simulator first booted; each flow
+  is one test of about 8 minutes where it passes. On macOS the host's own end, the run's 10 minutes less 1, comes before
+  the tests' own limit (`Limits.BeginHang`, 10 minutes less 30 s), so no wait named itself and the tests after went
+  unreached. Not changed: an issue asks for the two limits in order and the flows dealt into shorter tests.
+- No test: the Restore step of every Windows shard, CI 48178885249 and the Release dry run 48184061965:
+  "BlazorGraphs.Wasm.csproj : error NU1004: The package reference Microsoft.NET.Sdk.WebAssembly.Pack version has changed
+  from [10.0.16, ) to [10.0.15, )", the other 87 projects restored. **Outside the code**: setup-dotnet's installer on
+  Windows leaves out an SDK's whole `sdk-manifests/<band>` folder where the runner's image already holds that band
+  (windows-2025-vs2026 has SDK 11.0.100), so the band's first servicing SDK, 11.0.101, read 11.0.100's workload
+  manifests, which name net10.0's WebAssembly pack 10.0.15 where its own name 10.0.16; macOS's and Linux's installer
+  copies each manifest's folder. The package caches deleted before the run had no part: the lock file is refused before
+  a download. The graph downloads that pack outside its lock file now, at whatever version a machine's manifests name
+  (a5ce3cea1).
+
 ## 2026-12-07
 
+- `FontFallbackTests`' `What_the_editor_draws_takes_the_platforms_fallback_the_selections_colour_and_lights_a_words_places`,
+  step 3, CI 47795039187 (Linux) and the Ubuntu VM: "A drag across part of a Persian string holds \"تاب دن\", but 1 of its 6
+  characters are drawn without Passenger.Editor.Selection's colour #ff22407f (the first, character 6, in #ffffb547)".
+  **The test** read the middle of each character's cell, and the last, ن, 3.6 pixels wide in Linux's fallback face, lay
+  under the caret standing at the drag's end, drawn two pixels wide over the text; the frame showed the selection over all
+  six characters. It reads each cell clear of the caret now (9199fc771).
+- `AspireOrchestrationTests`' `New_projects_and_solutions_with_Aspire_join_its_AppHost_and_central_versions_saying_why_a_set_up_failed`,
+  CI 47795039187 (Windows): "The IDE caught 1 error during the test: RefusedOperationException: dotnet --version could not
+  start: … with working directory '…\working-e469b448\Hello'. The directory name is invalid." **The IDE**: the SDK of an
+  earlier class's folder (WorkingActionsTests', a Run of which it stops as it starts) was asked by a wait that stopped
+  waiting; the class deleted the folder, the dotnet started there was refused, and the shared task's fault, no ask
+  waiting for it, reached the finalizer during the next class and was reported as the IDE's error. A folder gone is now
+  said gone with no dotnet started, and a shared task's fault no ask waits for is no one's (fdb19febc).
+- `McpWindowDebuggingTests`' `An_attached_agents_debugging_asks_the_person_once_and_its_work_leaves_the_window_its_keys`,
+  step 3, CI 47795039187 (Linux, Windows): "Expected: \"Uses0.cs:7 total += Helper.Twice(0);\" Actual: \"Uses1.cs:101
+  total += Helper.Twice(47);\"". **The IDE**: since each call became a caller's entry (#2764) the ten thousand callers
+  ran past the answer's limit, kept in the order the server found them, another each run; they are listed by file then
+  line now, and the test holds that order where it held one caller a file (146c41e13).
+- `McpLanguagesTests`' `An_agent_reads_a_compose_files_declarations_and_problems_renames_a_service_and_formats_it_through_the_yaml_server`,
+  CI 47795039187 (Linux, Windows): "A rename to a name taken answered: compose.yaml has a service named web already".
+  **The test** looked for the words after the SDK's own "An error occurred invoking 'rename': ", which every refusal goes
+  without since it reaches the agent in Passenger's words alone (3a0b16b1a).
+- `GitLogTests`' `The_log_reads_thousands_of_commits_cheaply_and_draws_each_lane_unbroken_to_its_commit`, step 1, CI
+  47795039187 (Linux, Windows): "Reading 1,900 commits more into the log allocated 613 KB more on the UI thread, where git's
+  output for them is 584 KB as text". **The IDE**: the log's ask of which commits HEAD has (Cherry-Pick's greying, new
+  in 0.5.1) joined every hash and read git's answer into a set on the window's thread; both run on the thread pool now,
+  51 KB for those commits (8e0b96b2e).
+- `CodeClonesRulesTests`' `Each_thing_is_written_once_or_says_why_its_copies_are_kept_apart`, CI 47795039187 (Linux):
+  "src/Passenger.App/Database/RedisCommands.Text.cs:241 RedisCommands.Unescaped; src/Passenger.Text/JsonPath.cs:189
+  JsonPath.Unescaped". **The IDE**: two readers of backslash escapes wrote one loop twice; both read through
+  BackslashEscapes.Read now (5d2eed85e).
+- `AsyncStepTests`' `Steps_through_an_async_method_stop_at_each_line_and_one_held_unfinished_goes_on_once_it_returns`,
+  step 4, CI 47795039187 (the report lane in Linux's gate shard 1, and Windows report shard 2), at 018932bc5:
+  "StateMachineAsyncConsoleApp: a Step Out from its await after the last item, its consumer waiting for its end stopped
+  for step at line 141, taken 60, where it should have stopped on the consumer's await foreach at line 137".
+  **The debugger**, by which thread ran ahead: back in the consumer before the iterator's run on another thread went on,
+  the step waited for the consumer, and the iterator's hand-over of its end stepped on through the consumer's hidden code
+  after its await to the line after the loop; on the Mac that run always ended first, so the step stopped at the
+  consumer's await at once. The end now stops on that await too, and PASSENGER_ENGINE_STEP_ALONE holds CI's order in the
+  test (64a3c3b5a).
 - `DebuggerTests`' `A_breakpoint_stops_at_its_statement_as_lines_come_and_go_above_it_and_in_a_lambda_where_it_is_set`,
   step 1, the Mac at a load above 20 (another agent's builds beside it): "The first stop's line said \"ran 231.6 ms since
   debugging began, held 244.1 ms by the debugger\" at line 4". **The test** took only a line ending at the run, where the

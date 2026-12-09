@@ -56,6 +56,10 @@ public partial class MainWindow
     private LatestRelease? readyRelease;
     private bool restartToUpdate;
 
+    /// <summary>Restart to Update's work from its click until Passenger has closed or a window kept open gave it up, its
+    /// stages said in the window it was asked in; null while none is under way.</summary>
+    private Working? restarting;
+
     /// <summary>What the status bar's notice offers, which its click does.</summary>
     private UpdateNotice notice;
 
@@ -77,9 +81,10 @@ public partial class MainWindow
 
     private Updater? selfUpdate;
 
-    /// <summary>What a copy that never installs a release itself says of a newer one, linking its page, where it has no
-    /// <see cref="SelfUpdate"/>: a portable copy's, or a package manager's (<see cref="Updater.LeftElsewhere"/>), which App
-    /// gives the person's window and the window after it takes as it closes. Null for any other.</summary>
+    /// <summary>What a copy that never installs a release itself says of a newer one, linking its page or its download, where
+    /// it has no <see cref="SelfUpdate"/>: a portable copy's, a package manager's (<see cref="Updater.LeftElsewhere"/>), or a
+    /// Mac copy's that would update itself once moved (<see cref="Updater.OfThisCopy"/>), which App gives the person's window
+    /// and the window after it takes as it closes. Null for any other.</summary>
     public UpdatedElsewhere? UpdatesElsewhere
     {
         get => updatesElsewhere;
@@ -117,6 +122,7 @@ public partial class MainWindow
         actions.Add(new IdeAction(AppActions.RestartToUpdate, ActionTitles.RestartToUpdate, ActionGroups.Help, _ => RestartToUpdate())
         {
             WhyNot = context => AskedByAgent(context) ? Refusals.RestartIsThePersons
+                : UpdatesOwner.restarting is { } under ? ActionWork.Busy(under)
                 : UpdatesOwner.readyRelease is null ? Refusals.NoUpdateReady
                 : null,
         });
@@ -137,7 +143,11 @@ public partial class MainWindow
         {
             updateTimer?.Stop();
             updatesEnd.Cancel();
-            // Closed alone, another window open takes the watch over, and with it the update made ready (PassengerApp).
+            // With another window open, that one takes the watch over with its state, a download under way included (PassengerApp).
+            if (!HandsOnUpdates())
+            {
+                downloading?.Cancel();
+            }
             if (readyRelease is { } ready && !HandsOnUpdates())
             {
                 IdeErrors.Write($"Updates: closing with Passenger {ready.Version} ready to install{(restartToUpdate ? ", to start it again" : string.Empty)}");
@@ -173,35 +183,34 @@ public partial class MainWindow
     }
 
     /// <summary>Whether the window closing hands its watch for updates to another window open, rather than installing
-    /// what it made ready as Passenger ends: it closes alone, not as Passenger quits.</summary>
-    internal bool HandsOnUpdates() =>
-        !quitting && PassengerApp.Windows.Any(w => w != this && w.IsVisible);
+    /// what it made ready as Passenger ends: another stays open, as Passenger quits too, whose windows close in turn, the
+    /// last installing it.</summary>
+    internal bool HandsOnUpdates() => PassengerApp.Windows.Any(w => w != this && w.IsVisible);
 
-    /// <summary>The process's one watch for updates, taken from the window that had it as that one closed with this one
-    /// open: its way of installing and the update it made ready, which this window offers and installs as Passenger ends,
-    /// and the checks, the first now.</summary>
+    /// <summary>The process's one watch for updates, moved here from the window that had it as that one closed with this one
+    /// open, with all it held: its way of installing, the release found and what the notice says, a download under way
+    /// (which lands here), the update made ready and a Restart to Update under way, which this window offers, carries on
+    /// and installs as Passenger ends; and the checks, the first now unless a download or a restart is under way.</summary>
     internal void TakeOverUpdates(MainWindow from)
     {
-        if (!IsVisible)
-        {
-            return;
-        }
         selfUpdate ??= from.selfUpdate;
         updatesElsewhere ??= from.updatesElsewhere;
-        if (said is null && from.said is not null)
+        if (from.said is not null)
         {
             (said, notice) = (from.said, from.notice);
         }
-        shownRelease ??= from.shownRelease;
-        byHand ??= from.byHand;
+        shownRelease = from.shownRelease ?? shownRelease;
+        byHand = from.byHand ?? byHand;
         announcedHere ??= from.announcedHere;
-        if (from.readyRelease is { } ready && selfUpdate is not null)
+        answeredAt ??= from.answeredAt;
+        if (selfUpdate is not null)
         {
-            readyRelease = ready;
-            ShowReady(ready);
+            (readyRelease, restartToUpdate, restarting) = (from.readyRelease ?? readyRelease, from.restartToUpdate, from.restarting);
+            (downloading, downloadingRelease, downloadTask) = (from.downloading, from.downloadingRelease, from.downloadTask);
         }
+        (from.readyRelease, from.restartToUpdate, from.restarting, from.downloading, from.downloadingRelease, from.downloadTask) = (null, false, null, null, null, null);
         watchesUpdates = true;
-        WatchUpdates(settings.CheckForUpdates);
+        WatchUpdates(settings.CheckForUpdates, askNow: restarting is null && downloading is null);
     }
 
     /// <summary>Has the agents' relays of the install wait for the update about to be installed as the last window closes,
@@ -231,10 +240,10 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Starts the checks, the first now, as the setting comes on, and stops them (and drops a download made or
-    /// under way) as it goes off. A look after asks once a check is due: a day after the last answer, after a check that
-    /// failed, or with the clock set back before the last answer.</summary>
-    private void WatchUpdates(bool on)
+    /// <summary>Starts the checks, the first now unless <paramref name="askNow"/> is false, as the setting comes on, and
+    /// stops them (and drops a download made or under way) as it goes off. A look after asks once a check is due: a day
+    /// after the last answer, after a check that failed, or with the clock set back before the last answer.</summary>
+    private void WatchUpdates(bool on, bool askNow = true)
     {
         if (!watchesUpdates || on == (updateTimer is not null))
         {
@@ -257,7 +266,10 @@ public partial class MainWindow
             }
         };
         updateTimer.Start();
-        AskForUpdates();
+        if (askNow)
+        {
+            AskForUpdates();
+        }
     }
 
     /// <summary>The window's own check, unless one is under way (its download included).</summary>
@@ -382,11 +394,12 @@ public partial class MainWindow
 
     /// <summary>Downloads and checks the release's package, the status bar saying how far it has come, then offers
     /// Restart to Update; a package refused, or one that would not come, is said, and the notice links the release
-    /// instead.</summary>
+    /// instead. All of it lands in the window watching then, which may have taken the watch over from this one.</summary>
     private async Task DownloadAsync(Updater updater, LatestRelease release)
     {
         downloading?.Cancel();
-        CancellationTokenSource mine = CancellationTokenSource.CreateLinkedTokenSource(updatesEnd.Token);
+        // Ended as the window closes, but where another takes the watch over with it.
+        CancellationTokenSource mine = new();
         downloading = mine;
         downloadingRelease = release;
         readyRelease = null;
@@ -396,9 +409,9 @@ public partial class MainWindow
         // Progress posted before the download ended can land after its outcome, which it must not cover.
         Action<int> progress = UiThread.Marshal<int>(percent =>
         {
-            if (downloading == mine && !cancel.IsCancellationRequested)
+            if (UpdatesOwner is { } owner && owner.downloading == mine && !cancel.IsCancellationRequested)
             {
-                ShowDownloading(release, percent);
+                owner.ShowDownloading(release, percent);
             }
         });
         // Not BackgroundWork: a download of minutes would hold every screenshot; its progress lands as it goes.
@@ -421,10 +434,11 @@ public partial class MainWindow
         }
         finally
         {
-            if (downloading == mine)
+            MainWindow holder = UpdatesOwner;
+            if (holder.downloading == mine)
             {
-                downloading = null;
-                downloadingRelease = null;
+                holder.downloading = null;
+                holder.downloadingRelease = null;
             }
             if (cancel.IsCancellationRequested)
             {
@@ -432,10 +446,15 @@ public partial class MainWindow
             }
             mine.Dispose();
         }
-        if (outcome is null)
+        if (outcome is not null)
         {
-            return;
+            UpdatesOwner.Downloaded(release, outcome);
         }
+    }
+
+    /// <summary>What a download of <paramref name="release"/> came to, shown by the window watching.</summary>
+    private void Downloaded(LatestRelease release, UpdateOutcome outcome)
+    {
         IdeErrors.Write($"Updates: {outcome.Said}");
         switch (outcome)
         {
@@ -466,26 +485,42 @@ public partial class MainWindow
     }
 
     /// <summary>Restart to Update asked in this window, wherever it was asked (its notice, the status bar, Find Action):
-    /// refused to an agent's input (<see cref="RefusedToAgentsInput"/>), else the window watching for updates restarts.</summary>
+    /// refused to an agent's input (<see cref="RefusedToAgentsInput"/>), else the window watching for updates restarts,
+    /// its stages said here.</summary>
     private void RestartToUpdate()
     {
         if (!RefusedToAgentsInput(Refusals.RestartIsThePersons))
         {
-            IdeErrors.Observe(UpdatesOwner.RestartToUpdateAsync());
+            IdeErrors.Observe(UpdatesOwner.RestartToUpdateAsync(this));
         }
     }
 
-    /// <summary>Quits Passenger, every window closing, to install the update and start it, as the person chose; a window
-    /// that does not close (a file it could not save) installs nothing yet, and one that asks first restarts once answered.
-    /// Another program running from the install (but an agent's relay, which follows the update) holds it back, named in
-    /// the notice.</summary>
-    private async Task RestartToUpdateAsync()
+    /// <summary>Quits Passenger, every window closing, to install the update and start it, as the person chose, answered at
+    /// once: the notice greyed and turning in every window, and the stages said in <paramref name="asking"/>, drawn before
+    /// any of the close's work. A window that does not close (a file it could not save) installs nothing yet and puts the
+    /// notice back, saying why; one that asks first restarts once answered. Another program running from the install (but
+    /// an agent's relay, which follows the update) holds it back, named in the notice.</summary>
+    private async Task RestartToUpdateAsync(MainWindow asking)
     {
-        if (readyRelease is not { } ready || SelfUpdate is not { } updater)
+        if (readyRelease is not { } ready || SelfUpdate is not { } updater || restarting is not null
+            || asking.work.Begin(AppActions.RestartToUpdate, UpdatesWords.RestartClosing(ready.Version), stoppable: false) is not { } under)
         {
             return;
         }
-        OtherCopy[] blocking = [.. updater.Others().Where(other => !other.Relay)];
+        restarting = under;
+        ShowRestarting(ready);
+        OtherCopy[] blocking;
+        using (BackgroundWork.Scope())
+        {
+            await FrameApart.TakenAsync(asking);
+            blocking = await BackgroundWork.Run(() => updater.Others().Where(other => !other.Relay).ToArray());
+        }
+        if (readyRelease != ready)
+        {
+            // Dropped meanwhile (Check for updates turned off), which put the notice back.
+            Restarted(under);
+            return;
+        }
         if (blocking.Length > 0)
         {
             Words[] named = await BackgroundWork.Run(() => Task.WhenAll(blocking.Select(other => Updater.NamedAsync(other.ProcessId))));
@@ -493,16 +528,52 @@ public partial class MainWindow
             {
                 ShowBlocked(ready, updater.Installed, named);
             }
+            under.Tell(false, UpdatesWords.WaitsForPrograms(ready.Version, named.Length));
+            Restarted(under);
             return;
         }
         // A window kept open keeps the update for the next end, which starts nothing.
         restartToUpdate = true;
         updater.HoldRelays();
+        EventHandler closed = (_, _) => under.Dispose();
+        asking.Closed += closed;
         PassengerApp.Quit(givenUp: () =>
         {
-            restartToUpdate = false;
+            // The window watching now, which took the watch over where this one closed first.
+            MainWindow owner = UpdatesOwner;
+            owner.restartToUpdate = false;
             updater.LetRelaysGo();
+            asking.Closed -= closed;
+            if (owner.readyRelease == ready)
+            {
+                owner.ShowReady(ready);
+            }
+            if (PassengerApp.Windows.LastOrDefault(w => w.IsVisible) is { } kept)
+            {
+                Words why = UpdatesWords.RestartKeptOpen(ready.Version, kept.SolutionTitle);
+                if (under.HasEnded)
+                {
+                    kept.status.Text = why;
+                }
+                else
+                {
+                    under.Tell(false, why);
+                }
+            }
+            owner.Restarted(under);
         });
+        // The windows closing in turn, the last first: the one still open holds the rest.
+        if (UpdatesOwner.restarting == under && !under.HasEnded && PassengerApp.Windows.LastOrDefault(w => w.IsVisible) is { } holding)
+        {
+            under.Say(UpdatesWords.RestartWaitsFor(holding.SolutionTitle, ready.Version));
+        }
+    }
+
+    /// <summary>Restart to Update over, given up or held back: asked again, it starts anew.</summary>
+    private void Restarted(Working under)
+    {
+        restarting = null;
+        under.Dispose();
     }
 
     /// <summary>Stops a download and drops what was downloaded, the notice going back to a link to the release.</summary>
@@ -515,7 +586,7 @@ public partial class MainWindow
         {
             return;
         }
-        if (notice is UpdateNotice.Downloading or UpdateNotice.Ready or UpdateNotice.Blocked or UpdateNotice.ByHand && shownRelease is { } shown)
+        if (notice is UpdateNotice.Downloading or UpdateNotice.Ready or UpdateNotice.Restarting or UpdateNotice.Blocked or UpdateNotice.ByHand && shownRelease is { } shown)
         {
             ShowUpdate(shown, shown.Link);
         }
@@ -629,6 +700,14 @@ public partial class MainWindow
             Lines([.. SecurityTip(release, UpdatesWords.RestartNowRatherThanLater), ready, .. RelaysEnded() is { } relays ? new[] { relays } : []]));
     }
 
+    /// <summary>Restart to Update under way: the notice greyed and turning in every window, saying so.</summary>
+    private void ShowRestarting(LatestRelease release)
+    {
+        shownRelease = release;
+        Notice(UpdateNotice.Restarting, IconKeys.Rerun, TokenKeys.TextMuted, UpdatesWords.RestartingTo(release.Version), UpdatesWords.RestartingTip(release.Version),
+            busy: true);
+    }
+
     /// <summary>A release downloaded and checked that this copy cannot install itself: the command that does, which a
     /// click copies.</summary>
     private void ShowByHand(LatestRelease release, string command)
@@ -677,11 +756,12 @@ public partial class MainWindow
             Lines([why, UpdatesWords.OpenReleasePageOf(Words.Verbatim(release.Tag)), Words.Verbatim(release.Page.ToString())]));
     }
 
-    /// <summary>The notice as it now stands, said in every window.</summary>
-    private void Notice(UpdateNotice now, string icon, string brush, Words text, Words tip)
+    /// <summary>The notice as it now stands, said in every window; <paramref name="busy"/>, greyed and turning, its tip
+    /// saying why.</summary>
+    private void Notice(UpdateNotice now, string icon, string brush, Words text, Words tip, bool busy = false)
     {
         notice = now;
-        said = new NoticeSaid(icon, brush, text, tip);
+        said = new NoticeSaid(icon, brush, text, tip, busy);
         foreach (MainWindow window in PassengerApp.Windows.Where(w => w != this).Append(this))
         {
             window.ShowNotice(said);
@@ -691,7 +771,9 @@ public partial class MainWindow
     private void ShowNotice(NoticeSaid shown)
     {
         Passenger.Editor.ShownWords.Set(UpdateText, TextBlock.TextProperty, shown.Text);
-        Passenger.Editor.ShownWords.Set(UpdateButton, ToolTip.TipProperty, shown.Tip);
+        ToolButtons.Grey(UpdateButton, shown.Busy ? shown.Tip : null, shown.Tip);
+        UpdateIcon.IsVisible = !shown.Busy;
+        UpdateWorking.IsVisible = shown.Busy;
         UpdateIcon.Bind(PathIcon.DataProperty, UpdateIcon.GetResourceObservable(shown.Icon));
         UpdateIcon.Bind(PathIcon.ForegroundProperty, UpdateIcon.GetResourceObservable(shown.Brush));
         UpdateText.Bind(TextBlock.ForegroundProperty, UpdateText.GetResourceObservable(shown.Brush));
@@ -700,11 +782,11 @@ public partial class MainWindow
 
     /// <summary>The notice's click, in whichever window shows it: the download (or the release's page) in the person's
     /// browser, through the system's own launcher as a link anywhere opens; Restart to Update once the update is
-    /// ready.</summary>
+    /// ready, refused while it is under way.</summary>
     private void OnUpdateClicked(object? sender, RoutedEventArgs e)
     {
         MainWindow owner = UpdatesOwner;
-        if (owner.notice is UpdateNotice.Ready or UpdateNotice.Blocked)
+        if (owner.notice is UpdateNotice.Ready or UpdateNotice.Blocked or UpdateNotice.Restarting)
         {
             Request(AppActions.RestartToUpdate);
         }
@@ -725,14 +807,16 @@ public partial class MainWindow
         status.Text = UpdatesWords.CopiedCommand(version);
     }
 
-    /// <summary>What a notice shows: its icon and colour by their keys, its words and its tip.</summary>
-    private sealed record NoticeSaid(string Icon, string Brush, Words Text, Words Tip);
+    /// <summary>What a notice shows: its icon and colour by their keys, its words and its tip, and whether it is greyed and
+    /// turning, its work under way.</summary>
+    private sealed record NoticeSaid(string Icon, string Brush, Words Text, Words Tip, bool Busy);
 
     private enum UpdateNotice
     {
         Available,
         Downloading,
         Ready,
+        Restarting,
         Blocked,
         Refused,
         ByHand,

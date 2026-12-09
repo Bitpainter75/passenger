@@ -91,7 +91,7 @@ public static partial class McpHost
         "build, run, tests_list and tests_run build (and publish), run and test. To debug: breakpoint_set, then debug_start (or debug_attach), debug_step, " +
         "debug_evaluate, debug_state and debug_continue, each waiting for the program to stop and saying where, with the locals " +
         "where it stopped. An Avalonia 12 app, a WPF, WinUI or Windows Forms one on Windows, or a MAUI one on Android, an iOS " +
-        "simulator or Mac Catalyst, that run or debug_start starts is looked at and used as a person tests it: app_windows, app_tree, " +
+        "simulator or Mac Catalyst, that run or debug_start starts is looked at and used as a person tests it: app_tree, " +
         "app_screenshot, app_click, app_type, app_key, app_scroll, app_binding_errors. A Godot game the same, Passenger its remote debugger: its " +
         "nodes are the elements, input reaching it through a helper node Passenger adds under its root; ide_action app.godot.pauseLoop " +
         "and app.godot.nextFrame pause its loop and step it a frame, and with app.liveTree.selectElement on, app_click picks the node at " +
@@ -294,17 +294,18 @@ public static partial class McpHost
         // Before the head start, so nothing it starts finds a display.
         PassengerApp.RunsHeadless();
         PassengerApp.RunsForAgent();
-        Stream output = Console.OpenStandardOutput();
-        // Standard output is the protocol's alone, and standard error the agent may never read: the console goes to the log.
-        IdeLog.TakeConsole();
+        PassengerApp.RunsUnwatched();
+        // Standard output is the protocol's alone, standard error the agent may never read: the rest goes to the log.
+        Stream output = IdeLog.TakeForProtocol();
         // The settings read first, so a trace they ask for has the language server begun ahead and the agent's first calls.
         AppSettings? named = SettingsStore.KeptWhereNamed();
         if (named is not null)
         {
             SettingsStore.LogsInForce(named);
         }
-        // The folder's opening begun now, on workers, while the window that takes it up is built.
-        HeadStart? ahead = HeadStart.Begin(launch, StartsLanguageServer);
+        // The folder's opening begun now, on workers, while its window is built, from what a state of its own kept, else the person's, read alone.
+        string? caches = StateStore.NamedApart;
+        HeadStart? ahead = HeadStart.Begin(launch, StartsLanguageServer, caches ?? StateStore.DefaultRoot, ours: caches is not null);
 
         using CancellationTokenSource done = new();
         TaskCompletionSource<PassengerTools> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -336,6 +337,10 @@ public static partial class McpHost
         IdeErrors.Write($"Passenger {Product.Named} for an agent, with no window shown: its window built "
             + $"{Durations.Said(System.Diagnostics.Stopwatch.GetElapsedTime(Program.StartedAt))} after launch");
         window.OpenOnNamedSettings(launch, named);
+        if (caches is not null)
+        {
+            window.KeepCaches();
+        }
         window.SetRenderScaling(2);
         window.Show();
         window.Start(launch);
@@ -358,6 +363,7 @@ public static partial class McpHost
     {
         // Its starter reads nothing of its output or error: the console goes to the log.
         IdeLog.TakeConsole();
+        PassengerApp.RunsUnwatched();
         if (!Program.SetUpHeadless(launch))
         {
             return 2;

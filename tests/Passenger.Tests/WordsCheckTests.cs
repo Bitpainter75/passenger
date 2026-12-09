@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Passenger.Core;
 using Passenger.Tests.Debugging.Helpers;
 
@@ -9,7 +11,10 @@ namespace Passenger.Tests;
 /// however unfinished; a unit untranslated, translated as nothing or older than its English in one language, a .resx
 /// without one language's file, a file of the desktop's words (the Linux desktop entry, a macOS bundle's language) written
 /// before a translation changed, or a unit a commit an agent made marked a person's review, is refused, naming each unit or
-/// file and its language; one a person's commit marked passes, and one no commit wrote yet is told.</summary>
+/// file and its language; one a person's commit marked passes, and one no commit wrote yet is told. A release's notes are
+/// held to every language the same way (tools/release-notes.sh, publishing): a version translated in each from the English
+/// as it stands passes, one a language's notes are missing in, still the stand-in in, translated from an earlier English
+/// in, or written unmarked by an agent's commit is refused naming it.</summary>
 [Collection(Beside.Name)]
 public sealed class WordsCheckTests
 {
@@ -106,6 +111,235 @@ public sealed class WordsCheckTests
             Assert.True(named.Length == 0, $"The words' check named {string.Join("; ", named)}, words it holds nothing against:\n{said}");
         }, row => row.Holds);
     }
+
+    [Fact]
+    public async Task A_release_is_refused_naming_each_language_its_notes_are_unfinished_in()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "release.yml gives a release its notes on Linux, through sh and python3, which Windows names otherwise");
+        Assert.SkipWhen(Programs.OnPath("python3") is null, "No python3 on the PATH to run the notes' check");
+        string from = $"<!-- translated-from: sha256 {Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(NotesEnglish + "\n")))} of the English notes. -->\n";
+        await Cases.EachAsync<(string Holds, Dictionary<string, string?> Changed, string[] Stamped, string? Committed, bool Publish, bool Refused, string[] Named, string[] Unnamed)>(
+        [
+            ("notes translated in each language from the English as it stands, a machine's marked so, are published, the English alone the release's", [], [], null, true, false,
+                ["0.9.0's notes are made by machine alone in 2 languages (de, fr)", "0.9.0's notes are in each language Passenger carries (de, fr)", NotesEnglish],
+                ["Die Notizen", "not translated"]),
+            ("notes missing in one language are refused, naming it", new() { ["docs/release-notes/fr/0.9.0.md"] = null }, [], null, true, true,
+                ["  fr: docs/release-notes/fr/0.9.0.md is missing", "release-notes: docs/release-notes/0.9.0.md is not translated in each language Passenger carries, each named above"],
+                ["  de:", NotesEnglish]),
+            ("a dry run's notes missing in one language are given, the language named as one a published release refuses",
+                new() { ["docs/release-notes/fr/0.9.0.md"] = null }, [], null, false, false,
+                ["  fr: docs/release-notes/fr/0.9.0.md is missing", "which a published release refuses", NotesEnglish], ["  de:"]),
+            ("a language's notes still the stand-in are refused, naming it", new() { ["docs/release-notes/de/0.9.0.md"] = "<!-- Stand-in: translated at the release's end. -->\nNotizen.\n" }, [], null, true, true,
+                ["  de: docs/release-notes/de/0.9.0.md is still the stand-in"], ["  fr:"]),
+            ("notes translated before their English was reworded are refused, naming each language and what shows the change",
+                new() { ["docs/release-notes/0.9.0.md"] = "Passenger 0.9.0's notes, reworded.\n" }, [], "The English reworded", true, true,
+                ["  de: docs/release-notes/de/0.9.0.md was translated from an earlier docs/release-notes/0.9.0.md: git diff ",
+                    "  fr: docs/release-notes/fr/0.9.0.md was translated from an earlier docs/release-notes/0.9.0.md: git diff ", " -- docs/release-notes/0.9.0.md shows what changed since"],
+                ["Passenger 0.9.0's notes, reworded."]),
+            ("one language's notes said to follow the reworded English pass, the other's still refused",
+                new() { ["docs/release-notes/0.9.0.md"] = "Passenger 0.9.0's notes, reworded.\n" }, ["de"], null, true, true,
+                ["  fr: docs/release-notes/fr/0.9.0.md was translated from an earlier docs/release-notes/0.9.0.md (just words --notes 0.9.0 --stamp fr"], ["  de:"]),
+            ("a language's notes naming no English they were translated from are refused, naming it", new() { ["docs/release-notes/de/0.9.0.md"] = Mark + "Die Notizen von 0.9.0.\n" }, [], null, true, true,
+                ["  de: docs/release-notes/de/0.9.0.md names no English it was translated from"], ["  fr:"]),
+            ("a language's notes a commit an agent made wrote without the machine's line are refused, naming it",
+                new() { ["docs/release-notes/de/0.9.0.md"] = from + "Die Notizen von 0.9.0.\n" }, [], "German notes\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>", true, true,
+                ["  de: docs/release-notes/de/0.9.0.md is marked a person's review by a commit an agent made"], ["  fr:"]),
+            ("a language's notes a person's commit took the machine's line out of, keeping the line that names their English, pass",
+                new() { ["docs/release-notes/de/0.9.0.md"] = from + "Die Notizen von 0.9.0.\n" }, [], "German notes read", true, false,
+                ["made by machine alone in 1 language (fr)", "0.9.0's notes are in each language Passenger carries (de, fr)"], ["  de:"]),
+        ], async row =>
+        {
+            string root = TestFolders.Create("notes-check-");
+            foreach (string tool in (string[])["release-notes.sh", "release-common.sh", "words.py"])
+            {
+                TestFolders.Write(root, $"tools/{tool}", File.ReadAllText(Path.Combine(Debuggees.Root, "tools", tool)));
+            }
+            TestFolders.Write(root, "src/Lib/xlf/LibWords.de.xlf", Translation("de", "LibWords", ("Greeting", "Hello", "translated", "Hallo")));
+            TestFolders.Write(root, "src/Lib/xlf/LibWords.fr.xlf", Translation("fr", "LibWords", ("Greeting", "Hello", "translated", "Bonjour")));
+            TestFolders.Write(root, "docs/release-notes/0.9.0.md", NotesEnglish + "\n");
+            TestFolders.Write(root, "docs/release-notes/de/0.9.0.md", Mark + from + "Die Notizen von 0.9.0.\n");
+            TestFolders.Write(root, "docs/release-notes/fr/0.9.0.md", Mark + from + "Les notes de 0.9.0.\n");
+            if (row.Committed is not null)
+            {
+                await TestGit.InitAsync(root);
+            }
+            foreach ((string path, string? text) in row.Changed)
+            {
+                if (text is null)
+                {
+                    File.Delete(Path.Combine(root, path));
+                }
+                else
+                {
+                    TestFolders.Write(root, path, text);
+                }
+            }
+            if (row.Stamped.Length > 0)
+            {
+                ChildResult stamped = await ChildProcesses.RunAsync(ChildProcesses.Command("python3", ["-I", Path.Combine(root, "tools", "words.py"), "--notes", "0.9.0", "--stamp", .. row.Stamped], root),
+                    limit: TimeSpan.FromMinutes(1).Scaled(), cancel: TestContext.Current.CancellationToken);
+                Assert.True(stamped.Succeeded, $"just words --notes 0.9.0 --stamp {string.Join(' ', row.Stamped)} failed with exit {stamped.ExitCode}, "
+                    + $"so a translation brought in step with its English can't say so:\n{stamped.Output}{stamped.Error}");
+            }
+            if (row.Committed is { } message)
+            {
+                await TestGit.RunAsync(root, "commit", "-q", "-am", message);
+            }
+            System.Diagnostics.ProcessStartInfo start = ChildProcesses.Command("sh", [Path.Combine(root, "tools", "release-notes.sh")], root);
+            start.Environment["VERSION"] = "0.9.0";
+            start.Environment.Remove("PUBLISH");
+            if (row.Publish)
+            {
+                start.Environment["PUBLISH"] = "true";
+            }
+            ChildResult given = await ChildProcesses.RunAsync(start, limit: TimeSpan.FromMinutes(1).Scaled(), cancel: TestContext.Current.CancellationToken);
+            string said = given.Output + given.Error;
+            Assert.True(given.Succeeded != row.Refused, $"The release's notes were {(row.Refused ? "given" : "refused")} with exit {given.ExitCode}, so a release "
+                + $"{(row.Refused ? "ships What's New in English, or as an earlier English said it, where a language Passenger carries reads its own" : "is held back for notes in every language")}:\n{said}");
+            string[] unnamed = [.. row.Named.Where(line => !said.Contains(line, StringComparison.Ordinal))];
+            Assert.True(unnamed.Length == 0, $"The release's notes said nothing of {string.Join("; ", unnamed)}, so whoever releases can't tell what to translate:\n{said}");
+            string[] named = [.. row.Unnamed.Where(line => said.Contains(line, StringComparison.Ordinal))];
+            Assert.True(named.Length == 0, $"The release's notes named {string.Join("; ", named)}, which they hold nothing against or the release's body never carries:\n{said}");
+        }, row => row.Holds);
+    }
+
+    /// <summary>The words' tools take a file's name out of what they are handed only where it is one of the repository's
+    /// own: just xlf import a record's .resx among those export writes from, else naming each record and writing nothing;
+    /// just words a carried theme the index lists beside it; just site a file the build made.</summary>
+    [Fact]
+    public async Task The_words_tools_read_and_write_only_the_files_of_the_repository_they_work_on()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "just xlf, just words and just site run with python3, which Windows names otherwise");
+        Assert.SkipWhen(Programs.OnPath("python3") is null, "No python3 on the PATH to run the words' tools");
+        const string notWords = "as its \"resx\", which is no .resx of Passenger's words under src";
+        await Cases.EachAsync<(string Holds, string[] Run, Dictionary<string, string> Given, bool Refused, string[] Said, string[] Written, string? Holding)>(
+        [
+            ("an import's record naming a .resx above the repository is refused by name, nothing written",
+                Import, new() { [Records] = """[{"resx": "../../../outside/Words.resx", "id": "Greeting", "target": "Salut"}]""" }, true,
+                [$"records.json: record 1 names \"../../../outside/Words.resx\" {notWords}", "nothing was written: 1 of the 1 records in records.json is not as just xlf export wrote them"], [], null),
+            ("an import's record naming a .resx by its whole path is refused by name, nothing written",
+                Import, new() { [Records] = """[{"resx": "{top}/outside/Words.resx", "id": "Greeting", "target": "Salut"}]""" }, true,
+                [$"/outside/Words.resx\" {notWords}", "nothing was written"], [], null),
+            ("an import's record naming a .resx of the repository that is none of Passenger's words is refused by name, nothing written",
+                Import, new() { [Records] = """[{"resx": "tests/Passenger.UnitTests/Localization/TestWords.resx", "id": "Greeting", "target": "Salut"}]""" }, true,
+                [$"records.json: record 1 names \"tests/Passenger.UnitTests/Localization/TestWords.resx\" {notWords}"], [], null),
+            ("an import with a record as export wrote it before one that is not writes neither",
+                Import, new() { [Records] = """
+                    [{"resx": "src/Lib/LibWords.resx", "id": "Greeting", "target": "Salut"},
+                     {"resx": "src/Lib/../../../../../outside/Words.resx", "id": "Greeting", "target": "Salut"}]
+                    """ }, true,
+                [$"records.json: record 2 names \"src/Lib/../../../../../outside/Words.resx\" {notWords}", "nothing was written: 1 of the 2 records in records.json is not"], [], null),
+            ("an import's records with no .resx, no key, or that are no records are each refused in words, nothing written",
+                Import, new() { [Records] = """[{"id": "Greeting", "target": "Salut"}, {"resx": "src/Lib/LibWords.resx", "target": "Salut"}, 7, {"resx": "src/Lib/LibWords.resx", "id": "Greeting", "target": "Salut"}]""" }, true,
+                ["records.json: record 1 has no \"resx\"", "records.json: record 2 has no \"id\"", "records.json: record 3 is 7, no record of a \"resx\", an \"id\" and a \"target\"",
+                    "nothing was written: 3 of the 4 records in records.json are not"], [], null),
+            ("an import of records as export wrote them writes each, one the check errs on passed over and counted",
+                Import, new() { [Records] = """
+                    [{"resx": "src/Lib/LibWords.resx", "id": "Greeting", "source": "Hello", "note": "", "target": "Salut", "state": "translated"},
+                     {"resx": "src/Lib/LibWords.resx", "id": "Farewell", "target": "Au revoir {nom}"}]
+                    """ }, true,
+                ["src/Lib/LibWords.resx Farewell: refused, its translation names {nom} where its English names {name}", "wrote 1 translations, refused 1"],
+                [$"{Repository}/src/Lib/xlf/LibWords.fr.xlf"], "<target state=\"translated\" state-qualifier=\"leveraged-mt\">Salut</target>"),
+            ("just words leaves a theme file the carried themes' index names outside its folder as it is",
+                ["tools/words.py"], new() { [$"{Repository}/{ThemesIndex}"] = """{"format": 1, "themes": ["Cubicle.json", "../Other.json"], "codeColours": []}""" }, false, [], [], null),
+            ("just words --check names a theme the carried themes' index lists with no file beside it",
+                ["tools/words.py", "--check"], new() { [$"{Repository}/{ThemesIndex}"] = """{"format": 1, "themes": ["Cubicle.json", "../Other.json"], "codeColours": []}""" }, true,
+                [$"  {ThemesIndex}: it lists \"../Other.json\", which is no file beside it"], [], null),
+            ("just site takes into site/ the files its build made, none a page's words name elsewhere",
+                ["-c", TakeBuilt, "tools/site.py"], new()
+                {
+                    [$"{Built}/index.html"] = "<html><script src=\"/_astro/site.AbC1.js\"></script><p>Hello</p></html>\n",
+                    [$"{Built}/de/index.html"] = "<html><script src=\"/_astro/site.AbC1.js\"></script><p>Hallo src=\"/_astro/../../../../elsewhere/kept.txt\"</p></html>\n",
+                    [$"{Built}/_astro/site.AbC1.js"] = "// The site's script.\n",
+                    [$"{Repository}/elsewhere/kept.txt"] = "kept\n",
+                }, false, ["wrote site/index.html", "wrote site/de/index.html", "wrote site/_astro/site.AbC1.js"],
+                [$"{Repository}/site/index.html", $"{Repository}/site/de/index.html", $"{Repository}/site/_astro/site.AbC1.js"], "<p>Hello</p>"),
+        ], async row =>
+        {
+            string top = TestFolders.Create("words-reach-");
+            string root = Path.Combine(top, Repository);
+            foreach (string carried in (string[])["tools/xlf.py", "tools/words.py", "tools/site.py", "src/Passenger.Core/PluralRules.Cldr.cs"])
+            {
+                TestFolders.Write(root, carried, File.ReadAllText(Path.Combine(Debuggees.Root, carried)));
+            }
+            foreach ((string path, string text) in Reached())
+            {
+                TestFolders.Write(top, path, text);
+            }
+            ChildResult stood = await ChildProcesses.RunAsync(ChildProcesses.Command("python3", ["-I", "-B", "tools/words.py"], root),
+                limit: TimeSpan.FromMinutes(1).Scaled(), cancel: TestContext.Current.CancellationToken);
+            Assert.True(stood.Succeeded, $"just words did not bring the stand-in repository's translations in step (exit {stood.ExitCode}):\n{stood.Output}{stood.Error}");
+            foreach ((string path, string text) in row.Given)
+            {
+                TestFolders.Write(top, path, text.Replace("{top}", top, StringComparison.Ordinal));
+            }
+            Dictionary<string, string> before = Files(top);
+            ChildResult ran = await ChildProcesses.RunAsync(ChildProcesses.Command("python3", ["-I", "-B", .. row.Run], root),
+                limit: TimeSpan.FromMinutes(1).Scaled(), cancel: TestContext.Current.CancellationToken);
+            string said = ran.Output + ran.Error;
+            Dictionary<string, string> after = Files(top);
+            string[] written = [.. after.Where(file => before.GetValueOrDefault(file.Key) != file.Value).Select(file => file.Key).Concat(before.Keys.Where(file => !after.ContainsKey(file)))
+                .Order(StringComparer.Ordinal)];
+            Assert.True(written.SequenceEqual(row.Written.Order(StringComparer.Ordinal), StringComparer.Ordinal),
+                $"The tool wrote, made or removed {(written.Length == 0 ? "nothing" : string.Join(", ", written))} where it was to write {(row.Written.Length == 0 ? "nothing" : string.Join(", ", row.Written))}, "
+                + $"so a file handed to it decides which files it writes, beyond the repository's own words:\n{said}");
+            Assert.True(ran.Succeeded != row.Refused && !said.Contains("Traceback", StringComparison.Ordinal),
+                $"The tool {(row.Refused ? "took" : "refused")} what it was handed with exit {ran.ExitCode}, so whoever runs it {(row.Refused ? "is told nothing of a file it can't take" : "can't do the tool's own work")}:\n{said}");
+            string[] unsaid = [.. row.Said.Where(line => !said.Contains(line, StringComparison.Ordinal))];
+            Assert.True(unsaid.Length == 0, $"The tool said nothing of {string.Join("; ", unsaid)}, so whoever handed it the file can't tell what to put right:\n{said}");
+            Assert.True(row.Holding is null || File.ReadAllText(Path.Combine(top, row.Written[0])).Contains(row.Holding, StringComparison.Ordinal),
+                $"{row.Written.FirstOrDefault()} was written without {row.Holding}, so the tool's own work is not done:\n{said}");
+        }, row => row.Holds);
+    }
+
+    /// <summary>The stand-in repository's place in a test's folder, with folders above it that are the test's own.</summary>
+    private const string Repository = "deep/er/repo";
+
+    private const string Records = $"{Repository}/records.json";
+
+    private const string ThemesIndex = "src/Passenger.App/Theme/BuiltIn/passenger-themes.json";
+
+    private const string Built = $"{Repository}/artifacts/site/built";
+
+    private static readonly string[] Import = ["tools/xlf.py", "import", "fr", "records.json"];
+
+    /// <summary>Python that has a copy of tools/site.py, named as its argument, take what its build folder holds into site/.</summary>
+    private const string TakeBuilt = "import importlib.util, sys; spec = importlib.util.spec_from_file_location('site', sys.argv[1]); "
+        + "site = importlib.util.module_from_spec(spec); spec.loader.exec_module(site); site.install(site.made())";
+
+    /// <summary>Each file under a folder by its path below it, with its content's hash.</summary>
+    private static Dictionary<string, string> Files(string top) => Directory.EnumerateFiles(top, "*", SearchOption.AllDirectories)
+        .ToDictionary(path => PathNames.Relative(path, top)!, path => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))), StringComparer.Ordinal);
+
+    /// <summary>A test's folder for the tools' reach: a repository with one .resx of Passenger's words, the unit tests' own,
+    /// the desktop's and a carried theme's, each in French, a theme outside the carried themes' folder, and beside the
+    /// repository a .resx with its French that is none of it.</summary>
+    private static Dictionary<string, string> Reached()
+    {
+        const string theme = "{\n  \"format\": 1,\n  \"name\": \"Cubicle\",\n  \"description\": \"An office.\",\n  \"tokens\": {}\n}\n";
+        return new()
+        {
+            [$"{Repository}/src/Lib/LibWords.resx"] = Resx(("Greeting", "Hello"), ("Farewell", "Goodbye {name}")),
+            [$"{Repository}/src/Lib/xlf/LibWords.fr.xlf"] = Translation("fr", "LibWords", ("Greeting", "Hello", "translated", "Bonjour"), ("Farewell", "Goodbye {name}", "translated", "Au revoir {name}")),
+            [$"{Repository}/tests/Passenger.UnitTests/Localization/TestWords.resx"] = Resx(("Greeting", "Hello")),
+            [$"{Repository}/tests/Passenger.UnitTests/Localization/xlf/TestWords.fr.xlf"] = Translation("fr", "TestWords", ("Greeting", "Hello", "translated", "Bonjour")),
+            [$"{Repository}/src/Passenger.App/DesktopWords.resx"] = Resx(("GenericName", "Integrated Development Environment")),
+            [$"{Repository}/src/Passenger.App/xlf/DesktopWords.fr.xlf"] = Translation("fr", "DesktopWords", ("GenericName", "Integrated Development Environment", "translated", "Environnement de développement intégré")),
+            [$"{Repository}/src/Passenger.App/Theme/ThemeDescriptions.resx"] = Resx(("Cubicle", "An office.")),
+            [$"{Repository}/src/Passenger.App/Theme/xlf/ThemeDescriptions.fr.xlf"] = Translation("fr", "ThemeDescriptions", ("Cubicle", "An office.", "translated", "Un bureau.")),
+            [$"{Repository}/{ThemesIndex}"] = "{\"format\": 1, \"themes\": [\"Cubicle.json\"], \"codeColours\": []}",
+            [$"{Repository}/src/Passenger.App/Theme/BuiltIn/Cubicle.json"] = theme,
+            [$"{Repository}/src/Passenger.App/Theme/Other.json"] = theme,
+            ["outside/Words.resx"] = Resx(("Greeting", "Hello")),
+            ["outside/xlf/Words.fr.xlf"] = Translation("fr", "Words", ("Greeting", "Hello", "translated", "Bonjour")),
+        };
+    }
+
+    /// <summary>The English notes of the version a notes' check is asked of, the release's body.</summary>
+    private const string NotesEnglish = "Passenger 0.9.0's notes, in English.";
+
+    /// <summary>The line that marks a language's notes a machine's translation.</summary>
+    private const string Mark = "<!-- leveraged-mt: made by machine from the English; a person who speaks the language takes this line out once they have read the notes. -->\n";
 
     /// <summary>Two .resx of Passenger's words translated whole into French and German, and the unit tests' own words with
     /// one unit new in French and Punjabi alone.</summary>

@@ -12,6 +12,7 @@
     <link rel="alternate" hreflang="es" href="https://passenger-ide.net/es/containers"/>
     <link rel="alternate" hreflang="it" href="https://passenger-ide.net/it/containers"/>
     <link rel="alternate" hreflang="pt" href="https://passenger-ide.net/pt/containers"/>
+    <link rel="alternate" hreflang="tr" href="https://passenger-ide.net/tr/containers"/>
     <link rel="alternate" hreflang="zh-Hans" href="https://passenger-ide.net/zh-Hans/containers"/>
     <link rel="alternate" hreflang="ja" href="https://passenger-ide.net/ja/containers"/>
     <link rel="alternate" hreflang="hi" href="https://passenger-ide.net/hi/containers"/>
@@ -29,13 +30,14 @@
     <meta property="og:locale:alternate" content="es_ES"/>
     <meta property="og:locale:alternate" content="it_IT"/>
     <meta property="og:locale:alternate" content="pt_BR"/>
+    <meta property="og:locale:alternate" content="tr_TR"/>
     <meta property="og:locale:alternate" content="ja_JP"/>
     <meta property="og:locale:alternate" content="hi_IN"/>
     <meta property="og:locale:alternate" content="pa_IN"/>
     <meta property="og:url" content="https://passenger-ide.net/zh-Hans/containers"/>
     <meta property="og:title" content="Passenger：免费调试 Docker Compose 和 Aspire 中的 .NET"/>
     <meta property="og:description" content="在一款免费开源的 IDE 中，调试、热重载和探查 Docker Compose 文件、Dockerfile 或 Aspire AppHost 中的每个 .NET 服务。"/>
-    <meta property="og:image" content="https://passenger-ide.net/images/zh-Hans/social-0964b532.png"/>
+    <meta property="og:image" content="https://passenger-ide.net/images/zh-Hans/social-8bd3cb09.png"/>
     <meta property="og:image:type" content="image/png"/>
     <meta property="og:image:width" content="1200"/>
     <meta property="og:image:height" content="630"/>
@@ -45,7 +47,7 @@
     <meta name="twitter:creator" content="@Zaneris"/>
     <meta name="twitter:title" content="Passenger：免费调试 Docker Compose 和 Aspire 中的 .NET"/>
     <meta name="twitter:description" content="在一款免费开源的 IDE 中，调试、热重载和探查 Docker Compose 文件、Dockerfile 或 Aspire AppHost 中的每个 .NET 服务。"/>
-    <meta name="twitter:image" content="https://passenger-ide.net/images/zh-Hans/social-0964b532.png"/>
+    <meta name="twitter:image" content="https://passenger-ide.net/images/zh-Hans/social-8bd3cb09.png"/>
     <meta name="twitter:image:alt" content="Passenger 调试器中的 C# 代码停在断点处：当前值表明不会运行的代码显示为灰色，即将出现的值显示在旁边，配文为“后退调试。面向 C# 与 .NET 的免费 IDE。”"/>
     <meta name="theme-color" content="#0F131C" media="(prefers-color-scheme: dark)"/>
     <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)"/>
@@ -76,15 +78,17 @@
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
-<script src="/_astro/site.DbV4_3eh.js"></script>
+<script src="/_astro/site.B5vRqp5f.js"></script>
 <header class="top">
     <div class="wrap">
         <a class="brand" href="/zh-Hans/"><img src="/favicon.svg" alt="" width="28" height="28"/>Passenger</a>
         <nav aria-label="页面">
-            <a class="wide" href="/zh-Hans/">首页</a>
-            <a class="wide" href="#compose">Compose</a>
-            <a class="wide" href="#aspire">Aspire</a>
-            <a class="wide" href="/zh-Hans/agents">代理</a>
+            <div class="sections">
+                <a href="/zh-Hans/">首页</a>
+                <a href="#compose">Compose</a>
+                <a href="#aspire">Aspire</a>
+            </div>
+            <a href="/zh-Hans/agents">AI 代理</a>
             <a href="/zh-Hans/#download">下载</a>
             <a href="https://github.com/Zaneris/passenger">GitHub</a>
         </nav>
@@ -97,6 +101,7 @@
                 <li><a href="/es/containers" hreflang="es" lang="es">Español</a></li>
                 <li><a href="/it/containers" hreflang="it" lang="it">Italiano</a></li>
                 <li><a href="/pt/containers" hreflang="pt" lang="pt-BR">Português</a></li>
+                <li><a href="/tr/containers" hreflang="tr" lang="tr">Türkçe</a></li>
                 <li><a href="/zh-Hans/containers" hreflang="zh-Hans" lang="zh-Hans" aria-current="true">简体中文</a></li>
                 <li><a href="/ja/containers" hreflang="ja" lang="ja">日本語</a></li>
                 <li><a href="/hi/containers" hreflang="hi" lang="hi">हिन्दी</a></li>
@@ -119,7 +124,7 @@
             <p class="lede">容器只是 .NET 服务的又一个运行场所。Passenger 把 Compose 文件、Dockerfile 或 Aspire 应用中的服务当作一个整体来运行，每个 .NET 服务都在它的调试器、热重载和性能探查器之下，除了你已有的文件，无需任何额外设置；“新建解决方案”还会为新服务写好这些文件。免费开源，支持 Windows、macOS 和 Linux。</p>
             <div class="actions">
                 <a class="button primary" href="/zh-Hans/#download">下载 Passenger</a>
-                <a class="button" href="https://github.com/Zaneris/passenger/releases/tag/v0.5.1">0.5.1 新功能</a>
+                <a class="button" href="https://github.com/Zaneris/passenger/releases/tag/v0.5.2">0.5.2 新功能</a>
             </div>
         </div>
     </div>
@@ -319,7 +324,7 @@
             <a href="/zh-Hans/languages">语言</a>
             <a href="/zh-Hans/godot">Godot</a>
             <a href="/zh-Hans/containers">容器与 Aspire</a>
-            <a href="/zh-Hans/agents">代理</a>
+            <a href="/zh-Hans/agents">AI 代理</a>
             <a href="/zh-Hans/linux">Linux</a>
             <a href="/zh-Hans/accessibility">辅助功能</a>
             <a href="https://github.com/Zaneris/passenger/blob/main/LICENSE">许可证</a>

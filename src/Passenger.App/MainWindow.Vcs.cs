@@ -1017,6 +1017,7 @@ public partial class MainWindow
         Add(AppActions.NewTag, ActionTitles.NewTag, context => IdeErrors.Observe(ShowNewTagAsync(
             (context.Focused as Visual)?.FindAncestorOfType<ToolWindows.GitLogView>(includeSelf: true)?.Selected?.Hash ?? "HEAD")), new("Git", 0, 10));
         Add(AppActions.NewWorktree, ActionTitles.NewWorktree, _ => IdeErrors.Observe(ShowNewWorktreeAsync(null)), new("Git", 0, 11), whyNot: () => session.Vcs.WhyNotNewWorktree);
+        Add(AppActions.Worktrees, ActionTitles.Worktrees, _ => IdeErrors.Observe(ShowWorktreesAsync()), new("Git", 0, 12), whyNot: () => session.Vcs.WhyNotOpenWorktree);
         AddRemoteActions();
         Add(AppActions.Stash, ActionTitles.Stash, _ => ShowStash(), new("Git", 1, 0), whyNot: () => session.Vcs.WhyNotStash);
         Add(AppActions.Unstash, ActionTitles.Unstash, context => IdeErrors.Observe(ShowUnstashAsync()), new("Git", 1, 1));
@@ -1071,7 +1072,7 @@ public partial class MainWindow
         {
             WhyNot = context => NeedsFolder(context) ?? WhyNoCommitMessages(),
         });
-        // The Commit window's Group By | Directory: its files under their folders, else listed flat.
+        // Group By | Directory, the Commit window's and the Git window's lists of changed files: under their folders, else flat.
         actions.Add(new IdeAction(AppActions.GroupByDirectory, ActionTitles.GroupByDirectory, ActionGroups.Git, _ => session.Vcs.GroupsByDirectory = !session.Vcs.GroupsByDirectory)
         {
             WhyNot = NeedsRepository,

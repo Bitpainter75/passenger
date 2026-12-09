@@ -34,6 +34,10 @@ public enum NodeKind
     Generators,
     Generator,
     GeneratedFile,
+
+    /// <summary>Under a project's Dependencies, the code its build wrote for it to compile of no file the project shows
+    /// (its global usings, its assembly's attributes), each a file's row under it.</summary>
+    BuildsCode,
 }
 
 /// <summary>A folder at a project's top that the .NET SDK reads by its name, in the order the Explorer lists them before
@@ -145,6 +149,14 @@ public sealed class ExplorerTree
     /// folder's after the solution's own, as a folder with no solution has its programs beside its projects.</summary>
     private IReadOnlyList<ProjectModel> programs = [];
 
+    /// <summary>The folders of the Godot projects the folder's walk found with no C# project in them (<see
+    /// cref="WorkspaceModel.GodotGames"/>): those no project shown builds the game of are games of GDScript alone, which no
+    /// solution lists, each a row of its own after the solution's projects (<see cref="ScriptGames"/>).</summary>
+    private IReadOnlyList<string> godotGames = [];
+
+    /// <summary>The games of GDScript alone the solution's top lists as last read.</summary>
+    private List<string> scriptGamesShown = [];
+
     /// <summary>A folder's files, the projects among them telling which of its folders the SDK reads (<see cref="SdkFolder"/>).</summary>
     public void LoadFileSystem(string folder, IReadOnlyList<ProjectModel> within)
     {
@@ -155,19 +167,39 @@ public sealed class ExplorerTree
         Show(Folder(PathNames.Canonical(folder), 0, dimmed: false));
     }
 
-    /// <summary>A solution: its folders, projects and items, then the programs beside it, each by name.</summary>
-    public void LoadSolution(SolutionModel solution, IReadOnlyList<ProjectModel> beside)
+    /// <summary>A solution: its folders, projects and items, then the programs beside it, then the Godot games of GDScript
+    /// alone in the folder (<paramref name="games"/>, <see cref="godotGames"/>), each by name.</summary>
+    public void LoadSolution(SolutionModel solution, IReadOnlyList<ProjectModel> beside, IReadOnlyList<string> games)
     {
         IsSolutionView = true;
         this.solution = solution;
         programs = beside;
+        godotGames = games;
         Take([.. solution.Projects, .. beside]);
         int count = solution.Projects.Count() + beside.Count;
         ExplorerNode root = new(NodeKind.Solution, solution.Name, solution.Path, 0, false,
-            node => [.. Entries(solution.Entries, node.Depth + 1, null),
-                .. beside.OrderBy(p => p.Name, NameOrder.Instance).Select(p => Project(p, node.Depth + 1))],
+            node =>
+            {
+                scriptGamesShown = ScriptGames();
+                return [.. Entries(solution.Entries, node.Depth + 1, null),
+                    .. beside.OrderBy(p => p.Name, NameOrder.Instance).Select(p => Project(p, node.Depth + 1)),
+                    .. scriptGamesShown.Select(g => ScriptGame(g, node.Depth + 1))];
+            },
             ExplorerWords.Projects(count));
         Show(root);
+    }
+
+    /// <summary>The Godot games found that are of GDScript alone as the projects shown are evaluated now: those whose
+    /// folder no project builds a game of (<see cref="ProjectModel.GodotFolder"/>), whose project row lists it instead.</summary>
+    private List<string> ScriptGames() =>
+        [.. godotGames.Where(g => !projects.Values.Any(p => p.GodotFolder is { } built && PathNames.Same(built, g))).OrderBy(g => Path.GetFileName(g), NameOrder.Instance)];
+
+    /// <summary>A Godot game of GDScript alone's row: its folder, drawn as a Godot project, listing its files as a C# game's
+    /// project row lists its Godot folder's (<see cref="ProjectFiles"/>).</summary>
+    private ExplorerNode ScriptGame(string folder, int depth)
+    {
+        ProjectModel game = ProjectModel.OfScriptGame(folder);
+        return new(NodeKind.Folder, Path.GetFileName(folder), folder, depth, false, node => HeldIn(game, string.Empty, node.Depth + 1)) { ProjectKind = ProjectKind.GodotGame };
     }
 
     /// <summary>A project opened alone: the project at the top, its dependencies and files under it.</summary>
@@ -368,7 +400,7 @@ public sealed class ExplorerTree
             string items = SharedProjects.Is(project.Path) ? SharedProjects.ItemsFileOf(project.Path) : project.Path;
             return new ProjectFiles(project.Folder, SharedProjects.ItemsOf(items), onlyItems: false, shared: items);
         }
-        if (!project.IsEvaluated)
+        if (!project.IsEvaluated && !project.IsScriptGame)
         {
             return null;
         }
@@ -423,6 +455,11 @@ public sealed class ExplorerTree
             programs = [.. programs.Select(Current)];
         }
         List<ExplorerNode> reloaded = [];
+        if (solution is not null && Root.LoadedChildren is not null && !ScriptGames().SequenceEqual(scriptGamesShown, PathNames.Comparer) && Root.Reload())
+        {
+            // A game's folder its project now says it builds goes under that project's row, or comes back to the top.
+            reloaded.Add(Root);
+        }
         foreach (ExplorerNode node in Loaded(Root, n => n.Kind == NodeKind.Project && n.Path is { } path && changed.Contains(path)))
         {
             ProjectModel project = projects[node.Path!];
@@ -1129,6 +1166,7 @@ public sealed class ExplorerTree
             {
                 children.AddRange(Generators(project.Path, null, below));
             }
+            children.AddRange(BuildsCode(given, below));
             children.AddRange(SharedImports(project).OrderBy(s => Path.GetFileName(s.Items), NameOrder.Instance)
                 .Select(s => SharedLeaf(project, s.Items, s.Project, below)));
             if (!generated.ContainsKey(project.Path))
@@ -1162,7 +1200,12 @@ public sealed class ExplorerTree
             [.. Made(project, framework).GroupBy(f => (f.Generator, f.Assembly)).OrderBy(g => TypeNames.Short(g.Key.Generator), NameOrder.Instance)
                 .Select(g => new ExplorerNode(NodeKind.Generator, TypeNames.Short(g.Key.Generator), null, node.Depth + 1, false, generator =>
                     [.. Made(project, framework).Where(f => (f.Generator, f.Assembly) == g.Key).OrderBy(f => f.Hint, NameOrder.Instance)
-                        .Select(f => new ExplorerNode(NodeKind.GeneratedFile, f.Hint, null, generator.Depth + 1, false, null) { Owner = project, Referenced = f.Uri })],
+                        .Select(f => new ExplorerNode(NodeKind.GeneratedFile, f.Hint, null, generator.Depth + 1, false, null)
+                        {
+                            Owner = project,
+                            Referenced = f.Uri,
+                            MadeBy = ExplorerWords.MadeByGenerator(Words.Verbatim(TypeNames.Short(f.Generator))),
+                        })],
                     Words.Verbatim(g.Key.Assembly))
                 {
                     Owner = project,
@@ -1172,6 +1215,34 @@ public sealed class ExplorerTree
         {
             Owner = project,
             Shown = ExplorerWords.SourceGenerators,
+        };
+    }
+
+    /// <summary>The code a project's build wrote for it to compile of no file the project shows, by name, under one row of
+    /// its Dependencies; none where its builds made none, or none is known yet. Two of one name (a framework's each) say
+    /// what tells them apart (<see cref="Workspace.NamesApart"/>).</summary>
+    private IEnumerable<ExplorerNode> BuildsCode(ProjectModel given, int depth)
+    {
+        if (FilesOf(Current(given)) is not { MadeAlone.Count: > 0 })
+        {
+            yield break;
+        }
+        yield return new ExplorerNode(NodeKind.BuildsCode, ExplorerWords.BuildsCode.English, null, depth, false, node =>
+        {
+            List<string> made = FilesOf(Current(given))?.MadeAlone ?? [];
+            IReadOnlyDictionary<string, string> apart = Workspace.NamesApart.OfEach(made, null);
+            return [.. made.OrderBy(path => Path.GetFileName(path), NameOrder.Instance).ThenBy(path => path, NameOrder.Instance)
+                .Select(path => new ExplorerNode(NodeKind.File, Path.GetFileName(path), path, node.Depth + 1, false, null,
+                    apart.TryGetValue(path, out string? told) ? Words.Verbatim(told) : null)
+                {
+                    Owner = given.Path,
+                    MadeBy = ExplorerWords.MadeByBuild,
+                    Built = true,
+                })];
+        })
+        {
+            Owner = given.Path,
+            Shown = ExplorerWords.BuildsCode,
         };
     }
 
@@ -1274,7 +1345,7 @@ public sealed class ExplorerTree
     /// <summary>What the SDK makes of a folder of a project, by where it is in it ('/' between folders): Properties at the
     /// top of a project (a file-based program and a shared project have their own), the wwwroot at a web project's top.</summary>
     private static SdkFolder? SdkFolderOf(ProjectModel project, string relative) =>
-        Names(project, relative, PropertiesFolder) && !project.IsProgram && !SharedProjects.Is(project.Path) ? SdkFolder.Properties
+        Names(project, relative, PropertiesFolder) && !project.IsProgram && !project.IsScriptGame && !SharedProjects.Is(project.Path) ? SdkFolder.Properties
         : Names(project, relative, WebRootFolder) && project.IsWeb ? SdkFolder.WebRoot
         : null;
 
@@ -1339,20 +1410,33 @@ public sealed class ExplorerTree
         ILookup<string, string> nestedUnder = NestedUnder(held.Select(f => f.Path), parents);
         List<ExplorerNode> shown = [];
         ProjectModel project = Current(given);
-        // A file the project holds from outside its folder, but a package's, is a link the project's own row takes out.
+        // A file the project holds from outside its folder, but a package's, its game's or its build's, is a link the project's own row takes out.
         string? Linker(string path) => files.Items is null && !project.IsProgram && !PathNames.IsUnder(path, project.Folder)
-            && Packages.PackageFolders.PackageOf(path) is null ? project.Path : null;
+            && Packages.PackageFolders.PackageOf(path) is null && !files.InGodotFolder(path) && !files.IsMade(path) ? project.Path : null;
+        // The build's own code says what it is made from, the file whose row it is under.
+        Words? MadeOf(string path) => !files.IsMade(path) ? null
+            : files.DependentUpon.TryGetValue(path, out string? source) ? ExplorerWords.MadeByBuildFrom(Words.Verbatim(Path.GetFileName(source))) : ExplorerWords.MadeByBuild;
         foreach ((string name, string path) in held.Where(f => !parents.ContainsKey(f.Path)))
         {
             List<string> nested = [.. nestedUnder[path]];
+            // A framework's each of one piece of the build's code says what tells it apart.
+            IReadOnlyDictionary<string, string>? apart = nested.Count > 1 ? Workspace.NamesApart.OfEach(nested, null) : null;
             shown.Add(OfPackage(nested.Count == 0
-                ? new ExplorerNode(NodeKind.File, name, path, depth, dimmed, null) { Shared = files.Items, LinkedBy = Linker(path) }
+                ? new ExplorerNode(NodeKind.File, name, path, depth, dimmed, null) { Shared = files.Items, LinkedBy = Linker(path), MadeBy = MadeOf(path), Built = files.IsMade(path) }
                 : new ExplorerNode(NodeKind.File, name, path, depth, dimmed, node =>
-                    [.. nested.Select(n => OfPackage(new ExplorerNode(NodeKind.File, Path.GetFileName(n), n, node.Depth + 1, dimmed, null) { Shared = files.Items, LinkedBy = Linker(n) }))])
+                    [.. nested.Select(n => OfPackage(new ExplorerNode(NodeKind.File, Path.GetFileName(n), n, node.Depth + 1, dimmed, null, apart is not null && apart.TryGetValue(n, out string? told) ? Words.Verbatim(told) : null)
+                    {
+                        Shared = files.Items,
+                        LinkedBy = Linker(n),
+                        MadeBy = MadeOf(n),
+                        Built = files.IsMade(n),
+                    }))])
                 {
                     Nested = string.Join('/', nested.Select(Path.GetFileName)),
                     Shared = files.Items,
                     LinkedBy = Linker(path),
+                    MadeBy = MadeOf(path),
+                    Built = files.IsMade(path),
                 }));
         }
         // A shared project's folder shows what its items file leaves out too, dimmed, for Include in Project to take in.
@@ -1555,6 +1639,23 @@ public sealed class ExplorerNode : Observable, ITreeRow
     /// when they change.</summary>
     internal string? Nested { get; init; }
 
+    /// <summary>What made the file a row stands for, where it is generated code (its project's build's own, a source
+    /// generator's document): what its tip says, its row marked so and its name quieter; null for every other row.</summary>
+    public Words? MadeBy
+    {
+        get => madeBy;
+        init
+        {
+            madeBy = value;
+            tip = value ?? tip;
+        }
+    }
+
+    private readonly Words? madeBy;
+
+    /// <summary>Whether the row's file is code its project's build wrote for it to compile, which the next build writes again.</summary>
+    public bool Built { get; init; }
+
     /// <summary>What the SDK reads a folder at a project's top as, which lists it first and keeps it where it is; null for
     /// every other row.</summary>
     public SdkFolder? SdkFolder { get; init; }
@@ -1563,9 +1664,11 @@ public sealed class ExplorerNode : Observable, ITreeRow
     /// cref="ProjectFiles.PackagePlacing"/>), that package as its files' rows name it; null for every other row.</summary>
     public string? PlacedBy { get; init; }
 
-    /// <summary>Why Rename, Delete, Cut and a drag leave the row where it is: a folder the SDK reads by its name, a file or
-    /// folder of a NuGet package, every project's copy, or a folder only the place of one's files; null for every other row.</summary>
+    /// <summary>Why Rename, Delete, Cut and a drag leave the row where it is: a folder the SDK reads by its name, code the
+    /// build writes again, a file or folder of a NuGet package, every project's copy, or a folder only the place of one's
+    /// files; null for every other row.</summary>
     public Words? Kept => SdkFolder is { } read ? Refusals.ReadBySdk(read, Name)
+        : Built ? Refusals.OfBuild(Name)
         : Kind == NodeKind.Folder && PlacedBy is { } placing ? Refusals.OfPackage(Name, placing, folder: true)
         : Kind is NodeKind.File or NodeKind.Folder && Path is { } path && Packages.PackageFolders.PackageOf(path) is { } package
             ? Refusals.OfPackage(Name, package, Kind == NodeKind.Folder)
@@ -1578,8 +1681,10 @@ public sealed class ExplorerNode : Observable, ITreeRow
         : null;
 
     /// <summary>Why nothing is pasted, dropped or made new where this row takes it (<paramref name="into"/>, the folder it
-    /// goes in): a folder only the place of a NuGet package's files, or a package's folder on disk; null where it may be.</summary>
-    public Words? KeptOutOf(string into) => Kind == NodeKind.Folder && PlacedBy is { } placing ? Refusals.OfPackage(Name, placing, folder: true) : KeptOut(into);
+    /// goes in): code the build writes again, whose folder is the build's, a folder only the place of a NuGet package's files,
+    /// or a package's folder on disk; null where it may be.</summary>
+    public Words? KeptOutOf(string into) => Built ? Refusals.OfBuild(Name)
+        : Kind == NodeKind.Folder && PlacedBy is { } placing ? Refusals.OfPackage(Name, placing, folder: true) : KeptOut(into);
 
     /// <summary>Cut and waiting to be pasted, which dims it.</summary>
     public bool IsCut
@@ -1756,7 +1861,7 @@ public sealed class ExplorerNode : Observable, ITreeRow
     /// found shows as one, whether a shared project leaves a file out, a source generator's whole type, as two of one
     /// short name differ, and the package a folder is only the place of.</summary>
     private static string Identity(ExplorerNode node) =>
-        $"{node.Kind}/{node.Name}/{node.Path}/{node.Nested}/{(node.Path is null ? node.Detail?.English : null)}/{node.SdkFolder}/{node.Unlisted}/{(node.Kind == NodeKind.Generator ? node.Referenced : null)}/{node.PlacedBy}";
+        $"{node.Kind}/{node.Name}/{node.Path}/{node.Nested}/{(node.Path is null ? node.Detail?.English : null)}/{node.SdkFolder}/{node.Unlisted}/{(node.Kind == NodeKind.Generator ? node.Referenced : null)}/{node.PlacedBy}/{node.MadeBy?.English}";
 
     public bool IsExpanded
     {

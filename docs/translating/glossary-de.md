@@ -29,7 +29,7 @@ culture's own (the `{n, number}` arguments write it); never type a number's sepa
 
 ## Using this glossary
 
-- A term here is the translation, wherever the English says it, in every file: the nine languages each read one way.
+- A term here is the translation, wherever the English says it, in every file: the eleven languages each read one way.
   The English column is how Passenger says it; the note says what it is in Passenger where the word alone could mislead.
 - **Keep** says `keep` for a word written exactly as in English (Latin letters, its own capitals), `translit` (Hindi,
   Punjabi) for the English word written in the language's script, as the language's developers say it.
@@ -617,3 +617,4 @@ culture's own (the `{n, number}` arguments write it); never type a number's sepa
 | past stop | vergangener Halt |  | DebuggingWords, GoingOnFromLiveStop |
 | plot (a column across calls) | als Diagramm darstellen; im Diagramm |  | ToolWindowWords, PlotColumn |
 | while {stage} (a memory snapshot's stage) | the stage carries its own preposition (beim Lesen des Heap-Dumps …), the sentence none |  | ProfilerWords, TimedOutWhile |
+| display (X's, which a window opens on); desktop session; X forwarding | Display; Desktop-Sitzung; X-Weiterleitung |  | CommandLineWords, NoDisplaySet |

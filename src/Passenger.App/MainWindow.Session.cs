@@ -219,7 +219,7 @@ public partial class MainWindow
         // Begun, the folder is the session's: kept as opening, a Close Solution after would leave the window holding it.
         opening = null;
         WorkspaceModel? withSolution = WorkspaceModel.ReadSolution(folder, named, out UnreadSolution? unread);
-        State.ProjectState? kept = keepsWorkspace ? Hold(folder) : null;
+        State.ProjectState? kept = keepsWorkspace || keepsCaches ? Hold(folder) : null;
         // The projects as MSBuild last evaluated them, from the folder's cache, before any is evaluated again.
         ProjectSession opened = ProjectSession.Open(Setup(), folder, named, withSolution, unread, kept);
         // The head start is this first folder's: one opened later, this one again too, is read and evaluated afresh.
@@ -321,6 +321,7 @@ public partial class MainWindow
         BindAspire(next);
         BindSoundCues(next);
         BindErrorFiles(next);
+        BindStaleAnalyzers(next);
         next.WorkspaceChanged += (_, _) => WhileBound(next, () => Editors.ProjectsChanged());
         buildRun.RunningChanged += (_, _) => WhileBound(next, () =>
         {
@@ -420,6 +421,7 @@ public partial class MainWindow
         {
             ShowDotnet();
             OfferGodotEditor();
+            OfferAgents();
             IdeErrors.Observe(OfferGodotTemplatesAsync());
             IdeErrors.Observe(LeaveGodotTemplatesOutAsync());
             ListenForGodotEditors();
@@ -460,6 +462,8 @@ public partial class MainWindow
                 IdeErrors.Observe(nuget.RefreshAsync());
             }
         });
+        // The code a project's builds made shows in its rows, and the Explorer's filter takes it, as its builds land.
+        next.ProjectsBuilt += (_, built) => WhileBound(next, () => Explorer.UpdateProjects(next.Workspace!, built));
         next.NodeFiles.Changed += (_, _) => WhileBound(next, () => Explorer.ShowPackages(next.NodeFiles.Packages));
         Explorer.ShowPackages(next.NodeFiles.Packages);
         next.Configurations.Changed += (_, _) => WhileBound(next, () =>
@@ -734,6 +738,21 @@ public partial class MainWindow
         }
         Explorer.Tree.ShowSdk(WindowWords.NoSdkTip(SdkWords(missing), Words.Verbatim(missing.Said)));
         SaySdk(missing);
+    }
+
+    /// <summary>Says once, with the log, that the project host serving the open folder grew past what a helper may hold
+    /// and was ended (<see cref="ProjectHosts.HeldTooMuch"/>): the next read of the projects starts another.</summary>
+    private void AddProjectHostEnds()
+    {
+        EventHandler<HostHeldTooMuch> ended = (_, held) => UiThread.Post(() =>
+        {
+            if (session.Folder is { } folder && held.Folders.Any(f => PathNames.Same(f, folder)))
+            {
+                Say(ProjectHostWords.GrewTooLarge(Sizes.Words(held.Held)), LogPlace);
+            }
+        });
+        ProjectHosts.HeldTooMuch += ended;
+        Closed += (_, _) => ProjectHosts.HeldTooMuch -= ended;
     }
 
     /// <summary>The want of a .NET SDK in the banner's words, or dotnet's before the machine's .NET is read.</summary>

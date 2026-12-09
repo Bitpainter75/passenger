@@ -330,16 +330,32 @@ public sealed record ProjectModel(
     /// <summary>Why MSBuild could not evaluate it, when it could not.</summary>
     public string? Problem => Evaluated?.Problem;
 
+    /// <summary>The code its builds at design time wrote under its intermediate output for it to compile, as last known
+    /// (<see cref="BuiltProject.Made"/>): no item of its evaluation, each marked <see cref="EvaluatedItem.Made"/>; none
+    /// before it is built.</summary>
+    public IReadOnlyList<EvaluatedItem> Made { get; init; } = [];
+
     /// <summary>The items it holds as its evaluation names them, files and Folders, from its folder or from elsewhere (a link,
     /// a NuGet package's own build file's), but those a shared project brings in, which are that project's; none before it is
     /// evaluated.</summary>
     public IEnumerable<EvaluatedItem> HeldItems => Evaluated?.Items.Where(i => i.Shared is null) ?? [];
+
+    /// <summary>What the Solution view shows of it: the items it holds (<see cref="HeldItems"/>), then the code its builds
+    /// made (<see cref="Made"/>); none before it is evaluated.</summary>
+    public IEnumerable<EvaluatedItem> ShownItems => Evaluated is null ? [] : HeldItems.Concat(Made);
 
     /// <summary>The assemblies it references by themselves, every framework's, each once by its name, a file's path
     /// canonical; none before it is evaluated.</summary>
     public IReadOnlyList<AssemblyDependency> AssemblyReferences => Evaluated is { } evaluated
         ? [.. evaluated.Dependencies.SelectMany(d => d.Assemblies).DistinctBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
             .Select(a => a.Path is { } file ? a with { Path = PathNames.Canonical(file) } : a)]
+        : [];
+
+    /// <summary>The projects whose builds its compiler loads as analyzers and source generators, every framework's, each
+    /// once by its canonical path, as <see cref="ProjectReferences"/> names them; none before it is evaluated. It asks the
+    /// disk, so off the window's thread.</summary>
+    public IReadOnlyList<string> AnalyzerProjects => Evaluated is { } evaluated
+        ? [.. evaluated.Dependencies.SelectMany(d => d.AnalyzerProjects).Select(PathNames.Canonical).Distinct(StringComparer.Ordinal)]
         : [];
 
     /// <summary>A property its evaluation carries (<see cref="CarriedProperties"/>) as MSBuild evaluated it, wherever it was

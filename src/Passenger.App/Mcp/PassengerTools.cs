@@ -497,12 +497,15 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         }
         TextSnapshot answered = lsp.Text.Snapshot;
         IReadOnlyList<string> messages = await lsp.EnglishAsync([.. found.Select(d => d.Message)]);
+        // What its banner says of an analyzer project its project loads, built older than its source: why generated names are missing.
+        await Session.StaleAnalyzers.Looked.WaitAsync(cancel);
+        Words? stale = Session.StaleAnalyzers.LoadedBy(Session.ProjectOf(document.Path)) is { } loaded ? global::Passenger.App.Workspace.StaleAnalyzers.Said(loaded) : null;
         return (IReadOnlyList<Finding>)[.. found.Select((d, i) =>
         {
             TextPosition at = ServerPlaces.PositionOf(answered, d.Range.Start);
             return new Finding(d.Severity switch { DiagnosticSeverity.Error => "error", DiagnosticSeverity.Warning => "warning", DiagnosticSeverity.Information => "info", _ => "hint" }, d.Code, messages[i],
                 Relative(document.Path), at.Line + 1, at.Column + 1);
-        })];
+        }), .. stale is null ? [] : (Finding[])[new Finding("warning", null, stale.English, Relative(document.Path), 1, 1)]];
     });
 
     /// <summary>Waits until a feature's marks are of its steps matched against the step definitions as the code stands: the
@@ -804,8 +807,8 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
 
     [McpServerTool(Name = McpTools.Hierarchy, Title = "Call or type hierarchy", ReadOnly = true), Description(
         "One level of the hierarchy of the symbol at a position, as the Hierarchy window: direction callers (one at each of its " +
-        "calls), callees, supertypes, subtypes (a member's: what it overrides or implements, or what overrides or implements " +
-        "it, every level), or implementations (Go to Implementation's).")]
+        "calls, by file then line), callees, supertypes, subtypes (a member's: what it overrides or implements, or what " +
+        "overrides or implements it, every level), or implementations (Go to Implementation's).")]
     public Task<CallToolResult> Hierarchy(string? path = null, int? line = null, int? column = null, string direction = "callers", string? symbol = null,
         string? within = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
@@ -890,8 +893,13 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             "supertypes" => [.. (await server.SupertypesAsync(item)).Select(t => (t, t.SelectionRange))],
             _ => [.. (await server.SubtypesAsync(item)).Select(t => (t, t.SelectionRange))],
         };
-        IReadOnlyList<Place> places = await Places(await csharp.WrittenAsync([.. found.Select(f => new LspLocation(f.Item.Uri, f.At))], cancel), cancel);
-        return [.. found.Select((f, i) => new HierarchyEntry(ToolWindows.HierarchyNames.Of(f.Item).English, f.Item.Detail, places[i].Path, places[i].Line, places[i].Column, places[i].Text))];
+        IReadOnlyList<LspLocation> written = await csharp.WrittenAsync([.. found.Select(f => new LspLocation(f.Item.Uri, f.At))], cancel);
+        IReadOnlyList<LspLocation> copied = Session.CSharp is { } service ? await service.Generated.CopiedAsync(written, cancel) : written;
+        IReadOnlyList<Place> places = await Lines([.. copied.Select(l => (l.Uri, l.Range.Start, true))], cancel);
+        IReadOnlyList<(HierarchyEntry Entry, string Path)> entries = [.. found.Select((f, i) => (new HierarchyEntry(ToolWindows.HierarchyNames.Of(f.Item).English, f.Item.Detail,
+            places[i].Path, places[i].Line, places[i].Column, places[i].Text), DocumentUris.ToPath(copied[i].Uri)))];
+        // The server's callers come in no set order: listed in the Hierarchy window's, so a list held short starts where it did.
+        return direction == "callers" ? [.. ToolWindows.CallerOrder.Of(entries, e => e.Path, e => e.Entry.Line, e => e.Entry.Column).Select(e => e.Entry)] : [.. entries.Select(e => e.Entry)];
     }
 
     /// <summary>Why the symbol at an offset, of the name there, has no hierarchy of the kind asked, naming the directions
@@ -2188,19 +2196,23 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         {
             throw new InvalidOperationException(WithBuildErrors(problem.English, built.Ended));
         }
-        TestRunInfo ran = TestInfo(tests, await StepsOfAsync([.. tests.RunOutcomes.Where(o => o.State == Testing.TestState.Failed)], cancel));
-        return coverage && tests.Coverage is { } measured ? ran with { Coverage = CoverageOf(measured, tests.Unmeasured, Room(ran)) } : ran;
+        TestRunInfo ran = await TestInfoAsync(tests, cancel, await StepsOfAsync([.. tests.RunOutcomes.Where(o => o.State == Testing.TestState.Failed)], cancel));
+        return coverage && tests.Coverage is { } measured ? ran with { Coverage = await CoverageOfAsync(measured, tests.Unmeasured, Room(ran), cancel) } : ran;
     });
 
     /// <summary>A run's coverage as tests_run answers it: what it came to, then each file's, least covered first, its lines
-    /// never run as stretches ("12-15", the lines between that hold no code taken in) and those with a branch never taken, as
-    /// many files as <paramref name="room"/> holds.</summary>
-    private CoverageInfo CoverageOf(Testing.CoverageReport measured, IReadOnlyList<Words> unmeasured, int room)
+    /// (the editor's, read in each file's text off the window's thread) never run as stretches ("12-15", the lines between
+    /// that hold no code taken in) and those with a branch never taken, as many files as <paramref name="room"/> holds.</summary>
+    private async Task<CoverageInfo> CoverageOfAsync(Testing.CoverageReport measured, IReadOnlyList<Words> unmeasured, int room, CancellationToken cancel)
     {
+        Passenger.App.Editors.OpenTexts texts = Editors.Texts();
+        Dictionary<string, Lsp.ServerLines?> compiled = await BackgroundWork.Run(
+            () => measured.Files.Keys.ToDictionary(path => path, path => CSharp.ServerPlaces.CompiledIn(path, texts), PathNames.Comparer), cancel);
         List<CoveredFile> files = [];
-        foreach ((string path, IReadOnlyList<Testing.CoveredLine> lines) in measured.Files)
+        foreach ((string path, IReadOnlyList<Testing.CoveredLine> counted) in measured.Files)
         {
-            Testing.CoverageCounts counts = lines.Aggregate(default(Testing.CoverageCounts), (c, l) => c.Plus(l));
+            Testing.CoverageCounts counts = counted.Aggregate(default(Testing.CoverageCounts), (c, l) => c.Plus(l));
+            IReadOnlyList<Testing.CoveredLine> lines = Testing.CoverageReport.Placed(counted, compiled[path]);
             List<string> missed = [];
             for (int at = 0; at < lines.Count; at++)
             {
@@ -2264,7 +2276,9 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         List<Testing.TestNode> asked = [.. Session.Tests.Tree.Methods
             .Where(m => (filter is null || (m.FullName ?? m.Name).Contains(filter, StringComparison.Ordinal)) && (only is null || m.State == only)
                 && (reaching is null || (m.FullName is { } full && m.ProjectPath is { } project && reaching.Any(r => r.Method == full && PathNames.Same(r.Project, project)))))];
-        return Held([.. asked.Take(Math.Max(1, limit)).Select(m => new TestInfoRow(TestName(m), StateName(m.State), m.Path is { } at ? string.Create(CultureInfo.InvariantCulture, $"{Relative(at)}:{m.Line}") : null)
+        List<Testing.TestNode> given = [.. asked.Take(Math.Max(1, limit))];
+        Func<Testing.TestLine?, string?> placed = await PlacedAsync([.. given.Select(m => m.Written)], cancel);
+        return Held([.. given.Select(m => new TestInfoRow(TestName(m), StateName(m.State), placed(m.Written))
             {
                 Earlier = m.Standing?.English,
             })], "test", "filter or state narrows them", Math.Max(0, asked.Count - Math.Max(1, limit)), LargerLimit);
@@ -2298,21 +2312,33 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     /// <summary>How long tests_list waits for the tests to be found from the test projects' code.</summary>
     private static readonly TimeSpan TestsLookLimit = TimeSpan.FromSeconds(60);
 
+    /// <summary>Where each of some tests is written as an agent reads it, its path and its line, the editor's: a line counted
+    /// as its compiler counts the file's lines read in the file's text off the window's thread.</summary>
+    private async Task<Func<Testing.TestLine?, string?>> PlacedAsync(IReadOnlyList<Testing.TestLine?> written, CancellationToken cancel)
+    {
+        Passenger.App.Editors.OpenTexts texts = Editors.Texts();
+        string[] files = [.. written.OfType<Testing.TestLine>().Where(w => w.Compiled).Select(w => w.Path).Distinct(PathNames.Comparer)];
+        Dictionary<string, Lsp.ServerLines?> compiled = files.Length == 0 ? []
+            : await BackgroundWork.Run(() => files.ToDictionary(path => path, path => CSharp.ServerPlaces.CompiledIn(path, texts), PathNames.Comparer), cancel);
+        return at => at is { } test ? string.Create(CultureInfo.InvariantCulture, $"{Relative(test.Path)}:{test.EditorLine(compiled.GetValueOrDefault(test.Path))}") : null;
+    }
+
     /// <summary>The last run's tally and its failures, of the tests it ran alone as it told them (a test renamed as it ran
     /// still told), a method's results together (its failed rows, the rest counted), each message and stack whole and its
     /// output's last lines.</summary>
-    private TestRunInfo TestInfo(Testing.TestController tests, IReadOnlyDictionary<Testing.TestOutcome, IReadOnlyList<StepInfo>>? steps = null)
+    private async Task<TestRunInfo> TestInfoAsync(Testing.TestController tests, CancellationToken cancel, IReadOnlyDictionary<Testing.TestOutcome, IReadOnlyList<StepInfo>>? steps = null)
     {
         List<TestFailure> failures = [];
         int stepsGiven = 0;
         int stepsLeft = 0;
-        foreach (IGrouping<(string, string, string?), Testing.TestOutcome> method in tests.RunOutcomes
-            .GroupBy(o => (o.Test.Project, o.Test.Method, o.Test.Framework)).Where(m => m.Any(o => o.State == Testing.TestState.Failed)))
+        List<(IGrouping<(string, string, string?), Testing.TestOutcome> Outcomes, Testing.TestItem Test, Testing.TestNode? Shown)> failed = [.. tests.RunOutcomes
+            .GroupBy(o => (o.Test.Project, o.Test.Method, o.Test.Framework)).Where(m => m.Any(o => o.State == Testing.TestState.Failed))
+            .Select(m => (m, m.First().Test, tests.Tree.Node(m.First().Test) is { } node ? node.Kind == Testing.TestNodeKind.Row ? node.Parent : node : null))];
+        Func<Testing.TestLine?, string?> placed = await PlacedAsync([.. failed.Select(f => f.Shown?.Written ?? Testing.TestLine.Of(f.Test))], cancel);
+        foreach ((IGrouping<(string, string, string?), Testing.TestOutcome> method, Testing.TestItem test, Testing.TestNode? shown) in failed)
         {
-            Testing.TestItem test = method.First().Test;
-            Testing.TestNode? shown = tests.Tree.Node(test) is { } node ? node.Kind == Testing.TestNodeKind.Row ? node.Parent : node : null;
             bool several = shown?.Framework is not null || tests.RunOutcomes.Any(o => o.Test.Project == test.Project && o.Test.Method == test.Method && o.Test.Framework != test.Framework);
-            string? place = shown?.Path is { } at ? string.Create(CultureInfo.InvariantCulture, $"{Relative(at)}:{shown.Line}") : test.Path is { } found ? string.Create(CultureInfo.InvariantCulture, $"{Relative(found)}:{test.Line}") : null;
+            string? place = placed(shown?.Written ?? Testing.TestLine.Of(test));
             List<StepInfo> its = steps is null ? [] : [.. method.SelectMany(o => steps.GetValueOrDefault(o) ?? [])];
             if (its.Count > 0 && stepsGiven + its.Count > AgentAnswers.MostFindings)
             {
@@ -2859,7 +2885,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     private static string UiUp(LiveTree.LiveApp app) =>
         (app.MainLeftOut ? "its UI up on Avalonia's headless platform, where nobody sees it, its BuildAvaloniaApp() started in place of its Main"
             : app.Headless ? "its UI up on Avalonia's headless platform, where nobody sees it"
-            : "its UI up") + ": app_windows, app_screenshot and app_click look at it and use it";
+            : "its UI up") + ": app_tree, app_screenshot and app_click look at it and use it";
 
     /// <summary>What an answer says of a Godot game once it has connected to Passenger, its remote debugger.</summary>
     private const string GameUp = "Passenger its remote debugger: app_tree, app_details and app_click look at its nodes and use them";
@@ -3698,7 +3724,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         }
         // The host's results come just after it ends; looked at every 50 ms: the next host's session is told nowhere.
         await Until(() => !Session.Tests.IsBusy || Session.Debug.Session is { State: not DebugState.Ended }, TestsTallyLimit, cancel);
-        return Session.Tests.IsBusy ? await AfterResume(TimeSpan.FromSeconds(waitSeconds), cancel) : after with { Tests = TestInfo(Session.Tests) };
+        return Session.Tests.IsBusy ? await AfterResume(TimeSpan.FromSeconds(waitSeconds), cancel) : after with { Tests = await TestInfoAsync(Session.Tests, cancel) };
     });
 
     /// <summary>How long a resumed debugged test run whose host ended is waited for to tell its results.</summary>

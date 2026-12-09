@@ -5,12 +5,12 @@ to it, read every line's values, change the code while it runs, see where the ti
 databases, watch your XAML take shape as you type, and debug every service of a compose file or an Aspire app. Your
 coding agent can use all of it too. Built on .NET 11, it reads C# 15 and steps runtime async as written
 ([.NET 11](#net-11-and-c-15)). Free and open source under MIT, for Windows, macOS and Linux ([installing](#installing)),
-in English and nine more languages ([your language](#in-your-language)).
+in English and ten more languages ([your language](#in-your-language)).
 
 <p align="center">
   <a href="https://passenger-ide.net">Website</a> •
   <a href="https://passenger-ide.net/#download">Download</a> •
-  <a href="docs/release-notes/0.5.1.md">What's new in 0.5.1</a> •
+  <a href="docs/release-notes/0.5.2.md">What's new in 0.5.2</a> •
   <a href="#what-it-does">What it does</a> •
   <a href="#installing">Installing</a> •
   <a href="#your-coding-agent-using-the-ide-as-you-do">Your coding agent</a> •
@@ -38,8 +38,8 @@ under MIT, for work and personal projects alike, with no account, no license key
   Avalonia, WPF and .NET MAUI as you type, the running app's Live Visual Tree, WinUI's too, and XAML Hot Reload.
 - **Coverage and continuous testing:** the lines and branches a test run reached, marked in the gutter, and the tests
   your edit reaches rerun as you save.
-- **An IDE your agent can drive:** Claude Code, Codex, OpenCode or any MCP agent builds, tests, debugs and profiles
-  through Passenger, and tries the app or game it builds.
+- **An IDE your AI agent can drive:** Claude Code, Codex, GitHub Copilot, Antigravity or any MCP agent builds, tests,
+  debugs and profiles through Passenger, and tries the app or game it builds.
 - **Live requests with their SQL,** N+1s marked, and **EF Core migrations** with what would stop `dotnet ef` fixed
   first.
 - **Debugging in containers and under Aspire:** every .NET service of a compose file, a Dockerfile or an AppHost
@@ -272,11 +272,11 @@ its own, each dark and light, and every file with an icon in each look's colors.
 
 ### In your language
 
-Passenger speaks German, French, Spanish, Italian, Brazilian Portuguese, Simplified Chinese, Japanese, Hindi and Punjabi
-as well as English, following your system's language or the one Settings | General | Language names, switched at once
-with no restart. Numbers, dates, sorting and search follow the language too, and .NET's common failures read in it.
-Every translation is machine-made and marked so, and [docs/translating](docs/translating/README.md) says how a native
-speaker can improve one.
+Passenger speaks German, French, Spanish, Italian, Brazilian Portuguese, Turkish, Simplified Chinese, Japanese, Hindi
+and Punjabi as well as English, following your system's language or the one Settings | General | Language names,
+switched at once with no restart. Numbers, dates, sorting and search follow the language too, and .NET's common failures
+read in it. Every translation is machine-made and marked so, and [docs/translating](docs/translating/README.md) says how
+a native speaker can improve one.
 
 ### And the rest
 
@@ -316,7 +316,8 @@ speaker can improve one.
   `brew install passenger-ide`, which puts the `passenger-ide` command on your PATH too.
 - **Windows:** an installer for x64 or Arm64, which installs for you alone, with no administrator, and puts the
   `passenger-ide` command on your Path; uninstalling takes it off. A terminal opened after the install finds it; one
-  already open keeps the Path it started with, so open a new one.
+  already open keeps the Path it started with, so open a new one. Or install it with WinGet,
+  `winget install PassengerIDE.Passenger`, which runs the same installer.
 - **Linux:** an archive for x64 or Arm64. Unpack it and run its `install.sh`, for you alone or with `--system` for
   everyone, which links `passenger-ide` in `~/.local/bin` (`/usr/local/bin` for everyone). Its
   [Linux page](https://passenger-ide.net/linux) names the libraries it needs; `install.sh` names your distribution's
@@ -353,8 +354,8 @@ needs:
   <img src="site/images/agent-dark.webp" alt="An agent in Passenger's terminal driving the Avalonia app being built over MCP: it starts the app under the debugger, finds its Water button, clicks it and reads the plants' moisture back, while the Live Visual Tree shows the button it clicked, now focused">
 </picture>
 
-Connect a coding agent such as Claude Code, Codex or OpenCode to Passenger and it works through the IDE, not just your
-files. It finds where things are declared and used, reads the warnings, and renames, fixes and formats code as the IDE
+Connect an AI coding agent such as Claude Code, Codex, GitHub Copilot or Antigravity to Passenger and it works through
+the IDE, not just your files. It finds where things are declared and used, reads the warnings, and renames, fixes and formats code as the IDE
 does. It builds, runs and tests, sets breakpoints, steps, reads and changes variables, applies Hot Reload and profiles a
 run. It starts, debugs and stops a compose service or an Aspire resource and reads its logs, traces and metrics, reads a
 web app's routes and live requests, runs the EF Core migrations, commits, resolves conflicts and adds packages. When the
@@ -376,12 +377,14 @@ There are two ways in, each a flag on Passenger's own executable:
 - **`--mcp FOLDER`** starts a Passenger of the agent's own with no window, over a folder or solution, for work it does
   alone. It asks nothing, so it suits an agent you leave to work while you are away.
 
-Passenger's own Settings | Agents shows each agent's setup with this copy's path filled in, each with a Copy button,
-and the website's [agents page](https://passenger-ide.net/agents) has the same setups, Claude Desktop's, the Codex
-desktop app's and OpenCode's among them. Passenger is `/Applications/Passenger.app/Contents/MacOS/Passenger` on a Mac,
-`%LOCALAPPDATA%\PassengerIDE\current\Passenger.exe` on Windows, and `~/.local/bin/passenger-ide` on Linux
-(`/usr/local/bin/passenger-ide` when installed for everyone). A repository's `.mcp.json` gives it to everyone who works
-there with Claude Code:
+Passenger finds the AI agents installed on your computer and offers once to connect them in one click, for this project
+or everywhere; Settings | Agents lists each with Connect and Disconnect, and shows exactly what it changes first. To set
+one up by hand, the same page shows each agent's setup with this copy's path filled in, each with a Copy button, and the
+website's [agents page](https://passenger-ide.net/agents#setup) has the same setups: Claude Code, Claude Desktop, Codex,
+GitHub Copilot, Antigravity, Grok Build, OpenCode, Pi and T3 Code. Passenger is
+`/Applications/Passenger.app/Contents/MacOS/Passenger` on a Mac, `%LOCALAPPDATA%\PassengerIDE\current\Passenger.exe` on
+Windows, and `~/.local/bin/passenger-ide` on Linux (`/usr/local/bin/passenger-ide` when installed for everyone). A
+repository's `.mcp.json` gives it to everyone who works there with Claude Code or GitHub Copilot:
 
 ```json
 {
@@ -413,7 +416,7 @@ files under the agent's IDE.
 
 ## Building
 
-Building needs the .NET 11 SDK (11.0.100 or a later 11.0 SDK, as [`global.json`](global.json) asks) and
+Building needs the .NET 11 SDK (11.0.101 or a later 11.0 SDK, as [`global.json`](global.json) asks) and
 [just](https://github.com/casey/just). The tests need more:
 
 - **the .NET 10 SDK** beside it, since the programs the debugger's tests debug ([`tests/Debuggees`](tests/Debuggees))

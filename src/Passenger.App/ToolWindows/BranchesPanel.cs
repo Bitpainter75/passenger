@@ -151,7 +151,7 @@ public sealed class BranchesPanel : DockPanel
             ],
             _ => [],
         });
-        search = SearchBox.Of(ToolWindowWords.FilterBranches);
+        search = SearchBox.Finding(ToolWindowWords.FilterBranches);
         TypedText.Hear(search, Show);
         newBranch = ToolButtons.Of(IconKeys.Add, ActionTitles.NewBranch, () => Request(NewBranchRequested, WhyNotFrom));
         update = ToolButtons.Of(IconKeys.Update, ToolWindowWords.UpdateSelected, () =>
@@ -245,7 +245,7 @@ public sealed class BranchesPanel : DockPanel
     /// <summary>A working tree to add, its branch the one given where it is free, else a new one made from it.</summary>
     public event EventHandler<BranchInfo>? NewWorktreeRequested;
 
-    /// <summary>A working tree to open, in a window of its own or in this one.</summary>
+    /// <summary>A working tree to open, in a window of its own or where Open project in says.</summary>
     public event EventHandler<(WorktreeInfo Worktree, bool NewWindow)>? OpenWorktreeRequested;
 
     public event EventHandler<WorktreeInfo>? RemoveWorktreeRequested;
@@ -345,16 +345,16 @@ public sealed class BranchesPanel : DockPanel
         return items;
     }
 
-    /// <summary>The menu of a working tree here: open it in a window of its own or this one, or remove it, greyed saying
-    /// why where it cannot be.</summary>
+    /// <summary>The menu of a working tree here: open it where Open project in says or in a window of its own, or remove it,
+    /// greyed saying why where it cannot be.</summary>
     public IReadOnlyList<Control> WorktreeMenu(WorktreeInfo worktree)
     {
-        Words? here = IsThisWindows(worktree) ? ToolWindowWords.WorktreeShownHere(worktree.Name) : null;
+        Words? here = vcs.Shows(worktree) ? ToolWindowWords.WorktreeShownHere(worktree.Name) : null;
         Words? gone = worktree.Gone is { } why ? ToolWindowWords.WorktreeGone(worktree.Name, why) : null;
         return
         [
+            ListMenus.Item(ToolWindowWords.OpenWorktree, () => OpenWorktreeRequested?.Invoke(this, (worktree, false)), here ?? gone),
             ListMenus.Item(ToolWindowWords.OpenInNewWindow, () => OpenWorktreeRequested?.Invoke(this, (worktree, true)), here ?? gone),
-            ListMenus.Item(ToolWindowWords.OpenInThisWindow, () => OpenWorktreeRequested?.Invoke(this, (worktree, false)), here ?? gone),
             new Separator(),
             ListMenus.Item(ToolWindowWords.RemoveWorktree, () => RemoveWorktreeRequested?.Invoke(this, worktree), WhyNotRemove(worktree)),
         ];
@@ -375,11 +375,21 @@ public sealed class BranchesPanel : DockPanel
     {
         { IsMain: true } => ToolWindowWords.MainWorktree(worktree.Name),
         { Locked: { } reason } => reason.Length > 0 ? ToolWindowWords.WorktreeLockedFor(worktree.Name, Words.Verbatim(reason)) : ToolWindowWords.WorktreeLocked(worktree.Name),
-        _ when IsThisWindows(worktree) => ToolWindowWords.WorktreeShownRemove(worktree.Name),
+        _ when vcs.Shows(worktree) => ToolWindowWords.WorktreeShownRemove(worktree.Name),
         _ => WhyNotRemoveWorktree?.Invoke(worktree),
     };
 
-    private bool IsThisWindows(WorktreeInfo worktree) => vcs.Repository is { } shown && PathNames.Same(PathNames.Canonical(worktree.Folder), shown.Root);
+    /// <summary>A working tree's folder as its row here and Open Worktree… name it: its name, told apart from another of the
+    /// repository's working trees whose folder has its name by the end of its path, "shop (orders)" (<see cref="Workspace.NamesApart"/>).</summary>
+    public static Words Named(WorktreeInfo worktree, IEnumerable<WorktreeInfo> all) =>
+        Workspace.NamesApart.Of(System.IO.Path.TrimEndingDirectorySeparator(worktree.Folder), all.Select(w => System.IO.Path.TrimEndingDirectorySeparator(w.Folder)), projectOf: null) is { } apart
+            ? Editors.EditorWords.FileToldApart(Words.Verbatim(worktree.Name), Words.Verbatim(apart))
+            : Words.Verbatim(worktree.Name);
+
+    /// <summary>What a working tree has checked out, as its row here and Open Worktree… say it: its branch, else the commit
+    /// it stands at, else that it has none yet.</summary>
+    public static Words CheckedOut(WorktreeInfo worktree) => worktree.BranchName is { } name ? Words.Verbatim(name)
+        : worktree.Head is { } head ? ToolWindowWords.DetachedAt(Words.Verbatim(GitHashes.Short(head) ?? head)) : ToolWindowWords.NoCommitYet;
 
     /// <summary>A menu's item greyed once what it does is found refused (a checkout writing out a file git cannot here), its
     /// tip saying why.</summary>
@@ -536,7 +546,7 @@ public sealed class BranchesPanel : DockPanel
         BranchNode worktrees = Group(BranchNodeKind.Group, "Worktrees", "worktrees", 0, Worktrees.Count > 1, ToolWindowWords.WorktreesGroup);
         worktrees.Children.AddRange(Worktrees
             .Where(w => text.Length == 0 || w.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || w.BranchName?.Contains(text, StringComparison.OrdinalIgnoreCase) == true)
-            .Select(w => new BranchNode(BranchNodeKind.Worktree, w.Name, $"worktree/{w.Folder}", 1, worktree: w)));
+            .Select(w => new BranchNode(BranchNodeKind.Worktree, w.Name, $"worktree/{w.Folder}", 1, worktree: w, said: Named(w, Worktrees))));
         foreach (BranchNode group in (BranchNode[])[local, remote, tags, worktrees])
         {
             if (group.Children.Count > 0 || (text.Length == 0 && (group == local || group == remote || group == worktrees)))
@@ -725,14 +735,15 @@ public sealed class BranchesPanel : DockPanel
     {
         if (node.Worktree is { } worktree)
         {
-            Words checkedOut = worktree.BranchName is { } name ? Words.Verbatim(name)
-                : worktree.Head is { } head ? ToolWindowWords.DetachedAt(Words.Verbatim(GitHashes.Short(head) ?? head)) : ToolWindowWords.NoCommitYet;
-            return ((Words?[])[checkedOut, IsThisWindows(worktree) ? ToolWindowWords.ThisWindow : null, worktree.Locked is not null ? ToolWindowWords.Locked : null,
+            return ((Words?[])[CheckedOut(worktree), vcs.Shows(worktree) ? ToolWindowWords.ThisWindow : null, worktree.Locked is not null ? ToolWindowWords.Locked : null,
                 worktree.Gone is not null ? ToolWindowWords.FolderGone : null]).OfType<Words>().Aggregate(Clauses.Beside);
         }
         if (node.Branch is { Kind: RefKind.Local } branch)
         {
-            Words? elsewhere = branch.CheckedOutElsewhere is { } at ? ToolWindowWords.InWorktree(Words.Verbatim(System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(at)))) : null;
+            Words? elsewhere = branch.CheckedOutElsewhere is { } at
+                ? ToolWindowWords.InWorktree(Worktrees.FirstOrDefault(w => PathNames.Same(w.Folder, at)) is { } its ? Named(its, Worktrees)
+                    : Words.Verbatim(System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(at))))
+                : null;
             Words[] said = [.. ((Words?[])[branch.Upstream is { } upstream ? Words.Verbatim(upstream) : null, elsewhere]).OfType<Words>()];
             return said.Length > 0 ? said.Aggregate(Clauses.Beside) : null;
         }
@@ -759,7 +770,7 @@ public sealed class BranchesPanel : DockPanel
             mark.IsVisible = node.Kind is BranchNodeKind.Ref or BranchNodeKind.Head or BranchNodeKind.Worktree;
             mark.DataKey = node.Kind is BranchNodeKind.Worktree ? IconKeys.Explorer : node.Branch?.Kind == RefKind.Tag ? IconKeys.Label : node.IsFavorite ? IconKeys.StarFilled : IconKeys.Branch;
             mark.ForegroundKey = node.IsFavorite ? TokenKeys.Vcs_Favorite
-                : node.Branch?.IsCurrent == true || node.Kind == BranchNodeKind.Head || node.Worktree is { } shown && IsThisWindows(shown) ? TokenKeys.ChosenMark : null;
+                : node.Branch?.IsCurrent == true || node.Kind == BranchNodeKind.Head || node.Worktree is { } shown && vcs.Shows(shown) ? TokenKeys.ChosenMark : null;
             ShownWords.Set(name, TextBlock.TextProperty, node.Said);
             name.Classes.Set(StyleClasses.Strong, node.Kind is BranchNodeKind.Group);
             Words? detail = Detail(node);

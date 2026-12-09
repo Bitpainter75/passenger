@@ -164,6 +164,14 @@
     <value>This copy of Passenger runs from {folder}, where its archive was unpacked, so it is updated by hand: a newer archive unpacked in its place, or this one installed by its install.sh, after which it updates itself.</value>
     <comment>Why this copy does not install a newer release itself on Linux: it runs where its archive was unpacked ({folder}).</comment>
   </data>
+  <data name="Translocated" xml:space="preserve">
+    <value>macOS runs this copy of Passenger from a hidden copy of its own, as it was opened where it was downloaded, so it cannot update itself: move Passenger to your Applications folder in the Finder, and it updates itself from there.</value>
+    <comment>Why this copy does not install a newer release itself on macOS: the system runs it from a translocated copy (App Translocation), as it was opened from the folder or disk image it was downloaded to.</comment>
+  </data>
+  <data name="FolderUnwritable" xml:space="preserve">
+    <value>This copy of Passenger cannot update itself, as this user cannot write in {folder}, a disk image's or another user's folder: copy Passenger to an Applications folder this user can write in, and it updates itself from there.</value>
+    <comment>Why this copy does not install a newer release itself on macOS: this user cannot write in the folder its app is in ({folder}), a mounted disk image or a folder another user owns.</comment>
+  </data>
   <data name="AsksPassword" xml:space="preserve">
     <value>Installing it in {folder} asks for an administrator's password</value>
     <comment>What installing an update asks on Linux, in the update's tip: an administrator's password, as it is installed for everyone in {folder}.</comment>
@@ -288,6 +296,14 @@
     <value>{what} could not be unpacked: {why}</value>
     <comment>Why a file Passenger's release carries ({what}) could not be had: it did not unpack; {why} is the system's words.</comment>
   </data>
+  <data name="CarriedMissing" xml:space="preserve">
+    <value>{what} is missing from the app's folder ({path})</value>
+    <comment>Why an archive Passenger carries ({what} names what it holds: the web language servers) could not be unpacked: it, or the SHA-256 its build wrote beside it, is not in the app's folder; {path} is the archive's.</comment>
+  </data>
+  <data name="CarriedNoMatch" xml:space="preserve">
+    <value>{what} did not match the SHA-256 written beside it in the app's folder ({path}), and nothing of it was used</value>
+    <comment>Why an archive Passenger carries ({what} names what it holds: the web language servers) was refused: its checksum is not the one its build wrote; {path} is the archive's.</comment>
+  </data>
   <data name="UpToDate" xml:space="preserve">
     <value>Passenger is up to date</value>
     <comment>Check for Updates found nothing newer than the version running.</comment>
@@ -411,6 +427,26 @@
   <data name="RestartNowRatherThanLater" xml:space="preserve">
     <value>Restart into it now rather than later.</value>
     <comment>A line of a security update's tip once it is ready.</comment>
+  </data>
+  <data name="RestartingTo" xml:space="preserve">
+    <value>Restarting to update to Passenger {version}…</value>
+    <comment>The update notice, greyed, from a click on Restart to Update until Passenger has closed to install the release; {version} is its version.</comment>
+  </data>
+  <data name="RestartingTip" xml:space="preserve">
+    <value>Passenger is closing to install {version}, then starts again.</value>
+    <comment>The tip of the update notice, greyed while Passenger restarts to update; {version} is the release's version.</comment>
+  </data>
+  <data name="RestartClosing" xml:space="preserve">
+    <value>Saving and closing to install Passenger {version}…</value>
+    <comment>The status bar's stage of Restart to Update from its click, as every window saves its files and closes; {version} is the release's version.</comment>
+  </data>
+  <data name="RestartWaitsFor" xml:space="preserve">
+    <value>Waiting for the window on {solution} to close, to install Passenger {version}</value>
+    <comment>The status bar's stage of Restart to Update while a window's close waits (a question it asks, its files being saved); {solution} is the solution or folder the window has open, {version} the release's version.</comment>
+  </data>
+  <data name="RestartKeptOpen" xml:space="preserve">
+    <value>Did not restart to update to Passenger {version}: the window on {solution} stayed open</value>
+    <comment>What Restart to Update came to once a window was kept open (the person answered its question so); {version} is the release's version, {solution} the solution or folder the window has open.</comment>
   </data>
   <data name="ReadyInstallsAsItCloses" xml:space="preserve">
     <value>Passenger {version} is downloaded and checked. Click to restart into it;

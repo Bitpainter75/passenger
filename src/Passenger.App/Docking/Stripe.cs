@@ -26,6 +26,10 @@ internal sealed class Stripe : Border
     private readonly Rectangle gap;
     private readonly ToggleButton more;
 
+    /// <summary>Whether the stripe stands on the window's left, its buttons' class saying which, by which their tips open
+    /// beside it (Shell.axaml).</summary>
+    private readonly bool left;
+
     /// <summary>The buttons the stripe has no room for, hidden behind More.</summary>
     private readonly List<ToggleButton> cut = [];
 
@@ -38,6 +42,7 @@ internal sealed class Stripe : Border
         this.upper = upper;
         this.lower = lower;
         this.bottom = bottom;
+        left = upper == ToolAnchor.LeftTop;
         groups = new Dictionary<ToolAnchor, StackPanel>
         {
             [upper] = Group(),
@@ -50,7 +55,7 @@ internal sealed class Stripe : Border
         // A window too short for every button puts the last ones behind More.
         PathIcon dots = new();
         dots.Bind(PathIcon.DataProperty, dots.GetResourceObservable(IconKeys.More));
-        more = new ToggleButton { Classes = { StyleClasses.Stripe }, Content = dots, IsVisible = false, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, Gaps.Tight, 0, 0) };
+        more = new ToggleButton { Classes = { StyleClasses.Stripe, left ? StyleClasses.Left : StyleClasses.Right }, Content = dots, IsVisible = false, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, Gaps.Tight, 0, 0) };
         ToolButtons.Tip(more, DockingWords.MoreToolWindows);
         more.Click += (_, _) => ShowMore();
         StackPanel sides = new() { [DockPanel.DockProperty] = Dock.Top, Children = { groups[upper], gap, groups[lower], more } };
@@ -65,8 +70,10 @@ internal sealed class Stripe : Border
     /// <summary>Styled as a Border of its own class (Shell.axaml's stripeBar), its look the theme's.</summary>
     protected override Type StyleKeyOverride => typeof(Border);
 
-    /// <summary>Puts each group's windows' buttons in their order, pressed as their windows are shown; a group already
-    /// in order is left as it is.</summary>
+    /// <summary>Puts each group's windows' buttons in their order, pressed as their windows are shown. A button leaves the
+    /// group no longer holding it before any is placed, so one moving between two is in neither as it is added; one already
+    /// in its place stays, never taken out and attached again, which styles it again: a window added or moved (every tool
+    /// window as the IDE's window is built) attaches its own button alone.</summary>
     public void Fill(IReadOnlyList<ToolWindow> windows)
     {
         Keymap keymap = host.Actions?.Keymap ?? AppActions.Keymap();
@@ -74,19 +81,27 @@ internal sealed class Stripe : Border
         tipsFrom = keymap;
         Dictionary<ToolAnchor, List<ToggleButton>> wanted = groups.Keys.ToDictionary(anchor => anchor, anchor =>
             windows.Where(w => w.Anchor == anchor).OrderBy(w => w.Order).Select(w => Button(w, keymap, keysChanged)).ToList());
-        // Every group out of order is emptied first, so a button that moved between two is in neither when it is added.
         foreach ((ToolAnchor anchor, StackPanel group) in groups)
         {
-            if (!group.Children.SequenceEqual(wanted[anchor]))
+            for (int i = group.Children.Count - 1; i >= 0; i--)
             {
-                group.Children.Clear();
+                if (group.Children[i] is not ToggleButton held || !wanted[anchor].Contains(held))
+                {
+                    group.Children.RemoveAt(i);
+                }
             }
         }
         foreach ((ToolAnchor anchor, StackPanel group) in groups)
         {
-            if (group.Children.Count == 0)
+            List<ToggleButton> placed = wanted[anchor];
+            for (int i = 0; i < placed.Count; i++)
             {
-                group.Children.AddRange(wanted[anchor]);
+                if (i < group.Children.Count && group.Children[i] == placed[i])
+                {
+                    continue;
+                }
+                group.Children.Remove(placed[i]);
+                group.Children.Insert(i, placed[i]);
             }
         }
         gap.IsVisible = groups[upper].Children.Count > 0 && groups[lower].Children.Count > 0;
@@ -159,7 +174,7 @@ internal sealed class Stripe : Border
     {
         PathIcon glyph = new();
         glyph.Bind(PathIcon.DataProperty, glyph.GetResourceObservable(window.Icon));
-        ToggleButton button = new() { Classes = { StyleClasses.Stripe }, Content = glyph, Tag = window.Id, [ShownWords.NameProperty] = window.Title };
+        ToggleButton button = new() { Classes = { StyleClasses.Stripe, left ? StyleClasses.Left : StyleClasses.Right }, Content = glyph, Tag = window.Id, [ShownWords.NameProperty] = window.Title };
         button.AddHandler(PointerPressedEvent, (_, e) => host.Drag.Begin(window, e), RoutingStrategies.Tunnel, handledEventsToo: true);
         button.AddHandler(PointerMovedEvent, (_, e) => host.Drag.Continue(e), RoutingStrategies.Tunnel, handledEventsToo: true);
         button.AddHandler(PointerReleasedEvent, (_, e) =>

@@ -1142,11 +1142,11 @@
   </data>
   <data name="GroupBy" xml:space="preserve">
     <value>Group By</value>
-    <comment>The tip of a tool window's button opening its menu of how its list is grouped (the Commit window's, the Tests window's).</comment>
+    <comment>The tip of a tool window's button opening its menu of how its list is grouped (the Commit window's, the Git window's, the Tests window's).</comment>
   </data>
   <data name="ByDirectory" xml:space="preserve">
     <value>Directory</value>
-    <comment>An item of the Commit window's Group By menu: the files listed under their folders.</comment>
+    <comment>An item of the Group By menu over a list of changed files (the Commit window's, the Git window's): the files listed under their folders.</comment>
   </data>
   <data name="CommitMerge" xml:space="preserve">
     <value>Merge…</value>
@@ -1421,9 +1421,9 @@
     <value>Open in New Window</value>
     <comment>A working tree's menu item: it opened in a window of its own.</comment>
   </data>
-  <data name="OpenInThisWindow" xml:space="preserve">
-    <value>Open in This Window</value>
-    <comment>A working tree's menu item: it opened in this window, in place of the folder open.</comment>
+  <data name="OpenWorktree" xml:space="preserve">
+    <value>Open</value>
+    <comment>A working tree's menu item: it opened showing what this window shows of the repository, where Open project in says.</comment>
   </data>
   <data name="RemoveWorktree" xml:space="preserve">
     <value>Remove Worktree…</value>

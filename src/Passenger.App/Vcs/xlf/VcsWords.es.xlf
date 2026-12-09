@@ -2699,6 +2699,21 @@ Haga clic para comparar {branch} con {upstream} en la ventana Git</target>
         <target state="translated" state-qualifier="leveraged-mt">Leyendo las ramas y los worktrees…</target>
         <note>New Worktree's work while it reads the repository's branches and worktrees.</note>
       </trans-unit>
+      <trans-unit id="ReadingWorktrees">
+        <source>Reading the worktrees…</source>
+        <target state="translated" state-qualifier="leveraged-mt">Leyendo los worktrees…</target>
+        <note>Open Worktree's work while it reads the repository's worktrees.</note>
+      </trans-unit>
+      <trans-unit id="WorktreesHint">
+        <source>Open a worktree; {keys} opens it in a new window</source>
+        <target state="translated" state-qualifier="leveraged-mt">Abra un worktree; {keys} lo abre en una ventana nueva</target>
+        <note>Open Worktree's hint in its search field: Enter opens the worktree chosen where Open project in says, and {keys} (Command+Enter on a Mac, Ctrl+Enter elsewhere) always opens it in a new window.</note>
+      </trans-unit>
+      <trans-unit id="NoWorktreeMatches">
+        <source>No worktree matches</source>
+        <target state="translated" state-qualifier="leveraged-mt">Ningún worktree coincide</target>
+        <note>Open Worktree's list when nothing matches its search.</note>
+      </trans-unit>
       <trans-unit id="RemoveWorktreeTitle">
         <source>Remove Worktree</source>
         <target state="translated" state-qualifier="leveraged-mt">Quitar worktree</target>

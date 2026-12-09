@@ -209,6 +209,8 @@ public sealed class TestRun : IAsyncDisposable
         OwnEnvironment.Set("SSH_AUTH_SOCK", null);
         // Nor the person's ssh configuration, keys and known hosts: a database's tunnel reads the run's empty SSH home.
         Environment.SetEnvironmentVariable(Passenger.App.Database.SshFiles.HomeVariable, Directory.CreateDirectory(Path.Combine(Root, "ssh-home")).FullName);
+        // Nor the person's agents: what a window finds installed and connected is read from the run's empty home.
+        Environment.SetEnvironmentVariable(Passenger.App.Agents.AgentMachine.HomeVariable, Directory.CreateDirectory(Path.Combine(Root, "agents-home")).FullName);
         // AWS's files and keys are the run's own: none of the person's profiles, keys or sign-ins is read.
         Environment.SetEnvironmentVariable(Passenger.App.Database.AwsProfiles.HomeVariable, Directory.CreateDirectory(Path.Combine(Root, "aws-home")).FullName);
         foreach (string aws in (string[])["AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
@@ -253,6 +255,8 @@ public sealed class TestRun : IAsyncDisposable
         Environment.SetEnvironmentVariable(Passenger.App.ThemeSource.Variable, Path.Combine(AppContext.BaseDirectory, "Themes"));
         // Nor Docker Hub for an image's tags: a Dockerfile server without a stand-in asks where nothing listens.
         Environment.SetEnvironmentVariable(Passenger.App.Web.DockerHubTags.Variable, "http://127.0.0.1:9/");
+        // The web language servers unpacked once for the run, every Passenger it starts with a state of its own sharing them.
+        Environment.SetEnvironmentVariable(Passenger.App.Web.WebServerPackages.CacheVariable, Path.Combine(Root, "web-servers"));
         // Nor a registry for a Dockerfile's base images: BuildKit's checks are off but in the one test that turns them on.
         Environment.SetEnvironmentVariable(Passenger.App.Containers.BuildKitChecks.Variable, "off");
         // Solution-wide analysis is off at first, so a window that never looks at the solution's problems analyses nothing.
@@ -315,13 +319,16 @@ public sealed class TestRun : IAsyncDisposable
         AppDomain.CurrentDomain.ProcessExit += (_, _) => End(waiting: false);
     }
 
-    /// <summary>NuGet's settings for the run: a nuget.config in its folder, above every test's, clearing every feed and
-    /// mapping, so a test folder's restore takes only the feeds its own names, never nuget.org nor the person's (Windows'
-    /// user nuget.config is theirs); on macOS and Linux NuGet's home too (DOTNET_CLI_HOME), whose nuget.config names no feed
-    /// and the person's package cache as NuGet names its default (ending in a separator), so a restore writes the
-    /// NuGetPackageRoot their builds do, and whose credential providers and HTTP cache are the run's.</summary>
+    /// <summary>NuGet's settings for the run: a nuget.config in its folder, above every test's (<see cref="Feedless"/>), so a
+    /// test folder's restore takes only the feeds its own names, never nuget.org nor the person's (Windows' user nuget.config
+    /// is theirs), into the run's package folder unless it names its own, which the environment no longer names over it
+    /// (<see cref="PackagesVariable"/>); on macOS and Linux NuGet's home too (DOTNET_CLI_HOME), with the same nuget.config
+    /// for a restore outside the run's folder, and whose credential providers and HTTP cache are the run's.</summary>
     private static void NuGetHome()
     {
+        string personal = Environment.GetEnvironmentVariable("DOTNET_CLI_HOME") is { Length: > 0 } given ? given : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Packages = Environment.GetEnvironmentVariable(PackagesVariable) is { Length: > 0 } named ? Path.GetFullPath(named) : Path.Combine(personal, ".nuget", "packages") + Path.DirectorySeparatorChar;
+        Replace(PackagesVariable, null);
         File.WriteAllText(Path.Combine(Root, "nuget.config"), Feedless);
         if (OperatingSystem.IsWindows())
         {
@@ -329,21 +336,9 @@ public sealed class TestRun : IAsyncDisposable
             Passenger.App.Templates.ProjectTemplates.Hive = Directory.CreateDirectory(Path.Combine(Root, "dotnet-new")).FullName;
             return;
         }
-        string personal = Environment.GetEnvironmentVariable("DOTNET_CLI_HOME") is { Length: > 0 } given ? given : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string home = Directory.CreateDirectory(Path.Combine(Root, "home")).FullName;
         string settings = Directory.CreateDirectory(Path.Combine(home, ".nuget", "NuGet")).FullName;
-        string cache = System.Security.SecurityElement.Escape(Path.Combine(personal, ".nuget", "packages") + Path.DirectorySeparatorChar);
-        File.WriteAllText(Path.Combine(settings, "NuGet.Config"), $"""
-            <?xml version="1.0" encoding="utf-8"?>
-            <configuration>
-              <packageSources>
-                <clear />
-              </packageSources>
-              <config>
-                <add key="globalPackagesFolder" value="{cache}" />
-              </config>
-            </configuration>
-            """);
+        File.WriteAllText(Path.Combine(settings, "NuGet.Config"), Feedless);
         Replace("DOTNET_CLI_HOME", home);
         Replace("NUGET_COMMON_APPLICATION_DATA", Directory.CreateDirectory(Path.Combine(Root, "machine")).FullName);
         Replace("NUGET_NETCORE_PLUGIN_PATHS", null);
@@ -353,9 +348,21 @@ public sealed class TestRun : IAsyncDisposable
         Environment.SetEnvironmentVariable("DOTNET_NOLOGO", "1");
     }
 
+    /// <summary>The variable NuGet takes a package folder from over every nuget.config's globalPackagesFolder. The run takes
+    /// the one it was given as its own package folder (<see cref="Packages"/>) and carries the variable no further, so a
+    /// test folder whose nuget.config names a package folder of its own restores into that one, never the run's.</summary>
+    public const string PackagesVariable = "NUGET_PACKAGES";
+
+    /// <summary>The package folder the run's restores share, spelled as NuGet names it and every restore writes it
+    /// (NuGetPackageRoot): <see cref="PackagesVariable"/>'s where the run was given one, as the build that made the tests
+    /// was, else the person's home's, which ends in a separator. Worked out here, never asked of NuGet in this process,
+    /// which would keep the person's home as its own for good, read before the run names another.</summary>
+    public static string Packages { get; private set; } = string.Empty;
+
     /// <summary>The run's folder's nuget.config: no package source, audit source or package source mapping of a file NuGet
-    /// reads after it (the user's and the machine's), so a folder below names its own or has none.</summary>
-    public const string Feedless = """
+    /// reads after it (the user's and the machine's), so a folder below names its own or has none, and the run's package
+    /// folder (<see cref="Packages"/>), a folder's below too unless it names its own.</summary>
+    public static string Feedless => $"""
         <?xml version="1.0" encoding="utf-8"?>
         <configuration>
           <packageSources>
@@ -367,6 +374,9 @@ public sealed class TestRun : IAsyncDisposable
           <packageSourceMapping>
             <clear />
           </packageSourceMapping>
+          <config>
+            <add key="globalPackagesFolder" value="{XmlEntities.Encode(Packages, '"')}" />
+          </config>
         </configuration>
 
         """;
@@ -390,7 +400,8 @@ public sealed class TestRun : IAsyncDisposable
     private static void Replace(string variable, string? value)
     {
         PersonsNuGetVariables[variable] = Environment.GetEnvironmentVariable(variable);
-        Environment.SetEnvironmentVariable(variable, value);
+        // The process's own environment too, which a terminal's shell is forked with.
+        OwnEnvironment.Set(variable, value);
     }
 
     /// <summary>Until disposed, what the IDE starts has the person's NuGet settings back, as their own builds of their
@@ -1108,6 +1119,19 @@ public static class TestFolders
         File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return program;
     }
+
+    /// <summary>The lines of a stand-in's .cmd that write one line at the end of <paramref name="record"/>, the record of its
+    /// calls: <paramref name="said"/> in cmd's words, the call's arguments where none is given, nothing for an empty line.
+    /// cmd's append refuses a file another call holds open and goes on without the line, so it is written until it lands,
+    /// its refusals unsaid, the redirection first so an argument ending in a digit is never read as a handle. A second
+    /// record of one script takes a <paramref name="label"/> of its own.</summary>
+    public static string RecordsCmd(string record, string said = "%*", string label = "record") =>
+        $":{label}\r\n(>>\"{record}\" echo{(said.Length == 0 ? "." : $" {said}")}) 2>nul || goto {label}";
+
+    /// <summary>The line of a stand-in's shell script that writes one line at the end of <paramref name="record"/> (as the
+    /// shell names it between double quotes), the record of its calls: <paramref name="said"/> in the shell's words, the
+    /// call's arguments where none is given, in one write, which no call beside it splits or loses.</summary>
+    public static string RecordsSh(string record, string said = "\"$*\"") => $"printf '%s\\n' {said} >> \"{record}\"";
 
     /// <summary>Many files of a test's folder written as <see cref="Write"/> writes each, several at once: Windows scans a
     /// file as it is made, which a test of a thousand files written one after another waits out a thousand times.</summary>
@@ -2195,6 +2219,18 @@ public static class Ui
         return window;
     }
 
+    /// <summary>A person's window keeping its state in <paramref name="settings"/>, as each window on a folder keeps it there,
+    /// shown on a folder once its opening work has landed, without the C# language server.</summary>
+    public static Passenger.App.MainWindow Keeping(string folder, string settings)
+    {
+        Passenger.App.MainWindow window = new() { Width = 1200, Height = 800, StateFolder = settings, StartsLanguageServer = false };
+        window.Show();
+        window.KeepLayout();
+        window.OpenFolder(folder);
+        Settle();
+        return window;
+    }
+
     /// <summary>The row an offset is drawn on, counted from the file's first: its line's, below the rows above lines
     /// (signposts) and past the wraps and folds before it.</summary>
     public static int RowOf(CodeEditor editor, int offset) =>
@@ -2615,10 +2651,40 @@ public static class Ui
         Press(window, shortcut.Notation(), settle);
     }
 
+    /// <summary>A layout's button on a group's tab strip for the file it shows, by the action it runs: Editor Only, Editor
+    /// and Preview or Preview Only for a file with a preview, a form's View Code, Code and Design or View Designer.</summary>
+    public static Avalonia.Controls.Primitives.ToggleButton Layout(Passenger.App.Editors.EditorGroup group, string action) =>
+        Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(group.TabStrip).OfType<Avalonia.Controls.Primitives.ToggleButton>()
+            .Single(b => Passenger.App.ActionTips.ActionOf(b) == action);
+
     /// <summary>The first shortcut the platform's keymap gives an IDE action, in keymap notation: its first keystroke, or a
     /// double tap whole.</summary>
     public static string Shortcut(string action) => Passenger.App.AppActions.Keymap().ShortcutsFor(action)[0] is { IsDoubleTap: true } tap
         ? tap.Notation() : Passenger.App.AppActions.Keymap().ShortcutsFor(action)[0].First.Notation();
+
+    /// <summary>Asks an IDE action that greys where the keys are as a person and an agent ask it: its item in the menu bar
+    /// under <paramref name="menu"/>, greyed as it opens, its keys, and ide_action, each refused with <paramref name="why"/>
+    /// and the keys left in <paramref name="keys"/>.</summary>
+    public static void AskRefused(Passenger.App.MainWindow window, string action, Words why, Control keys, params string[] menu) =>
+        AskRefused(window, action, why, keys, pressed: true, menu);
+
+    /// <summary>As <see cref="AskRefused(Passenger.App.MainWindow, string, Words, Control, string[])"/>, its keys pressed only
+    /// where <paramref name="pressed"/>: never where <paramref name="keys"/> hands them to a program of its own (the Terminal's
+    /// shell off the Mac, whose Ctrl keys they are).</summary>
+    public static void AskRefused(Passenger.App.MainWindow window, string action, Words why, Control keys, bool pressed, params string[] menu)
+    {
+        Assert.Equal(why.English, window.Actions.WhyNot(action, window.Actions.Context())?.English);
+        NativeMenu place = menu.Aggregate(window.MenuBar, Submenu);
+        NativeMenuItem item = place.Items.OfType<NativeMenuItem>().Single(i => Equals(i.CommandParameter, action));
+        Assert.False(item.IsEnabled, $"{item.Header} in {string.Join(" › ", menu)} is not greyed where it cannot run");
+        if (pressed)
+        {
+            Press(window, Shortcut(action));
+        }
+        Assert.Equal(why.English, window.Actions.RunForAgent(action)?.English);
+        Settle();
+        Assert.True(keys.IsKeyboardFocusWithin, $"{item.Header} asked through its keys and by an agent took the keys away to {window.FocusManager?.GetFocusedElement()}");
+    }
 
     public static RawInputModifiers Raw(KeyModifiers modifiers)
     {
@@ -2728,9 +2794,10 @@ public static class TestProjects
     public static string With(this string project, string after) => project[..project.LastIndexOf("</Project>", StringComparison.Ordinal)] + after + "</Project>\n";
 
     /// <summary>A project's own source generator, compiled into <paramref name="path"/> to be given as an Analyzer: it makes a
-    /// static class <paramref name="type"/> (its namespace and name) of the keys of the .resx files it is given, each a
-    /// property, as Passenger's words classes are made of theirs. Compiled against the Roslyn the IDE carries, which is no
-    /// newer than the SDK's compiler or Roslyn's server that load it.</summary>
+    /// static class <paramref name="type"/> (its namespace and name) of the keys of the .resx files it is given, as Passenger's
+    /// words classes are made of theirs: each read from a ResourceManager of its own name, a property, or a method given the
+    /// thing its value names in braces. Compiled against the Roslyn the IDE carries, which is no newer than the SDK's compiler
+    /// or Roslyn's server that load it.</summary>
     public static void WordsGenerator(string path, string type)
     {
         int dot = type.LastIndexOf('.');
@@ -2751,21 +2818,35 @@ public static class TestProjects
                             for (int at = text.IndexOf("<data name=\""); at >= 0; at = text.IndexOf("<data name=\"", at + 1))
                             {
                                 string key = text.Substring(at + 12, text.IndexOf('"', at + 12) - at - 12);
-                                keys.Append("    public static string ").Append(key).Append(" => \"").Append(key).Append("\";\n");
+                                int value = text.IndexOf("<value>", at) + 7;
+                                keys.Append(text.Substring(value, text.IndexOf("</value>", value) - value).Contains("{thing}")
+                                    ? "    public static string " + key + "(string thing) => Text(WordsResources, \"" + key + "\").Replace(\"{thing}\", thing);\n"
+                                    : "    public static string " + key + " => Text(WordsResources, \"" + key + "\");\n");
                             }
                         }
-                        output.AddSource("{{type[(dot + 1)..]}}.g.cs", "namespace {{type[..dot]}};\n\npublic static class {{type[(dot + 1)..]}}\n{\n" + keys + "}\n");
+                        output.AddSource("{{type[(dot + 1)..]}}.g.cs", "namespace {{type[..dot]}};\n\npublic static class {{type[(dot + 1)..]}}\n{\n"
+                            + "    private static global::System.Resources.ResourceManager WordsResources { get; } = new(\"{{type}}\", typeof({{type[(dot + 1)..]}}).Assembly);\n\n"
+                            + "    private static string Text(global::System.Resources.ResourceManager words, string key)\n    {\n        try\n        {\n"
+                            + "            return words.GetString(key) ?? key;\n        }\n        catch (global::System.Resources.MissingManifestResourceException)\n"
+                            + "        {\n            return key;\n        }\n    }\n\n" + keys + "}\n");
                     });
             }
             """;
-        IEnumerable<Microsoft.CodeAnalysis.MetadataReference> references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+        CompileLibrary(path, code, "the project's generator", typeof(Microsoft.CodeAnalysis.IIncrementalGenerator).Assembly.Location);
+    }
+
+    /// <summary>C# compiled into a library at <paramref name="path"/>, against the runtime's own assemblies and the
+    /// <paramref name="references"/> given; <paramref name="what"/> names it where it does not compile.</summary>
+    public static void CompileLibrary(string path, string code, string what, params string[] references)
+    {
+        IEnumerable<Microsoft.CodeAnalysis.MetadataReference> referenced = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Where(p => Path.GetFileName(p) is { } name && (name.StartsWith("System.", StringComparison.Ordinal) || name is "netstandard.dll" or "mscorlib.dll"))
-            .Append(typeof(Microsoft.CodeAnalysis.IIncrementalGenerator).Assembly.Location)
+            .Concat(references)
             .Select(p => Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(p));
         Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(Path.GetFileNameWithoutExtension(path),
-            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(code)], references, new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(code)], referenced, new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
         Microsoft.CodeAnalysis.Emit.EmitResult emitted = Microsoft.CodeAnalysis.FileSystemExtensions.Emit(compilation, path);
-        Assert.True(emitted.Success, $"the project's generator does not compile: {string.Join("; ", emitted.Diagnostics)}");
+        Assert.True(emitted.Success, $"{what} does not compile: {string.Join("; ", emitted.Diagnostics)}");
     }
 
     private static string Project(string sdk, bool exe, string[] properties) =>

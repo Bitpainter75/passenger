@@ -192,6 +192,16 @@
         <target state="translated" state-qualifier="leveraged-mt">此 Passenger 副本从解压其压缩包的 {folder} 运行，因此需手动更新：在原处解压更新的压缩包，或用其 install.sh 安装此副本，之后它会自行更新。</target>
         <note>Why this copy does not install a newer release itself on Linux: it runs where its archive was unpacked ({folder}).</note>
       </trans-unit>
+      <trans-unit id="Translocated">
+        <source>macOS runs this copy of Passenger from a hidden copy of its own, as it was opened where it was downloaded, so it cannot update itself: move Passenger to your Applications folder in the Finder, and it updates itself from there.</source>
+        <target state="translated" state-qualifier="leveraged-mt">由于此 Passenger 副本是在下载位置打开的，macOS 从它自己的一个隐藏副本运行它，因此它无法自行更新：在访达中将 Passenger 移到“应用程序”文件夹，之后它会在那里自行更新。</target>
+        <note>Why this copy does not install a newer release itself on macOS: the system runs it from a translocated copy (App Translocation), as it was opened from the folder or disk image it was downloaded to.</note>
+      </trans-unit>
+      <trans-unit id="FolderUnwritable">
+        <source>This copy of Passenger cannot update itself, as this user cannot write in {folder}, a disk image's or another user's folder: copy Passenger to an Applications folder this user can write in, and it updates itself from there.</source>
+        <target state="translated" state-qualifier="leveraged-mt">此 Passenger 副本无法自行更新，因为此用户无法写入 {folder}（磁盘映像的文件夹或其他用户的文件夹）：将 Passenger 拷贝到此用户可以写入的“应用程序”文件夹，之后它会在那里自行更新。</target>
+        <note>Why this copy does not install a newer release itself on macOS: this user cannot write in the folder its app is in ({folder}), a mounted disk image or a folder another user owns.</note>
+      </trans-unit>
       <trans-unit id="AsksPassword">
         <source>Installing it in {folder} asks for an administrator's password</source>
         <target state="translated" state-qualifier="leveraged-mt">安装到 {folder} 需要管理员密码</target>
@@ -347,6 +357,16 @@
         <target state="translated" state-qualifier="leveraged-mt">无法解压 {what}：{why}</target>
         <note>Why a file Passenger's release carries ({what}) could not be had: it did not unpack; {why} is the system's words.</note>
       </trans-unit>
+      <trans-unit id="CarriedMissing">
+        <source>{what} is missing from the app's folder ({path})</source>
+        <target state="translated" state-qualifier="leveraged-mt">应用文件夹中缺少 {what}（{path}）</target>
+        <note>Why an archive Passenger carries ({what} names what it holds: the web language servers) could not be unpacked: it, or the SHA-256 its build wrote beside it, is not in the app's folder; {path} is the archive's.</note>
+      </trans-unit>
+      <trans-unit id="CarriedNoMatch">
+        <source>{what} did not match the SHA-256 written beside it in the app's folder ({path}), and nothing of it was used</source>
+        <target state="translated" state-qualifier="leveraged-mt">{what} 与应用文件夹中写在其旁边的 SHA-256 不符（{path}），未使用其中任何内容</target>
+        <note>Why an archive Passenger carries ({what} names what it holds: the web language servers) was refused: its checksum is not the one its build wrote; {path} is the archive's.</note>
+      </trans-unit>
       <trans-unit id="UpToDate">
         <source>Passenger is up to date</source>
         <target state="translated" state-qualifier="leveraged-mt">Passenger 已是最新版本</target>
@@ -501,6 +521,31 @@
         <source>Restart into it now rather than later.</source>
         <target state="translated" state-qualifier="leveraged-mt">请立即重新启动，不要等到以后。</target>
         <note>A line of a security update's tip once it is ready.</note>
+      </trans-unit>
+      <trans-unit id="RestartingTo">
+        <source>Restarting to update to Passenger {version}…</source>
+        <target state="translated" state-qualifier="leveraged-mt">正在重新启动以更新到 Passenger {version}…</target>
+        <note>The update notice, greyed, from a click on Restart to Update until Passenger has closed to install the release; {version} is its version.</note>
+      </trans-unit>
+      <trans-unit id="RestartingTip">
+        <source>Passenger is closing to install {version}, then starts again.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger 正在关闭以安装 {version}，然后会再次启动。</target>
+        <note>The tip of the update notice, greyed while Passenger restarts to update; {version} is the release's version.</note>
+      </trans-unit>
+      <trans-unit id="RestartClosing">
+        <source>Saving and closing to install Passenger {version}…</source>
+        <target state="translated" state-qualifier="leveraged-mt">正在保存并关闭以安装 Passenger {version}…</target>
+        <note>The status bar's stage of Restart to Update from its click, as every window saves its files and closes; {version} is the release's version.</note>
+      </trans-unit>
+      <trans-unit id="RestartWaitsFor">
+        <source>Waiting for the window on {solution} to close, to install Passenger {version}</source>
+        <target state="translated" state-qualifier="leveraged-mt">正在等待 {solution} 的窗口关闭，以安装 Passenger {version}</target>
+        <note>The status bar's stage of Restart to Update while a window's close waits (a question it asks, its files being saved); {solution} is the solution or folder the window has open, {version} the release's version.</note>
+      </trans-unit>
+      <trans-unit id="RestartKeptOpen">
+        <source>Did not restart to update to Passenger {version}: the window on {solution} stayed open</source>
+        <target state="translated" state-qualifier="leveraged-mt">未重新启动以更新到 Passenger {version}：{solution} 的窗口仍处于打开状态</target>
+        <note>What Restart to Update came to once a window was kept open (the person answered its question so); {version} is the release's version, {solution} the solution or folder the window has open.</note>
       </trans-unit>
       <trans-unit id="ReadyInstallsAsItCloses">
         <source>Passenger {version} is downloaded and checked. Click to restart into it;

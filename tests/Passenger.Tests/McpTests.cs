@@ -70,7 +70,8 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
     /// <summary>An agent's test runs as one flow, each step one test's check in an instance of its own: a passing run
     /// after a failure answering no failure it did not run, the Tests actions answering what the run came to, a test
     /// written and run at once by its class's name, one of two solutions' tests built alone, a failing test's 200,000
-    /// lines held to its last, one failing row among 500 named, and a test reading standard input reaching its end.</summary>
+    /// lines held to its last, one failing row among 500 named, a test reading standard input reaching its end, and what
+    /// else writes to Passenger's standard output kept from the agent.</summary>
     [Fact]
     public async Task An_agents_test_runs_answer_what_each_came_to_held_to_what_an_answer_carries()
     {
@@ -84,6 +85,7 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
         await Flow.StepApartAsync("an agents run of a failing test that wrote 200000 lines answers its last lines and says the rest was left out", () => new McpTests(restored), t => t.An_agents_run_of_a_failing_test_that_wrote_200000_lines_answers_its_last_lines_and_says_the_rest_was_left_out());
         await Flow.StepApartAsync("an agents run of a theory with one failing row among 500 names that row and counts the rest", () => new McpTests(restored), t => t.An_agents_run_of_a_theory_with_one_failing_row_among_500_names_that_row_and_counts_the_rest());
         await Flow.StepApartAsync("an agents test that reads standard input reads its end and the agents next call is answered", () => new McpTests(restored), t => t.An_agents_test_that_reads_standard_input_reads_its_end_and_the_agents_next_call_is_answered());
+        await Flow.StepApartAsync("what else in an agents passenger writes to its standard output reaches its log and the agents next call is answered", () => new McpTests(restored), t => t.What_else_in_an_agents_passenger_writes_to_its_standard_output_reaches_its_log_and_the_agents_next_call_is_answered());
     }
 
     /// <summary>An agent's workspace as one flow, each step one test's check in an instance of its own: an SDK
@@ -587,8 +589,8 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
     }
 
     /// <summary>tests_run with coverage answers what the tests ran of the code they test: the share of its lines and branches,
-    /// and its file's lines never run as one stretch and the line whose branch no test took; with debug as well it is refused,
-    /// saying why.</summary>
+    /// and its file's lines never run as one stretch and the line whose branch no test took, as the editor counts them past a
+    /// U+2028 only the compiler ends a line at; with debug as well it is refused, saying why.</summary>
     private async Task An_agents_run_with_coverage_answers_what_its_tests_ran_of_the_code_and_each_files_lines_never_run()
     {
         string folder = PathNames.Canonical(TestFolders.Create("mcp-coverage-"));
@@ -598,7 +600,7 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
             TestFolders.Write(folder, "Sums/Sums.csproj",
                 $"<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>{TestProjects.Framework}</TargetFramework>\n  </PropertyGroup>\n</Project>\n");
             TestFolders.Write(folder, "Sums/Sum.cs",
-                "namespace Sums;\n\npublic static class Sum\n{\n    public static int Of(int a, int b) => a + b;\n\n" +
+                "namespace Sums; /* summed\u2028here */\n\npublic static class Sum\n{\n    public static int Of(int a, int b) => a + b;\n\n" +
                 "    public static int Clamped(int value) => value > 9 ? 9 : value;\n\n" +
                 "    public static int Halved(int value)\n    {\n        int half = value / 2;\n        return half;\n    }\n}\n");
             TestFolders.Write(folder, "Sums.Tests/Sums.Tests.csproj",
@@ -1004,6 +1006,65 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
         JsonElement passed = Assert.Single((await Call(client, McpTools.TestsList, new() { ["filter"] = "Reads_no_input" })).EnumerateArray());
         Assert.Equal("passed", passed.GetProperty("state").GetString());
     }
+
+    /// <summary>Code loaded into an agent's own Passenger writing to its standard output, which is the agent's protocol, by
+    /// each way there is (<see cref="LoudCode"/>): what it wrote is in passenger.log, said as where it was written, and the
+    /// agent's next call is answered, its protocol untouched.</summary>
+    private async Task What_else_in_an_agents_passenger_writes_to_its_standard_output_reaches_its_log_and_the_agents_next_call_is_answered()
+    {
+        string folder = PathNames.Canonical(TestFolders.Create("mcp-loud-"));
+        DeleteAtEnd(folder);
+        string hook = Path.Combine(folder, "LoudHook.dll");
+        TestProjects.CompileLibrary(hook, LoudHook, "the startup hook writing to Passenger's standard output");
+        string written = Path.Combine(folder, "written");
+        await using McpClient client = await Start(["--mcp", folder], environment: new() { [RuntimeVariables.StartupHooks] = hook, [LoudVariable] = written }, languageServer: false);
+        await Call(client, McpTools.Workspace);
+        File.WriteAllText(written + ".asked", string.Empty);
+        await Until(() => File.Exists(written), "the code loaded into Passenger to have written to its standard output");
+        JsonElement after = await Call(client, McpTools.Workspace);
+        Assert.True(after.ValueKind == JsonValueKind.Object && after.TryGetProperty("folder", out JsonElement named) && PathNames.Same(named.GetString() ?? string.Empty, folder),
+            $"The agent's call after a write into Passenger's standard output answered {after}");
+        string logged = Path.Combine(OwnState, "logs", "passenger.log");
+        string[] said = [.. LoudCode.Lines.Select(line => $"{(line.Console ? "Console: " : StandardOutput.Unnamed)}Loud wrote {line.Way}")];
+        string[] Unsaid() => [.. said.Where(line => !Ui.Shared(logged).Contains(line, StringComparison.Ordinal))];
+        await Until(() => Unsaid().Length == 0, "passenger.log to keep, said as where it was written, each line written to Passenger's standard output, which the agent would read as its protocol");
+    }
+
+    /// <summary>The variable naming the file the startup hook <see cref="LoudHook"/> writes once it has written to Passenger's
+    /// standard output, as soon as the file beside it named <c>.asked</c> is there.</summary>
+    private const string LoudVariable = "LOUD_HOOK_WRITTEN";
+
+    /// <summary>A startup hook that, once asked, writes to the process's standard output by each way there is
+    /// (<see cref="LoudCode"/>), then says so; it takes itself out of the environment, so no program the process starts
+    /// runs it.</summary>
+    private const string LoudHook = LoudCode.Usings + """
+        using System.Threading;
+
+        internal static class StartupHook
+        {
+
+        """ + LoudCode.Declared + """
+            public static void Initialize()
+            {
+                string written = Environment.GetEnvironmentVariable("LOUD_HOOK_WRITTEN");
+                Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", null);
+                Environment.SetEnvironmentVariable("LOUD_HOOK_WRITTEN", null);
+                Thread asked = new Thread(() =>
+                {
+                    while (!File.Exists(written + ".asked"))
+                    {
+                        Thread.Sleep(50);
+                    }
+
+        """ + LoudCode.Writes + """
+                    File.WriteAllText(written, string.Empty);
+                })
+                { IsBackground = true, Name = "Loud" };
+                asked.Start();
+            }
+        }
+
+        """;
 
     /// <summary>An agent's own Passenger opens its folder as it starts, while its window is still being built: the first C#
     /// answer comes from the language server started then, which loaded the projects as the project host evaluated and built
@@ -2041,8 +2102,8 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
         CallToolResult signing = await Result(client, McpTools.IdeAction, new() { ["action"] = AppActions.CommitSigning });
         Assert.True(signing.IsError == true && Text(signing).Contains("which nobody is at this IDE to answer: it was closed unanswered", StringComparison.Ordinal),
             $"Commit Signing… in an agent's own IDE answered before its dialog asked: {Text(signing)}");
-        Assert.True(await Waiting.UntilAsync(async () => (await Call(client, McpTools.AppWindows, new() { ["app"] = "ide" })).GetProperty("windows").GetArrayLength() == 1, TimeSpan.FromSeconds(10), Cancel),
-            $"Commit Signing's dialog was left open: {(await Call(client, McpTools.AppWindows, new() { ["app"] = "ide" })).GetRawText()}");
+        Assert.True(await Waiting.UntilAsync(async () => AppTreeWindows.Of(await WindowsAsync(client, "ide")).Count == 1, TimeSpan.FromSeconds(10), Cancel),
+            $"Commit Signing's dialog was left open: {await WindowsAsync(client, "ide")}");
 
         await Call(client, McpTools.Open, new() { ["path"] = "Indented.cs" });
         string converted = Text(await Call(client, McpTools.IdeAction, new() { ["action"] = AppActions.ConvertIndentationToTabs }));

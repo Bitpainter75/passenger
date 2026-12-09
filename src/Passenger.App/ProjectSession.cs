@@ -132,6 +132,7 @@ public sealed class ProjectSession : IAsyncDisposable
         };
         Aspire = new AspireController(this, setup.StateFolder);
         Aspire.Inspected = app => Reloaded(app);
+        StaleAnalyzers = new StaleAnalyzers(() => Projects);
         AspireFiles = new AspireFiles(this);
         // A service an AppHost came to name, or ceased to: its files, configuration and folder beside the open one follow.
         AspireFiles.ServicesChanged += (_, _) =>
@@ -174,10 +175,11 @@ public sealed class ProjectSession : IAsyncDisposable
             Root = folder is null ? null : Passenger.App.State.StateStore.CacheIn(setup.StateFolder, "continuous", FileNames.Hash(folder, 12)),
         };
         ContinuousTests.PruneOnce(Passenger.App.State.StateStore.CacheIn(setup.StateFolder, "continuous"));
-        // What earlier versions downloaded from their releases, once no Passenger of theirs runs.
+        // What earlier versions downloaded from their releases or unpacked of what they carried, once no Passenger of theirs runs.
         Updates.ReleaseAssets.PruneOnce(setup.ContainerTools().Cache);
         Updates.ReleaseAssets.PruneOnce(setup.X86Debugger().Cache);
         Updates.ReleaseAssets.PruneOnce(Database.DuckDbNative.Current.Cache);
+        Updates.ReleaseAssets.PruneOnce(Passenger.App.Web.WebServerPackages.Cache);
         Containers = new Containers.FolderContainers(folder, setup.Engine());
         Vcs.Work = setup.Work;
         Vcs.Watching = setup.Watching;
@@ -291,6 +293,69 @@ public sealed class ProjectSession : IAsyncDisposable
             Layers = () => Layers,
         };
         DesignTimeBuilds = new ProjectBuilds(LoadOrderAsync, () => Workspace);
+        Models.MadeBy = project => madeTaken.GetValueOrDefault(project) ?? [];
+        madeLanded = new Passenger.Editor.Debounce(MadeLanding, () =>
+        {
+            TakeMade();
+            return Task.CompletedTask;
+        });
+        DesignTimeBuilds.MadeChanged += madeLanded.Restart;
+    }
+
+    /// <summary>How long the design-time builds landing pause before the projects take what they made, a round's once.</summary>
+    private static readonly TimeSpan MadeLanding = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>Takes what the design-time builds made into the projects once their landing pauses (<see cref="TakeMade"/>).</summary>
+    private readonly Passenger.Editor.Debounce madeLanded;
+
+    /// <summary>The projects whose builds at design time made other code than their models held, which hold it from now on:
+    /// what the Solution view shows of it and the searches take.</summary>
+    public event EventHandler<IReadOnlyList<ProjectModel>>? ProjectsBuilt;
+
+    /// <summary>The code each project's builds made as its model last took it (<see cref="TakeMade"/>), by its path: what an
+    /// evaluation taken in meanwhile gives its model too, so the window is told of every change of it.</summary>
+    private readonly Dictionary<string, IReadOnlyList<Passenger.Host.EvaluatedItem>> madeTaken = new(StringComparer.Ordinal);
+
+    /// <summary>The design-time builds known changed: each project whose builds made other code than its model holds takes
+    /// it, an open file of it is read-only from now on, and the window hears whose changed.</summary>
+    private void TakeMade()
+    {
+        if (IsEnded || workspace is not { } before)
+        {
+            return;
+        }
+        Dictionary<string, ProjectModel> changed = new(StringComparer.Ordinal);
+        foreach (ProjectModel project in before.Projects)
+        {
+            IReadOnlyList<Passenger.Host.EvaluatedItem> built = DesignTimeBuilds.MadeBy(project.Path);
+            if (!built.SequenceEqual(madeTaken.GetValueOrDefault(project.Path) ?? []))
+            {
+                madeTaken[project.Path] = built;
+                changed[project.Path] = project with { Made = built };
+            }
+        }
+        foreach (string gone in madeTaken.Keys.Except(before.Projects.Select(project => project.Path), StringComparer.Ordinal).ToList())
+        {
+            madeTaken.Remove(gone);
+        }
+        FollowMade(madeTaken.Values.SelectMany(made => made).Select(made => made.Path));
+        if (changed.Count > 0)
+        {
+            workspace = before.WithProjects(project => changed.GetValueOrDefault(project.Path, project));
+            ProjectsBuilt?.Invoke(this, [.. changed.Values]);
+        }
+    }
+
+    /// <summary>The files its projects' builds made, in place of those named before, the open ones read-only as they say now.</summary>
+    private void FollowMade(IEnumerable<string> made)
+    {
+        if (BuiltCode.Learn(this, made))
+        {
+            foreach (OpenDocument document in setup.Editors.Documents)
+            {
+                document.FollowWhereItLies();
+            }
+        }
     }
 
     /// <summary>A window's session with no folder open: files may still be open, alone.</summary>
@@ -554,6 +619,10 @@ public sealed class ProjectSession : IAsyncDisposable
         private set
         {
             workspace = value is null ? null : value with { Build = BuildChoices.Choice };
+            if (workspace?.Unity is { } unity)
+            {
+                Unity.UnityPackageCache.Learn(unity);
+            }
             FollowEvaluations();
             FollowReach();
             LendTrust();
@@ -604,7 +673,7 @@ public sealed class ProjectSession : IAsyncDisposable
         {
             foreach (OpenDocument document in setup.Editors.Documents)
             {
-                document.FollowPackageFolders();
+                document.FollowWhereItLies();
             }
         }
         IReadOnlyDictionary<string, ProjectEvaluation> was = evaluations;
@@ -924,6 +993,9 @@ public sealed class ProjectSession : IAsyncDisposable
 
     /// <summary>The folder's AppHosts, and what each C# file is to them.</summary>
     public AspireFiles AspireFiles { get; }
+
+    /// <summary>The folder's own analyzer and generator projects built older than their sources, or not built.</summary>
+    public StaleAnalyzers StaleAnalyzers { get; }
 
     /// <summary>Done once the folder's single-file AppHosts have been read from its first walk.</summary>
     public Task AspireFilesRead => Folder is null ? Task.CompletedTask : AspireFiles.Read;
@@ -1926,6 +1998,7 @@ public sealed class ProjectSession : IAsyncDisposable
         bool packages = before.Projects.Zip(Workspace.Projects).Any(p => changed.Contains(p.First.Path) && p.Second.Evaluated is not { Complete: false }
             && (p.First.Evaluated is { Complete: false } || !FrameworkPackages(p.First).SequenceEqual(FrameworkPackages(p.Second))));
         ProjectsEvaluated?.Invoke(this, new EvaluatedProjects([.. Workspace.Projects.Where(p => changed.Contains(p.Path))], tests, packages));
+        StaleAnalyzers.LookAgain();
         if (Workspace.Solution is null)
         {
             // With no solution, what the folder builds as is what its projects declare.
@@ -2258,6 +2331,7 @@ public sealed class ProjectSession : IAsyncDisposable
         // A Godot project of GDScript alone found by the walk is the open Godot files' project from now on.
         GodotFilesChanged();
         WorkspaceChanged?.Invoke(this, EventArgs.Empty);
+        StaleAnalyzers.LookAgain();
         ReadBuildChoices();
         // Each project whose evaluation no longer stands (its file or an import changed) is evaluated again.
         Evaluate();
@@ -2281,6 +2355,7 @@ public sealed class ProjectSession : IAsyncDisposable
     public void FilesChanged(FolderChanges changes)
     {
         programArrivals?.Heard(changes.Paths);
+        StaleAnalyzers.LookAgain();
         if (CSharp is { } csharp)
         {
             csharp.FilesChanged(changes);
@@ -2454,6 +2529,8 @@ public sealed class ProjectSession : IAsyncDisposable
         reached?.Dispose();
         Models.Close();
         DesignTimeBuilds.Close();
+        madeLanded.Stop();
+        FollowMade([]);
         Watcher?.Dispose();
         Secrets.Dispose();
         LocalHistory?.Release();

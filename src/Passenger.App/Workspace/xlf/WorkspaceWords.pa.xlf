@@ -198,6 +198,11 @@ The next save makes it {asked}, as the .editorconfig asks: {said}</source>
         <target state="translated" state-qualifier="leveraged-mt">ਸੋਰਸ ਜਨਰੇਟਰ ਦਾ ਬਣਾਇਆ ਕੋਡ, ਜਿਵੇਂ C# ਲੈਂਗੂਏਜ ਸਰਵਰ ਕੋਲ ਹੈ, ਸਿਰਫ਼-ਪੜ੍ਹਨਯੋਗ</target>
         <note>The banner over a read-only file: what it is and where it came from.</note>
       </trans-unit>
+      <trans-unit id="OriginBuilt">
+        <source>Code the project's build generated, which the next build writes again, read-only</source>
+        <target state="translated" state-qualifier="leveraged-mt">ਪ੍ਰੋਜੈਕਟ ਦੇ ਬਿਲਡ ਦਾ ਬਣਾਇਆ ਕੋਡ, ਜਿਸ ਨੂੰ ਅਗਲਾ ਬਿਲਡ ਮੁੜ ਲਿਖਦਾ ਹੈ, ਸਿਰਫ਼-ਪੜ੍ਹਨਯੋਗ</target>
+        <note>The banner over a read-only file: what it is and where it came from. A file under obj the build wrote for the project to compile (its global usings, a .resx's class, XAML's code).</note>
+      </trans-unit>
       <trans-unit id="OriginStylesheet">
         <source>A stylesheet a page links on the web, as it was downloaded, read-only</source>
         <target state="translated" state-qualifier="leveraged-mt">ਵੈੱਬ 'ਤੇ ਕਿਸੇ ਪੇਜ ਤੋਂ ਲਿੰਕ ਕੀਤੀ ਸਟਾਈਲਸ਼ੀਟ, ਜਿਵੇਂ ਡਾਊਨਲੋਡ ਹੋਈ, ਸਿਰਫ਼-ਪੜ੍ਹਨਯੋਗ</target>
@@ -437,6 +442,21 @@ The next save makes it {asked}, as the .editorconfig asks: {said}</source>
         <source>the folder of {project} was deleted under its design-time build</source>
         <target state="translated" state-qualifier="leveraged-mt">{project} ਦਾ ਫੋਲਡਰ ਉਸ ਦੇ ਡਿਜ਼ਾਈਨ-ਟਾਈਮ ਬਿਲਡ ਦੌਰਾਨ ਮਿਟਾ ਦਿੱਤਾ ਗਿਆ</target>
         <note>Why the project host was ended, as a clause after what failed: {project} is the project file's path.</note>
+      </trans-unit>
+      <trans-unit id="AnalyzerBuiltOlder">
+        <source>{project} is built older than its source, so its generated code and analyzers are its last build's: build it to bring them up to date</source>
+        <target state="translated" state-qualifier="leveraged-mt">{project} ਆਪਣੇ ਸੋਰਸ ਤੋਂ ਪੁਰਾਣਾ ਬਿਲਡ ਕੀਤਾ ਗਿਆ ਹੈ, ਇਸ ਲਈ ਇਸ ਦਾ ਜਨਰੇਟ ਕੀਤਾ ਕੋਡ ਅਤੇ ਐਨਾਲਾਈਜ਼ਰ ਇਸ ਦੇ ਪਿਛਲੇ ਬਿਲਡ ਦੇ ਹਨ: ਇਹਨਾਂ ਨੂੰ ਅੱਪਡੇਟ ਕਰਨ ਲਈ ਇਸ ਨੂੰ ਬਿਲਡ ਕਰੋ</target>
+        <note>A project of the solution whose build other projects' compilers load as source generators and analyzers ({project}, its name), built before its source last changed: the code it generates and what its analyzers report in them are those of its last build. Said over their files, in Problems and to an agent.</note>
+      </trans-unit>
+      <trans-unit id="AnalyzerUnbuilt">
+        <source>{project} is not built, so its generated code and analyzers are missing: build it to bring them</source>
+        <target state="translated" state-qualifier="leveraged-mt">{project} ਬਿਲਡ ਨਹੀਂ ਕੀਤਾ ਗਿਆ, ਇਸ ਲਈ ਇਸ ਦਾ ਜਨਰੇਟ ਕੀਤਾ ਕੋਡ ਅਤੇ ਐਨਾਲਾਈਜ਼ਰ ਮੌਜੂਦ ਨਹੀਂ ਹਨ: ਇਹਨਾਂ ਨੂੰ ਲਿਆਉਣ ਲਈ ਇਸ ਨੂੰ ਬਿਲਡ ਕਰੋ</target>
+        <note>A project of the solution whose build other projects' compilers load as source generators and analyzers ({project}, its name), with no build yet: none of the code it generates, nor what its analyzers report, is in them. Said over their files, in Problems and to an agent.</note>
+      </trans-unit>
+      <trans-unit id="BuildAnalyzer">
+        <source>Build {project}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{project} ਬਿਲਡ ਕਰੋ</target>
+        <note>The link after AnalyzerBuiltOlder or AnalyzerUnbuilt over a file that uses {project} (its name): builds that project alone.</note>
       </trans-unit>
     </body>
   </file>

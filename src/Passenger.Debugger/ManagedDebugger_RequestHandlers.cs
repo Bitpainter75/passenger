@@ -154,7 +154,7 @@ public partial class ManagedDebugger
         Task<int?> launchExit = Core.BackgroundWork.UnheldThread(launch.WaitForExit);
         _launchExit = launchExit;
         // Told as the program goes, not when the runtime's word of it is handled, which mscordbi may lose tearing down.
-        _launchFiles = Core.RuntimeFiles.Of(launch.ProcessId, launchInfo.Env?.GetValueOrDefault("TMPDIR"));
+        _launchFiles = Core.RuntimeFiles.Of(launch.ProcessId, launchInfo.Env?.GetValueOrDefault("TMPDIR") ?? Path.GetTempPath());
         Core.UnawaitedWork.Observe(EndedLaunchAsync(launchExit, _launchFiles));
         int processId = launch.ProcessId;
 
@@ -925,7 +925,7 @@ public partial class ManagedDebugger
                 stackFrameInfo.EndLine = sourceInfo.Value.EndLine;
                 stackFrameInfo.Column = sourceInfo.Value.StartColumn;
                 stackFrameInfo.EndColumn = sourceInfo.Value.EndColumn;
-                stackFrameInfo.Source = sourceInfo.Value.FilePath;
+                stackFrameInfo.Source = ShownDocument(module, sourceInfo.Value.FilePath);
                 stackFrameInfo.DecompiledSourceInfo = sourceInfo.Value.DecompiledSourceInfo;
                 stackFrameInfo.Library = LibrarySourceOf(module, sourceInfo.Value.FilePath);
             }
@@ -958,7 +958,7 @@ public partial class ManagedDebugger
             EndLine = source?.EndLine,
             Column = source?.StartColumn ?? 0,
             EndColumn = source?.EndColumn,
-            Source = source?.FilePath,
+            Source = source is { } placed ? ShownDocument(frame.Module, placed.FilePath) : null,
             IsUserCode = frame.Module.IsUserCode,
             IsResolved = frame.Module.MetadataReader.HasSymbols,
             DecompiledSourceInfo = source?.DecompiledSourceInfo,

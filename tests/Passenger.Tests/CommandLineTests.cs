@@ -41,7 +41,7 @@ public sealed class CommandLineTests : IDisposable
     [AvaloniaFact]
     public async Task The_gates_malformed_flags_and_variables_hold_as_one_table()
     {
-        await Flow.StepAsync("a malformed value or a flag its mode does not take ends Passenger with exit code 2 and the reason", () => Cases.EachAsync<(string, string)>([("--screenshot out.png --scale NaN", "--scale takes a number from 0.5 to 8, not 'NaN'"), ("--screenshot out.png --size 400x300", "--size is at least the window's smallest, 960x500, not '400x300'"), ("--screenshot out.png --size 3000x3000 --scale 8", "--size 3000x3000 at --scale 8 is 24000x24000 pixels, more than 16384 a side"), ("--screenshot out.png --crop 0,0,2000,100", "--crop 0,0,2000,100 reaches past the 1600x1000 window"), ("--screenshot out.png --key 1000", "--key takes a keystroke such as cmd+shift+L, not '1000': unknown key '1000'"), ("--screenshot out.png --file Typo.cs", "--file 'Typo.cs' does not exist"), ("--screenshot missing/out.png", "--screenshot 'missing/out.png' would be written to a folder that does not exist"), ("notes.txt --caret +2:1 --screenshot out.png", "--caret takes LINE or LINE:COLUMN from 1, not '+2:1'"), (". notes.txt --screenshot out.png", "'notes.txt' would be a second folder or file after '.'; Passenger opens one, and more files with --file"), ("--screenshot out.png --theme dark --theme light", "--theme is given twice"), ("--screenshot out.png --file-icons default", "unknown flag '--file-icons'"), ("--no-mcp --screenshot out.png", "--no-mcp stops a window listening for agents, and --screenshot's lets in only its own --agent"), ("--screenshot out.png --agent no-agent-by-this-name", "--agent's program 'no-agent-by-this-name' is neither a file nor on the PATH"), ("--mcp --size 1600x1000", "--size is for a --screenshot, and none is asked for"), ("--mcp --mcp-attach", "--mcp starts a Passenger of its own and --mcp-attach joins a running one; give one of them"), ("--mcp-attach . --file notes.txt", "--mcp-attach joins a running Passenger's window and takes only its process id and a folder, not --file"), ("--mcp-attach 99999999999 .", "--mcp-attach takes the process id of a running Passenger, not '99999999999'"), ("--headless --mcp", "--headless is a person's window with nobody at it, a test run's"), (". --new-window", "--new-window opens a window with nothing open, and takes nothing else, not ."), ("--screenshot out.png --language xx", "--language takes en, de, es, fr, hi, it, ja, pa, pt, zh-Hans or a region's tag of one of them, not 'xx'"), ("--screenshot out.png --look sakura", "--look takes passenger, cubicle, high contrast, harbour"), ("--screenshot out.png --scheme relative/../folder::Dusk", "--scheme 'relative/../folder::Dusk' names no source Passenger reads")], row => Flow.StepApartAsync($"a malformed value or a flag its mode does not take ends Passenger with exit code 2 and the reason ({row})", () => new CommandLineTests(), t => t.A_malformed_value_or_a_flag_its_mode_does_not_take_ends_Passenger_with_exit_code_2_and_the_reason(row.Item1, row.Item2))));
+        await Flow.StepAsync("a malformed value or a flag its mode does not take ends Passenger with exit code 2 and the reason", () => Cases.EachAsync<(string, string)>([("--screenshot out.png --scale NaN", "--scale takes a number from 0.5 to 8, not 'NaN'"), ("--screenshot out.png --size 400x300", "--size is at least the window's smallest, 960x500, not '400x300'"), ("--screenshot out.png --size 3000x3000 --scale 8", "--size 3000x3000 at --scale 8 is 24000x24000 pixels, more than 16384 a side"), ("--screenshot out.png --crop 0,0,2000,100", "--crop 0,0,2000,100 reaches past the 1600x1000 window"), ("--screenshot out.png --key 1000", "--key takes a keystroke such as cmd+shift+L, not '1000': unknown key '1000'"), ("--screenshot out.png --file Typo.cs", "--file 'Typo.cs' does not exist"), ("--screenshot missing/out.png", "--screenshot 'missing/out.png' would be written to a folder that does not exist"), ("notes.txt --caret +2:1 --screenshot out.png", "--caret takes LINE or LINE:COLUMN from 1, not '+2:1'"), (". notes.txt --screenshot out.png", "'notes.txt' would be a second folder or file after '.'; Passenger opens one, and more files with --file"), ("--screenshot out.png --theme dark --theme light", "--theme is given twice"), ("--screenshot out.png --file-icons default", "unknown flag '--file-icons'"), ("--no-mcp --screenshot out.png", "--no-mcp stops a window listening for agents, and --screenshot's lets in only its own --agent"), ("--screenshot out.png --agent no-agent-by-this-name", "--agent's program 'no-agent-by-this-name' is neither a file nor on the PATH"), ("--mcp --size 1600x1000", "--size is for a --screenshot, and none is asked for"), ("--mcp --mcp-attach", "--mcp starts a Passenger of its own and --mcp-attach joins a running one; give one of them"), ("--mcp-attach . --file notes.txt", "--mcp-attach joins a running Passenger's window and takes only its process id and a folder, not --file"), ("--mcp-attach 99999999999 .", "--mcp-attach takes the process id of a running Passenger, not '99999999999'"), ("--headless --mcp", "--headless is a person's window with nobody at it, a test run's"), (". --new-window", "--new-window opens a window with nothing open, and takes nothing else, not ."), ("--screenshot out.png --language xx", "--language takes en, de, es, fr, hi, it, ja, pa, pt, tr, zh-Hans or a region's tag of one of them, not 'xx'"), ("--screenshot out.png --look sakura", "--look takes passenger, cubicle, high contrast, harbour"), ("--screenshot out.png --scheme relative/../folder::Dusk", "--scheme 'relative/../folder::Dusk' names no source Passenger reads")], row => Flow.StepApartAsync($"a malformed value or a flag its mode does not take ends Passenger with exit code 2 and the reason ({row})", () => new CommandLineTests(), t => t.A_malformed_value_or_a_flag_its_mode_does_not_take_ends_Passenger_with_exit_code_2_and_the_reason(row.Item1, row.Item2))));
         await Flow.StepAsync("a malformed variable ends Passenger with exit code 2 and the reason before anything starts", () => Cases.EachAsync<(string, string, string)>([(global::Passenger.Dap.AdapterEnvironment.EvaluationTimeoutVariable, "3s", Milliseconds), (global::Passenger.App.Mcp.AgentCall.EveryVariable, "-1000", Milliseconds), (global::Passenger.App.Mcp.McpHost.LanguageServerVariable, "no", "off or on"), (global::Passenger.Core.Waits.ScaleVariable, "0", "a number above 0")], row => Flow.StepApartAsync($"a malformed variable ends Passenger with exit code 2 and the reason before anything starts ({row})", () => new CommandLineTests(), t => t.A_malformed_variable_ends_Passenger_with_exit_code_2_and_the_reason_before_anything_starts(row.Item1, row.Item2, row.Item3))));
         await Flow.StepAsync("a malformed flag is said in the system's language", () => Cases.EachAsync<(string, string)>([("--screenshot out.png --theme dark --theme light", "--theme ist zweimal angegeben"), ("--screenshot out.png --key 1000", "--key erwartet einen Tastenanschlag wie cmd+shift+L, nicht „1000“: unbekannte Taste „1000“"), ("--run", "--run startet eine Ausführungskonfiguration des Ordners")], row => A_malformed_flag_is_said_in_the_systems_language(row.Item1, row.Item2)));
     }
@@ -497,17 +497,72 @@ public sealed class CommandLineTests : IDisposable
         window.Close();
     }
 
-    /// <summary>A Linux short of fonts: one whose fontconfig lists none starts in the fonts Passenger carries, saying why;
-    /// on one whose fontconfig lists a Latin face alone, a language written in another script (Passenger carries no font
-    /// for one) can't be chosen, saying why and what adds a font. Each run's fontconfig is the test's own.</summary>
+    /// <summary>A Linux short of fonts or of a display: one whose fontconfig lists none starts in the fonts Passenger carries,
+    /// saying why; on one whose fontconfig lists a Latin face alone, a language written in another script (Passenger carries
+    /// no font for one) can't be chosen, saying why and what adds a font; and a start that can reach no X display ends
+    /// saying so. Each run's fontconfig and display are the test's own.</summary>
     [AvaloniaFact]
-    public async Task On_a_Linux_short_of_fonts_a_start_says_why_its_words_would_not_draw_and_what_adds_a_font()
+    public async Task On_a_Linux_short_of_fonts_or_of_a_display_a_start_says_what_it_lacks_and_what_gives_it()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "fontconfig gives the fonts on Linux alone");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "fontconfig gives the fonts, and the environment a window's display, on Linux alone");
         await Flow.StepAsync("a start where fontconfig lists no font draws in the carried fonts and says why naming fc-cache",
             A_start_where_fontconfig_lists_no_font_draws_in_the_carried_fonts_and_says_why_naming_fc_cache);
         await Flow.StepAsync("a language no installed font draws is greyed in Settings and refused on the command line and to an agent, and one kept gives way",
             A_language_no_installed_font_draws_is_greyed_in_Settings_and_refused_on_the_command_line_and_to_an_agent_and_one_kept_gives_way);
+        await Flow.StepAsync("a start that can reach no display ends saying what it looked for and what gives it one, and keeps no crash",
+            A_start_that_can_reach_no_display_ends_saying_what_it_looked_for_and_what_gives_it_one_and_keeps_no_crash);
+    }
+
+    /// <summary>A person's start that can reach no X display ends before Avalonia is set up with exit code 2, saying on
+    /// standard error, in the system's language, and in the log what it looked for and what gives it a display: DISPLAY not
+    /// set, not set in a Wayland session (which gives X through Xwayland), or naming a server that is not there. Avalonia's
+    /// X11 platform ended such a start on an exception, kept as a crash the next start said; none is kept.</summary>
+    private async Task A_start_that_can_reach_no_display_ends_saying_what_it_looked_for_and_what_gives_it_one_and_keeps_no_crash()
+    {
+        const string Lacking = "Passenger has no display to open its window on, as ";
+        const string FromSession = ": start it from your desktop session, or over SSH with X forwarding (ssh -X)";
+        (string? Display, string? Wayland, string? Language, string Said)[] rows =
+        [
+            (null, null, null, $"{Lacking}DISPLAY is not set{FromSession}"),
+            (null, "wayland-7", null, $"{Lacking}DISPLAY is not set: it draws through X11, which a Wayland session gives through Xwayland, so install or enable Xwayland and start Passenger again"),
+            (":987", null, null, $"{Lacking}the X server that DISPLAY names, ':987', did not answer or refused the connection{FromSession}"),
+            (null, null, "de-DE", "Passenger hat kein Display, auf dem es sein Fenster öffnen kann, da DISPLAY nicht gesetzt ist: starte Passenger aus deiner Desktop-Sitzung"),
+        ];
+        string state = TestFolders.Create("no-display-");
+        try
+        {
+            foreach ((string? display, string? wayland, string? language, string said) in rows)
+            {
+                // A person's own start, which the run's launches are not: no window opens, as no display is reached.
+                Dictionary<string, string> environment = language is null ? [] : new() { [SystemLanguages.Variable] = language };
+                List<string> unset = [global::Passenger.App.Mcp.McpProxy.StartVariable];
+                foreach ((string variable, string? value) in new[] { (NoDisplay.X11, display), (NoDisplay.Wayland, wayland) })
+                {
+                    if (value is null)
+                    {
+                        unset.Add(variable);
+                    }
+                    else
+                    {
+                        environment[variable] = value;
+                    }
+                }
+                (int code, string error) = await Run(["."], state, environment, unset);
+
+                string given = $"DISPLAY {(display is null ? "not set" : $"naming {display}, where no X server is")}{(wayland is null ? string.Empty : " in a Wayland session")}";
+                Assert.True(code == 2 && error.StartsWith($"passenger: {said}", StringComparison.Ordinal) && !error.Contains("Unhandled exception", StringComparison.Ordinal),
+                    $"A start with {given} was to end with exit code 2 saying \"{said}\", where Avalonia's X11 platform threw; it exited {code} and wrote:\n{error}");
+            }
+            Assert.False(File.Exists(Path.Combine(state, "logs", CrashFile.Name)), "A start that could reach no display kept a crash, which the person's next start says Passenger ended on");
+            string log = await File.ReadAllTextAsync(Path.Combine(state, "logs", "passenger.log"), TestContext.Current.CancellationToken);
+            Assert.True(log.Contains($"Launch: {rows[0].Said}", StringComparison.Ordinal),
+                $"A start from a menu shows nobody its standard error, and the log does not say why it opened no window:\n{log}");
+        }
+        finally
+        {
+            TestFolders.Delete(state);
+            TestFolders.Delete(global::Passenger.App.Mcp.McpHost.SocketFolderFor(state));
+        }
     }
 
     /// <summary>On a Linux whose fontconfig lists no font (none installed, or its cache out of date), Passenger starts drawing
@@ -539,8 +594,7 @@ public sealed class CommandLineTests : IDisposable
     /// a malformed flag is refused, saying why and naming the package of the system's distribution (on Debian and Ubuntu
     /// fonts-noto-cjk for Chinese and Japanese, fonts-noto-core for Hindi's Devanagari and Punjabi's Gurmukhi). A Chinese
     /// kept in settings.json gives way to English, said once in the log; Settings' Language row greys Simplified Chinese and
-    /// the others, each named in English alone, its tip saying why, and an agent's change to Hindi is refused in the same
-    /// words.</summary>
+    /// the others, each named in English alone with why in its tip, and an agent's change to Hindi is refused in those words.</summary>
     private async Task A_language_no_installed_font_draws_is_greyed_in_Settings_and_refused_on_the_command_line_and_to_an_agent_and_one_kept_gives_way()
     {
         string fonts = TestFolders.Create("latin-fonts-");

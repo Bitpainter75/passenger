@@ -1,14 +1,13 @@
 <script module>
     export const title = "Passenger: debug .NET in Docker Compose and Aspire, free";
     export const description = "Debug, Hot Reload and profile every .NET service of a Docker Compose file, a Dockerfile or an Aspire AppHost, in a free and open-source IDE.";
-    export const modified = "2026-12-07";
+    export const modified = "2026-12-08";
     export const nav = {
         label: "Pages",
         links: [
             ["/", "Home"],
             ["#compose", "Compose"],
             ["#aspire", "Aspire"],
-            ["/agents", "Agents"],
         ],
     };
     export const footer = "Passenger is free and open source under the MIT license. Docker is a trademark of Docker, Inc.";
@@ -30,7 +29,7 @@
                 open source, on Windows, macOS and Linux.</p>
             <div class="actions">
                 <a class="button primary" href="/#download">Download Passenger</a>
-                <a class="button" href="https://github.com/Zaneris/passenger/releases/tag/v0.5.1">What's new in 0.5.1</a>
+                <a class="button" href="https://github.com/Zaneris/passenger/releases/tag/v0.5.2">What's new in 0.5.2</a>
             </div>
         </div>
     </div>

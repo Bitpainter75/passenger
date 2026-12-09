@@ -1418,12 +1418,12 @@
       <trans-unit id="GroupBy">
         <source>Group By</source>
         <target state="translated" state-qualifier="leveraged-mt">Raggruppa per</target>
-        <note>The tip of a tool window's button opening its menu of how its list is grouped (the Commit window's, the Tests window's).</note>
+        <note>The tip of a tool window's button opening its menu of how its list is grouped (the Commit window's, the Git window's, the Tests window's).</note>
       </trans-unit>
       <trans-unit id="ByDirectory">
         <source>Directory</source>
         <target state="translated" state-qualifier="leveraged-mt">Directory</target>
-        <note>An item of the Commit window's Group By menu: the files listed under their folders.</note>
+        <note>An item of the Group By menu over a list of changed files (the Commit window's, the Git window's): the files listed under their folders.</note>
       </trans-unit>
       <trans-unit id="CommitMerge">
         <source>Merge…</source>
@@ -1767,10 +1767,10 @@
         <target state="translated" state-qualifier="leveraged-mt">Apri in una nuova finestra</target>
         <note>A working tree's menu item: it opened in a window of its own.</note>
       </trans-unit>
-      <trans-unit id="OpenInThisWindow">
-        <source>Open in This Window</source>
-        <target state="translated" state-qualifier="leveraged-mt">Apri in questa finestra</target>
-        <note>A working tree's menu item: it opened in this window, in place of the folder open.</note>
+      <trans-unit id="OpenWorktree">
+        <source>Open</source>
+        <target state="translated" state-qualifier="leveraged-mt">Apri</target>
+        <note>A working tree's menu item: it opened showing what this window shows of the repository, where Open project in says.</note>
       </trans-unit>
       <trans-unit id="RemoveWorktree">
         <source>Remove Worktree…</source>

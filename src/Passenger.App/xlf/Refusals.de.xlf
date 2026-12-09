@@ -42,6 +42,31 @@
         <target state="translated" state-qualifier="leveraged-mt">Kein Formular ist geöffnet: Öffne den Code eines Windows Forms-Formulars oder Benutzersteuerelements oder seine .Designer.cs</target>
         <note>A form's layout asked for of a file that is no Windows Forms form's.</note>
       </trans-unit>
+      <trans-unit id="PreviewIsForKinds">
+        <source>The preview is for {kinds}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Die Vorschau ist für {kinds}</target>
+        <note>Why a preview's action is greyed (Editor Only, Editor and Preview, Preview Only; Markdown, SVG, HTML or XAML Preview; Build for XAML Preview): the file shown is of no kind the action takes. {kinds} lists the kinds it takes, each in its own words: "Markdown files", or "Markdown files, SVG files, HTML files and the XAML of an Avalonia, WPF or .NET MAUI project".</note>
+      </trans-unit>
+      <trans-unit id="PreviewedMarkdown">
+        <source>Markdown files</source>
+        <target state="translated" state-qualifier="leveraged-mt">Markdown-Dateien</target>
+        <note>A kind of file with a preview, said after "The preview is for", alone or in a list of the kinds.</note>
+      </trans-unit>
+      <trans-unit id="PreviewedSvg">
+        <source>SVG files</source>
+        <target state="translated" state-qualifier="leveraged-mt">SVG-Dateien</target>
+        <note>A kind of file with a preview, said after "The preview is for", alone or in a list of the kinds.</note>
+      </trans-unit>
+      <trans-unit id="PreviewedHtml">
+        <source>HTML files</source>
+        <target state="translated" state-qualifier="leveraged-mt">HTML-Dateien</target>
+        <note>A kind of file with a preview, said after "The preview is for", alone or in a list of the kinds.</note>
+      </trans-unit>
+      <trans-unit id="PreviewedXaml">
+        <source>the XAML of an Avalonia, WPF or .NET MAUI project</source>
+        <target state="translated" state-qualifier="leveraged-mt">den XAML-Code eines Avalonia-, WPF- oder .NET MAUI-Projekts</target>
+        <note>A kind of file with a preview, said after "The preview is for", alone or in a list of the kinds: a XAML file of a project whose framework Passenger previews.</note>
+      </trans-unit>
       <trans-unit id="FormsDrawOnWindows">
         <source>Windows Forms draws only on Windows, where its designer runs</source>
         <target state="translated" state-qualifier="leveraged-mt">Windows Forms zeichnet nur unter Windows, wo sein Designer läuft</target>
@@ -261,6 +286,11 @@ Die Datenbanken, die seine Dateien nennen</target>
         <source>The repository has no submodules</source>
         <target state="translated" state-qualifier="leveraged-mt">Das Repository hat keine Submodule</target>
         <note>Why Update Submodules cannot run: the repository declares no Git submodule (.gitmodules).</note>
+      </trans-unit>
+      <trans-unit id="NoOtherWorktree">
+        <source>The repository has no other worktree</source>
+        <target state="translated" state-qualifier="leveraged-mt">Das Repository hat keinen weiteren Worktree</target>
+        <note>Why Open Worktree… cannot run: the repository has no Git working tree but the one this window shows; New Worktree… makes one.</note>
       </trans-unit>
       <trans-unit id="InRepository">
         <source>The folder is in a Git repository already</source>
@@ -836,6 +866,16 @@ Die Datenbanken, die seine Dateien nennen</target>
         <source>{name} is a shared project: its files build in the projects importing it</source>
         <target state="translated" state-qualifier="leveraged-mt">{name} ist ein freigegebenes Projekt: Seine Dateien werden in den Projekten erstellt, die es importieren</target>
         <note>A shared project (named as it is shown), which an action on a project that builds was asked of.</note>
+      </trans-unit>
+      <trans-unit id="ExistingItemsNotShared">
+        <source>{name} is a shared project: put the file in its folder, then choose {include}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} ist ein freigegebenes Projekt: Lege die Datei in seinen Ordner und wähle dann {include}</target>
+        <note>Why Add Existing Item is greyed on a shared project (named as it is shown) or a folder of one; {include} the title of the action that writes a file in its folder into its items (Include in Project).</note>
+      </trans-unit>
+      <trans-unit id="LinkedOnShare">
+        <source>{name} is on a share, where Passenger never follows a project's paths: copy it here instead</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} liegt auf einer Netzwerkfreigabe, wo Passenger den Pfaden eines Projekts nie folgt: Kopiere die Datei stattdessen hierher</target>
+        <note>Why Add Existing Item's Add as Link left out a file picked (its name): it lies on another computer's share outside the open folder, which Passenger never asks of for a path a project names.</note>
       </trans-unit>
       <trans-unit id="NoAspireCli">
         <source>{appHost} runs through the aspire CLI, which is not on the PATH: install Aspire 17 or later</source>
@@ -1426,6 +1466,16 @@ Die Datenbanken, die seine Dateien nennen</target>
         <source>The output is read-only</source>
         <target state="translated" state-qualifier="leveraged-mt">Die Ausgabe ist schreibgeschützt</target>
         <note>A console's or a test's output, which only its program writes; a line typed at its end goes to a program reading its input.</note>
+      </trans-unit>
+      <trans-unit id="FilterReplacesNothing">
+        <source>{window} has nothing to replace: Find filters its list</source>
+        <target state="translated" state-qualifier="leveraged-mt">{window} hat nichts zu ersetzen: Suchen filtert die Liste</target>
+        <note>Why Replace is greyed in a tool window ({window}, its title, such as Problems) whose Find puts the keys in the filter over its list, where no text can be changed.</note>
+      </trans-unit>
+      <trans-unit id="SearchReplacesNothing">
+        <source>{window} has nothing to replace: Find goes to its search</source>
+        <target state="translated" state-qualifier="leveraged-mt">{window} hat nichts zu ersetzen: Suchen geht ins Suchfeld</target>
+        <note>Why Replace is greyed in a tool window ({window}, its title, such as NuGet or Local History) whose Find puts the keys in its search (for packages on the feeds, for a file's past versions), where no text can be changed.</note>
       </trans-unit>
       <trans-unit id="InputFromStarter">
         <source>{name}'s Debug console takes no input: the debugger attached to it, so it reads its standard input {from}</source>
@@ -2612,6 +2662,31 @@ Die Datenbanken, die seine Dateien nennen</target>
         <target state="translated" state-qualifier="leveraged-mt">Eine Datei des Pakets {package}, wie NuGet es für jedes Projekt wiederhergestellt hat, schreibgeschützt</target>
         <note>The banner over a NuGet package's file, shown read-only.</note>
       </trans-unit>
+      <trans-unit id="NamedOfUnityPackage">
+        <source>{name} is a file of the package {package}, as Unity fetched it into the project's Library</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} ist eine Datei des Pakets {package}, wie Unity es in den Library-Ordner des Projekts abgerufen hat</target>
+        <note>Why a change of a file of a Unity package is refused: Unity fetched the package into the Unity project's Library folder (Library is that folder's name) and keeps it as fetched. {name} is the file's name, {package} the package's name and version.</note>
+      </trans-unit>
+      <trans-unit id="OfUnityPackageCache">
+        <source>a file of the package {package}, as Unity fetched it into the project's Library</source>
+        <target state="translated" state-qualifier="leveraged-mt">eine Datei des Pakets {package}, wie Unity es in den Library-Ordner des Projekts abgerufen hat</target>
+        <note>What a file of a Unity package is, said after its name where a list names each file left as it was (Library is the name of the Unity project's folder the package was fetched into). {package} is the package's name and version.</note>
+      </trans-unit>
+      <trans-unit id="UnityPackagesFileShownReadOnly">
+        <source>A file of the package {package}, as Unity fetched it into the project's Library, read-only</source>
+        <target state="translated" state-qualifier="leveraged-mt">Eine Datei des Pakets {package}, wie Unity es in den Library-Ordner des Projekts abgerufen hat, schreibgeschützt</target>
+        <note>The banner over a Unity package's file, shown read-only (Library is the name of the Unity project's folder the package was fetched into). {package} is the package's name and version.</note>
+      </trans-unit>
+      <trans-unit id="NamedGeneratedByBuild">
+        <source>{name} is generated by the build, which writes it again</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} wird vom Build generiert, der die Datei erneut schreibt</target>
+        <note>Why a change of code a build wrote for its project to compile (a file under obj: the global usings, a .resx's class, XAML's code) is refused, and what the bar over it says while it is open; {name} is the file's name.</note>
+      </trans-unit>
+      <trans-unit id="GeneratedByBuildOpen">
+        <source>{name}, generated by the build, is open read-only: close its tab for the change to reach it</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name}, vom Build generiert, ist schreibgeschützt geöffnet: Schließen Sie die Registerkarte, damit die Änderung die Datei erreicht</target>
+        <note>Why a rename or a refactoring across the solution is refused: it would change code a build wrote (a file under obj) whose tab is open, which shows it read-only; with the tab closed the change writes the file. {name} is the file's name.</note>
+      </trans-unit>
       <trans-unit id="GeneratedByBuild">
         <source>generated by the build, which writes it again</source>
         <target state="translated" state-qualifier="leveraged-mt">vom Build generiert, der sie erneut schreibt</target>
@@ -2966,6 +3041,11 @@ Die Datenbanken, die seine Dateien nennen</target>
         <source>This row is marked to be deleted: undo that to write in it</source>
         <target state="translated" state-qualifier="leveraged-mt">Diese Zeile ist zum Löschen markiert: Mache das rückgängig, um in sie zu schreiben</target>
         <note>Enter, F2 or a double click on a cell of a row of a table in DB Deck, the databases' tool window, marked to be deleted when its changes are submitted.</note>
+      </trans-unit>
+      <trans-unit id="ConnectingIsThePersons">
+        <source>Only the person connects an agent to Passenger or disconnects one, which changes the agent's own settings: ask them to, in {place}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nur die Person verbindet einen Agenten mit Passenger oder trennt ihn, was die eigenen Einstellungen des Agenten ändert: Bitte sie darum, unter {place}</target>
+        <note>An attached agent's input into the question that connects or disconnects an AI agent, or into the question offering to connect the agents found: only the person answers it. {place} is the Settings page, as Settings | Agents.</note>
       </trans-unit>
     </body>
   </file>

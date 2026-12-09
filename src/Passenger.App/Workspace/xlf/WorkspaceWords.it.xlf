@@ -198,6 +198,11 @@ Il prossimo salvataggio lo rende {asked}, come richiede .editorconfig: {said}</t
         <target state="translated" state-qualifier="leveraged-mt">Codice creato da un generatore di origine, così come lo ha il server di linguaggio C#, di sola lettura</target>
         <note>The banner over a read-only file: what it is and where it came from.</note>
       </trans-unit>
+      <trans-unit id="OriginBuilt">
+        <source>Code the project's build generated, which the next build writes again, read-only</source>
+        <target state="translated" state-qualifier="leveraged-mt">Codice generato dalla build del progetto, che la build successiva riscrive, di sola lettura</target>
+        <note>The banner over a read-only file: what it is and where it came from. A file under obj the build wrote for the project to compile (its global usings, a .resx's class, XAML's code).</note>
+      </trans-unit>
       <trans-unit id="OriginStylesheet">
         <source>A stylesheet a page links on the web, as it was downloaded, read-only</source>
         <target state="translated" state-qualifier="leveraged-mt">Un foglio di stile collegato da una pagina sul web, così come è stato scaricato, di sola lettura</target>
@@ -437,6 +442,21 @@ Il prossimo salvataggio lo rende {asked}, come richiede .editorconfig: {said}</t
         <source>the folder of {project} was deleted under its design-time build</source>
         <target state="translated" state-qualifier="leveraged-mt">la cartella di {project} è stata eliminata durante la sua build in fase di progettazione</target>
         <note>Why the project host was ended, as a clause after what failed: {project} is the project file's path.</note>
+      </trans-unit>
+      <trans-unit id="AnalyzerBuiltOlder">
+        <source>{project} is built older than its source, so its generated code and analyzers are its last build's: build it to bring them up to date</source>
+        <target state="translated" state-qualifier="leveraged-mt">{project} è stato compilato prima dell’ultima modifica al suo sorgente, quindi il suo codice generato e i suoi analizzatori sono quelli dell’ultima build: compilalo per aggiornarli</target>
+        <note>A project of the solution whose build other projects' compilers load as source generators and analyzers ({project}, its name), built before its source last changed: the code it generates and what its analyzers report in them are those of its last build. Said over their files, in Problems and to an agent.</note>
+      </trans-unit>
+      <trans-unit id="AnalyzerUnbuilt">
+        <source>{project} is not built, so its generated code and analyzers are missing: build it to bring them</source>
+        <target state="translated" state-qualifier="leveraged-mt">{project} non è compilato, quindi mancano il suo codice generato e i suoi analizzatori: compilalo per ottenerli</target>
+        <note>A project of the solution whose build other projects' compilers load as source generators and analyzers ({project}, its name), with no build yet: none of the code it generates, nor what its analyzers report, is in them. Said over their files, in Problems and to an agent.</note>
+      </trans-unit>
+      <trans-unit id="BuildAnalyzer">
+        <source>Build {project}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Compila {project}</target>
+        <note>The link after AnalyzerBuiltOlder or AnalyzerUnbuilt over a file that uses {project} (its name): builds that project alone.</note>
       </trans-unit>
     </body>
   </file>

@@ -80,7 +80,7 @@ public partial class MainWindow
     /// person's own reach no Passenger they don't see. The command line's theme stands.</summary>
     public void OpenOnNamedSettings(LaunchOptions launch, AppSettings? named)
     {
-        listsOnNamedState = State.StateStore.Named is { } kept && !State.StateStore.IsPersons(kept);
+        listsOnNamedState = State.StateStore.NamedApart is not null;
         if (named is not null)
         {
             OpenOnSettings(named);
@@ -255,6 +255,10 @@ public partial class MainWindow
         }
         ListenForAgents(next.McpServer);
         FollowAgentFolders(before, next);
+        if (next.OfferAgents && !before.OfferAgents)
+        {
+            OfferAgents();
+        }
         WatchUpdates(next.CheckForUpdates);
         FollowInDiscord();
         session.Debug.JustMyCode = next.JustMyCode;
@@ -282,7 +286,7 @@ public partial class MainWindow
     public SettingsDialog ShowSettings()
     {
         SettingsDialog dialog = new(settings, actions!, (from, to) => settingsStore.Apply(from, to), Mcp.AgentSetup.Here(Folder, settings.TerminalShell), settingsStore.BeginPreview(),
-            session.EditorConfigs, keepsWorkspace ? new TrustAnswers(Store().Trust.Value, ApplyTrust) : null, Questions);
+            session.EditorConfigs, keepsWorkspace ? new TrustAnswers(Store().Trust.Value, ApplyTrust) : null, Questions, Connector);
         IdeErrors.Observe(dialog.ShowDialog(this));
         return dialog;
     }

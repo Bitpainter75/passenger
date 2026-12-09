@@ -22,7 +22,7 @@ Push*, *Efetuar Pull*, *Efetuar Fetch*, *Efetuar Rebase*; *Mesclar* for merge.
 
 ## Using this glossary
 
-- A term here is the translation, wherever the English says it, in every file: the nine languages each read one way.
+- A term here is the translation, wherever the English says it, in every file: the eleven languages each read one way.
   The English column is how Passenger says it; the note says what it is in Passenger where the word alone could mislead.
 - **Keep** says `keep` for a word written exactly as in English (Latin letters, its own capitals), `translit` (Hindi,
   Punjabi) for the English word written in the language's script, as the language's developers say it.
@@ -594,3 +594,4 @@ Push*, *Efetuar Pull*, *Efetuar Fetch*, *Efetuar Rebase*; *Mesclar* for merge.
 | moment (step back debugging) | momento |  | DebuggingWords MomentOf |
 | past stop | parada passada |  | DebuggingWords GoingOnFromLiveStop |
 | plot (a column across calls) | Plotar; plotado |  | ToolWindowWords PlotColumn |
+| display (X's, which a window opens on); desktop session; X forwarding | tela; sessão da área de trabalho; encaminhamento X |  | CommandLineWords, NoDisplaySet |

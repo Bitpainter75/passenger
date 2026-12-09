@@ -86,8 +86,8 @@ public sealed class VcsController : IDisposable
 
     private bool signOff;
 
-    /// <summary>Whether the Commit window lists its files under their folders, as the folder keeps it (Group by
-    /// Directory).</summary>
+    /// <summary>Whether the Commit window and the Git window's lists of changed files list them under their folders, as the
+    /// folder keeps it (Group by Directory).</summary>
     public bool GroupsByDirectory
     {
         get => groupsByDirectory;
@@ -230,6 +230,10 @@ public sealed class VcsController : IDisposable
     /// <summary>The most memory one comparison has taken, in bytes allocated on its thread: a few times the file's text,
     /// however much of it differs.</summary>
     public long LargestComparison { get; private set; }
+
+    /// <summary>The memory the latest comparison took, in bytes allocated on its thread: after the first of a text, a
+    /// reference a line and the lines changed since the one before.</summary>
+    public long LastComparison { get; private set; }
 
     /// <summary>Raised after the whole tree was read again, as after a commit, a checkout or an update, when the
     /// history may have moved too (a save alone changes only the files).</summary>
@@ -2053,6 +2057,12 @@ public sealed class VcsController : IDisposable
     /// <summary>The repository's working trees, the main one first; none outside a working tree.</summary>
     public async Task<IReadOnlyList<WorktreeInfo>> WorktreesAsync() => git is { } repository ? await repository.WorktreesAsync() : [];
 
+    /// <summary>Whether a working tree is the one the window shows.</summary>
+    public bool Shows(WorktreeInfo worktree) => git is { } repository && PathNames.Same(PathNames.Canonical(worktree.Folder), repository.Root);
+
+    /// <summary>Why Open Worktree… has nothing to offer: no working tree, or none but this one.</summary>
+    public Words? WhyNotOpenWorktree => git is not { } repository ? NoRepository : repository.HasLinkedWorktrees ? null : Refusals.NoOtherWorktree;
+
     /// <summary>Why New Worktree… cannot add one: no working tree, or a folder not trusted, where checking a branch out
     /// would run the repository's filters and hooks.</summary>
     public Words? WhyNotNewWorktree => git is null ? NoRepository : WhyNotRemote;
@@ -3024,6 +3034,7 @@ public sealed class VcsController : IDisposable
             return (compared, GC.GetAllocatedBytesForCurrentThread() - before);
         });
         LargestComparison = Math.Max(LargestComparison, bytes);
+        LastComparison = bytes;
         return diff;
     }
 

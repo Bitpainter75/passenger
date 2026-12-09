@@ -37,7 +37,7 @@ but keep each exact case the English has (`=0 {ファイルが見つかりませ
 
 ## Using this glossary
 
-- A term here is the translation, wherever the English says it, in every file: the nine languages each read one way.
+- A term here is the translation, wherever the English says it, in every file: the eleven languages each read one way.
   The English column is how Passenger says it; the note says what it is in Passenger where the word alone could mislead.
 - **Keep** says `keep` for a word written exactly as in English (Latin letters, its own capitals).
 - Names of products, programs, formats and code are never translated (README.md, "What stays as written"), and are not
@@ -440,3 +440,4 @@ but keep each exact case the English has (`=0 {ファイルが見つかりませ
 | Input Map | インプット マップ |  | GodotWording, InputMapSection |
 | production (a connection) | 本番環境, 本番 (a tag) |  | DatabaseWords, ProductionTag |
 | Offset (the memory view's column) | Offset | yes | DebuggerWords, MemoryHeading: kept for the columns' alignment |
+| display (X's, which a window opens on); desktop session; X forwarding | ディスプレイ; デスクトップ セッション; X 転送 |  | CommandLineWords, NoDisplaySet |

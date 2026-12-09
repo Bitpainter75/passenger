@@ -83,7 +83,8 @@ public sealed class ProjectLoadTests : IDisposable
 
     /// <summary>A solution that does not read, a nuget.config that does not, a load failing as it builds, a read-only
     /// folder and a local source not there each say why where the person looks, the folder's projects still open, and a
-    /// self-contained program loads, as one flow, each step the check one test made in an instance of its own.</summary>
+    /// self-contained program and a project whose build writes to the console load, as one flow, each step the check one
+    /// test made in an instance of its own.</summary>
     [AvaloniaFact]
     public void A_load_that_fails_says_why_and_leaves_the_folder_open()
     {
@@ -92,7 +93,9 @@ public sealed class ProjectLoadTests : IDisposable
         Flow.StepApart<ProjectLoadTests>("a project whose restore failed loads and restores once its version is put right on disk or in the editor", t => t.A_project_whose_restore_failed_loads_and_restores_once_its_version_is_put_right_on_disk_or_in_the_editor());
         Flow.StepApart<ProjectLoadTests>("a project whose load fails as it builds or in a build it runs says why under it and no question of its code waits for its restore", t => t.A_project_whose_load_fails_as_it_builds_or_in_a_build_it_runs_says_why_under_it_and_no_question_of_its_code_waits_for_its_restore());
         Flow.StepApart<ProjectLoadTests>("a self contained program and one its design time build builds self contained load with their code", t => t.A_self_contained_program_and_one_its_design_time_build_builds_self_contained_load_with_their_code());
+        Flow.StepApart<ProjectLoadTests>("a project whose design time build writes to the console loads with its code and the log keeps each line as its builds output", t => t.A_project_whose_design_time_build_writes_to_the_console_loads_with_its_code_and_the_log_keeps_each_line_as_its_builds_output());
         Flow.StepApart<ProjectLoadTests>("a link in problems pressed as the load is reported again opens its advisory once let go", t => t.A_link_in_problems_pressed_as_the_load_is_reported_again_opens_its_advisory_once_let_go());
+        Flow.StepApart<ProjectLoadTests>("a generator project of the solution built older than its source is said over the files using it and in problems until its build brings its names", t => t.A_generator_project_of_the_solution_built_older_than_its_source_is_said_over_the_files_using_it_and_in_problems_until_its_build_brings_its_names());
         Flow.Step("a read-only folder and a missing local source are each said as they are", () => Cases.All(
             ("a project in a read only folder is said to be read only where msbuild cannot write", () => Flow.StepApart("a project in a read only folder is said to be read only where msbuild cannot write", () => new ProjectLoadTests(), t => t.A_project_in_a_read_only_folder_is_said_to_be_read_only_where_msbuild_cannot_write())),
             ("a local source not there under a system folder is said in nugets words not as that folder being read only", () => Flow.StepApart("a local source not there under a system folder is said in nugets words not as that folder being read only", () => new ProjectLoadTests(), t => t.A_local_source_not_there_under_a_system_folder_is_said_in_nugets_words_not_as_that_folder_being_read_only()))));
@@ -142,6 +145,116 @@ public sealed class ProjectLoadTests : IDisposable
         Assert.True(window.Browsed.Count(u => u == new Uri(Advisory)) == 2, "The NuGet window's advisory link did not open the advisory");
         window.Close();
     }
+
+    /// <summary>#2813: a solution's own source generator, built before its source last changed, generates its old names, so
+    /// a file using a new one shows the compiler's error; the banner over that file and Problems' Toolset say the generator
+    /// project is built older than its source, the banner offering its build, which Passenger never runs by itself; that
+    /// build takes the words away and the new name resolves.</summary>
+    private void A_generator_project_of_the_solution_built_older_than_its_source_is_said_over_the_files_using_it_and_in_problems_until_its_build_brings_its_names()
+    {
+        (string generator, string program) = WriteGeneratorSolution("One", "Two");
+        BuildGenerator("the generator's first build");
+        // Its source changed since: it now makes Two, which its build has not made.
+        File.WriteAllText(generator, Generator("Two"));
+
+        MainWindow window = Open();
+        window.OpenFile(program);
+        OpenDocument opened = window.EditorArea.Active!;
+        Words said = Passenger.App.Workspace.WorkspaceWords.AnalyzerBuiltOlder(Words.Verbatim("Gen"));
+        Ui.WaitFor(() => window.EditorArea.ActiveGroup.BannerText == said.Shown && opened.Markers.Any(m => m.Kind == MarkerKind.Error),
+            () => $"the banner over Program.cs to say Gen is built older than its source and Two marked missing: it says \"{window.EditorArea.ActiveGroup.BannerText}\", "
+                + $"marks [{string.Join("; ", opened.Markers.Select(m => m.Message))}]");
+        Assert.Equal(Passenger.App.Workspace.WorkspaceWords.BuildAnalyzer(Words.Verbatim("Gen")).Shown, window.EditorArea.ActiveGroup.BannerLink);
+        Problem row = Assert.Single(window.BottomPanel.Problems.ToolsetProblems, p => p.Project == "Gen");
+        Assert.True(row is { Severity: ProblemSeverity.Warning, Unplaced: true } && row.Message == said.English && row.Path is { } at && PathNames.Same(at, PathNames.Canonical(Path.Combine(folder, "Gen", "Gen.csproj"))),
+            $"Problems' Toolset lists the stale generator as {row.Severity} \"{row.Message}\" at {row.Path}, not a warning at Gen.csproj saying it is built older than its source");
+        Assert.False(window.IsBuilding, "Passenger built the stale generator by itself, where only the person's choice builds it");
+
+        Ui.Click(window.EditorArea.ActiveGroup.BannerLinkControl);
+        Ui.WaitFor(() => !window.IsBuilding && window.EditorArea.ActiveGroup.BannerText is null && !window.BottomPanel.Problems.ToolsetProblems.Any(p => p.Project == "Gen"),
+            () => $"Gen's build to take the banner and Problems' row away: the banner says \"{window.EditorArea.ActiveGroup.BannerText}\", Toolset lists [{string.Join("; ", window.BottomPanel.Problems.ToolsetProblems.Select(p => p.Message))}]",
+            TimeSpan.FromMinutes(3).Scaled());
+        Ui.WaitFor(() => !opened.Markers.Any(m => m.Kind == MarkerKind.Error), () => $"Two to resolve once Gen is built, the file marked [{string.Join("; ", opened.Markers.Select(m => m.Message))}]",
+            TimeSpan.FromMinutes(2).Scaled());
+        window.Close();
+    }
+
+    /// <summary>#2820: a solution's own source generator changed and built again and again, as an outside agent builds it,
+    /// reaches the code each time (the name it makes now resolves in the open file), and the language server, analysing the
+    /// whole solution, holds no more memory after the last of fifteen builds than after the third: each build is a copy the
+    /// server adds beside the analyzers it has loaded, never a new load of every analyzer of the solution, and its analysis
+    /// lets go of what no project uses any more.</summary>
+    [AvaloniaFact]
+    public void A_generator_project_built_again_and_again_reaches_the_code_and_leaves_the_language_servers_memory_where_it_was()
+    {
+        (string generator, string program) = WriteGeneratorSolution("Round0", "Round0");
+        BuildGenerator("the generator's first build");
+        MainWindow window = Open();
+        window.ApplySettings(window.Settings with { SolutionWideAnalysis = true });
+        window.OpenFile(program);
+        OpenDocument opened = window.EditorArea.Active!;
+        int server = window.CSharpService!.Session!.Server.ProcessId;
+        long third = 0;
+        for (int round = 0; round <= Rebuilds; round++)
+        {
+            string name = $"Round{round}";
+            if (round > 0)
+            {
+                File.WriteAllText(generator, Generator(name));
+                BuildGenerator($"the generator's build {round}");
+                File.WriteAllText(program, $"System.Console.WriteLine(App.Made.{name});\n");
+            }
+            Ui.WaitFor(() => opened.Text.Snapshot.ToString().Contains(name, StringComparison.Ordinal) && !opened.Markers.Any(m => m.Kind == MarkerKind.Error),
+                () => $"{name}, which the generator's build {round} makes, to resolve in Program.cs: it reads \"{opened.Text.Snapshot}\", marked [{string.Join("; ", opened.Markers.Select(m => m.Message))}]",
+                TimeSpan.FromMinutes(2).Scaled());
+            Ui.WaitFor(() => window.CSharpService.IsAnalysing is false, "the solution's analysis of the generator's build to end");
+            if (round == 3)
+            {
+                third = HelperMemory.Of(server) ?? 0;
+            }
+        }
+        Assert.Equal(server, window.CSharpService.Session!.Server.ProcessId);
+        long last = HelperMemory.Of(server) ?? 0;
+        Assert.True(third > 0 && last - third < Grown,
+            $"The language server held {Sizes.Said(third)} after the generator's third build and {Sizes.Said(last)} after its {Rebuilds}th: a server loading every analyzer again at each build grows without end");
+        window.Close();
+    }
+
+    /// <summary>How often <see cref="A_generator_project_built_again_and_again_reaches_the_code_and_leaves_the_language_servers_memory_where_it_was"/>
+    /// builds the generator again.</summary>
+    private const int Rebuilds = 15;
+
+    /// <summary>The most the language server may grow from the generator's third build to its last.</summary>
+    private const long Grown = 120L * 1024 * 1024;
+
+    /// <summary>A solution of a console app and the source generator its compiler loads (Gen, a project of the solution),
+    /// making <paramref name="made"/>, the app's Program.cs using <paramref name="used"/>: the generator's file and Program.cs.</summary>
+    private (string Generator, string Program) WriteGeneratorSolution(string made, string used)
+    {
+        File.Delete(project);
+        string roslyn = typeof(Microsoft.CodeAnalysis.IIncrementalGenerator).Assembly.Location;
+        TestFolders.Write(folder, "Gen/Gen.csproj", TestProjects.Library().With(
+            $"  <ItemGroup>\n    <Reference Include=\"Microsoft.CodeAnalysis\" HintPath=\"{roslyn}\" Private=\"false\" />\n  </ItemGroup>\n"));
+        string generator = TestFolders.Write(folder, "Gen/Made.cs", Generator(made));
+        TestFolders.Write(folder, "App/App.csproj", TestProjects.Console().With(
+            "  <ItemGroup>\n    <ProjectReference Include=\"../Gen/Gen.csproj\" OutputItemType=\"Analyzer\" ReferenceOutputAssembly=\"false\" />\n  </ItemGroup>\n"));
+        string program = TestFolders.Write(folder, "App/Program.cs", $"System.Console.WriteLine(App.Made.{used});\n");
+        TestFolders.Write(folder, "Generated.slnx", "<Solution>\n  <Project Path=\"App/App.csproj\" />\n  <Project Path=\"Gen/Gen.csproj\" />\n</Solution>\n");
+        return (generator, program);
+    }
+
+    /// <summary>The generator built from outside, as a person's terminal or an agent builds it.</summary>
+    private void BuildGenerator(string what)
+    {
+        ChildResult built = Ui.Await(ChildProcesses.RunAsync(ChildProcesses.DotnetCommand(["build", PathNames.Canonical(Path.Combine(folder, "Gen", "Gen.csproj")), "-nologo", "-v:q"]),
+            limit: TimeSpan.FromMinutes(3).Scaled()), what);
+        Assert.True(built.Succeeded, $"The generator did not build: {built.Output}{built.Error}");
+    }
+
+    /// <summary>A generator making App.Made with the one name given, as its build makes it.</summary>
+    private static string Generator(string name) => "using Microsoft.CodeAnalysis;\n\n[Generator]\npublic sealed class Made : IIncrementalGenerator\n{\n"
+        + "    public void Initialize(IncrementalGeneratorInitializationContext context) =>\n"
+        + $"        context.RegisterPostInitializationOutput(output => output.AddSource(\"Made.g.cs\", \"namespace App;\\n\\npublic static class Made\\n{{\\n    public const int {name} = 1;\\n}}\\n\"));\n}}\n";
 
     /// <summary>A link in Problems pressed as the projects' load is reported again opens once let go, whether the report
     /// says the same, adds another project's warning below or another of the project's own: the rows the report makes
@@ -473,6 +586,96 @@ public sealed class ProjectLoadTests : IDisposable
             $"A self-contained program, or the one its design-time build builds self-contained, failed to load: Problems lists [{string.Join(" | ", problems.ToolsetProblems.Select(p => $"{p.Project}: {p.Message}"))}]");
         Assert.True(found.Any(s => PathNames.Same(Passenger.Lsp.DocumentUris.ToPath(s.Location.Uri), launcher)),
             $"The language server holds no Launcher in the self-contained program's code, found [{string.Join(", ", found.Select(s => $"{s.Name} in {s.Location.Uri}"))}]");
+        window.Close();
+    }
+
+    /// <summary>A project whose design-time build writes to the console, as a task does that says what it did or starts a
+    /// program that does (WebCompiler's), by each way there is: the console's writers, the standard output itself, a program
+    /// started that inherits it, the C library's standard output and the console's error. It loads with its code, the
+    /// project host's answers untouched by what it wrote, and Passenger's log keeps each line as its build's output.</summary>
+    private void A_project_whose_design_time_build_writes_to_the_console_loads_with_its_code_and_the_log_keeps_each_line_as_its_builds_output()
+    {
+        // Built alone, so in the project host's own process, where what it writes is heard: MSBuild's other nodes write nowhere.
+        Directory.Delete(Path.GetDirectoryName(project)!, recursive: true);
+        string loud = PathNames.Canonical(TestFolders.Write(folder, "Loud/Loud.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+              </PropertyGroup>
+              <UsingTask TaskName="SayAloud" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+                <Task>
+                  <Code Type="Class" Language="cs"><![CDATA[
+            using System;
+            using System.Diagnostics;
+            using System.IO;
+            using System.Runtime.InteropServices;
+
+            public class SayAloud : Microsoft.Build.Utilities.Task
+            {
+                [DllImport("ucrtbase.dll", EntryPoint = "puts")]
+                private static extern int PutOnWindows(string line);
+
+                [DllImport("ucrtbase.dll", EntryPoint = "fflush")]
+                private static extern int FlushOnWindows(IntPtr stream);
+
+                [DllImport("libc", EntryPoint = "puts")]
+                private static extern int Put(string line);
+
+                [DllImport("libc", EntryPoint = "fflush")]
+                private static extern int Flush(IntPtr stream);
+
+                public override bool Execute()
+                {
+                    bool windows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+                    Console.WriteLine("Loud wrote through the console");
+                    Console.Out.Flush();
+                    using (StreamWriter output = new StreamWriter(Console.OpenStandardOutput()))
+                    {
+                        output.WriteLine("Loud wrote to the standard output");
+                    }
+                    ProcessStartInfo start = windows ? new ProcessStartInfo("cmd.exe", "/d /c echo Loud wrote through a program it started")
+                        : new ProcessStartInfo("/bin/sh", "-c \"echo Loud wrote through a program it started\"");
+                    start.UseShellExecute = false;
+                    start.CreateNoWindow = true;
+                    using (Process started = Process.Start(start))
+                    {
+                        started.WaitForExit();
+                    }
+                    if (windows)
+                    {
+                        PutOnWindows("Loud wrote through the C library");
+                        FlushOnWindows(IntPtr.Zero);
+                    }
+                    else
+                    {
+                        Put("Loud wrote through the C library");
+                        Flush(IntPtr.Zero);
+                    }
+                    Console.Error.WriteLine("Loud wrote to the console's error");
+                    return true;
+                }
+            }
+            ]]></Code>
+                </Task>
+              </UsingTask>
+              <Target Name="SayWhatItDid" BeforeTargets="CoreCompile">
+                <SayAloud />
+              </Target>
+            </Project>
+
+            """));
+        string said = PathNames.Canonical(TestFolders.Write(folder, "Loud/Said.cs", "namespace Loud;\n\npublic static class Said\n{\n}\n"));
+        MainWindow window = Open();
+        ProblemsModel problems = window.BottomPanel.Problems;
+        IReadOnlyList<Passenger.Lsp.SymbolInformation> found = Ui.Await(window.CSharpService!.Session!.SymbolsAsync("Said"), "the language server's symbols named Said");
+        Assert.True(window.CSharpService.FailedLoadOf(loud) is null && !problems.ToolsetProblems.Any(p => p.Severity == ProblemSeverity.Error && p.Project == "Loud"),
+            $"A project whose design-time build writes to the console failed to load: Problems lists [{string.Join(" | ", problems.ToolsetProblems.Select(p => $"{p.Project}: {p.Message}"))}]");
+        Assert.True(found.Any(s => PathNames.Same(Passenger.Lsp.DocumentUris.ToPath(s.Location.Uri), said)),
+            $"The language server holds no Said in the code of the project whose build writes to the console, found [{string.Join(", ", found.Select(s => $"{s.Name} in {s.Location.Uri}"))}]");
+        string[] wrote = ["through the console", "to the standard output", "through a program it started", "through the C library", "to the console's error"];
+        string[] Unsaid() => [.. wrote.Where(way => !Ui.Shared(IdeErrors.LogPath).Contains($"the design-time build of {loud} wrote: Loud wrote {way}", StringComparison.Ordinal))];
+        Ui.WaitFor(() => Unsaid().Length == 0, () => $"Passenger's log to keep what Loud's design-time build wrote {string.Join(", ", Unsaid())} as its build's output, where a person could not tell "
+            + $"what wrote it (the log's lines naming Loud: [{string.Join(" | ", Ui.Shared(IdeErrors.LogPath).Split('\n').Where(l => l.Contains("Loud wrote", StringComparison.Ordinal)))}])");
         window.Close();
     }
 
