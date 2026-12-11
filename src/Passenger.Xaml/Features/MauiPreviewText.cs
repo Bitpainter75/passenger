@@ -37,6 +37,59 @@ public static class MauiPreviewText
         return string.Concat(xaml.AsSpan(0, at), added, xaml.AsSpan(at));
     }
 
+    /// <summary>A C# extension property a file sets: the element whose object it is set on (a property element's parent),
+    /// the property, the stretch of text that sets it (an attribute, a property element), and the value written; null for
+    /// a markup extension, a C# expression or elements, which MAUI's source generator alone reads.</summary>
+    public sealed record ExtensionSet(XmlElement Element, XamlProperty Property, TextRange Written, string? Value);
+
+    /// <summary>Each C# extension property a file sets, in the order written.</summary>
+    public static IReadOnlyList<ExtensionSet> ExtensionsSet(XamlFile file)
+    {
+        List<ExtensionSet> found = [];
+        foreach (XmlElement element in file.Tree.Elements)
+        {
+            if (element.IsPropertyElement)
+            {
+                if (file.PropertyElement(element).Property is { Kind: XamlPropertyKind.Extension } property && element.Ancestors().FirstOrDefault(a => !a.IsPropertyElement) is { } owner)
+                {
+                    string? value = element.Children.Count == 0 ? XmlEntities.DecodeText(file.Text[element.Content.Start..element.Content.End]).Trim() : null;
+                    found.Add(new ExtensionSet(owner, property, TextRange.FromBounds(element.Start, element.End), value));
+                }
+                continue;
+            }
+            foreach (XmlAttribute attribute in element.Attributes)
+            {
+                if (file.MeaningOf(attribute).Property is { Kind: XamlPropertyKind.Extension } property)
+                {
+                    bool plain = MarkupExtension.Parse(file.Text, attribute.ValueStart, attribute.ValueEnd) is null && !XamlExpressions.Is(file, attribute);
+                    found.Add(new ExtensionSet(element, property, TextRange.FromBounds(attribute.NameStart, attribute.End), plain ? attribute.Value : null));
+                }
+            }
+        }
+        return found;
+    }
+
+    /// <summary>The XAML with each C# extension property it sets taken out, as an attribute or a property element: MAUI's
+    /// runtime loader, which the previewer draws with, sets none, refusing the whole page for one, so the previewer sets
+    /// those it can itself (<see cref="ExtensionsSet"/>). Each is blanked where it stands, its line breaks kept, so no place
+    /// moves.</summary>
+    public static string WithoutExtensionProperties(XamlFile file)
+    {
+        List<TextEdit> blanked = [.. ExtensionsSet(file).Select(s => Blank(file.Text, s.Written.Start, s.Written.End))];
+        // What lies inside a stretch taken out goes with it.
+        return blanked.Count == 0 ? file.Text : TextEdit.Applied(file.Text, blanked.Where(b => !blanked.Any(o => o != b && o.Start <= b.Start && b.End <= o.End)));
+    }
+
+    /// <summary>A stretch of a text as spaces, its line breaks kept.</summary>
+    private static TextEdit Blank(string text, int start, int end) =>
+        new(start, end - start, string.Create(end - start, (text, start), static (blank, at) =>
+        {
+            for (int i = 0; i < blank.Length; i++)
+            {
+                blank[i] = at.text[at.start + i] is '\n' or '\r' ? at.text[at.start + i] : ' ';
+            }
+        }));
+
     /// <summary>App.xaml's text with each merged dictionary it names by a Source of the project's own written inline as
     /// that file's text stands where <paramref name="open"/> gives it (an open file, edited or not): the loader takes a
     /// Source from the build's compiled dictionary, so an edit not yet built would not be drawn. The dictionary's own

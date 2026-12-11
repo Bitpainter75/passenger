@@ -63,7 +63,9 @@ public abstract class AgentWire
 
     /// <summary>A text cut to <see cref="Longest"/>, saying how much more there was.</summary>
     protected static string Cut(string text) =>
-        text.Length <= Longest ? text : $"{text[..Longest]}\n… {Numbers.Said(text.Length - Longest)} more characters";
+        TextCuts.To(text, Longest, mark: string.Empty) is var kept && kept.Length == text.Length
+            ? text
+            : $"{kept}\n… {Numbers.Said(text.Length - kept.Length)} more characters";
 
     /// <summary>A JSON value as one line for a person to read: a string's own text, anything else as JSON writes it.</summary>
     protected static string Shown(JsonElement? value) => value switch

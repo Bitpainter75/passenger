@@ -37,6 +37,9 @@ public sealed class HeadStart
     /// head start begins.</summary>
     private Task<(ProjectModelCache? Evaluated, ProjectBuildCache? Built)> kept = Task.FromResult<(ProjectModelCache?, ProjectBuildCache?)>((null, null));
 
+    /// <summary>The build configuration the store keeps chosen for the folder, read as the head start begins.</summary>
+    private Task<KeptBuildChoice?> keptChoice = Task.FromResult<KeptBuildChoice?>(null);
+
     private HeadStart(string folder, string? named)
     {
         Folder = folder;
@@ -52,6 +55,10 @@ public sealed class HeadStart
     /// <summary>The folder read as a session reads it (<see cref="WorkspaceModel.Read"/>): its solution, and its projects
     /// walked for.</summary>
     public Task<WorkspaceModel> Read { get; private set; } = null!;
+
+    /// <summary>The build configuration the folder's window opens on, which every evaluation and build begun ahead is made
+    /// under (<see cref="ChooseAsync"/>).</summary>
+    public Task<BuildChoice?> Choice { get; private set; } = Task.FromResult<BuildChoice?>(null);
 
     /// <summary>The projects' complete evaluations, and the SDK they were made with; none where the host could not
     /// evaluate them.</summary>
@@ -94,9 +101,11 @@ public sealed class HeadStart
         if (keptIn is not null)
         {
             kept = BackgroundWork.Unheld(() => State.ProjectState.CachesOf(keptIn, Folder, ours));
+            keptChoice = BackgroundWork.Unheld(() => State.ProjectState.ChoiceOf(keptIn, Folder));
         }
         Read = BackgroundWork.Unheld(() => WorkspaceModel.Read(Folder, Named));
         hosting = BackgroundWork.Unheld(HostAsync);
+        Choice = BackgroundWork.Unheld(ChooseAsync);
         Evaluations = BackgroundWork.Unheld(EvaluateAsync);
         Builds = languageServer ? BackgroundWork.Unheld(BuildAsync) : Task.FromResult(new ProjectBuildCache());
         if (languageServer)
@@ -119,6 +128,62 @@ public sealed class HeadStart
         }
     }
 
+    /// <summary>The read as its projects are evaluated, under the configuration chosen (<see cref="Choice"/>).</summary>
+    private async Task<WorkspaceModel> AsEvaluatedAsync() => (await Read) with { Build = await Choice };
+
+    /// <summary>The read as its projects are built at design time: under the configuration chosen, each project as evaluated
+    /// ahead where the choice maps projects, so each build is told what the solution maps the projects it references to
+    /// (<see cref="ProjectModels.Built"/>), which only evaluations say.</summary>
+    private async Task<WorkspaceModel> AsBuiltAsync()
+    {
+        WorkspaceModel read = await AsEvaluatedAsync();
+        if (read.Build is not { MapsApart: true })
+        {
+            return read;
+        }
+        Dictionary<string, EvaluatedProject> evaluated = (await Evaluations).Projects;
+        return read.WithProjects(p => evaluated.TryGetValue(p.Path, out EvaluatedProject? project) ? ProjectModel.From(p.Path, project) : p);
+    }
+
+    /// <summary>The configuration the window's session opens on, read as its own read does (<see cref="BuildConfigurationChoices.ReadAsync"/>):
+    /// a Unity project's as Unity compiled it; for a solution the one the folder kept, else its default, with what the
+    /// solution maps each project to under it now, as the project host reads the solution, never the mapping kept; nothing
+    /// for the one MSBuild takes given none where that maps each project as given none; for a folder of no solution the one
+    /// kept, as its projects say what they declare only once evaluated.</summary>
+    private async Task<BuildChoice?> ChooseAsync()
+    {
+        WorkspaceModel read = await Read;
+        if (read.UnityCompilesAll)
+        {
+            return BuildConfigurationChoices.AsUnityCompiles(read);
+        }
+        BuildChoice? kept = BuildConfigurationChoices.OfKept(await keptChoice);
+        if (read.Solution is not { } solution || await hosting is not { } host)
+        {
+            return kept;
+        }
+        try
+        {
+            SolutionBuild asked = await host.SolutionBuildAsync(solution.Path, CancellationToken.None,
+                kept is null ? null : new SolutionConfiguration(kept.Chosen.Configuration, kept.Chosen.Platform));
+            (List<BuildConfiguration> offered, BuildConfiguration? fallback) = BuildConfigurationChoices.OfferedBy(asked);
+            if (BuildConfigurations.Chosen(offered, fallback, kept?.Chosen.Key) is not { } chosen)
+            {
+                return null;
+            }
+            if (!BuildConfigurationChoices.Answers(asked, chosen))
+            {
+                asked = await host.SolutionBuildAsync(solution.Path, CancellationToken.None, new SolutionConfiguration(chosen.Configuration, chosen.Platform));
+            }
+            return asked.Problem is null ? BuildConfigurationChoices.Of(fallback, chosen, ofSolution: true, asked.Mapped) : kept;
+        }
+        catch (Exception unread) when (unread is ProjectHostFailed or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            // The window reads the solution's configurations itself, and says why it could not.
+            return kept;
+        }
+    }
+
     /// <summary>The projects the read found that are there, each once.</summary>
     private static List<string> Projects(WorkspaceModel read) =>
         [.. read.Projects.Where(p => p.Exists).Select(p => p.Path).Distinct(StringComparer.Ordinal)];
@@ -131,26 +196,29 @@ public sealed class HeadStart
     {
         try
         {
-            WorkspaceModel read = await Read;
+            WorkspaceModel read = await AsEvaluatedAsync();
             if (await hosting is not { } host || Projects(read) is not { Count: > 0 } projects)
             {
                 return new ProjectModelCache();
             }
-            BuildChoice? build = BuildConfigurationChoices.AsUnityCompiles(read);
-            // Kept with this SDK's MSBuild under the same configuration, an evaluation stands while nothing it read has changed.
-            ProjectModelCache? cache = (await kept).Evaluated is { Sdk: { } sdk } before && PathNames.Same(sdk, host.Sdk) && before.Configured == build?.Chosen.Key ? before : null;
-            Dictionary<string, EvaluatedProject> complete = await TakenOrMadeAsync(host, projects, cache?.Projects, ProjectModels.Holds, "evaluated", string.Empty, async (stale, made) =>
+            // Kept with this SDK's MSBuild given the same as the solution gives it now, an evaluation stands while nothing it read has changed.
+            ProjectModelCache? cache = (await kept).Evaluated is { Sdk: { } sdk } before && PathNames.Same(sdk, host.Sdk) ? before : null;
+            Dictionary<string, string> properties = ProjectModels.Properties(read);
+            IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? each = ProjectModels.Each(read);
+            Dictionary<string, string> given = projects.ToDictionary(p => p, p => ProjectModels.GivenOf(properties, each, p), StringComparer.Ordinal);
+            Dictionary<string, EvaluatedProject> complete = await TakenOrMadeAsync(host, projects, cache?.Projects,
+                (path, standing) => cache?.Given.GetValueOrDefault(path) == given[path] && ProjectModels.Holds(standing), "evaluated", string.Empty, async (stale, made) =>
             {
-                EvaluateDone done = await host.EvaluateAsync(stale, ProjectModels.Properties(read), project =>
+                EvaluateDone done = await host.EvaluateAsync(stale, properties, project =>
                 {
                     if (project.Complete)
                     {
                         made(project.Path, project);
                     }
-                }, each: ProjectModels.Each(read with { Build = build }));
+                }, each: each);
                 return (stale.Count, done.Seconds);
             });
-            return new ProjectModelCache { Sdk = host.Sdk, Configured = build?.Chosen.Key, Projects = complete };
+            return new ProjectModelCache { Sdk = host.Sdk, Given = complete.Keys.Where(given.ContainsKey).ToDictionary(p => p, p => given[p], StringComparer.Ordinal), Projects = complete };
         }
         catch (Exception unevaluated) when (unevaluated is ProjectHostFailed or IOException or UnauthorizedAccessException)
         {
@@ -163,28 +231,29 @@ public sealed class HeadStart
     {
         try
         {
-            WorkspaceModel read = await Read;
+            WorkspaceModel read = await AsBuiltAsync();
             if (await hosting is not { } host || Loaded(read) is not { Count: > 0 } projects)
             {
                 return new ProjectBuildCache();
             }
             buildsBegan = DateTime.UtcNow;
-            BuildChoice? build = BuildConfigurationChoices.AsUnityCompiles(read);
             // Kept with this SDK's MSBuild under the same solution and configuration, a build stands while nothing it read has changed.
             ProjectBuildCache? cache = (await kept).Built is { Sdk: { } sdk } before && PathNames.Same(sdk, host.Sdk) && before.Solution == read.Solution?.Path
-                && before.Configured == build?.Chosen.Key ? before : null;
-            Dictionary<string, KeptBuild> built = await TakenOrMadeAsync(host, projects, cache?.Projects, standing => standing.Stands(), "built", " at design time", async (stale, made) =>
+                && before.Configured == read.Build?.Chosen.Key ? before : null;
+            // A build stands only for what it was given, as the solution maps the project and what it references now.
+            Dictionary<string, KeptBuild> built = await TakenOrMadeAsync(host, projects, cache?.Projects,
+                (path, standing) => standing.Given == ProjectBuilds.GivenOf(read, path) && standing.Stands(), "built", " at design time", async (stale, made) =>
             {
                 BuildDone done = await host.BuildAsync(stale, ProjectBuilds.Properties(ProjectModels.Properties(read)), project =>
                 {
                     if (project.Problem is null)
                     {
-                        made(project.Path, KeptBuild.Of(project));
+                        made(project.Path, KeptBuild.Of(project, ProjectBuilds.GivenOf(read, project.Path)));
                     }
-                }, each: ProjectModels.Each(read with { Build = build }));
+                }, each: ProjectModels.Built(read));
                 return (done.Built, done.Seconds);
             });
-            return new ProjectBuildCache { Sdk = host.Sdk, Solution = read.Solution?.Path, Configured = build?.Chosen.Key, Projects = built };
+            return new ProjectBuildCache { Sdk = host.Sdk, Solution = read.Solution?.Path, Configured = read.Build?.Chosen.Key, Projects = built };
         }
         catch (Exception unbuilt) when (unbuilt is ProjectHostFailed or IOException or UnauthorizedAccessException)
         {
@@ -197,13 +266,13 @@ public sealed class HeadStart
     /// that still stands taken as it is, the rest made by the host (<paramref name="make"/>: given those to make and where
     /// each one made lands, it answers how many it made and in how many seconds), and the log told which, in the kind's
     /// words (<paramref name="verb"/>, with <paramref name="after"/> following the folder).</summary>
-    private async Task<Dictionary<string, T>> TakenOrMadeAsync<T>(ProjectHost host, List<string> projects, Dictionary<string, T>? before, Func<T, bool> stands,
+    private async Task<Dictionary<string, T>> TakenOrMadeAsync<T>(ProjectHost host, List<string> projects, Dictionary<string, T>? before, Func<string, T, bool> stands,
         string verb, string after, Func<List<string>, Action<string, T>, Task<(int Made, double Seconds)>> make)
     {
         Dictionary<string, T> all = new(StringComparer.Ordinal);
         foreach (string path in projects)
         {
-            if (before is not null && before.TryGetValue(path, out T? standing) && stands(standing))
+            if (before is not null && before.TryGetValue(path, out T? standing) && stands(path, standing))
             {
                 all[path] = standing;
             }
@@ -326,6 +395,8 @@ public sealed class HeadStart
     /// and answers in their place: none when the host could not build them, and the server builds its projects itself.</summary>
     private sealed class Feed(HeadStart head) : IProjectFeed
     {
+        public IReadOnlyDictionary<string, string>? Restored => head.Choice is { IsCompletedSuccessfully: true } chosen ? BuildChoice.Restored(chosen.Result) : null;
+
         public async Task<FedProjects?> ProjectsAsync(CancellationToken cancel)
         {
             ProjectBuildCache builds = await head.Builds;
@@ -364,9 +435,10 @@ public sealed class HeadStart
             }
             // One whose build failed ahead, built again for its problem, or whose inputs changed since it was built.
             BuiltProject? built = null;
+            WorkspaceModel read = await head.AsBuiltAsync();
             try
             {
-                await host.BuildAsync([path], ProjectBuilds.Properties(ProjectModels.Properties(await head.Read)), project => built = project, cancel);
+                await host.BuildAsync([path], ProjectBuilds.Properties(ProjectModels.Properties(read)), project => built = project, cancel, ProjectModels.Built(read));
             }
             catch (ProjectHostFailed failed)
             {

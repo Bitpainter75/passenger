@@ -12,8 +12,8 @@ using Passenger.Core;
 
 namespace Passenger.App.State;
 
-/// <summary>The IDE's own state, in one folder: the app's documents at its top (the settings, the layout a folder
-/// without its own opens on, where the window last stood, the recent solutions, the release last announced, Find in
+/// <summary>The IDE's own state, in one folder: the app's documents at its top (the settings, the person's one layout
+/// every folder opens on, where the window last stood, the recent solutions, the release last announced, Find in
 /// Files' mask, Rename's options, the folders trusted),
 /// and each folder's under <c>workspaces/&lt;name&gt;-&lt;hash&gt;/</c>, held only while a window has the folder open. Only
 /// the windows a person uses keep one, all of a process's windows over the same folder sharing it (<see cref="Open"/>), so
@@ -187,7 +187,7 @@ public sealed class StateStore
         }
     }
 
-    /// <summary>The tool windows' layout as it was changed last, which a folder with none of its own opens on.</summary>
+    /// <summary>The person's one layout of the tool windows, which every folder opens on, each window's change merged in.</summary>
     public StateDocument<DockLayout> Layout { get; }
 
     /// <summary>Where the person's window last stood, which the next start's window opens at.</summary>
@@ -286,15 +286,16 @@ public sealed class StateStore
     }
 }
 
-/// <summary>A folder's documents: what its window had open, its layout, breakpoints, bookmarks, run configurations,
+/// <summary>A folder's documents: what its window had open, its breakpoints, bookmarks, run configurations,
 /// Find in Files' scope, the Unit Tests window's grouping and outcomes and its tests' last results, which tests run which
 /// lines and the first-time questions answered for the repository it is the top of, the Git log's favourite branches, whether its Godot games start muted, what its .http requests may take from the
 /// person's computer, the publish profile each project last published with, and its projects as MSBuild last evaluated and
-/// built them at design time.</summary>
+/// built them at design time. No layout: every folder opens on the person's one (<see cref="StateStore.Layout"/>), and the
+/// layout.json an earlier Passenger kept here is passed over.</summary>
 public sealed class ProjectState
 {
-    /// <summary>The files of <see cref="ProjectModels"/> and <see cref="ProjectBuilds"/>.</summary>
-    private const string ModelsFile = "projectModels.json", BuildsFile = "projectBuilds.json";
+    /// <summary>The files of <see cref="ProjectModels"/>, <see cref="ProjectBuilds"/> and <see cref="Workspace"/>.</summary>
+    private const string ModelsFile = "projectModels.json", BuildsFile = "projectBuilds.json", WorkspaceFile = "workspace.json";
 
     private readonly KeptDocuments documents;
 
@@ -304,8 +305,7 @@ public sealed class ProjectState
         documents = new(Folder);
         ProjectModels = documents.Of<ProjectModelCache>(ModelsFile);
         ProjectBuilds = documents.Of<ProjectBuildCache>(BuildsFile);
-        Workspace = documents.Of<WorkspaceState>("workspace.json", formerly: Folder + ".json");
-        Layout = documents.Of<DockLayout>("layout.json");
+        Workspace = documents.Of<WorkspaceState>(WorkspaceFile, formerly: Folder + ".json");
         Breakpoints = documents.Of<BreakpointsState>("breakpoints.json");
         Bookmarks = documents.Of<BookmarksState>("bookmarks.json");
         RunConfigurations = documents.Of<RunConfigurationsState>("runConfigurations.json");
@@ -347,10 +347,14 @@ public sealed class ProjectState
             : (StateDocument<ProjectModelCache>.KeptUnwritten(models), StateDocument<ProjectBuildCache>.KeptUnwritten(builds));
     }
 
+    /// <summary>The build configuration the store at <paramref name="root"/> keeps chosen for the folder
+    /// (<see cref="WorkspaceState.Build"/>), null where it keeps none: read on any thread with nothing there written, for the
+    /// opening begun ahead of a window, which the window's own document holds once it opens the folder.</summary>
+    public static KeptBuildChoice? ChoiceOf(string root, string folder) =>
+        StateDocument<WorkspaceState>.KeptUnwritten(Path.Combine(FolderOf(root, folder), WorkspaceFile))?.Build;
+
     /// <summary>The editors' splits, tabs and carets, the recent files and the projects unloaded.</summary>
     public StateDocument<WorkspaceState> Workspace { get; }
-
-    public StateDocument<DockLayout> Layout { get; }
 
     public StateDocument<BreakpointsState> Breakpoints { get; }
 
@@ -400,7 +404,7 @@ public sealed class ProjectState
 
     /// <summary>Reads, off the UI thread and at once, the documents a folder's open restores, so the restore takes them in
     /// with no read of its own. Done at once for those read already.</summary>
-    public Task ReadAsync() => Task.WhenAll(Workspace.ValueAsync(), Layout.ValueAsync(), Breakpoints.ValueAsync(), Bookmarks.ValueAsync(),
+    public Task ReadAsync() => Task.WhenAll(Workspace.ValueAsync(), Breakpoints.ValueAsync(), Bookmarks.ValueAsync(),
         RunConfigurations.ValueAsync(), Find.ValueAsync(), UnitTests.ValueAsync(), UnitTestResults.ValueAsync(), TestReach.ValueAsync(), GitBranches.ValueAsync(), Commit.ValueAsync(),
         Godot.ValueAsync(), Endpoints.ValueAsync(), Database.ValueAsync(), Publish.ValueAsync());
 

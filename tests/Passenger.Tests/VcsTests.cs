@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -142,6 +143,7 @@ public sealed partial class VcsTests : IDisposable
         Flow.StepApart<VcsTests>("a worktree made from a branchs menu opens in its own window is committed from and removed once asked", t => t.A_worktree_made_from_a_branchs_menu_opens_in_its_own_window_is_committed_from_and_removed_once_asked());
         Flow.StepApart<VcsTests>("a worktree chosen in Open Worktree or the branches panel opens showing what this window shows of the repository (false)", t => t.A_worktree_chosen_in_Open_Worktree_or_the_branches_panel_opens_showing_what_this_window_shows_of_the_repository(false));
         Flow.StepApart<VcsTests>("a worktree chosen in Open Worktree or the branches panel opens showing what this window shows of the repository (true)", t => t.A_worktree_chosen_in_Open_Worktree_or_the_branches_panel_opens_showing_what_this_window_shows_of_the_repository(true));
+        Flow.StepApart<VcsTests>("delete in Open Worktree removes the worktree chosen once asked and keeps the rest listed", t => t.Delete_in_Open_Worktree_removes_the_worktree_chosen_once_asked_and_keeps_the_rest_listed());
         Flow.StepApart<VcsTests>("a submodules move is told in the commit window and the log its folder marked and update submodules checks out the recorded commit", t => t.A_submodules_move_is_told_in_the_commit_window_and_the_log_its_folder_marked_and_Update_Submodules_checks_out_the_recorded_commit());
     }
 
@@ -212,8 +214,8 @@ public sealed partial class VcsTests : IDisposable
     /// <summary>Changes made outside the IDE as one flow, each step the check one test made in an instance of its own:
     /// a commit and a branch switch from outside a linked worktree and a folder opened below the repository's top
     /// followed by the bars, colours, commit list and branch, a save leaving the Explorer's chosen rows, the log and Go
-    /// to File as they were, and coming back to the window reading no last commit's text again while HEAD moved
-    /// elsewhere moves every file's bars in one read.</summary>
+    /// to File as they were, coming back to the window reading no last commit's text again while HEAD moved elsewhere
+    /// moves every file's bars in one read, and a program writing without pause having the status read now and then.</summary>
     [AvaloniaFact]
     public void Commits_and_branch_switches_made_outside_are_followed_by_the_bars_colours_log_and_branch()
     {
@@ -221,6 +223,7 @@ public sealed partial class VcsTests : IDisposable
         Flow.StepApart<VcsTests>("a commit and a branch switch from outside a folder opened below the repositorys top are followed by the bars colours commit list and branch", t => t.A_commit_and_a_branch_switch_from_outside_a_folder_opened_below_the_repositorys_top_are_followed_by_the_bars_colours_commit_list_and_branch());
         Flow.StepApart<VcsTests>("a save leaves the explorers chosen rows the git log and go to file as they were", t => t.A_save_leaves_the_explorers_chosen_rows_the_git_log_and_go_to_file_as_they_were());
         Flow.StepApart<VcsTests>("coming back to the window reads no last commit text again and head moved elsewhere moves every files bars in one read", t => t.Coming_back_to_the_window_reads_no_last_commit_text_again_and_head_moved_elsewhere_moves_every_files_bars_in_one_read());
+        Flow.StepApart<VcsTests>("a program writing in the folder without pause has the status read a second apart and its writes git ignores none", t => t.A_program_writing_in_the_folder_without_pause_has_the_status_read_a_second_apart_and_its_writes_git_ignores_none());
         Flow.StepApart<VcsTests>("a folder holding a second repository lists and commits each from the commit windows tab of it", t => t.A_folder_holding_a_second_repository_lists_and_commits_each_from_the_commit_windows_tab_of_it());
     }
 
@@ -1740,7 +1743,57 @@ public sealed partial class VcsTests : IDisposable
         Ui.Landed(() => closing.IsCompleted, "the annotations closed");
         Assert.Empty(shop.GutterAnnotations);
         Assert.False(editor.IsOnGutterColumn(editor.Gutter!.Blame, new Point(4, 4)));
+
+        // Names drawn wider than the code's cells or cut at a whole character, inside the ground at two sizes, measured once each.
+        (string Author, string Shown)[] authors =
+        [
+            ("张三李四", "张三李四"),
+            ("赵钱孙李周吴郑王冯陈褚卫蒋沈", "赵钱孙李周吴郑王冯陈褚卫蒋沈"),
+            ("Anna 🦊🦊🦊🦊🦊", "Anna 🦊🦊🦊🦊…"),
+            ("Bartholomew-Christopher Featherstonehaugh", "Bartholomew-C…"),
+        ];
+        string named = Path.Combine(folder, "Named.cs");
+        for (int i = 0; i < authors.Length; i++)
+        {
+            File.AppendAllText(named, $"// by {i}\n");
+            Git("add", "Named.cs");
+            Git("-c", $"user.name={authors[i].Author}", "commit", "-q", "-m", $"By {i}");
+        }
+        window.OpenFile(named);
+        Passenger.App.Workspace.OpenDocument byNames = window.EditorArea.Active!;
+        Task naming = window.ToggleAnnotationsAsync(byNames);
+        Ui.Landed(() => naming.IsCompleted && byNames.GutterAnnotations.Count == authors.Length, "the names' blame");
+        string[] said = [.. byNames.GutterAnnotations.Select(l => l ?? string.Empty)];
+        Assert.True(said.Select((label, i) => label.EndsWith($" {authors[i].Shown}", StringComparison.Ordinal)).All(ends => ends),
+            $"The names' annotations read {string.Join(" | ", said)}, where they end {string.Join(" | ", authors.Select(a => a.Shown))}");
+        editor = window.EditorArea.CodeEditor;
+        InsideTheGround("At the code size");
+        long measured = editor.GutterLabelsMeasured;
+        try
+        {
+            window.ApplySettings(window.Settings with { EditorFontSize = 21 });
+            Ui.Settle();
+            InsideTheGround("At 21");
+            Assert.True(editor.GutterLabelsMeasured - measured == authors.Length,
+                $"At 21 the annotations' column laid out {editor.GutterLabelsMeasured - measured} labels to measure them, where it shows {authors.Length}");
+        }
+        finally
+        {
+            window.ApplySettings(window.Settings with { EditorFontSize = null });
+        }
         window.Close();
+
+        void InsideTheGround(string size)
+        {
+            Ui.Settle();
+            (double _, double width) = editor.StripOf(editor.Gutter!.Blame);
+            foreach (string label in said)
+            {
+                double drawn = editor.GutterLabel(label, TokenKeys.Editor_LineNumber, 1, false).WidthIncludingTrailingWhitespace;
+                Assert.True(Gaps.Normal + drawn <= width - Gaps.Small,
+                    $"{size} '{label}' draws {drawn:F1} wide from {Gaps.Normal} into its column's ground of {width - Gaps.Small:F1}: it runs over the line numbers");
+            }
+        }
     }
 
     /// <summary>Annotate in a repository whose hashes are SHA-256's 64 hex digits names each line by its commit, as in one
@@ -1865,7 +1918,9 @@ public sealed partial class VcsTests : IDisposable
         Assert.Empty(asked);
         Assert.True(window.IsPopupOpen, "Backspace closed Unstash Changes");
 
-        Ui.Press(window, "DELETE");
+        // The keymap's Delete, its last key (⌘⌫ on a Mac), asks to drop the stash chosen, as Drop's tip names it.
+        IReadOnlyList<Shortcut> deletes = AppActions.Keymap().ShortcutsFor(EditorActions.Delete);
+        Ui.Press(window, deletes[^1].First.Notation());
         Ui.Landed(() => !window.Vcs.IsBusy, "the end of whatever Delete began");
         Assert.Equal(2, Stashes().Length);
         string question = Assert.Single(asked);
@@ -1875,6 +1930,7 @@ public sealed partial class VcsTests : IDisposable
         agree = true;
         Avalonia.Controls.Button[] buttons = [.. Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(unstash).OfType<Avalonia.Controls.Button>()];
         Assert.Equal("Drop Apply Pop", string.Join(' ', buttons.Select(b => Ui.WordsOf(b))));
+        Assert.Equal($"Drop ({KeyWords.Of(deletes[0]).Shown})", ActionTips.Of(buttons[0]));
         window.KeyPress(Avalonia.Input.Key.Delete, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.None, null);
         Assert.All(buttons, b => Assert.False(b.IsEnabled, $"{b.Content} could be pressed while a drop ran"));
         window.KeyPress(Avalonia.Input.Key.Delete, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.None, null);
@@ -2665,14 +2721,16 @@ public sealed partial class VcsTests : IDisposable
         }
     }
 
-    /// <summary>New Worktree from a branch's menu checks it out in a folder beside the repository, saying so first, and opens
-    /// it in a window of its own, whose Commit window commits on that branch, which this window's log then shows and its
-    /// branches say is checked out there, Checkout greyed saying so; Remove Worktree…, refused while a window shows it, asks
-    /// first once it is closed, naming the change going to the Trash with its folder, and git forgets it, the branch kept.</summary>
+    /// <summary>New Worktree from a branch's menu checks it out beside the repository, saying so first, in a window of its own
+    /// whose commit this window's log shows and its branches say is checked out there, Checkout greyed; Remove Worktree…,
+    /// refused while a window shows it, asks once it is closed, its folder going to the Trash off the window's thread, its
+    /// stage said and keys answered meanwhile, git forgetting it, the branch kept; one git makes and removes outside
+    /// Passenger, moving no ref, the branches panel lists and drops.</summary>
     private void A_worktree_made_from_a_branchs_menu_opens_in_its_own_window_is_committed_from_and_removed_once_asked()
     {
         Git("branch", "feature");
         string beside = Worktrees.Beside(PathNames.Canonical(folder), "feature");
+        string elsewhere = TestFolders.Create("git-worktree-");
         try
         {
             MainWindow window = Open();
@@ -2697,6 +2755,7 @@ public sealed partial class VcsTests : IDisposable
             Ui.Landed(() => window.WorktreeWindow is null && PassengerApp.Windows.Any(w => w.Folder is { } shown && PathNames.Same(shown, beside)), "the worktree's own window");
             MainWindow other = PassengerApp.Windows.Single(w => w.Folder is { } shown && PathNames.Same(shown, beside));
             Ui.Landed(() => other.Vcs.Branch == "feature", "the worktree's window on feature");
+            Ui.Landed(() => panel.Worktrees.Any(w => PathNames.Same(PathNames.Canonical(w.Folder), beside)), "the worktree just made listed in the branches panel, before any commit moves a branch");
 
             File.WriteAllText(Path.Combine(beside, "Shop.cs"), Original.Replace("count++", "count += 3", StringComparison.Ordinal));
             other.Perform(AppActions.Commit);
@@ -2726,7 +2785,17 @@ public sealed partial class VcsTests : IDisposable
                 return Task.FromResult(true);
             };
             Ui.Click(Ui.Row(rows, panel.Rows.Single(r => r.Worktree is { } w && PathNames.Same(PathNames.Canonical(w.Folder), beside))));
-            Ui.ChooseFromMenu(rows, "Remove Worktree…");
+            // The folder's move to the Trash held: the window says the removal's stage and answers a key meanwhile.
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task trashing = window.Vcs.HoldNextTrash(release.Task);
+            BranchNode? chosen = panel.Selected;
+            Ui.ChooseFromMenu(rows, settle: false, "Remove Worktree…");
+            Ui.PumpUntil(() => trashing.IsCompleted, "the worktree's move to the Trash, held");
+            Assert.Equal($"Removing the worktree {Path.GetFileName(beside)}…", window.Status);
+            window.KeyPress(Avalonia.Input.Key.Up, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.None, null);
+            Ui.PumpUntil(() => panel.Selected != chosen, "Up in the branches panel while the worktree's folder went to the Trash");
+            Assert.True(Directory.Exists(beside), "The worktree's folder went to the Trash while its move was held");
+            release.SetResult();
             Ui.Landed(() => !Directory.Exists(beside) && !window.Vcs.IsBusy, "the worktree's folder moved to the Trash");
             Assert.Contains("1 file changed there that no commit holds goes to the Trash with it", Assert.Single(asked), StringComparison.Ordinal);
             string trashed = Path.Combine(trash, Path.GetFileName(beside));
@@ -2735,11 +2804,25 @@ public sealed partial class VcsTests : IDisposable
                 window.Status, StringComparison.Ordinal);
             Assert.DoesNotContain(Path.GetFileName(beside), Git("worktree", "list"), StringComparison.Ordinal);
             Assert.Contains("feature", Git("branch", "--list", "feature"), StringComparison.Ordinal);
+            Ui.Landed(() => panel.Worktrees.All(w => w.IsMain) && panel.Branches.Single(b => b.Name == "feature").Worktree is null,
+                "the removed worktree gone from the branches panel, and feature read as checked out nowhere");
+
+            // A worktree git makes and removes outside Passenger moves no ref: the panel follows it all the same.
+            string outside = PathNames.Canonical(Path.Combine(elsewhere, "outside"));
+            string refs = Git("for-each-ref", "--format=%(refname) %(objectname)") + Git("rev-parse", "HEAD");
+            Git("worktree", "add", "-q", outside, "feature");
+            Ui.WaitFor(() => panel.Worktrees.Any(w => PathNames.Same(PathNames.Canonical(w.Folder), outside)) && panel.Branches.Single(b => b.Name == "feature").Worktree is not null,
+                () => $"the worktree git made outside Passenger in the branches panel, which lists [{string.Join(", ", panel.Worktrees.Select(w => w.Name))}]");
+            Git("worktree", "remove", outside);
+            Ui.WaitFor(() => panel.Worktrees.All(w => w.IsMain) && panel.Branches.Single(b => b.Name == "feature").Worktree is null,
+                () => $"the worktree git removed outside Passenger gone from the branches panel, which lists [{string.Join(", ", panel.Worktrees.Select(w => w.Name))}]");
+            Assert.Equal(refs, Git("for-each-ref", "--format=%(refname) %(objectname)") + Git("rev-parse", "HEAD"));
             window.Close();
         }
         finally
         {
             TestFolders.Delete(beside);
+            TestFolders.Delete(elsewhere);
         }
     }
 
@@ -2859,6 +2942,186 @@ public sealed partial class VcsTests : IDisposable
         {
             TestFolders.Delete(worktrees);
             TestFolders.Delete(twins);
+        }
+    }
+
+    /// <summary>Delete in Open Worktree… (the keymap's Delete, ⌘⌫ too on a Mac, as its hint names it) removes the worktree
+    /// chosen as Remove Worktree… asks, its row gone, the rest listed and the search keeping the keys; the main worktree, a
+    /// locked one, one another window shows or opens meanwhile, and a window's own are refused saying why, Cancel keeps it,
+    /// Delete with text in the search edits it, Backspace removes nothing, and nothing is taken while a removal waits.</summary>
+    private void Delete_in_Open_Worktree_removes_the_worktree_chosen_once_asked_and_keeps_the_rest_listed()
+    {
+        string worktrees = TestFolders.Create("git-worktree-");
+        try
+        {
+            string here = Path.GetFileName(PathNames.Canonical(folder));
+            string one = PathNames.Canonical(Path.Combine(worktrees, "one"));
+            foreach (string name in (string[])["one", "two", "three"])
+            {
+                Git("worktree", "add", "-q", "-b", name, Path.Combine(worktrees, name));
+            }
+            MainWindow window = Ui.OpenFolder(folder, languageServer: false);
+            Ui.Landed(() => window.Vcs.Branch == "main", "the window's repository read");
+            IReadOnlyList<Shortcut> deletes = AppActions.Keymap().ShortcutsFor(EditorActions.Delete);
+            string delete = deletes[0].First.Notation();
+            string lastDelete = deletes[^1].First.Notation();
+            ConfirmDialog? Asking() => window.OwnedWindows.OfType<ConfirmDialog>().FirstOrDefault(d => d.IsVisible);
+            WorktreesPopup Listed()
+            {
+                Assert.True(window.Perform(AppActions.Worktrees), window.Status);
+                Ui.WaitFor(() => window.Popup is WorktreesPopup, () => $"Open Worktree's list: the status bar says \"{window.Status}\"");
+                return (WorktreesPopup)window.Popup!;
+            }
+            string Rows(WorktreesPopup listed) => string.Join(", ", listed.Rows.Select(r => r.Label.Shown));
+            string Keys() => $"{window.FocusManager?.GetFocusedElement()?.GetType().Name ?? "nothing"} has the keys";
+            ConfirmDialog Asked()
+            {
+                Ui.WaitFor(() => Asking() is not null, () => $"Delete's question for the worktree one: the status bar says \"{window.Status}\" and {Keys()}");
+                ConfirmDialog question = DialogButtonsTests.Check(Asking()!);
+                string said = question.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? string.Empty)
+                    .FirstOrDefault(t => t.StartsWith("Move the folder of the worktree one, ", StringComparison.Ordinal)) ?? string.Empty;
+                Assert.True(question.Title == "Remove Worktree" && said.EndsWith(", to the Trash and have git forget the worktree? 1 file changed there that no "
+                    + "commit holds goes to the Trash with it, to be found there. The branch one and its commits stay.", StringComparison.Ordinal),
+                    $"Delete asked \"{question.Title}: {said}\", not as Remove Worktree… asks");
+                return question;
+            }
+
+            WorktreesPopup popup = Listed();
+            Assert.Equal($"Open a worktree; {KeyWords.Of(WorktreesPopup.ApartKey).Shown} for a new window, {KeyWords.Of(deletes[0]).Shown} to remove it",
+                popup.GetVisualDescendants().OfType<TextBox>().Single().PlaceholderText);
+            Assert.Equal("main, one, three, two", Rows(popup));
+            Ui.Press(window, "UP");
+            Ui.Press(window, delete);
+            Ui.Settle();
+            Assert.Equal($"{here} is the repository's main worktree, which holds the repository itself", window.Status);
+            Assert.Equal("main, one, three, two", Rows(popup));
+
+            // With text in the search the key is the text's own; the search emptied, it is the list's again.
+            window.KeyTextInput("tw");
+            Ui.Press(window, "LEFT");
+            Ui.Press(window, "LEFT");
+            Ui.Press(window, "DELETE");
+            Ui.Settle();
+            Assert.Equal("w", popup.Query);
+            Assert.Equal("two", Rows(popup));
+            Ui.Press(window, "DELETE");
+            Ui.Settle();
+            Assert.Equal(string.Empty, popup.Query);
+            Assert.True(Asking() is null && Directory.Exists(Path.Combine(worktrees, "two")), "Delete in the search's text asked to remove a worktree");
+            Assert.True(popup.Selected is { Label.Shown: "one" }, $"The search emptied, {popup.Selected?.Label.Shown} is chosen");
+
+            Ui.Press(window, Ui.Command("ENTER"));
+            Ui.WaitFor(() => PassengerApp.Windows.Any(w => w != window && w.Folder is { } shown && PathNames.Same(shown, one)), "the worktree one in a window of its own");
+            MainWindow other = PassengerApp.Windows.Single(w => w != window);
+            PassengerApp.BringForward(window);
+            popup = Listed();
+            Ui.Press(window, delete);
+            Ui.Settle();
+            Assert.Equal("A window shows one: close it there first", window.Status);
+            Assert.True(Asking() is null && Directory.Exists(one), "Delete asked to remove a worktree another window shows");
+            Assert.Same(popup, window.Popup);
+            Ui.Press(window, "ESCAPE");
+            other.Close();
+            Ui.Settle();
+            popup = Listed();
+
+            File.WriteAllText(Path.Combine(one, "Notes.txt"), "notes\n");
+            Ui.Press(window, lastDelete);
+            Ui.ClickButton(Asked(), "Cancel");
+            Ui.WaitFor(() => Asking() is null, "Delete's question answered");
+            Assert.True(Directory.Exists(one), "Cancel to Delete's question removed the worktree");
+            Assert.Equal("main, one, three, two", Rows(popup));
+
+            Ui.Press(window, lastDelete);
+            Ui.ClickButton(Asked(), "Remove");
+            Ui.WaitFor(() => popup.Rows.Count == 3 && !window.Vcs.IsBusy, () => $"the worktree one gone from the list, which has {Rows(popup)}: the status bar says \"{window.Status}\"");
+            Assert.Same(popup, window.Popup);
+            Assert.Equal("main, three, two", Rows(popup));
+            Assert.True(popup.Selected is { Label.Shown: "three" }, $"The row gone, {popup.Selected?.Label.Shown} is chosen, not the row that came into its place");
+            Assert.Equal("notes\n", File.ReadAllText(Path.Combine(trash, "one", "Notes.txt")));
+            Assert.StartsWith("Moved to the Trash", window.Status, StringComparison.Ordinal);
+            Assert.DoesNotContain("/one", Git("worktree", "list").Replace('\\', '/'), StringComparison.Ordinal);
+            Assert.Contains("one", Git("branch", "--list", "one"), StringComparison.Ordinal);
+
+            // The search has the keys back from the question: what is typed narrows the list left.
+            window.KeyTextInput("tw");
+            Ui.Settle();
+            Assert.True(Rows(popup) == "two", $"Typed after the question, the list shows {Rows(popup)} and {Keys()}");
+
+            // Backspace only ever edits the search: with nothing left to take, it removes nothing.
+            Ui.Press(window, "BACK_SPACE");
+            Ui.Press(window, "BACK_SPACE");
+            Ui.Press(window, "BACK_SPACE");
+            Ui.Settle();
+            Assert.Equal(string.Empty, popup.Query);
+            Assert.True(Asking() is null && popup.Selected is { Label.Shown: "three" }, "Backspace in an empty search asked to remove a worktree");
+
+            // From here the question is held unanswered, as git reading a large worktree's changes holds it, the list keeping the keys.
+            List<string> asked = [];
+            TaskCompletionSource<bool> held = new();
+            window.Confirm = (title, text, yes) =>
+            {
+                asked.Add($"{title}: {text} [{yes}]");
+                return held.Task;
+            };
+
+            // While a removal waits for its answer, a second Delete asks nothing and neither Enter takes the worktree going.
+            string three = PathNames.Canonical(Path.Combine(worktrees, "three"));
+            Ui.Press(window, delete);
+            Ui.WaitFor(() => asked.Count == 1, () => $"Delete's question for the worktree three: the status bar says \"{window.Status}\"");
+            Ui.Press(window, delete);
+            Ui.Press(window, "ENTER");
+            Ui.Press(window, Ui.Command("ENTER"));
+            Ui.Settle();
+            Assert.Single(asked);
+            Assert.True(window.Popup == popup && !popup.InNewWindow && PassengerApp.Windows.Count == 1 && PathNames.Same(window.Folder!, PathNames.Canonical(folder)),
+                $"Enter while the worktree three was being removed opened it: {PassengerApp.Windows.Count} windows, this one on {window.Folder}");
+            held.SetResult(false);
+            Ui.Settle();
+
+            // A window that opens the worktree while the question stands keeps it, whatever the answer.
+            held = new TaskCompletionSource<bool>();
+            Ui.Press(window, delete);
+            Ui.WaitFor(() => asked.Count == 2, () => $"Delete's question for the worktree three again: the status bar says \"{window.Status}\"");
+            window.OpenWorktree(three, newWindow: true);
+            Ui.WaitFor(() => PassengerApp.Windows.Any(w => w != window && w.Folder is { } shown && PathNames.Same(shown, three)), "the worktree three in a window of its own");
+            other = PassengerApp.Windows.Single(w => w != window);
+            held.SetResult(true);
+            Ui.WaitFor(() => window.Status == "A window shows three: close it there first", () => $"the removal refused once a window showed three: the status bar says \"{window.Status}\"");
+            Assert.True(Directory.Exists(three), "A yes to Delete's question threw away a worktree a window had opened meanwhile");
+
+            // A linked worktree's own window refuses it too, as the main worktree's does.
+            Ui.Landed(() => other.Vcs.Branch == "three", "the other window's repository read");
+            Assert.True(other.Perform(AppActions.Worktrees), other.Status);
+            Ui.WaitFor(() => other.Popup is WorktreesPopup, () => $"the other window's list: its status bar says \"{other.Status}\"");
+            Ui.Press(other, "UP");
+            Ui.Press(other, delete);
+            Ui.Settle();
+            Assert.Equal("This window shows three: open another to remove it", other.Status);
+            Assert.True(asked.Count == 2 && Directory.Exists(three), $"Delete asked to remove the worktree its own window shows: {string.Join("; ", asked.Skip(2))}");
+            other.Close();
+            Ui.Settle();
+            PassengerApp.BringForward(window);
+            if (window.Popup is not null)
+            {
+                Ui.Press(window, "ESCAPE");
+            }
+
+            Git("worktree", "lock", Path.Combine(worktrees, "two"));
+            popup = Listed();
+            Ui.Press(window, "DOWN");
+            Assert.True(popup.Selected is { Label.Shown: "two" }, $"{popup.Selected?.Label.Shown} is chosen, not two");
+            Ui.Press(window, delete);
+            Ui.Settle();
+            Assert.Equal("two is locked", window.Status);
+            Assert.True(asked.Count == 2 && Directory.Exists(Path.Combine(worktrees, "two")), $"Delete asked to remove a locked worktree: {string.Join("; ", asked.Skip(2))}");
+            Git("worktree", "unlock", Path.Combine(worktrees, "two"));
+            Ui.Press(window, "ESCAPE");
+            window.Close();
+        }
+        finally
+        {
+            TestFolders.Delete(worktrees);
         }
     }
 
@@ -3491,6 +3754,56 @@ public sealed partial class VcsTests : IDisposable
         Assert.All(new[] { "A.cs", "B.cs", "New.cs" }, name => Assert.Empty(Bars(window, name)));
         Assert.True(window.Vcs.HeadReads == reads + 1, $"HEAD moving read the five open files' texts in {window.Vcs.HeadReads - reads} reads, not one");
         window.Close();
+    }
+
+    /// <summary>A program writing a log git ignores, sixty times 50 ms apart, has the status read for none of it; writing a
+    /// file git lists as often has it read no more than once a second, where a read followed the last at once and so ran
+    /// for every few writes, the file listed once the writes stop; and the first change after a quiet spell is read at
+    /// once, waiting for no pause.</summary>
+    private void A_program_writing_in_the_folder_without_pause_has_the_status_read_a_second_apart_and_its_writes_git_ignores_none()
+    {
+        File.WriteAllText(Path.Combine(folder, ".gitignore"), "logs/\n");
+        Git("add", ".gitignore");
+        Git("commit", "-q", "-m", "Logs ignored");
+        string log = Path.Combine(folder, "logs", "app.log");
+        Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+        File.WriteAllText(log, "started\n");
+        MainWindow window = Open();
+        Task opened = window.Vcs.RefreshAsync();
+        Ui.Landed(() => opened.IsCompleted && window.Vcs.Branch == "main", "the working tree read");
+
+        long reads = window.Vcs.StatusReads;
+        Write(log, 60);
+        Assert.True(window.Vcs.StatusReads == reads, $"Sixty writes of a log git ignores had the status read {window.Vcs.StatusReads - reads} times");
+
+        string notes = Path.Combine(folder, "notes.txt");
+        reads = window.Vcs.StatusReads;
+        long began = Stopwatch.GetTimestamp();
+        Write(notes, 60);
+        double seconds = Stopwatch.GetElapsedTime(began).TotalSeconds;
+        long made = window.Vcs.StatusReads - reads;
+        TestContext.Current.TestOutputHelper?.WriteLine($"Sixty writes of a file git lists, over {seconds:F1} s: {made} status reads, {window.Vcs.PausedReads} paused");
+        Assert.True(made <= seconds + 2, $"Sixty writes of a file git lists, over {seconds:F1} s, had the status read {made} times, not a second apart");
+        Assert.Contains(window.Vcs.Changes, c => c.Name == "notes.txt");
+
+        Ui.Hold(TimeSpan.FromSeconds(2), "a quiet spell past the pause between reads");
+        (reads, long paused) = (window.Vcs.StatusReads, window.Vcs.PausedReads);
+        string late = Path.Combine(folder, "late.txt");
+        File.WriteAllText(late, "late\n");
+        Ui.WaitFor(() => window.Vcs.Changes.Any(c => c.Name == "late.txt"), "the file written after a quiet spell listed");
+        Assert.True(window.Vcs.StatusReads > reads && window.Vcs.PausedReads == paused, "The first change after a quiet spell waited for the pause between reads");
+        window.Close();
+
+        // A program's writes, 50 ms apart, then the window's work landed.
+        static void Write(string path, int times)
+        {
+            for (int write = 0; write < times; write++)
+            {
+                File.AppendAllText(path, $"line {write}\n");
+                Ui.Hold(TimeSpan.FromMilliseconds(50), "a program's next write");
+            }
+            Ui.Settle();
+        }
     }
 
     private static IReadOnlyList<ChangeMark> Bars(MainWindow window, string name) =>

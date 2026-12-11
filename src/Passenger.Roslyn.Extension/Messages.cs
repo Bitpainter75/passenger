@@ -22,6 +22,7 @@ public static class Handlers
     public const string DocumentTexts = "Passenger.Roslyn.Extension.DocumentTexts";
     public const string DocumentsWritten = "Passenger.Roslyn.Extension.DocumentsWritten";
     public const string MadeEdits = "Passenger.Roslyn.Extension.MadeEdits";
+    public const string MadePlaces = "Passenger.Roslyn.Extension.MadePlaces";
     public const string ServerWordings = "Passenger.Roslyn.Extension.ServerWordings";
     public const string EnglishWords = "Passenger.Roslyn.Extension.EnglishWords";
     public const string ReferencesRead = "Passenger.Roslyn.Extension.ReferencesRead";
@@ -103,7 +104,7 @@ public static class Handlers
     public static readonly IReadOnlyList<string> All =
     [
         DescribeSignature, ChangeSignature, DescribeInterface, ExtractInterface, DescribeType, MoveTypeToFile, MoveTypeToNamespace,
-        DescribeHierarchy, PullMembersUp, PushMembersDown, InterfacesLacking, DocumentTexts, DocumentsWritten, MadeEdits, ServerWordings, EnglishWords, ReferencesRead, ReferencedFiles, GeneratorsRun, AspireProjectDeclaration, AspireCodeHelp, AspireReferenceFix, AspireRunResources,
+        DescribeHierarchy, PullMembersUp, PushMembersDown, InterfacesLacking, DocumentTexts, DocumentsWritten, MadeEdits, MadePlaces, ServerWordings, EnglishWords, ReferencesRead, ReferencedFiles, GeneratorsRun, AspireProjectDeclaration, AspireCodeHelp, AspireReferenceFix, AspireRunResources,
         AspireRename, AspireParameters, AspireNames, AspireRenameReads, ConnectionReads, WebRoutes, RouteBody, LocalizedReads, SymbolsNamed, SymbolAt, LibrarySymbolAt, LibraryDeclaredHere, LibraryUsages, LibraryHold, LibraryDeclaration, ParameterAliases, SymbolContainers, WrittenPlaces,
         ComponentClass, GeneratedTexts, GeneratedNamed, GeneratedListed, PartialHalf, GeneratedParts, GeneratedDocuments, JsInteropCalls, GodotCode, GodotNames, GodotPaths, GodotKindStrings, GodotNameStrings, GodotFix, ToolkitRenames, GeneratedMembers,
         MauiExpressionCompletion, MauiExpressionSymbol, MauiXamlChecks, MauiExpressionUses, MauiExpressionHover, XamlCodeCompletion, XamlCodeSymbol, XamlCodeChecks, XamlCodeHover, XamlCodeUses,
@@ -139,7 +140,8 @@ public static class ExtensionMethods
     /// document has one, and at a record's positional parameter the property it declares.</summary>
     public const string CallHierarchy = "passenger/prepareCallHierarchy";
 
-    /// <summary>textDocument/hover, answered as the server answers it, with its code's parts (<see cref="CodeParts"/>).</summary>
+    /// <summary>textDocument/hover, answered as the server answers it, with its code's parts (<see cref="CodeParts"/>); asked
+    /// for the whole (<see cref="CodeParts.Whole"/>), with the documentation it leaves out (<see cref="WholeDocumentation"/>).</summary>
     public const string Hover = "passenger/hover";
 
     /// <summary>Where a symbol named by one of the hover signature's parts is declared.</summary>
@@ -175,7 +177,27 @@ public static class CodeParts
     /// <summary>A resolved completion item's member saying of each overload whether it fits the arguments of a call its name
     /// already makes, each true where it makes none.</summary>
     public const string OverloadFits = "passengerOverloadFits";
+
+    /// <summary>A hover request's member asking for the symbol's whole documentation, true for Quick Documentation's.</summary>
+    public const string Whole = "passengerWhole";
+
+    /// <summary>A hover's member giving the symbol's whole documentation where it was asked for and the symbol has some.</summary>
+    public const string Documentation = "passengerDocumentation";
 }
+
+/// <summary>A symbol's documentation as Quick Documentation shows it whole, past what a hover says of it: each type
+/// parameter and parameter with its words, what it returns and its value, each exception with its words, its remarks, its
+/// examples and what it says to see also; each as Markdown as the server writes a hover's, its names links to their symbols.
+/// The hover then leaves out its own sections of these.</summary>
+public sealed record WholeDocumentation(
+    [property: JsonPropertyName("typeParameters")] IReadOnlyList<string> TypeParameters,
+    [property: JsonPropertyName("parameters")] IReadOnlyList<string> Parameters,
+    [property: JsonPropertyName("returns")] string? Returns,
+    [property: JsonPropertyName("value")] string? Value,
+    [property: JsonPropertyName("exceptions")] IReadOnlyList<string> Exceptions,
+    [property: JsonPropertyName("remarks")] string? Remarks,
+    [property: JsonPropertyName("examples")] IReadOnlyList<string> Examples,
+    [property: JsonPropertyName("seeAlso")] IReadOnlyList<string> SeeAlso);
 
 /// <summary>A link in a C# hover's words to a symbol they name, which the client follows to its declaration: the scheme, then
 /// the symbol's key and the words, each escaped, the words after a <c>#</c>.</summary>
@@ -266,6 +288,17 @@ public sealed record MadeEditsPlaced(
     [property: JsonPropertyName("files")] IReadOnlyList<FileChange> Files,
     [property: JsonPropertyName("taken")] IReadOnlyList<string> Taken,
     [property: JsonPropertyName("problem")] Wording? Problem);
+
+/// <summary>Spans of source generators' documents (<paramref name="Places"/>, by the URIs the server names them by) whose places
+/// in the files of the projects' own that the generators' code is written from are asked for.</summary>
+public sealed record MadePlacesAsked([property: JsonPropertyName("places")] IReadOnlyList<UriSpan> Places);
+
+/// <summary>Each span asked's place in the file of the project's own its code is written from, in order; null for one written
+/// from none.</summary>
+public sealed record MadePlacesFound([property: JsonPropertyName("places")] IReadOnlyList<MadePlace?> Places);
+
+/// <summary>A place in a file of a project's own (<paramref name="Path"/>) that a generator's code is written from.</summary>
+public sealed record MadePlace([property: JsonPropertyName("path")] string Path, [property: JsonPropertyName("at")] Place At);
 
 /// <summary>The solution's documents written on disk at or after a time, or gone from it since, asked for, and of the files
 /// whose change on disk the server is told of (<paramref name="Changed"/>), those that are documents: what the server worked
@@ -1350,11 +1383,13 @@ public sealed record GeneratedMembersAsked(
     [property: JsonPropertyName("files")] IReadOnlyList<string> Files,
     [property: JsonPropertyName("asking")] string? Asking = null);
 
-/// <summary>Each type asked of that generators add members to; and the files the projects asked whole give their source
-/// generators (<paramref name="Inputs"/>: additional and analyzer config files), whose change changes what they make.</summary>
+/// <summary>Each type asked of that generators add members to; the files the projects asked whole give their source
+/// generators (<paramref name="Inputs"/>: additional and analyzer config files), whose change changes what they make; and the
+/// assembly attributes their generated code declares (<paramref name="Attributes"/>: an XmlnsDefinition).</summary>
 public sealed record GeneratedMembersFound(
     [property: JsonPropertyName("types")] IReadOnlyList<GeneratedType> Types,
-    [property: JsonPropertyName("inputs")] IReadOnlyList<string>? Inputs = null);
+    [property: JsonPropertyName("inputs")] IReadOnlyList<string>? Inputs = null,
+    [property: JsonPropertyName("attributes")] IReadOnlyList<MemberAttribute>? Attributes = null);
 
 /// <summary>A type of the solution's own files by its metadata name (a nested one's after its declaring type's and a '+'),
 /// the files of its own that declare it, and the members only generators declare; of a type generated code alone declares,
@@ -1406,11 +1441,18 @@ public sealed record MemberType(
     [property: JsonPropertyName("array")] bool IsArray,
     [property: JsonPropertyName("parameter")] bool IsParameter);
 
-/// <summary>An attribute on a generated member by its class's full name, with its constructor's arguments written as text
-/// (a <c>typeof</c> as the type's full name), null for one that is not a constant.</summary>
+/// <summary>An attribute of generated code (a member's, a type's, the assembly's) by its class's full name, with its
+/// constructor's arguments and its named ones written as text (a <c>typeof</c> as the type's full name), null for one that is
+/// not a constant.</summary>
 public sealed record MemberAttribute(
     [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("arguments")] IReadOnlyList<string?> Arguments);
+    [property: JsonPropertyName("arguments")] IReadOnlyList<string?> Arguments,
+    [property: JsonPropertyName("named")] IReadOnlyList<NamedArgument>? Named = null);
+
+/// <summary>An attribute's argument given by the name of its property or field (<c>AssemblyName = "…"</c>), its value as text.</summary>
+public sealed record NamedArgument(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("value")] string? Value);
 
 /// <summary>Where a use of a member the MVVM Toolkit makes is written, and the name it takes.</summary>
 public sealed record ToolkitUse(

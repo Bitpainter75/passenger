@@ -17,6 +17,9 @@ import re
 import sys
 import unicodedata
 
+# Piped on Windows, each is the ANSI code page otherwise, which has no character for many a word, path or name.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
 sys.dont_write_bytecode = True
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REVIEW = "needs-review-translation"
@@ -35,7 +38,7 @@ KEPT = ["Passenger", ".NET", "C#", "F#", "NuGet", "MSBuild", "Roslyn", "Git", "G
         "Chrome", "Chromium", "MCP", "SDK", "Dockerfile", "dotnet", "Mac Catalyst", "Windows Forms", "Open VSX"]
 # The owner's names: DB Deck in each language, and words step back debugging is never called.
 DB_DECK = {"de": "DB-Deck", "fr": "Pont BDD", "es": "Cubierta BD", "it": "Ponte DB", "pt": "Convés BD",
-           "zh-Hans": "数据库甲板", "hi": "DB डेक", "pa": "DB ਡੈੱਕ", "ja": "DB デッキ", "tr": "DB Güvertesi"}
+           "zh-Hans": "数据库工作台", "hi": "DB डेक", "pa": "DB ਡੈੱਕ", "ja": "DB デッキ", "tr": "DB Güvertesi"}
 NEVER = {"de": ["verlaufsbezogenes Debuggen", "Verlaufsdebugging", "historisches Debugging"], "fr": ["débogage historique"],
          "es": ["depuración histórica", "depuración del historial"], "it": ["debug cronologico", "debug storico"],
          "pt": ["depuração histórica", "depuração de histórico"], "zh-Hans": ["历史调试", "历史记录调试"],
@@ -52,6 +55,7 @@ WIDE = {"zh-Hans": (CJK, "Chinese", "，；：！？（）"), "ja": (JAPANESE, "
 def words_module(root):
     spec = importlib.util.spec_from_file_location("passenger_words", os.path.join(root, "tools", "words.py"))
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 

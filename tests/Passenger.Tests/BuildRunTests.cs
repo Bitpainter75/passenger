@@ -75,8 +75,8 @@ public sealed class BuildRunTests : IClassFixture<RestoredFolders>, IDisposable
 
     /// <summary>Rerun asks first and Stop ends the program, each stream's lines heard and shown whole however the other
     /// writes into them, characters outside the system's code page reaching both ways, the apphost started on
-    /// Passenger's dotnet, a message naming a file linked, and the build's compiled code shown, as one flow, each step the
-    /// check one test made in an instance of its own.</summary>
+    /// Passenger's dotnet, a build's switches those the folder's SDK takes, a message naming a file linked, and the build's
+    /// compiled code shown, as one flow, each step the check one test made in an instance of its own.</summary>
     [AvaloniaFact]
     public void The_run_window_shows_a_programs_output_whole_and_reruns_or_stops_as_asked()
     {
@@ -85,20 +85,23 @@ public sealed class BuildRunTests : IClassFixture<RestoredFolders>, IDisposable
         Flow.StepApart("the run window shows each streams line whole whatever the other writes into it and a prompt as written", () => new BuildRunTests(folders), t => t.The_run_window_shows_each_streams_line_whole_whatever_the_other_writes_into_it_and_a_prompt_as_written());
         Flow.StepApart("a programs characters outside the systems code page reach the run window as written and the program as typed", () => new BuildRunTests(folders), t => t.A_programs_characters_outside_the_systems_code_page_reach_the_run_window_as_written_and_the_program_as_typed());
         Flow.StepApart("Run starts the projects apphost on the dotnet passenger builds with", () => new BuildRunTests(folders), t => t.Run_starts_the_projects_apphost_on_the_dotnet_passenger_builds_with());
+        Flow.StepApart("a builds command line turns the terminal logger off only where the folders SDK takes the switch", () => new BuildRunTests(folders), t => t.A_builds_command_line_turns_the_terminal_logger_off_only_where_the_folders_SDK_takes_the_switch());
         Flow.StepApart("Choose and Run runs the configuration chosen and Run Anything a command line in a Terminal tab from their keys", () => new BuildRunTests(folders), t => t.Choose_and_Run_runs_the_configuration_chosen_and_Run_Anything_a_command_line_in_a_Terminal_tab_from_their_keys());
         Flow.StepApart("a build message naming a file but no place in it links the file and a failed builds error reads whole where it was first said", () => new BuildRunTests(folders), t => t.A_build_message_naming_a_file_but_no_place_in_it_links_the_file_and_a_failed_builds_error_reads_whole_where_it_was_first_said());
         Flow.StepApart("Compiled Code shows the last build's IL and low-level C# of the file shown and follows the caret and the file", () => new BuildRunTests(folders), t => t.Compiled_Code_shows_the_last_builds_il_and_low_level_csharp_of_the_file_shown_and_follows_the_caret_and_the_file());
     }
 
     /// <summary>Under dotnet watch a program that ends or whose build fails is said to wait for a change that builds,
-    /// each save reaches the program alone however long it takes, and a web project's browser opens once through the
-    /// window, as one flow, each step in an instance of its own.</summary>
+    /// each save reaches the program alone however long it takes, what dotnet watch says of the program's own writes is
+    /// left out of the Run window, and a web project's browser opens once through the window, as one flow, each step in
+    /// an instance of its own.</summary>
     [AvaloniaFact]
     public void Hot_Reload_and_dotnet_watch_follow_each_save_and_wait_for_a_change_that_builds()
     {
         Flow.StepApart("a program under dotnet watch that ends on a deleted method is said to wait for a change and a save or rerun starts it again", () => new BuildRunTests(folders), t => t.A_program_under_dotnet_watch_that_ends_on_a_deleted_method_is_said_to_wait_for_a_change_and_a_save_or_rerun_starts_it_again());
         Flow.StepApart("a program under dotnet watch whose build fails is said to wait for a change naming the error and a change that builds runs it", () => new BuildRunTests(folders), t => t.A_program_under_dotnet_watch_whose_build_fails_is_said_to_wait_for_a_change_naming_the_error_and_a_change_that_builds_runs_it());
         Flow.StepApart("with hot reload edits saved one after another each reach the program heard as their files change alone however long a save takes", () => new BuildRunTests(folders), t => t.With_hot_reload_edits_saved_one_after_another_each_reach_the_program_heard_as_their_files_change_alone_however_long_a_save_takes());
+        Flow.StepApart("under dotnet watch a program writing a log in its folder leaves no report of it in the run window but a note while a code change still shows", () => new BuildRunTests(folders), t => t.Under_dotnet_watch_a_program_writing_a_log_in_its_folder_leaves_no_report_of_it_in_the_run_window_but_a_note_while_a_code_change_still_shows());
         Flow.StepApart("Under hot reload a web project whose profile launches the browser opens it once through the window and never through dotnet watch", () => new BuildRunTests(folders), t => t.Under_hot_reload_a_web_project_whose_profile_launches_the_browser_opens_it_once_through_the_window_and_never_through_dotnet_watch());
     }
 
@@ -781,6 +784,94 @@ public sealed class BuildRunTests : IClassFixture<RestoredFolders>, IDisposable
         }
     }
 
+    /// <summary>A program under dotnet watch writing a log in its project folder every 100 ms, as a file logger does, which
+    /// dotnet watch reports, once it no longer takes the file for one just made (macOS's watcher says so for a while), as a
+    /// file updated with no code changes to apply: the Run window shows none of those reports, which drew it again for as
+    /// long as the program wrote, but says once that writes changing no code are not listed; then an edit saved, which
+    /// dotnet watch applies, still shows its report of the file and the changes applied.</summary>
+    private void Under_dotnet_watch_a_program_writing_a_log_in_its_folder_leaves_no_report_of_it_in_the_run_window_but_a_note_while_a_code_change_still_shows()
+    {
+        // Beside the project's code, whose folder dotnet watch watches whatever kind of project it is.
+        string log = Path.Combine(Folder, "src", "Hello", "app.log");
+        string stop = Path.Combine(Folder, "stop");
+        Write("src/Hello/Program.cs", $$"""
+            bool said = false;
+            for (int written = 0; ; written++)
+            {
+                if (!File.Exists(@"{{stop}}"))
+                {
+                    File.AppendAllText(@"{{log}}", $"line {written}\n");
+                }
+                else if (!said)
+                {
+                    said = true;
+                    Console.WriteLine("logs written");
+                }
+                if (written % 5 == 0)
+                {
+                    Console.WriteLine(Talk.Say());
+                }
+                Thread.Sleep(100);
+            }
+
+            static class Talk
+            {
+                public static string Say() => "said 0";
+            }
+
+            """);
+        MainWindow window = Open();
+        window.ApplySettings(window.Settings with { HotReload = true });
+        // What dotnet watch writes as it writes it, before the console passes over anything.
+        List<string> written = [];
+        void OnOutput(object? sender, Passenger.App.Run.ProcessOutput line) => written.Add(line.Text);
+        window.Runner.OutputLine += OnOutput;
+        try
+        {
+            window.OpenFile(Path.Combine(Folder, "src", "Hello", "Program.cs"));
+            Ui.Settle();
+            window.Perform(AppActions.RunProgram);
+            // The IDE is seldom quiet while a program writes in its folder without pause, so this waits with the window running.
+            Ui.PumpUntil(() => Pairs(written) >= 3, "dotnet watch to report three of the log's writes as a file updated with no code changes to apply", TimeSpan.FromMinutes(2));
+            File.WriteAllText(stop, string.Empty);
+            WaitWatched(window, () => Output(window).Contains("logs written", StringComparison.Ordinal), "the program to stop writing its log", TimeSpan.FromMinutes(1));
+            Ui.Settle();
+            int reported = Pairs(written);
+            TestContext.Current.TestOutputHelper?.WriteLine($"dotnet watch reported {reported} of the log's writes as a file updated with no code changes to apply");
+            string[] shown = Output(window).Split('\n');
+            string[] updates = [.. shown.Where(line => line.Contains("File updated: ", StringComparison.Ordinal) && line.Contains("app.log", StringComparison.Ordinal))];
+            Assert.True(updates.Length == 0 && Pairs(shown) == 0,
+                $"the Run window lists {updates.Length} of dotnet watch's reports of the log's writes, of the {reported} it made, drawn again at each:\n{Output(window)}");
+            string note = Passenger.App.Run.LaunchWords.WatchedWritesUnlisted.Shown;
+            Assert.True(shown.Count(line => line == note) == 1, $"the Run window should say once that writes changing no code are not listed:\n{Output(window)}");
+
+            Passenger.App.Workspace.OpenDocument program = window.EditorArea.Active!;
+            int at = program.Text.Snapshot.ToString().IndexOf("said 0", StringComparison.Ordinal);
+            window.EditorArea.CodeEditor.ApplyEdits([new TextEdit(at, "said 0".Length, "said 1")]);
+            window.Perform(AppActions.Save);
+            WaitWatched(window, () => Output(window).Contains("said 1", StringComparison.Ordinal) && Output(window).Contains("changes applied", StringComparison.Ordinal),
+                "the edit saved to reach the program and dotnet watch to say it applied it", TimeSpan.FromMinutes(1));
+            Assert.True(Output(window).Split('\n').Any(line => line.Contains("File updated: ", StringComparison.Ordinal) && line.Contains("Program.cs", StringComparison.Ordinal)),
+                $"dotnet watch's report of the code it applied should still show:\n{Output(window)}");
+        }
+        finally
+        {
+            window.Runner.OutputLine -= OnOutput;
+            window.Perform(AppActions.Stop);
+            Ui.WaitFor(() => !window.Runner.IsRunning, "the program to stop");
+            window.Close();
+            window.ApplySettings(new Passenger.App.Settings.AppSettings());
+        }
+
+        // dotnet watch's lines saying the log was updated, each followed by its next saying nothing was applied.
+        static int Pairs(IReadOnlyList<string> lines)
+        {
+            string[] watch = [.. lines.Where(line => line.StartsWith("dotnet watch", StringComparison.Ordinal))];
+            return Enumerable.Range(1, Math.Max(0, watch.Length - 1)).Count(at => watch[at - 1].Contains("File updated: ", StringComparison.Ordinal)
+                && watch[at - 1].Contains("app.log", StringComparison.Ordinal) && watch[at].Contains("No managed code changes to apply", StringComparison.Ordinal));
+        }
+    }
+
     /// <summary>A program under dotnet watch that ends on calling a method whose signature an applied edit changed, as one
     /// does that calls it before dotnet watch has hooked the deleted body: the Apply ends, and the status bar and the Run
     /// window say the program ended and dotnet watch starts it again when a change is saved, the Run window offering Rerun
@@ -1114,10 +1205,73 @@ public sealed class BuildRunTests : IClassFixture<RestoredFolders>, IDisposable
         }
     }
 
+    /// <summary>A build's command line holds MSBuild's terminal logger switch only where the SDK the folder's dotnet names
+    /// takes it: one before 8.0.100 (here a stand-in for the folder's dotnet --version, its project host loading this
+    /// machine's SDK, which builds) refuses it as unknown (MSB1001), so its build leaves it out and keeps its other switches;
+    /// this machine's SDK takes it, so its build turns the terminal logger off (#2946).</summary>
+    private void A_builds_command_line_turns_the_terminal_logger_off_only_where_the_folders_SDK_takes_the_switch()
+    {
+        string folder = PathNames.Canonical(Folder);
+        string standIn = TestFolders.StandIn(TestFolders.Create("sdk-"), "version", "echo 7.0.410", "echo 7.0.410");
+        List<IReadOnlyList<string>> builds = [];
+        EventHandler<ChildStart> started = (_, child) =>
+        {
+            if (child.Start is { ArgumentList: ["build", ..] } start)
+            {
+                lock (builds)
+                {
+                    builds.Add([.. start.ArgumentList]);
+                }
+            }
+        };
+        Func<string, ProcessStartInfo> question = Dotnet.SdkQuestion;
+        // Named before the window opens, so the folder's project host is its own.
+        Dotnet.SdkQuestion = at => PathNames.Same(PathNames.Canonical(at), folder) ? ChildProcesses.Command(standIn, [], at) : question(at);
+        Dotnet.ForgetSdks();
+        ChildProcesses.Started += started;
+        MainWindow? window = null;
+        try
+        {
+            window = Ui.OpenFolder(Folder, languageServer: false);
+            IReadOnlyList<string> old = BuiltWith(window, builds, "the build of a folder whose dotnet names the SDK 7.0.410");
+            Assert.True(!old.Contains("-tl:off") && old.Contains("-clp:NoSummary;ForceNoAlign"),
+                $"The build of a folder whose dotnet names the SDK 7.0.410 ran as `dotnet {string.Join(' ', old)}`: with -tl:off, which MSBuild before 17.8 refuses as unknown, a folder whose global.json pins an SDK before 8.0.100 builds nothing, and without its console logger's switches every problem is said twice");
+
+            Dotnet.SdkQuestion = question;
+            Dotnet.ForgetSdks();
+            IReadOnlyList<string> own = BuiltWith(window, builds, "the build of a folder on this machine's SDK");
+            Assert.True(own.Contains("-tl:off"),
+                $"The build of a folder on this machine's SDK ran as `dotnet {string.Join(' ', own)}`, without -tl:off, so where a person's environment turns MSBuild's terminal logger on its animation fills the Build window");
+        }
+        finally
+        {
+            ChildProcesses.Started -= started;
+            Dotnet.SdkQuestion = question;
+            Dotnet.ForgetSdks();
+            window?.Close();
+        }
+
+        static IReadOnlyList<string> BuiltWith(MainWindow window, List<IReadOnlyList<string>> builds, string what)
+        {
+            int before;
+            lock (builds)
+            {
+                before = builds.Count;
+            }
+            BuildOutcome built = Ui.Await(window.BuildAsync(), what, TimeSpan.FromMinutes(2));
+            Assert.True(built.Succeeded, $"{what} ended {built.Status}: {built.Message.English}\n{string.Join("\n", built.Output)}");
+            lock (builds)
+            {
+                Assert.True(builds.Count == before + 1, $"{what} ran {builds.Count - before} dotnet builds, not one, so its command line is not the one read");
+                return builds[^1];
+            }
+        }
+    }
+
     /// <summary>Choose and Run's keys list the folder's configurations, Edit Configurations last, and Enter on one chooses it
     /// and runs it; Choose and Debug's open its own list; Run Anything's double Ctrl takes a command line typed and runs it in
     /// a Terminal tab of the open folder, then offers it again, kept with the folder, Ctrl's double tap in that terminal
-    /// opening it too, until Delete forgets it (#2314, #2388).</summary>
+    /// opening it too, until the keymap's Delete forgets it, as its row says, where Backspace forgets nothing (#2314, #2388, #2910).</summary>
     private void Choose_and_Run_runs_the_configuration_chosen_and_Run_Anything_a_command_line_in_a_Terminal_tab_from_their_keys()
     {
         string settings = TestFolders.Create("state-");
@@ -1151,7 +1305,8 @@ public sealed class BuildRunTests : IClassFixture<RestoredFolders>, IDisposable
             Ui.Settle();
             Assert.True(window.TerminalPanel.View.IsFocused, "The terminal did not have the keys before Ctrl's double tap");
             Ui.Press(window, "control , control");
-            Assert.Contains(Assert.IsType<RunOffersPopup>(window.Popup).Rows, r => r is { Command: "echo ran-from-anything", Detail: var detail } && detail == RunWords.RecentInTerminal);
+            Assert.Contains(Assert.IsType<RunOffersPopup>(window.Popup).Rows, r => r is { Command: "echo ran-from-anything", Detail: var detail }
+                && detail.Shown == RunWords.RecentInTerminal(KeyWords.Of(AppActions.Keymap().ShortcutsFor(EditorActions.Delete)[0])).Shown);
             Ui.Press(window, "ESCAPE");
             window.Close();
 
@@ -1160,15 +1315,17 @@ public sealed class BuildRunTests : IClassFixture<RestoredFolders>, IDisposable
             Ui.Press(window, "control , control");
             Assert.True(window.Popup is RunOffersPopup { Rows: [.., { Command: "echo ran-from-anything" }] },
                 "Run Anything offered no command line run before the folder opened again: it is not kept with the folder");
-            // Delete on it, with nothing typed, forgets it, as the folder does.
+            // The keymap's Delete on it (⌘⌫ on a Mac), with nothing typed, forgets it, as the folder does; Backspace forgets nothing.
             RunOffersPopup kept = (RunOffersPopup)window.Popup!;
             for (int down = kept.Rows.ToList().FindIndex(r => r.Command == "echo ran-from-anything"); down > 0; down--)
             {
                 Ui.Press(window, "DOWN");
             }
-            Ui.Press(window, "DELETE");
+            Ui.Press(window, "BACK_SPACE");
+            Assert.True(kept.Selected is { Command: "echo ran-from-anything" }, "Backspace with nothing typed forgot a command line run before");
+            Ui.Press(window, AppActions.Keymap().ShortcutsFor(EditorActions.Delete)[^1].First.Notation());
             Assert.True(window.Popup == kept && kept.Rows.All(r => r.Command != "echo ran-from-anything"),
-                $"Delete on a command line run before left Run Anything offering [{string.Join(", ", kept.Rows.Select(r => r.Label))}]");
+                $"The keymap's Delete on a command line run before left Run Anything offering [{string.Join(", ", kept.Rows.Select(r => r.Label))}]");
             Ui.Press(window, "ESCAPE");
             Ui.Press(window, "control , control");
             Assert.True(window.Popup is RunOffersPopup again && again.Rows.All(r => r.Command != "echo ran-from-anything"),

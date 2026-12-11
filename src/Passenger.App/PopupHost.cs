@@ -11,14 +11,11 @@ namespace Passenger.App;
 
 /// <summary>The popups over the window the person works in (Go to File, Find Action, a breakpoint's properties, a
 /// change's old lines): one at a time, on the main window's layer or another of the IDE's windows'
-/// (<see cref="IdeKeys"/>), centred under its top or beside a point of it, kept inside it. A click outside one or
-/// Escape dismisses it, a breakpoint's popup and window keeping what was typed in them; closed, what had the keys has
-/// them again. A UI-thread object of the window.</summary>
+/// (<see cref="IdeKeys"/>), centred under its top or beside a point of it, kept inside it, the keys kept in it while it
+/// is open (<see cref="PopupFrame.HoldKeys"/>). A click outside one or Escape dismisses it, a breakpoint's popup and
+/// window keeping what was typed in them; closed, what had the keys has them again. A UI-thread object of the window.</summary>
 public sealed class PopupHost
 {
-    /// <summary>How far below the main window's top its popups open: under its toolbar.</summary>
-    private const double WindowPopupTop = 84;
-
     /// <summary>How far below an editor window's top its popups open: under its tab strip, as the main window's open
     /// under its toolbar.</summary>
     private const double EditorWindowPopupTop = 48;
@@ -31,6 +28,11 @@ public sealed class PopupHost
     private readonly ContentControl overlayHost;
     private readonly EditorArea editors;
     private readonly Func<BreakpointStore> breakpoints;
+    private readonly Func<double> windowTop;
+
+    /// <summary>The room round the frame of a popup open centred on the main window's layer, which stands under its tabs as
+    /// the theme draws them; null while none is.</summary>
+    private Thickness? centred;
 
     /// <summary>Each other window's layer for popups, as the overlay is the main window's.</summary>
     private readonly Dictionary<TopLevel, (Panel Layer, ContentControl Host)> windowLayers = [];
@@ -51,14 +53,27 @@ public sealed class PopupHost
 
     /// <param name="overlay">The main window's layer over everything, and the host in it a popup goes in.</param>
     /// <param name="breakpoints">The open folder's breakpoints, which a breakpoint's popup dismissed keeps its edits in.</param>
-    public PopupHost(Panel overlay, ContentControl overlayHost, EditorArea editors, Func<BreakpointStore> breakpoints)
+    /// <param name="windowTop">How far below the main window's top its popups open: under its toolbar and its tabs, as tall
+    /// as the theme in force draws them.</param>
+    public PopupHost(Panel overlay, ContentControl overlayHost, EditorArea editors, Func<BreakpointStore> breakpoints, Func<double> windowTop)
     {
         this.overlay = overlay;
         this.overlayHost = overlayHost;
         this.editors = editors;
         this.breakpoints = breakpoints;
+        this.windowTop = windowTop;
+        PopupFrame.HoldKeys(overlayHost);
         overlay.PointerPressed += OnLayerPressed;
         overlay.SizeChanged += (_, _) => Refit(overlay, overlayHost);
+        // Another theme's tabs stand otherwise, and a popup open under them follows.
+        Tokens.Follow(overlayHost, () =>
+        {
+            if (overlay.IsVisible && centred is { } shadow && overlayHost.Content is Control popup)
+            {
+                overlayHost.Margin = Under(windowTop(), shadow);
+                Fit(popup, overlayHost, overlay.Bounds.Size);
+            }
+        });
     }
 
     private (Panel Layer, ContentControl Host) Layers => shown ??= (overlay, overlayHost);
@@ -96,6 +111,7 @@ public sealed class PopupHost
         }
         shown = (layer, host);
         handed = popup;
+        centred = null;
         Control framed = PopupFrame.Framed(popup);
         Thickness shadow = MakeRoom(framed, host);
         // In the window before it is measured: one measured apart takes neither its styles nor its template.
@@ -118,8 +134,9 @@ public sealed class PopupHost
         else
         {
             host.HorizontalAlignment = HorizontalAlignment.Center;
-            double top = layer == overlay ? WindowPopupTop : ShowsEditors(TopLevel.GetTopLevel(layer)) ? EditorWindowPopupTop : OtherWindowPopupTop;
-            host.Margin = new Thickness(0, top - shadow.Top, 0, -shadow.Bottom);
+            double top = layer == overlay ? windowTop() : ShowsEditors(TopLevel.GetTopLevel(layer)) ? EditorWindowPopupTop : OtherWindowPopupTop;
+            host.Margin = Under(top, shadow);
+            centred = layer == overlay ? shadow : null;
         }
         Fit(framed, host, room);
         layer.IsVisible = true;
@@ -163,6 +180,10 @@ public sealed class PopupHost
             popup.MaxHeight = Math.Max(0, room.Height - host.Margin.Top - outside.Top - Gap + inside.Bottom);
         }
     }
+
+    /// <summary>A centred popup's place, its frame <paramref name="top"/> below the window's top, the room for its shadow taken
+    /// from its place so the frame stands there.</summary>
+    private static Thickness Under(double top, Thickness shadow) => new(0, top - shadow.Top, 0, -shadow.Bottom);
 
     /// <summary>The least room between a popup's frame and the edge of the window it is over.</summary>
     private const double Gap = Gaps.Normal;
@@ -259,6 +280,7 @@ public sealed class PopupHost
     public void Attach(TopLevel window)
     {
         ContentControl host = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top };
+        PopupFrame.HoldKeys(host);
         Panel layer = new() { IsVisible = false, Background = Brushes.Transparent, Children = { host } };
         layer.PointerPressed += OnLayerPressed;
         layer.SizeChanged += (_, _) => Refit(layer, host);

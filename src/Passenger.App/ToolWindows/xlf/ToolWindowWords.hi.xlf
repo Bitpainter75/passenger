@@ -508,6 +508,11 @@
         <target state="translated" state-qualifier="leveraged-mt">{count, plural, one {# उपयोग} other {# उपयोग}}</target>
         <note>How many usages a group of the Find window has.</note>
       </trans-unit>
+      <trans-unit id="DeclarationsCounted">
+        <source>{count, plural, one {# declaration} other {# declarations}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{count, plural, one {# डिक्लेरेशन} other {# डिक्लेरेशन}}</target>
+        <note>How many declarations a group of the Find window has where it holds a symbol's declarations alone, which no count of its usages counts.</note>
+      </trans-unit>
       <trans-unit id="MatchesCounted">
         <source>{count, plural, one {# match} other {# matches}}</source>
         <target state="translated" state-qualifier="leveraged-mt">{count, plural, one {# मिलान} other {# मिलान}}</target>
@@ -707,7 +712,7 @@
       </trans-unit>
       <trans-unit id="EvaluateOrWatch">
         <source>Evaluate expression ({enter}) or add a watch ({keys})</source>
-        <target state="translated" state-qualifier="leveraged-mt">एक्सप्रेशन का मूल्यांकन करें ({enter}) या वॉच जोड़ें ({keys})</target>
+        <target state="translated" state-qualifier="leveraged-mt">मूल्यांकन करें ({enter}) या वॉच जोड़ें ({keys})</target>
         <note>The Debug window's field for an expression, while empty; {enter} is the key that evaluates it, {keys} those that add it as a watch.</note>
       </trans-unit>
       <trans-unit id="CopyStack">
@@ -892,7 +897,7 @@
       </trans-unit>
       <trans-unit id="CalledFromColumn">
         <source>Called from</source>
-        <target state="translated" state-qualifier="leveraged-mt">कहाँ से कॉल हुई</target>
+        <target state="translated" state-qualifier="leveraged-mt">कहाँ से कॉल</target>
         <note>The title of the Debug window's Timeline's column of where each call was made (Program.cs:13).</note>
       </trans-unit>
       <trans-unit id="ResultColumn">

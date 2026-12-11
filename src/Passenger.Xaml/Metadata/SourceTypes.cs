@@ -18,16 +18,22 @@ public sealed class SourceTypes
     /// <summary>How deep a type's arguments are read, past what any type is written to.</summary>
     private const int DeepestType = 64;
 
-    private SourceTypes(string path, IReadOnlyList<ClrType> types, IReadOnlyList<string> globalUsings, IReadOnlyList<ClrAttribute> attributes, CSharpParseOptions? parsing)
+    private SourceTypes(string path, IReadOnlyList<ClrType> types, IReadOnlyList<string> globalUsings, IReadOnlyList<ClrAttribute> attributes, CSharpParseOptions? parsing,
+        string? assemblyName = null)
     {
         Path = path;
         Types = types;
         GlobalUsings = globalUsings;
         Attributes = attributes;
         Parsing = parsing;
+        AssemblyName = assemblyName;
     }
 
     public string Path { get; }
+
+    /// <summary>The assembly its project compiles it into, whose attributes <see cref="Attributes"/> are (a referenced
+    /// project's file's, its own); null for what is read as the type system's own assembly's.</summary>
+    public string? AssemblyName { get; }
 
     /// <summary>What the file was parsed with: its project's preprocessor symbols and C# version. Null for types declared
     /// other than in C# (a XAML file's class, a Visual Basic file's).</summary>
@@ -59,8 +65,26 @@ public sealed class SourceTypes
         CompilationUnitSyntax root = tree.GetCompilationUnitRoot();
         Reader reader = new(path, tree, assemblyName);
         reader.Unit(root);
-        return new SourceTypes(path, reader.Types, reader.GlobalUsings, reader.AssemblyAttributes, parsing);
+        return new SourceTypes(path, reader.Types, reader.GlobalUsings, reader.AssemblyAttributes, parsing, assemblyName);
     }
+
+    /// <summary>Only the assembly attributes a C# text declares (a source generator's code a build embeds), read as
+    /// <see cref="Read"/> reads a file's: none for a text that never writes <c>assembly</c>, left unparsed.</summary>
+    public static IReadOnlyList<ClrAttribute> AssemblyAttributesOf(string path, string text, CSharpParseOptions parsing)
+    {
+        if (!text.Contains("assembly", StringComparison.Ordinal))
+        {
+            return [];
+        }
+        SyntaxTree tree = CodeBrackets.Parse(SourceText.From(text), parsing.WithDocumentationMode(DocumentationMode.None), path);
+        Reader reader = new(path, tree, string.Empty);
+        reader.Attributes(tree.GetCompilationUnitRoot());
+        return reader.AssemblyAttributes;
+    }
+
+    /// <summary>Assembly attributes a project's C# files do not declare (what its source generators do), at
+    /// <paramref name="path"/>, to be read as those its files declare are.</summary>
+    public static SourceTypes Attributing(string path, IReadOnlyList<ClrAttribute> attributes) => new(path, [], [], attributes, null);
 
     private sealed class Reader(string path, SyntaxTree tree, string assemblyName)
     {
@@ -75,6 +99,14 @@ public sealed class SourceTypes
             List<string> usings = [];
             Dictionary<string, string> aliases = new(StringComparer.Ordinal);
             Usings(root.Usings, usings, aliases);
+            Attributes(root);
+            string? fileNamespace = root.Members.OfType<FileScopedNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString() is { } named ? Strip(named) : null;
+            Members(root.Members, fileNamespace, usings, aliases, []);
+        }
+
+        /// <summary>The assembly attributes a file declares, which stand before any namespace or type it declares.</summary>
+        public void Attributes(CompilationUnitSyntax root)
+        {
             foreach (AttributeListSyntax list in root.AttributeLists)
             {
                 if (list.Target?.Identifier.Text == "assembly")
@@ -82,8 +114,6 @@ public sealed class SourceTypes
                     AssemblyAttributes.AddRange(list.Attributes.Select(Attribute));
                 }
             }
-            string? fileNamespace = root.Members.OfType<FileScopedNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString() is { } named ? Strip(named) : null;
-            Members(root.Members, fileNamespace, usings, aliases, []);
         }
 
         private void Usings(SyntaxList<UsingDirectiveSyntax> directives, List<string> usings, Dictionary<string, string> aliases)
@@ -159,7 +189,8 @@ public sealed class SourceTypes
             {
                 List<string> inner = [.. enclosing, type.FullName];
                 SourceScope innerScope = scope with { Enclosing = inner };
-                foreach (BaseTypeDeclarationSyntax nested in withMembers.Members.OfType<BaseTypeDeclarationSyntax>())
+                // An extension block is no type XAML names: what it declares is its class's.
+                foreach (BaseTypeDeclarationSyntax nested in withMembers.Members.OfType<BaseTypeDeclarationSyntax>().Where(n => n is not ExtensionBlockDeclarationSyntax))
                 {
                     Type(nested, @namespace, innerScope, inner);
                 }
@@ -172,6 +203,7 @@ public sealed class SourceTypes
             List<TypeRef> bases = declaration.BaseList?.Types.Select(b => Reference(b.Type, inside)).ToList() ?? [];
             List<ClrAttribute> attributes = [.. declaration.AttributeLists.SelectMany(l => l.Attributes).Select(Attribute)];
             List<ClrMember> members = [];
+            List<ClrMember> extensions = [];
             bool anyConstructor = false;
             bool defaultConstructor = false;
             if (declaration is EnumDeclarationSyntax @enum)
@@ -209,6 +241,9 @@ public sealed class SourceTypes
                         bool writable = property.AccessorList?.Accessors.Any(a => (a.IsKind(SyntaxKind.SetAccessorDeclaration) || a.IsKind(SyntaxKind.InitAccessorDeclaration)) && IsAccessible(a.Modifiers, inherit: true)) == true;
                         members.Add(new ClrMember(type, property.Identifier.ValueText, MemberKind.Property, Reference(property.Type, inside), isStatic, visible, writable,
                             attributes: memberAttributes, place: Place(property.Identifier), constant: isStatic ? Given(property) : null));
+                        break;
+                    case ExtensionBlockDeclarationSyntax block:
+                        Extensions(type, block, inside, extensions);
                         break;
                     case FieldDeclarationSyntax field:
                         bool readOnly = field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) || field.Modifiers.Any(SyntaxKind.ConstKeyword);
@@ -265,7 +300,27 @@ public sealed class SourceTypes
             string[] generics = typed.TypeParameterList is { } list ? [.. list.Parameters.Select(p => p.Identifier.ValueText)] : [];
             TypeRef? baseType = bases.Count > 0 ? bases[0] : type.Kind == ClrTypeKind.Struct ? TypeRef.Named("System.ValueType") : null;
             return new ClrTypeDetails(baseType, [.. bases.Skip(1)], attributes, members, isAbstract, isStaticType, IsVisible(typed.Modifiers, type.IsNested),
-                !anyConstructor || defaultConstructor, generics);
+                !anyConstructor || defaultConstructor, generics, extensions.Count > 0 ? extensions : null);
+        }
+
+        /// <summary>The properties an extension block declares, each with the type it extends; none of a generic block or of
+        /// one taking its receiver by reference, which no element is. Each is public where declared so, and written where its
+        /// setter is public too, as the class's static method a setter compiles to is called with the element.</summary>
+        private void Extensions(ClrType type, ExtensionBlockDeclarationSyntax block, SourceScope inside, List<ClrMember> extensions)
+        {
+            if (block is not { TypeParameterList: null, ParameterList.Parameters: [{ Type: { } receiver } parameter] }
+                || parameter.Modifiers.Any(m => m.IsKind(SyntaxKind.RefKeyword) || m.IsKind(SyntaxKind.InKeyword) || m.IsKind(SyntaxKind.OutKeyword)))
+            {
+                return;
+            }
+            TypeRef extended = Reference(receiver, inside);
+            foreach (PropertyDeclarationSyntax property in block.Members.OfType<PropertyDeclarationSyntax>())
+            {
+                bool isPublic = property.Modifiers.Any(SyntaxKind.PublicKeyword);
+                bool written = isPublic && property.AccessorList?.Accessors.Any(a => a.IsKind(SyntaxKind.SetAccessorDeclaration) && a.Modifiers.Count == 0) == true;
+                extensions.Add(new ClrMember(type, property.Identifier.ValueText, MemberKind.Property, Reference(property.Type, inside), property.Modifiers.Any(SyntaxKind.StaticKeyword),
+                    isPublic, written, attributes: [.. property.AttributeLists.SelectMany(l => l.Attributes).Select(Attribute)], place: Place(property.Identifier), receiver: extended));
+            }
         }
 
         /// <summary>The string a static property's getter first gives a call or a constructor, as a class a .resx generates

@@ -82,10 +82,9 @@ public partial class MainWindow : IdeWindow
         announcer = new Announcer(this, Root);
         status = new StatusBar(StatusMessage, StatusText, StatusIcon, StatusWorking, VimModeText, CaretButton, CaretText, IndentButton, IndentText, LanguageText, LineSeparatorButton,
             LineEndingText, EncodingButton, EncodingText, TargetFrameworkButton, TargetFrameworkText, announcer);
-        popups = new PopupHost(Overlay, OverlayHost, Editors, () => session.Debug.Breakpoints);
         // A search popup (Go to File, Find Action) stands just under the toolbar and the editor tabs, as tall as the theme draws them.
-        OverlayHost.Bind(MarginProperty, OverlayHost.GetResourceObservable(TokenKeys.TabStripHeight,
-            tabs => new Thickness(0, Toolbar.Height + (tabs is double strip ? strip : 0) + Gaps.Small, 0, 0)));
+        popups = new PopupHost(Overlay, OverlayHost, Editors, () => session.Debug.Breakpoints,
+            () => Toolbar.Height + (OverlayHost.TryFindResource(TokenKeys.TabStripHeight, ActualThemeVariant, out object? tabs) && tabs is double strip ? strip : 0) + Gaps.Small);
         navigator = new Navigation.Navigator(new Navigation.NavigatorParts(Editors, () => session, popups, status, (path, opened) => OpenFile(path, opened), Editors.TextOf)
         {
             Declare = () => Request(AppActions.GoToDeclaration),
@@ -286,6 +285,8 @@ public partial class MainWindow : IdeWindow
         assist.KeepsPlaces = () => settings.FindResultsIn() == FindResults.FindWindow;
         assist.HttpRouteTargets = HttpRouteTargets;
         assist.RouteCallers = RouteCallers;
+        assist.HttpSent = path => session.SentRequests.Of(path);
+        assist.HttpFolder = () => session.Folder;
         assist.Bdd = () => bdd ??= new Bdd.BddSource(() => session, Editors, StepsAsync, NamespaceFor);
         // Once the window has drawn, so its first frame waits for none of it.
         Opened += (_, _) => Dispatcher.UIThread.Post(assist.LayOutAhead, DispatcherPriority.Background);
@@ -772,15 +773,14 @@ public partial class MainWindow : IdeWindow
         }
     }
 
-    /// <summary>Stop can be clicked while there is something to stop: a debug session, a program Run or Profile
-    /// started, or a start or build under way. Otherwise it stays in its place, greyed, so Run and Debug never move
-    /// from under the pointer.</summary>
+    /// <summary>What follows a run, a debug session, a recording or the work under way: Stop, which can be clicked while
+    /// there is something to stop and otherwise stays in its place, greyed, so Run and Debug never move from under the
+    /// pointer, with the toolbar's other buttons (<see cref="FollowActionButtons"/>, through <see cref="ShowTrust"/>).</summary>
     private void ShowStop()
     {
-        ToolButtons.Grey(StopButton, buildRun.WhyNotStop(), ActionTips.Said(StopButton));
         // A configuration said to be running follows its run as Stop does.
         ShowChosenConfiguration(session.Configurations);
-        // So does the banner of a folder no longer trusted, which names what runs on.
+        // So does the banner of a folder no longer trusted, which names what runs on, and with it the toolbar's buttons.
         ShowTrust();
     }
 
@@ -956,18 +956,17 @@ public partial class MainWindow : IdeWindow
             Action = AppActions.ShowProblems,
             ActionTitle = ActionTitles.ShowProblems,
             Tools = () => ProblemsWindow.Tabs,
+            TabNames = [.. Enum.GetValues<ToolWindows.ProblemsTab>().Select(ToolWindows.ProblemsModel.TitleOf)],
         });
     }
 
-    /// <summary>The window a person uses keeps its layout: it opens on the one kept, and keeps each change; and each
-    /// folder's editors, recent files, layout, breakpoints and bookmarks, which come back when the folder opens again.</summary>
+    /// <summary>The window a person uses keeps its layout: it opens on the person's one layout, and makes each change of
+    /// it the person's; and each folder's editors, recent files, breakpoints and bookmarks, which come back when the folder
+    /// opens again.</summary>
     public void KeepLayout()
     {
         State.StateStore store = Store();
-        if (store.Layout.IsKept)
-        {
-            Dock.Apply(store.Layout.Value);
-        }
+        TakePersonsLayout();
         Dock.LayoutChanged += (_, _) => KeepDock();
         findSettings = store.Find.Value;
         if (find is not null)
@@ -1098,12 +1097,33 @@ public partial class MainWindow : IdeWindow
         }
     }
 
-    /// <summary>The layout as it stands, kept with the folder open and as the one a folder without its own opens on.</summary>
+    /// <summary>The tool windows' layout as this window last took the person's or gave its own to it: what it changes from
+    /// this is its own change, told apart from what other windows changed meanwhile. Null where its next change is the
+    /// whole layout.</summary>
+    private Docking.DockLayout? laid;
+
+    /// <summary>The person's one layout laid over the tool windows, where one is kept: every folder, in every window, opens
+    /// on it, as it was changed last in any window.</summary>
+    private void TakePersonsLayout()
+    {
+        State.StateStore store = Store();
+        if (store.Layout.IsKept)
+        {
+            Dock.Apply(store.Layout.Value);
+        }
+        laid = Dock.Capture();
+    }
+
+    /// <summary>The window's change of layout made the person's, which another window takes at its next folder's opening,
+    /// never under the person at once: only what this one changed, put over the layout as others changed it since
+    /// (<see cref="State.StateFile.Merged{T}"/>), so no window's arrangement is lost to another's; the whole of it where
+    /// none is kept yet or the default was restored.</summary>
     private void KeepDock()
     {
         Docking.DockLayout now = Dock.Capture();
-        state!.Layout.Set(now);
-        session.State?.Layout.Set(now);
+        State.StateDocument<Docking.DockLayout> persons = state!.Layout;
+        persons.Set(laid is { } before && persons.IsKept ? State.StateFile.Merged(persons.Value, before, now) : now);
+        laid = now;
     }
 
     private void KeepWorkspace() => session.State?.Workspace.Set(new WorkspaceState
@@ -1124,8 +1144,8 @@ public partial class MainWindow : IdeWindow
         AttachScope = attachScope.Where == Debugging.AttachWhere.Anywhere ? null : attachScope,
     });
 
-    /// <summary>The open folder's state as the store kept it, once the window keeps state: its layout (else the one
-    /// changed last in any window), breakpoints, bookmarks, the Unit Tests window's view and its tests' last results, the
+    /// <summary>The open folder's state as the store kept it, once the window keeps state, on the person's one layout as
+    /// changed last in any window: its breakpoints, bookmarks, the Unit Tests window's view and its tests' last results, the
     /// log's favourite branches, the session's own (<see cref="ProjectSession.Keep"/>), the Explorer's view, and its editors,
     /// the one shown the latest recent file.</summary>
     private void RestoreWorkspace()
@@ -1134,17 +1154,8 @@ public partial class MainWindow : IdeWindow
         {
             return;
         }
-        State.StateStore store = Store();
         State.ProjectState opening = Hold(folder);
-        // The folder's own layout, else the one changed last in any window, which a folder new to Passenger opens on.
-        if (opening.Layout.IsKept)
-        {
-            Dock.Apply(opening.Layout.Value);
-        }
-        else if (store.Layout.IsKept)
-        {
-            Dock.Apply(store.Layout.Value);
-        }
+        TakePersonsLayout();
         // Before the folder's documents are this window's, so what restoring them changes is not written back.
         RestoreUnitTests(opening.UnitTests.Value);
         session.Tests.Keep(opening.UnitTestResults.Value.Methods);
@@ -1522,8 +1533,8 @@ public partial class MainWindow : IdeWindow
         string letters = words.Length switch
         {
             0 => "?",
-            1 => words[0][..Math.Min(2, words[0].Length)],
-            _ => $"{words[0][0]}{words[1][0]}",
+            1 => TextCuts.First(words[0], 2),
+            _ => TextCuts.First(words[0], 1) + TextCuts.First(words[1], 1),
         };
         return letters.ToUpperInvariant();
     }

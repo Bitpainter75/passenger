@@ -183,6 +183,16 @@ internal sealed class LanguageAssists(LinkAssist links, HttpAssist http, EditorC
 
     public XamlAssist Xaml => xaml;
 
+    /// <summary>Where Passenger finds the C# symbol at an offset of a C# file used beside the places its server found
+    /// (<paramref name="served"/>): where XAML names it, and a Godot game's scenes and other names for it, less those the
+    /// server found too (a Godot member's uses by its other names hold those of the generated one).</summary>
+    public async Task<IReadOnlyList<LspLocation>> UsedBesideServerAsync(OpenDocument document, LspDocument lsp, int offset, IReadOnlyList<LspLocation> served) =>
+        [.. await xaml.CodeUsesAsync(document, lsp, offset), .. DocumentUris.Besides(await csharp.GodotUsesAsync(document, lsp, offset), served)];
+
+    /// <summary>Whether a C# file's symbols may be used where its server can't see (<see cref="UsedBesideServerAsync"/>): in
+    /// XAML a project using it may hold, or in a Godot game.</summary>
+    public bool MayBeUsedBesideServer(OpenDocument document) => xaml.MayUseCodeOf(document) || csharp.InGodotGame(document);
+
     public ComposeAssist Compose => compose;
 
     public SettingsAssist Settings => settings;
@@ -335,6 +345,10 @@ internal interface IHoverCard
 
     /// <summary>What a language server says of a place.</summary>
     void AddHover(Hover hover, bool csharp = false);
+
+    /// <summary>Whether the card says a symbol's whole documentation (<see cref="Hover.Documentation"/>): Quick
+    /// Documentation's at the caret, an agent's symbol_info; a hover says less.</summary>
+    bool Whole => false;
 
     /// <summary>A file the code names, previewed: by its words where it cannot be shown.</summary>
     void AddPreview(FilePreview preview) => AddText(preview.Words);

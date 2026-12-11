@@ -533,6 +533,38 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         Assert.DoesNotMatch(byHand, "        CopiesBox = NumberBoxes.Counting(new NumericUpDown { Minimum = 1, Name = \"CopiesBox\" });");
     }
 
+    /// <summary>A scrollbar's thumb is a ScrollThumb, whose track leaves the drag to it, so every thumb stays under the
+    /// pointer to the release: a Thumb or Track made anywhere else, or a track that drags its thumb itself, fails here,
+    /// naming its line.</summary>
+    [Fact]
+    public void Every_scrollbars_thumb_is_a_ScrollThumb_whose_track_leaves_the_drag_to_it()
+    {
+        Regex byHand = new(@"^\s*<Thumb\b|\bnew (?:Thumb|Track)\b|^\s*<Track(?![^>]*\bIgnoreThumbDrag=""True"")[\s>]", RegexOptions.Multiline);
+        string[] found = [.. UiFiles(theme: true).SelectMany(f => byHand.Matches(f.Text).Select(m => $"{f.Path}:{LineOf(f.Text, m.Index)}"))];
+        Assert.True(found.Length == 0, $"{found.Length} thumbs or tracks are made by hand, so their drag adds each move's step to the value, which runs "
+            + $"ahead of the pointer when two moves come before a layout and stops following it after a move across the bar alone: give a track "
+            + $"IgnoreThumbDrag=\"True\" and a ScrollThumb, as ControlThemes.axaml's ScrollBar does:\n{string.Join("\n", found)}");
+        Assert.Matches(byHand, "                            <Thumb Theme=\"{StaticResource Passenger.ScrollThumbTheme}\"");
+        Assert.Matches(byHand, "                        <Track Minimum=\"{TemplateBinding Minimum}\"\n                               Maximum=\"{TemplateBinding Maximum}\">");
+        Assert.DoesNotMatch(byHand, "                        <Track Minimum=\"{TemplateBinding Minimum}\"\n                               IgnoreThumbDrag=\"True\">");
+        Assert.DoesNotMatch(byHand, "                            <Track.DecreaseButton>");
+        Assert.DoesNotMatch(byHand, "    private Track? BarTrack() => vertical.GetVisualDescendants().OfType<Track>().FirstOrDefault();");
+    }
+
+    /// <summary>Every AppBuilder that shows a window takes DesktopPlatform, whose X11 options keep each window's framebuffer
+    /// from frame to frame on the software path: a platform chosen, or X11's options given, anywhere else in src fails here,
+    /// naming its line. Read from the code as written, comments passed over.</summary>
+    [Fact]
+    public void Every_window_shown_draws_on_DesktopPlatform_which_keeps_X11s_framebuffer_between_frames()
+    {
+        List<string> found = SourceFiles.Lines(@"\bUsePlatformDetect\(|\bUseX11\(|\bX11PlatformOptions\b", homes: ["src/Passenger.App/DesktopPlatform.cs"]);
+        Assert.True(found.Count == 0, "An AppBuilder choosing its platform, or giving X11 its options, outside DesktopPlatform draws on X11's software path "
+            + "into a framebuffer made anew at every frame, so each frame copies the whole window into it and has the GC collect its gen 2: take "
+            + $"DesktopPlatform.UseDesktopPlatform:\n{string.Join('\n', found)}");
+        Assert.True(DesktopPlatform.X11().UseRetainedFramebuffer == true, "On X11's software path every window's framebuffer is made anew at every frame, "
+            + "so each frame copies the whole window into it and has the GC collect its gen 2: DesktopPlatform's X11 options keep it (UseRetainedFramebuffer)");
+    }
+
     /// <summary>The rest of the member a place in a C# file stands in, to its closing brace at a member's indent.</summary>
     private static string MemberAfter(string text, int at)
     {
@@ -857,13 +889,17 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
     }
 
     /// <summary>A list's rows as every list's are, <see cref="ListRow.Height"/> tall: a dialog's check rows
-    /// (<see cref="CheckRows"/>) are held to it here.</summary>
+    /// (<see cref="CheckRows"/>) are held to it here, but one whose detail has no room beside its name and wraps under it,
+    /// whole: no word of a check row is cut short.</summary>
     internal static void HoldsToRowHeight(string what, Visual within)
     {
         foreach (ListBoxItem row in within.GetVisualDescendants().OfType<ListBoxItem>().Where(r => r.IsEffectivelyVisible))
         {
-            Assert.True(Math.Abs(row.Bounds.Height - ListRow.Height) < 0.5,
-                $"A row of {what} is {row.Bounds.Height:0.#} px tall, where every list's row is {ListRow.Height}");
+            bool under = row.GetVisualDescendants().OfType<Passenger.App.ToolWindows.ToolFlow>().Any(flow => flow.Children.Count > 1 && flow.Children[^1].Bounds.Y > 0.5);
+            Assert.True(under ? row.Bounds.Height > ListRow.Height : Math.Abs(row.Bounds.Height - ListRow.Height) < 0.5,
+                $"A row of {what} is {row.Bounds.Height:0.#} px tall, where every list's row is {ListRow.Height}, taller only where its detail wraps under its name");
+            string[] cut = [.. row.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.TextLayout.TextLines.Any(l => l.HasCollapsed)).Select(t => t.Text ?? string.Empty)];
+            Assert.True(cut.Length == 0, $"A row of {what} cuts [{string.Join(" | ", cut)}] short, where a check row's words wrap whole");
         }
     }
 
@@ -976,7 +1012,7 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             [
                 new(Passenger.Core.Words.Verbatim("main"), Passenger.Core.Words.Verbatim("greenhouse"), new Passenger.Vcs.WorktreeInfo(folder, null, "refs/heads/main", IsMain: true), Here: true),
                 new(Passenger.Core.Words.Verbatim(branch), Passenger.Core.Words.Verbatim(worktree), new Passenger.Vcs.WorktreeInfo(Path.Combine(folder, worktree), null, $"refs/heads/{branch}", IsMain: false), Here: false),
-            ]), branch, worktree);
+            ], _ => Task.FromResult<IReadOnlyList<Passenger.App.Vcs.WorktreeRow>?>(null)), branch, worktree);
             string choice = "Check out feature/checkout-redesign as a new branch";
             string beside = "tracking origin/feature/checkout-redesign-order-summary";
             Shown("A choice popup", new Passenger.App.Vcs.ChoicePopup(Passenger.Core.Words.Verbatim("Check Out"), Passenger.Core.Words.Verbatim("A branch"),
@@ -1064,6 +1100,88 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             window.Popups.Close();
             Ui.Settle();
         }
+    }
+
+    /// <summary>Every popup keeps the keys while it is open, one way (<see cref="PopupFrame.HoldKeys"/>, #2879): Tab and
+    /// Shift+Tab, pressed round it and past its ends, give them to nothing behind it, and each of its options
+    /// (<see cref="PopupOption"/>) is one of the stops they reach; nothing else sets how Tab goes round a part.</summary>
+    [AvaloniaFact]
+    public void Every_popup_keeps_the_keys_Tab_moves_round_it_and_reaches_each_of_its_options() => Cases.All(
+        ("Tab and Shift+Tab keep the keys in every popup and reach each of its options", Tab_and_Shift_Tab_keep_the_keys_in_every_popup_and_reach_each_of_its_options),
+        ("Nothing but PopupFrame sets how Tab goes round a part", Nothing_but_PopupFrame_sets_how_Tab_goes_round_a_part));
+
+    /// <summary>The searches with a switch and without, Find in Files, Stash Changes, Rename's box offering its files, and a
+    /// list of choices placed at the caret's line, each pressed round with Tab, then Shift+Tab, a few more times than it has
+    /// stops.</summary>
+    private void Tab_and_Shift_Tab_keep_the_keys_in_every_popup_and_reach_each_of_its_options()
+    {
+        MainWindow window = Open(1400, 900);
+        List<string> wrong = [];
+        try
+        {
+            window.OpenFile(project.PathOf("Program.cs"));
+            Ui.Settle();
+            Held("Find Action", () => window.Perform(AppActions.FindAction), () => window.Popup);
+            Held("Recent Files", () => window.ShowRecentFiles(), () => window.Popup);
+            Held("Recent Locations", () => window.Perform(AppActions.RecentLocations), () => window.Popup);
+            Held("Find in Files", () => window.ShowFindInFiles(false), () => window.Popup);
+            Held("Stash Changes", () => window.Perform(AppActions.Stash), () => window.Popup);
+            Held("Rename's box offering its files", () =>
+            {
+                Passenger.App.CSharp.RenameBox box = new("Greeter");
+                box.OfferFiles([project.PathOf("Program.cs")], on: true);
+                window.Popups.Show(box);
+            }, () => window.Popup);
+            Held("A list of fixes at the caret's line", () => window.Assist.OfferAtCaret(Passenger.Core.Words.Verbatim("Fixes"),
+                [new("Add using System;", string.Empty, 1), new("Fully qualify", string.Empty, 2)], _ => Task.CompletedTask),
+                () => window.GetVisualDescendants().OfType<Passenger.App.CSharp.ChoicePopup>().FirstOrDefault(p => p.IsEffectivelyVisible));
+        }
+        finally
+        {
+            window.Close();
+        }
+        Assert.True(wrong.Count == 0, $"{wrong.Count} popups let the keys go to the window behind them or keep an option from them:\n{string.Join("\n", wrong)}");
+
+        void Held(string what, Action open, Func<Control?> shown)
+        {
+            open();
+            Ui.Settle();
+            Control popup = shown() ?? throw new Xunit.Sdk.XunitException($"{what} did not open");
+            int stops = popup.GetVisualDescendants().OfType<Control>().Count(c => c.Focusable && c.IsEffectivelyVisible && KeyboardNavigation.GetIsTabStop(c) && c is not ListBoxItem);
+            HashSet<object> reached = [];
+            foreach (string key in (string[])["TAB", "shift TAB"])
+            {
+                for (int i = 0; i <= stops + 1; i++)
+                {
+                    Ui.Press(window, key);
+                    object? focused = window.FocusManager?.GetFocusedElement();
+                    if (focused is not Visual at || !(at == popup || popup.IsVisualAncestorOf(at)))
+                    {
+                        wrong.Add($"{what}: {key}, pressed {i + 1} times, gave the keys to {(focused as Control)?.GetType().Name ?? "nothing"} {(focused as Control)?.Name} behind it");
+                        Ui.Press(window, "ESCAPE");
+                        return;
+                    }
+                    reached.Add(at);
+                }
+            }
+            foreach (PopupOption option in popup.GetVisualDescendants().OfType<PopupOption>().Where(o => o.IsEffectivelyVisible && !reached.Contains(o)))
+            {
+                wrong.Add($"{what}: its option \"{option.Content}\" is no stop of Tab or Shift+Tab, so it can't be turned by keys");
+            }
+            Ui.Press(window, "ESCAPE");
+            Ui.WaitFor(() => shown() is not { IsEffectivelyVisible: true }, $"{what} to close at Escape");
+        }
+    }
+
+    /// <summary>How Tab goes round a part is set only in PopupFrame (<see cref="PopupFrame.HoldKeys"/>): a popup or page that
+    /// set its own would keep the keys some other way.</summary>
+    private static void Nothing_but_PopupFrame_sets_how_Tab_goes_round_a_part()
+    {
+        string[] found = [.. UiFiles().Where(f => !f.Path.EndsWith("/PopupFrame.cs", StringComparison.Ordinal))
+            .SelectMany(f => f.Text.Split('\n').Select((line, at) => (f.Path, Line: at + 1, Text: line)))
+            .Where(l => l.Text.Contains("TabNavigation", StringComparison.Ordinal))
+            .Select(l => $"{l.Path}:{l.Line}: {l.Text.Trim()}")];
+        Assert.True(found.Length == 0, $"{found.Length} places set how Tab goes round a part of their own, where a popup keeps its keys through PopupFrame.HoldKeys:\n{string.Join("\n", found)}");
     }
 
     /// <summary>A Godot form's tuner that hears nothing: the form is shown, not used.</summary>
@@ -1739,7 +1857,132 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
     [AvaloniaFact]
     public void Every_button_and_field_in_the_window_its_tool_windows_and_Settings_is_named() => Cases.All(
         ("No button in the window or a tool window goes unnamed", No_button_in_the_window_or_a_tool_window_goes_unnamed),
-        ("Every field in the window its tool windows and Settings is named and a controls height", Every_field_in_the_window_its_tool_windows_and_Settings_is_named_and_a_controls_height));
+        ("Every field in the window its tool windows and Settings is named and a controls height", Every_field_in_the_window_its_tool_windows_and_Settings_is_named_and_a_controls_height),
+        ("Every list row in the window its tool windows and Settings is heard by words it shows", Every_list_row_in_the_window_its_tool_windows_and_Settings_is_heard_by_words_it_shows),
+        ("A reused row is heard by the words it shows never a line it hides or leaves empty or a badges letter", A_reused_row_is_heard_by_the_words_it_shows_never_a_line_it_hides_or_leaves_empty_or_a_badges_letter));
+
+    /// <summary>Every row a list made once (ReusedRows) shows in the window, its tool windows and every page of Settings is
+    /// heard by words it shows (#2871): those ReusedRows names it by, or a label of its own it shows.</summary>
+    private void Every_list_row_in_the_window_its_tool_windows_and_Settings_is_heard_by_words_it_shows()
+    {
+        MainWindow window = Open(1400, 880);
+        SettingsDialog? settings = null;
+        try
+        {
+            window.OpenFile(project.PathOf("Program.cs"));
+            Ui.Settle();
+            List<string> faults = [];
+            HashSet<Control> seen = [];
+            void Check(string where, Visual within)
+            {
+                foreach (ListBoxItem item in within.GetVisualDescendants().OfType<ListBoxItem>().Where(i => i.IsEffectivelyVisible && i.Bounds.Width > 0))
+                {
+                    if (item.Presenter?.Child is Control row && ReusedRows.Holds(row) && seen.Add(row) && HeardFault(row) is { } fault)
+                    {
+                        faults.Add($"{where}: {fault}");
+                    }
+                }
+            }
+            foreach (Passenger.App.Docking.ToolWindow tool in window.DockHost.Windows.ToList())
+            {
+                window.DockHost.Show(tool.Id);
+                Ui.Settle();
+                Check(tool.Title.English, window);
+            }
+            settings = window.ShowSettings();
+            Ui.Settle();
+            foreach (string page in settings.Pages.ToList())
+            {
+                settings.Page = page;
+                Ui.Settle();
+                Check($"Settings | {page}", settings);
+            }
+            Assert.True(seen.Count >= 40, $"Only {seen.Count} list rows were found in the window, its tool windows and Settings");
+            Assert.True(faults.Count == 0, $"{faults.Count} list rows are heard by words they don't show: name a row by what it shows (ReusedRows.Names), never a label it hides:\n{string.Join("\n", faults)}");
+        }
+        finally
+        {
+            settings?.Close();
+            Ui.Settle();
+            window.Close();
+        }
+    }
+
+    /// <summary>A reused row is heard by the words it shows, as the shared rows ask: never a line it hides for its item, one it
+    /// leaves empty, a kind's letter on a badge or a count docked at its end, but its marked name after a line's number;
+    /// and the rule above finds a row labelled by words it hides.</summary>
+    private void A_reused_row_is_heard_by_the_words_it_shows_never_a_line_it_hides_or_leaves_empty_or_a_badges_letter()
+    {
+        (string Kind, string Heard)[] rows = [("hidden", "Util.cs"), ("empty", "Util.cs"), ("badge", "Customer"), ("count", "Boom"), ("number", "var x = 1;")];
+        MainWindow window = Open(1400, 880);
+        try
+        {
+            ListBox list = new() { Classes = { StyleClasses.Tree }, ItemsSource = rows.Select(r => r.Kind).ToArray() };
+            ReusedRows.Use(list, () =>
+            {
+                TextBlock folder = new() { Text = "Lib/Deep" };
+                Border badge = Tags.Kind(out TextBlock letter);
+                letter.Text = "C";
+                TextBlock number = new() { Text = "12" };
+                TextBlock file = new();
+                TextBlock name = ReusedRows.Names(new TextBlock());
+                TextBlock count = new() { Text = "3 times", [DockPanel.DockProperty] = Avalonia.Controls.Dock.Right };
+                DockPanel line = new() { Children = { count, badge, number, file, name } };
+                foreach (Control part in (Control[])[badge, number, file])
+                {
+                    DockPanel.SetDock(part, Avalonia.Controls.Dock.Left);
+                }
+                Panel row = new() { Height = ListRow.Height, Children = { folder, line } };
+                return row.Showing<string>(kind =>
+                {
+                    // The folder's line first, hidden for a file but for one whose line shows and says nothing.
+                    folder.IsVisible = kind == "empty";
+                    folder.Text = kind == "empty" ? " " : "Lib/Deep";
+                    badge.IsVisible = kind == "badge";
+                    count.IsVisible = kind == "count";
+                    number.IsVisible = name.IsVisible = kind == "number";
+                    file.Text = kind switch { "badge" => "Customer", "count" => "Boom", "number" => null, _ => "Util.cs" };
+                    name.Text = "var x = 1;";
+                });
+            });
+            window.Popups.Show(new Border { Width = PopupFrame.Medium, Child = list });
+            Ui.Settle();
+            foreach ((string kind, string heard) in rows)
+            {
+                Control row = ((ListBoxItem)list.ContainerFromItem(kind)!).Presenter!.Child!;
+                string said = Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(row).GetName();
+                Assert.True(said == heard && HeardFault(row) is null, $"The row of a {kind} line is heard as \"{said}\", where it shows {heard}");
+            }
+            Control labelled = ((ListBoxItem)list.ContainerFromItem("hidden")!).Presenter!.Child!;
+            TextBlock hidden = labelled.GetLogicalDescendants().OfType<TextBlock>().First(t => t.Text == "Lib/Deep");
+            AutomationProperties.SetLabeledBy(labelled, hidden);
+            Assert.True(HeardFault(labelled) is not null, "A row labelled by a line it hides passes the rule of rows heard by what they show");
+            window.Popups.Close();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    /// <summary>Why a reused row is heard by words it doesn't show, or null where it is heard by what it shows: by its own name
+    /// given whole, a label of its own it shows, or the words ReusedRows names it by.</summary>
+    internal static string? HeardFault(Control row)
+    {
+        if (row is TextBlock || AutomationProperties.GetName(row) is { Length: > 0 })
+        {
+            return null;
+        }
+        string heard = Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(row).GetName();
+        if (AutomationProperties.GetLabeledBy(row) is { } label && label != row.GetVisualParent())
+        {
+            return ReusedRows.ShownIn(label, row) ? null : $"a row is heard as \"{heard}\" by its {label.GetType().Name}, which it hides";
+        }
+        string[] shown = [.. row.GetLogicalDescendants().OfType<TextBlock>().Where(t => ReusedRows.ShownIn(t, row))
+            .Select(t => t.Inlines is { Count: > 0 } runs ? runs.Text : t.Text).OfType<string>().Where(w => !string.IsNullOrWhiteSpace(w))];
+        return shown.Contains(heard) || (heard.Length == 0 && shown.Length == 0) ? null
+            : $"a row is heard as \"{heard}\", where it shows {(shown.Length == 0 ? "no words" : string.Join(", ", shown.Select(w => $"\"{w}\"")))}";
+    }
 
     /// <summary>Every button a person meets in the window and its tool windows has words a screen reader says: its own, or a
     /// name given where it was made (<see cref="ToolButtons.Tip"/>), never only an icon. Its peer's name is what each
@@ -1905,6 +2148,22 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                 foreach (Window dialog in window.OwnedWindows.Where(w => !before.Contains(w)).ToList())
                 {
                     dialogs++;
+                    if (dialog is Passenger.App.Templates.NewItemDialog newItem)
+                    {
+                        // Passenger's own templates are named in its words, dotnet new's as their packages name them.
+                        foreach (Passenger.App.Templates.ProjectTemplate own in newItem.Listed.Where(t => t.Own is not null))
+                        {
+                            english.Read($"{action}'s {own.Name}", newItem.Row(own.ShortName) ?? throw new Xunit.Sdk.XunitException($"New Item lists no row of its own {own.Name}"));
+                        }
+                        foreach (Passenger.App.Templates.ProjectTemplate theirs in newItem.Listed.Where(t => t.Own is null))
+                        {
+                            english.Name(theirs.Name);
+                            foreach (string shortName in theirs.ShortNames)
+                            {
+                                english.Name(shortName);
+                            }
+                        }
+                    }
                     english.Read(action, dialog);
                     dialog.Close();
                     Ui.Settle();
@@ -1927,7 +2186,7 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
     private static readonly string[] PseudoDialogs =
     [
         AppActions.About, AppActions.EditConfigurations, AppActions.DatabaseAdd, AppActions.CloneRepository, AppActions.NewTag,
-        AppActions.NewWorktree, AppActions.ManageRemotes, AppActions.CommitSigning,
+        AppActions.NewWorktree, AppActions.ManageRemotes, AppActions.CommitSigning, AppActions.NewItem,
     ];
 
     /// <summary>Names a window shows as their makers write them, no words of Passenger's: products and agents, the
@@ -1952,6 +2211,7 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         {
             window.TerminalPanel.Shell = OperatingSystem.IsWindows() ? ("cmd.exe", []) : ("/bin/sh", []);
             List<string> ownWords = [];
+            List<string> unnamed = [];
             foreach (Passenger.Editor.KeymapPreset preset in SettingsDialog.KeymapChoices)
             {
                 window.ApplySettings(window.Settings with { Keymap = preset });
@@ -1978,6 +2238,11 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                         {
                             // A link offering an action names it and its keys in its own words (an empty state's).
                             string said = button.Classes.Contains(StyleClasses.Link) ? button.Content as string ?? tip : tip;
+                            // An empty state's link is named by its action, as every button asking for one is.
+                            if (button.FindAncestorOfType<Passenger.App.ToolWindows.EmptyState>() is not null && button.Name != action)
+                            {
+                                unnamed.Add($"{tool.Title}'s link to {action} is named {button.Name ?? "nothing"}");
+                            }
                             if (KeysOf(action) is { } keys)
                             {
                                 Assert.True(said.Contains($"({keys})", StringComparison.Ordinal),
@@ -1999,6 +2264,8 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                 Assert.True(seen.Contains(run) && ToolTip.GetTip(run) is string runTip && runTip.Contains($"({KeysOf(AppActions.RunProgram)})", StringComparison.Ordinal),
                     $"The toolbar's Run says \"{ToolTip.GetTip(run)}\" under {preset}'s keymap");
             }
+            Assert.True(unnamed.Count == 0, $"Empty states' links are not named by the action they offer, as every button asking for one is, so a screenshot's "
+                + $"--click-name and a reader's automation id find none:\n{string.Join("\n", unnamed.Distinct())}");
             Assert.True(ownWords.Count == 0, $"{ownWords.Count} buttons name their action in words of their own, where each names it by the registry's title "
                 + $"as Find Action and the menus do:\n{string.Join("\n", ownWords.Distinct())}");
         }
@@ -2065,6 +2332,30 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         Assert.Matches(does, bare.Match("            ToolButtons.Of(IconKeys.Rerun, MapWords.ReadAgain, () => IdeErrors.Observe(RefreshAsync())))));").Groups[1].Value);
         Assert.Matches(does, bare.Match("        stop = ToolButtons.Of(IconKeys.Stop, ActionTitles.Stop, () => StopClicked?.Invoke(this, EventArgs.Empty));").Groups[1].Value);
         Assert.Matches(does, bare.Match("                ToolButtons.Of(IconKeys.Rerun, ToolWindowWords.Refresh, () => IdeErrors.Observe(LoadAsync())),").Groups[1].Value);
+    }
+
+    /// <summary>A button bound to one of the window's actions (ActionButtons.Bind: the toolbar's, the Explorer's view switch)
+    /// greys only as its action does, through ActionButtons.Follow, its tip saying the action's own why: one greyed by hand
+    /// (ToolButtons.Grey, or its IsEnabled set) anywhere in the window's code fails here, naming its line.</summary>
+    [Fact]
+    public void A_button_bound_to_an_action_greys_only_as_its_action_does()
+    {
+        Regex bindsOne = new(@"ActionButtons\.Bind\(\s*(?:\w+\.)*(\w+)\s*,");
+        Regex bindsListed = new(@"\((\w+Button),\s*A\.\w+\)");
+        Regex greyed = new(@"ToolButtons\.Grey\(\s*(?:\w+\.)*(?<name>\w+)\s*,|(?:\w+\.)*(?<name>\w+)\.IsEnabled\s*=[^=]");
+        (string Path, string Text)[] files = [.. UiFiles().Where(f => f.Path.EndsWith(".cs", StringComparison.Ordinal))];
+        // A button's own name, a field or a property; a local (the loop over the toolbar's) names whatever it is handed.
+        HashSet<string> bound = [.. files.SelectMany(f => bindsOne.Matches(f.Text).Select(m => m.Groups[1].Value)
+            .Concat(f.Text.Contains("ActionButtons.Bind(button", StringComparison.Ordinal) ? bindsListed.Matches(f.Text).Select(m => m.Groups[1].Value) : []))
+            .Where(name => char.IsUpper(name[0]))];
+        Assert.True(bound.IsSupersetOf(["BuildButton", "RunButton", "StopButton", "BackButton", "ViewSwitchButton"]),
+            $"The rule found only these bound buttons, where the toolbar's and the Explorer's view switch are bound: {string.Join(", ", bound)}");
+        string[] found = [.. files.SelectMany(f => greyed.Matches(f.Text).Where(m => bound.Contains(m.Groups["name"].Value))
+            .Select(m => $"{f.Path}:{LineOf(f.Text, m.Index)}: {f.Text.Split('\n')[LineOf(f.Text, m.Index) - 1].Trim()}"))];
+        Assert.True(found.Length == 0, $"{found.Length} buttons bound to an action are greyed by hand, where each follows its action's own why through "
+            + $"ActionButtons.Follow, asked again where what greys the action changes:\n{string.Join("\n", found)}");
+        Assert.Matches(greyed, "        ToolButtons.Grey(StopButton, buildRun.WhyNotStop(), ActionTips.Said(StopButton));");
+        Assert.Equal("HotReloadButton", greyed.Match("        HotReloadButton.IsEnabled = !debugged;").Groups["name"].Value);
     }
 
     /// <summary>Words the window shows that trail off end in the one ellipsis, "…", however they are written: a status,
@@ -5173,6 +5464,21 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             + $"mark each with DatabaseKinds.MarkSecrets:\n{string.Join("\n", found)}");
     }
 
+    /// <summary>A popup or list removes its chosen row on the keymap's Delete (ListKeys.Removes: a search popup's with nothing
+    /// searched for through SearchPopup.Remove, a list's through ListActs.Remove, which takes a lone Backspace too), so every
+    /// one takes one rule: a popup or a list's own keys matching the Delete or Backspace key by hand fails here, naming its line.</summary>
+    [Fact]
+    public void Every_popup_and_list_removes_its_chosen_row_on_the_keymaps_Delete()
+    {
+        Regex byHand = new(@"\bKey\.(?:Delete|Back)\b");
+        Regex list = new(@"\bListKeys\.Act\(|\bTreeKeys\.Attach\b|:\s*SearchPopup<");
+        string[] found = [.. UiFiles().Where(f => f.Path.StartsWith("src/Passenger.App/", StringComparison.Ordinal) && !f.Path.EndsWith("/ListKeys.cs", StringComparison.Ordinal)
+                && (f.Path.EndsWith("Popup.cs", StringComparison.Ordinal) || list.IsMatch(f.Text)))
+            .SelectMany(f => byHand.Matches(f.Text).Select(m => $"{f.Path}:{LineOf(f.Text, m.Index)}"))];
+        Assert.True(found.Length == 0, $"{found.Length} places in popups and lists match Delete or Backspace by hand, so one removes a row on keys another "
+            + $"leaves alone (a Mac's ⌘⌫, a lone ⌫): take the keymap's Delete through ListKeys.Removes, SearchPopup.Remove or ListActs.Remove:\n{string.Join("\n", found)}");
+    }
+
     /// <summary>The other Passengers running are found by Updater.OthersRunning, each by its executable as the system started
     /// it: a look among the processes named Passenger made anywhere else in the App fails here, naming its line.</summary>
     [Fact]
@@ -5210,18 +5516,6 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             + $"show them with TreeRows.Follow:\n{string.Join("\n", found)}");
         Assert.Matches(byHand, "            rows.Open(row, row.Children);\n        }\n        else\n        {\n            rows.Close(row);");
         Assert.Matches(byHand, "            rows.Close(row);\n        }\n        else if (row.Expands)\n        {\n            row.IsExpanded = true;\n            rows.Open(row, row.Below);");
-    }
-
-    /// <summary>A text cut short where it runs long is TextCuts.To's, so every cut keeps a whole character and counts its
-    /// mark alike: a length checked and the text cut with an ellipsis by hand fails here, naming its line.</summary>
-    [Fact]
-    public void Every_text_cut_short_is_TextCuts()
-    {
-        Regex byHand = new(@"\.Length\s*(?:<=?|>=?)\s*[\w()+\- ]+\?[^;]*\[\.\.[^\]]+\]\s*\+\s*""…""");
-        string[] found = [.. UiFiles().SelectMany(f => byHand.Matches(f.Text).Select(m => $"{f.Path}:{LineOf(f.Text, m.Index)}"))];
-        Assert.True(found.Length == 0, $"{found.Length} texts are cut short by hand, so one may split a character or count its ellipsis otherwise: "
-            + $"cut each with TextCuts.To:\n{string.Join("\n", found)}");
-        Assert.Matches(byHand, "    private static string Cut(string name) => name.Length > 40 ? name[..39] + \"…\" : name;");
     }
 
     /// <summary>What a second ask for an action under way is told comes from ActionWork.Busy(id), so every refusal names the
@@ -5707,6 +6001,25 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         Assert.Matches(link, "        Button open = new() { Classes = { StyleClasses.Link }, Focusable = false };");
     }
 
+    /// <summary>A ShrinkingRow's part names the least it gives way to by ShrinkingRow.Least, never by a MinWidth, which pads
+    /// a shorter part to it, so a short name (a branch, a run configuration) stands apart from the part after it: a MinWidth
+    /// on a ShrinkingRow's part in the window's XAML fails here, naming its line (#2954).</summary>
+    [Fact]
+    public void A_ShrinkingRows_parts_give_way_to_their_ShrinkingRow_Least_never_a_MinWidth()
+    {
+        List<string> found = [];
+        foreach ((string path, string text) in UiFiles().Where(f => f.Path.EndsWith(".axaml", StringComparison.Ordinal)))
+        {
+            foreach (XElement row in XDocument.Parse(text, LoadOptions.SetLineInfo).Root!.DescendantsAndSelf().Where(e => e.Name.LocalName == nameof(ShrinkingRow)))
+            {
+                found.AddRange(row.Elements().Where(part => part.Attribute("MinWidth") is not null)
+                    .Select(part => $"{path}:{((System.Xml.IXmlLineInfo)part).LineNumber}: {part.Name.LocalName} {(string?)part.Attribute("Name")}"));
+            }
+        }
+        Assert.True(found.Count == 0, $"{found.Count} parts of a ShrinkingRow give their least as a MinWidth, which pads a shorter name to it and leaves a gap "
+            + $"wider than the row's others after it: give each its least as ShrinkingRow.Least:\n{string.Join("\n", found)}");
+    }
+
     /// <summary>What a list or a pane says while it has nothing to show is an EmptyState, so its words stand, wrap and link
     /// to what would fill it one way everywhere: the empty words' class given anywhere else fails here, naming its line.</summary>
     [Fact]
@@ -6145,6 +6458,57 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             .Where(l => byHand.IsMatch(l.Text)).Select(l => $"{l.Path}:{l.Line}")];
         Assert.True(found.Length == 0, $"{found.Length} TextBlocks bind the error colour by hand: give each the error class (Classes.Add(StyleClasses.Error)):\n"
             + string.Join("\n", found));
+    }
+
+    /// <summary>A theme's colour the code takes follows the theme in force, one way, so a change of dark or light or of theme
+    /// reaches every colour shown at once: a property takes a token by a binding to its resource (a style class,
+    /// GetResourceObservable, ReusedRows.Resource), and code drawing for itself reads it through Tokens as it draws, from a
+    /// control that follows the theme through Tokens.Follow. A token's brush read in a type that follows no change (nor
+    /// one it lies in), one given to a control's property, or one found by hand as a brush, fails here, naming its line.</summary>
+    [Fact]
+    public void Every_colour_the_code_takes_follows_the_theme_in_force()
+    {
+        // The accent a game outlines the node chosen in, sent with each choice, never kept in the window.
+        string[] apart = ["src/Passenger.App/LiveTree/LiveTreeController.cs"];
+        string[] brushes = ["Background", "Foreground", "BorderBrush", "Fill", "Stroke", "CaretBrush", "SelectionBrush", "SelectionForegroundBrush", "OpacityMask"];
+        Microsoft.CodeAnalysis.SyntaxNode[] roots = [.. UiFiles(theme: true).Where(f => f.Path.EndsWith(".cs", StringComparison.Ordinal)).Select(f =>
+            Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(f.Text, path: f.Path, cancellationToken: TestContext.Current.CancellationToken).GetRoot(TestContext.Current.CancellationToken))];
+        static bool Calls(Syntax.InvocationExpressionSyntax call, params string[] names) =>
+            call.Expression is Syntax.MemberAccessExpressionSyntax { Expression: Syntax.IdentifierNameSyntax { Identifier.ValueText: "Tokens" } } member
+            && names.Contains(member.Name.Identifier.ValueText);
+        // A type by its namespace and the types it lies in, one for all its partial parts.
+        static string TypeOf(Syntax.BaseTypeDeclarationSyntax type) => string.Join(".", type.AncestorsAndSelf().Select(node => node switch
+        {
+            Syntax.BaseTypeDeclarationSyntax declared => declared.Identifier.ValueText,
+            Syntax.BaseNamespaceDeclarationSyntax space => space.Name.ToString(),
+            _ => null,
+        }).OfType<string>().Reverse());
+        HashSet<string> following = [.. roots.SelectMany(root => root.DescendantNodes().OfType<Syntax.InvocationExpressionSyntax>())
+            .Where(call => Calls(call, "Follow")).Select(call => call.Ancestors().OfType<Syntax.BaseTypeDeclarationSyntax>().FirstOrDefault()).OfType<Syntax.BaseTypeDeclarationSyntax>().Select(TypeOf)];
+        List<string> found = [];
+        foreach (Microsoft.CodeAnalysis.SyntaxNode root in roots.Where(r => !apart.Contains(r.SyntaxTree.FilePath)))
+        {
+            string path = root.SyntaxTree.FilePath;
+            foreach (Syntax.InvocationExpressionSyntax read in root.DescendantNodes().OfType<Syntax.InvocationExpressionSyntax>().Where(call => Calls(call, "Brush", "Find")))
+            {
+                string line = $"{path}:{read.GetLocation().GetLineSpan().StartLinePosition.Line + 1}";
+                if (!read.Ancestors().OfType<Syntax.BaseTypeDeclarationSyntax>().Any(type => following.Contains(TypeOf(type))))
+                {
+                    found.Add($"{line}: read in a type that follows no change of theme (Tokens.Follow)");
+                }
+                if (read.Ancestors().OfType<Syntax.AssignmentExpressionSyntax>().FirstOrDefault()?.Left is { } given
+                    && brushes.Contains((given as Syntax.MemberAccessExpressionSyntax)?.Name.Identifier.ValueText ?? (given as Syntax.IdentifierNameSyntax)?.Identifier.ValueText))
+                {
+                    found.Add($"{line}: given to a control's {given} once, which keeps it as the theme changes (bind it to the token's resource)");
+                }
+            }
+        }
+        Regex byHand = new(@"\bTry(?:Find|Get)Resource\(\s*TokenKeys\.\w+[^;]*?\bis\s+I(?:SolidColor)?Brush\b");
+        found.AddRange(UiFiles().Where(f => !apart.Contains(f.Path)).SelectMany(f => byHand.Matches(f.Text).Select(m => $"{f.Path}:{LineOf(f.Text, m.Index)}: a token's brush found by hand (Tokens.Find)")));
+        Assert.True(found.Count == 0, $"{found.Count} of the theme's colours are taken once and kept, so a change of dark or light or of theme leaves them in the colours before:\n"
+            + string.Join("\n", found));
+        Assert.Contains("Passenger.Editor.CodeEditor", following);
+        Assert.Matches(byHand, "        if (this.TryFindResource(TokenKeys.Icon, ActualThemeVariant, out object? found) && found is IBrush brush)");
     }
 
     /// <summary>A dialog's OK and Cancel are made one way, by DialogFooter (Default, Cancel, OkCancel, Popup), so each

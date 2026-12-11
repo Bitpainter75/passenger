@@ -961,6 +961,21 @@ public sealed class SettingsTests : IDisposable
         dialog.Query = "keymap";
         Ui.Settle();
         Assert.True(dialog.Page == SettingsDialog.KeymapPage, $"A search for the keymap landed on {dialog.Page} of {string.Join(", ", dialog.Pages)}, where the Keymap page's own choice matched");
+        // A search that keeps nothing says so in the page's place, once, its link emptying the search.
+        dialog.Query = "zzzq";
+        Ui.Settle();
+        Passenger.App.ToolWindows.EmptyState[] said = [.. dialog.GetVisualDescendants().OfType<Passenger.App.ToolWindows.EmptyState>().Where(e => e.IsEffectivelyVisible)];
+        Assert.True(said is [{ } nothing] && nothing.Parent == dialog.Rows.Parent && nothing.Offered == "Clear Search",
+            $"A search keeping nothing said [{string.Join(", ", said.Select(e => $"{e.Text} {e.Offered}"))}], where the page's place says Nothing matches once with Clear Search under it");
+        Ui.Click(said[0].GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible));
+        Assert.True(dialog.Query.Length == 0 && dialog.Pages.Count > 1, $"Clear Search left the search '{dialog.Query}' over {dialog.Pages.Count} pages");
+        // A page of its own rows says first what it is for: Code Folding what folds as a file opens.
+        dialog.Page = SettingsDialog.CodeFoldingPage;
+        Ui.Settle();
+        string about = SettingsDialog.AboutOf(SettingsDialog.CodeFoldingPage)!.Shown;
+        TextBlock[] words = [.. dialog.Rows.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && !string.IsNullOrEmpty(t.Text))];
+        Assert.True(words.Length > 1 && words[0].Text == about && words.Count(t => t.Text == about) == 1,
+            $"Code Folding's page begins [{string.Join(" | ", words.Take(3).Select(t => t.Text))}], where it says first what folds as a file opens, once");
         dialog.Close();
         window.Close();
     }
@@ -1042,9 +1057,17 @@ public sealed class SettingsTests : IDisposable
 
         SettingsDialog dialog = window.ShowSettings();
         Ui.Settle();
-        dialog.Change(s => s with { EditorFontSize = 17, ShowLineNumbers = false, TerminalFontSize = 15 });
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        long restyles = editor.Restyles;
+        dialog.Change(s => s with { ShowLineNumbers = false, TerminalFontSize = 15 });
+        dialog.Apply();
+        Ui.Settle();
+        Assert.True(editor.Restyles == restyles,
+            $"An Apply that changed nothing of how code is drawn laid out the editor's every line again {editor.Restyles - restyles} times");
+        dialog.Change(s => s with { EditorFontSize = 17 });
         dialog.Ok();
         Ui.Settle();
+        Assert.True(editor.Restyles == restyles + 1, $"An Apply of a new code size laid out the editor's every line {editor.Restyles - restyles} times, where once is all it needs");
         Assert.Equal(17, window.EditorArea.CodeEditor.FontSize);
         Assert.False(window.EditorArea.CodeEditor.ShowLineNumbers);
         Assert.Equal(15, window.TerminalPanel.View.FontSize);

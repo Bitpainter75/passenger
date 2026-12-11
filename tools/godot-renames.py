@@ -10,9 +10,14 @@ import importlib.util
 import json
 import os
 import re
+import sys
 
+# Piped on Windows, each is the ANSI code page otherwise, which has no character for many a word, path or name.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
 _spec = importlib.util.spec_from_file_location("fetched", os.path.join(os.path.dirname(os.path.abspath(__file__)), "fetched.py"))
 fetched = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = fetched
 _spec.loader.exec_module(fetched)
 
 SOURCE = "editor/project_upgrade/renames_map_3_to_4.cpp"

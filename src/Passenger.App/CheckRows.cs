@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Workspace;
@@ -66,9 +67,10 @@ public sealed class CheckChoice(string name, Words detail, bool chosen, object v
 }
 
 /// <summary>A row a person checks or clears (Add Reference's projects, Add Docker Compose's services, Add Aspire
-/// Orchestration's, a nuget.config's feeds), as tall as every list's row (<see cref="ListRow.Height"/>): its box at its
-/// start, centred in it, then what it names (a project or a file by its <see cref="ProjectLabel"/>), and what it is in the rest of
-/// the row's width, each cut short with an ellipsis where it has no more, what it is first.</summary>
+/// Orchestration's, a new repository's files), at least as tall as every list's row (<see cref="ListRow.Height"/>): its box
+/// at its start, centred in it, then what it names (a project or a file by its <see cref="ProjectLabel"/>), and what it is
+/// beside the name where it fits whole, else under it, wrapping (<see cref="WrappingWords"/>), so a longer language loses
+/// none of it.</summary>
 public static class CheckRows
 {
     /// <summary>A list of check rows over its choices, one row a choice: Space checks or clears the chosen row, Enter does
@@ -93,6 +95,15 @@ public static class CheckRows
         return list;
     }
 
+    /// <summary>The box of a list's row (<see cref="List"/>) by its place, the row brought into view; null where it lists
+    /// no row there.</summary>
+    public static CheckBox? BoxOf(ListBox list, int at)
+    {
+        list.ScrollIntoView(at);
+        list.UpdateLayout();
+        return list.ContainerFromIndex(at)?.GetVisualDescendants().OfType<CheckBox>().FirstOrDefault();
+    }
+
     /// <summary>A row's box: centred in the row, as wide as its glyph.</summary>
     public static CheckBox Box() => new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 0 };
 
@@ -103,12 +114,18 @@ public static class CheckRows
     {
         CheckBox check = Box();
         check.Focusable = false;
+        // A row of one line stays as tall as every list's, whatever height the box asks.
+        check.MinHeight = 0;
+        check.MaxHeight = ListRow.Height;
         ProjectLabel name = new();
-        TextBlock detail = ListRow.BesideText();
+        TextBlock detail = new WrappingWords { Classes = { StyleClasses.Muted, StyleClasses.Caption }, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(check, Dock.Left);
-        DockPanel.SetDock(name, Dock.Left);
-        DockPanel row = new() { Height = ListRow.Height, Margin = new Thickness(Gaps.Small, 0), Children = { check, name, detail } };
+        // The detail goes under the name, as wide as the row, where it has no room beside it whole.
+        ToolWindows.ToolFlow words = new() { Spacing = ListRow.Beside.Left, VerticalAlignment = VerticalAlignment.Center, Children = { name, detail } };
+        DockPanel row = new() { MinHeight = ListRow.Height, Margin = new Thickness(Gaps.Small, 0), Children = { check, words } };
         AutomationProperties.SetLabeledBy(row, name);
+        // A reader meets the box by the row's name too, as a box with words of its own is.
+        AutomationProperties.SetLabeledBy(check, name);
         bool setting = false;
         check.IsCheckedChanged += (_, _) =>
         {

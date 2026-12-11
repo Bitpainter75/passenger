@@ -1,13 +1,17 @@
 using System.Text.RegularExpressions;
+using Passenger.Core;
 using Passenger.Tests.Debugging.Helpers;
 
 namespace Passenger.Tests;
 
 /// <summary>What the tools' recipes share is written once: a fetch of another project's file, and the Godot commit the
 /// GDScript port's tables are read at, in tools/fetched.py; a failure said, the checkout's root and a Release publish in
-/// tools/release-common.sh. Read from the scripts as written, comments passed over.</summary>
+/// tools/release-common.sh; the .NET every workflow installs in .github/actions/dotnet; each Python script writes its
+/// standard output and error as UTF-8 by the same two lines, and puts a module it loads from its file in sys.modules
+/// first, read from the scripts as written, comments passed over. The tools follow no symbolic link: the repository holds
+/// none, as git's index says, and a tool given a folder stops at one in it (tools/unlinked.py), each run as a recipe runs
+/// it. Git and the tools run here, so the class runs on each system.</summary>
 [Collection(Beside.Name)]
-[SameOnEverySystem]
 public sealed partial class ToolsRulesTests
 {
     /// <summary>No Python recipe but fetched.py opens an address or names Godot's commit: one fetching by itself keeps a
@@ -44,6 +48,162 @@ public sealed partial class ToolsRulesTests
             + $"or its publish restores unlocked and leaves MSBuild's nodes running: take fail, checkout_root and publish_project from release-common.sh:\n{string.Join('\n', found)}");
     }
 
+    /// <summary>Every workflow sets .NET up through .github/actions/dotnet, never setup-dotnet itself, and that action
+    /// installs the SDK tools/dotnet-sdk.py reads from global.json, never global.json's roll-forward, which took each
+    /// servicing release's SDK the day it came out and broke the locked restore; a workload goes in only at the action's
+    /// WORKLOAD_SET, never the newest set. Comments passed over.</summary>
+    [Fact]
+    public void Every_workflow_installs_global_jsons_SDK_and_the_workload_set_exactly_through_one_action()
+    {
+        string github = Path.Combine(Debuggees.Root, ".github");
+        string[] action = File.ReadAllLines(Path.Combine(github, "actions", "dotnet", "action.yml"));
+        List<string> found = [];
+        int uses = 0;
+        foreach (string workflow in Directory.EnumerateFiles(Path.Combine(github, "workflows"), "*.yml").Order(StringComparer.Ordinal))
+        {
+            foreach ((int at, string line) in File.ReadAllLines(workflow).Index().Where(line => !line.Item.TrimStart().StartsWith('#')))
+            {
+                uses += line.Contains("uses: ./.github/actions/dotnet", StringComparison.Ordinal) ? 1 : 0;
+                if (line.Contains("actions/setup-dotnet", StringComparison.Ordinal) || line.Contains("global-json-file", StringComparison.Ordinal)
+                    || (line.Contains("workload install", StringComparison.Ordinal) && !line.Contains("--version \"$WORKLOAD_SET\"", StringComparison.Ordinal)))
+                {
+                    found.Add($".github/workflows/{Path.GetFileName(workflow)}:{at + 1}: {line.Trim()}");
+                }
+            }
+        }
+        Assert.True(uses >= 10, $"Only {uses} jobs' steps set .NET up through .github/actions/dotnet: the rule no longer reads the workflows");
+        Assert.True(found.Count == 0, "A workflow sets .NET up or installs a workload by its own words, so a .NET servicing release changes what it builds "
+            + "with on the day it comes out: use ./.github/actions/dotnet, and install workloads with --version \"$WORKLOAD_SET\":\n" + string.Join('\n', found));
+        int dotnetVersion = Array.FindIndex(action, line => line.Trim() == "dotnet-version: |");
+        Assert.True(action.Count(line => line.Contains("uses: actions/setup-dotnet@", StringComparison.Ordinal)) == 1
+            && action.Any(line => line.Contains("-I tools/dotnet-sdk.py)", StringComparison.Ordinal))
+            && !action.Any(line => line.Contains("global-json-file", StringComparison.Ordinal))
+            && dotnetVersion >= 0 && dotnetVersion + 1 < action.Length && action[dotnetVersion + 1].Trim() == "${{ steps.sdk.outputs.version }}",
+            ".github/actions/dotnet no longer installs exactly the SDK tools/dotnet-sdk.py reads from global.json, so CI takes whatever newer one "
+            + "global.json's roll-forward allows: give its one setup-dotnet dotnet-version: ${{ steps.sdk.outputs.version }} first");
+    }
+
+    /// <summary>Every Python script of the tools that is run by itself or writes sets its standard output and error to
+    /// UTF-8 by the two lines all share, after its imports and before any function: piped on Windows each is the ANSI code
+    /// page otherwise, so a word, a path or a name with a character outside it stops the script, or reaches standard error
+    /// as escapes, and a recipe's python3 -I reads no PYTHONUTF8 or PYTHONIOENCODING that would say it for the script. A
+    /// module the others load, which writes nothing itself, is held to none.</summary>
+    [Fact]
+    public void Every_Python_tool_writes_its_standard_output_and_error_as_UTF8()
+    {
+        const string lines = "\nsys.stdout.reconfigure(encoding=\"utf-8\", errors=\"replace\")\nsys.stderr.reconfigure(encoding=\"utf-8\", errors=\"backslashreplace\")\n";
+        string tools = Path.Combine(Debuggees.Root, "tools");
+        Assert.True(PythonWrites().IsMatch("        print(f\"wrote {shown(path)}\")") && PythonWrites().IsMatch("    sys.exit(check())") && PythonDeclares().IsMatch("def main():"),
+            "The rule no longer knows a Python script's write or function when it reads one");
+        List<string> found = [];
+        int read = 0;
+        foreach (string script in Directory.EnumerateFiles(tools, "*.py", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            string text = File.ReadAllText(script).ReplaceLineEndings("\n");
+            if (!text.StartsWith("#!", StringComparison.Ordinal) && !text.Contains("__main__", StringComparison.Ordinal) && !PythonWrites().IsMatch(text))
+            {
+                continue;
+            }
+            read++;
+            int at = text.IndexOf(lines, StringComparison.Ordinal);
+            string before = at < 0 ? string.Empty : text[..(at + 1)];
+            if (at < 0 || PythonWrites().IsMatch(before) || PythonDeclares().IsMatch(before))
+            {
+                found.Add($"{PathNames.Relative(script, Debuggees.Root)}: {(at < 0 ? "has no such lines" : "writes or declares a function before them")}");
+            }
+        }
+        Assert.True(read >= 20, $"Only {read} Python scripts of the tools were read: the rule no longer finds them");
+        Assert.True(found.Count == 0, "A Python tool writes in the system's code page, so with its output piped where that page is not UTF-8 it stops at a word, a path or a name "
+            + "with a character outside that page (UnicodeEncodeError), or writes it to standard error as escapes: after its imports, before any function, "
+            + $"give it the two lines the others have:{lines}{string.Join('\n', found)}");
+    }
+
+    /// <summary>Every module a Python tool loads from its file is put in sys.modules under its name before it runs, as an
+    /// import puts it: a dataclass whose annotation is written as text looks its module up there as it is made, so on a
+    /// Python before 3.15 (Ubuntu 26.04's 3.14, macOS's own 3.9) a module loaded without it stops at its first such class
+    /// (site-words.py's Element).</summary>
+    [Fact]
+    public void Every_module_a_tool_loads_from_its_file_is_in_sys_modules_before_it_runs()
+    {
+        int loads = 0;
+        List<string> found = [];
+        foreach (string script in Directory.EnumerateFiles(Path.Combine(Debuggees.Root, "tools"), "*.py", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            string[] lines = File.ReadAllLines(script);
+            foreach ((int at, string line) in lines.Index())
+            {
+                if (ModuleRun().Match(line) is not { Success: true } run)
+                {
+                    continue;
+                }
+                loads++;
+                if (at == 0 || lines[at - 1].Trim() != $"sys.modules[{run.Groups[1].Value}.name] = {run.Groups[2].Value}")
+                {
+                    found.Add($"{PathNames.Relative(script, Debuggees.Root)}:{at + 1}: {line.Trim()}");
+                }
+            }
+        }
+        Assert.True(loads >= 20, $"Only {loads} modules the tools load from their files were read: the rule no longer finds them");
+        Assert.True(found.Count == 0, "A Python tool runs a module it loads from its file before sys.modules holds it, so before Python 3.15 a dataclass "
+            + $"annotated as text there stops the tool as it loads: put sys.modules[spec.name] = module on the line before:\n{string.Join('\n', found)}");
+    }
+
+    /// <summary>The repository holds no symbolic link, as git's index lists its files (mode 120000): its tools walk its
+    /// folders and write its files where they are named, and git checks a link out as one wherever core.symlinks holds,
+    /// which would lead a tool outside the checkout.</summary>
+    [Fact]
+    public async Task The_repository_holds_no_symbolic_link()
+    {
+        string[] entries = (await TestGit.RunAsync(Debuggees.Root, "ls-files", "--stage", "-z")).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        Assert.True(entries.Length > 1000, $"git listed {entries.Length} files in {Debuggees.Root}: the rule no longer reads the repository's index");
+        string[] links = [.. entries.Where(entry => entry.StartsWith("120000 ", StringComparison.Ordinal)).Select(entry => entry[(entry.IndexOf('\t', StringComparison.Ordinal) + 1)..])];
+        Assert.True(links.Length == 0, "The repository holds a symbolic link, which git checks out as a link wherever core.symlinks holds and a tool walking "
+            + $"the checkout or writing its files would follow outside it: keep the file itself in its place:\n{string.Join('\n', links)}");
+    }
+
+    /// <summary>A tool given a folder follows no symbolic link in it: just themes and the themes' pictures, just comments,
+    /// just rider-keymaps and the tests' times each stop at a link where a file it reads or writes would be, naming it,
+    /// before reading or writing anything, and what the link leads to is left as it was.</summary>
+    [Fact]
+    public async Task A_tool_given_a_folder_stops_at_a_symbolic_link_in_it_naming_it()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The tools' recipes run python3, which Windows names otherwise");
+        Assert.SkipWhen(Programs.OnPath("python3") is null, "No python3 on the PATH to run the tools");
+        string index = File.ReadAllText(Path.Combine(Debuggees.Root, "tests", "Passenger.Tests", "Themes", "passenger-themes.json"));
+        await Cases.EachAsync<(string Holds, string Tool, string Given, string Link, bool LinksFolder, string[] After)>(
+        [
+            ("just themes stops at a theme's file that is a link, writing none", "themes.py", "passenger-themes.json", "Sorbet.json", false, []),
+            ("the themes' pictures stop at a pictures folder that is a link, drawing none", "theme-pictures.py", "passenger-themes.json", "pictures", true, ["sorbet"]),
+            ("just comments stops at a link in a folder it walks", "check-comments.py", "Code.cs", "Linked.cs", false, []),
+            ("just rider-keymaps stops at a jar that is a link", "rider-keymaps.py", "Contents/lib/app.jar", "Contents/lib/keymaps.jar", false, []),
+            ("the tests' times stop at a run's result that is a link", "test-times.py", "results/one.trx", "results/two.trx", false, []),
+        ], async row =>
+        {
+            string top = TestFolders.Create("tool-links-");
+            string given = Path.Combine(top, "given");
+            string outside = Path.Combine(top, "outside");
+            string kept = TestFolders.Write(outside, "kept.json", "{}\n");
+            TestFolders.Write(given, row.Given, row.Tool == "themes.py" ? index : "{}\n");
+            string link = Path.Combine(given, row.Link);
+            Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+            if (row.LinksFolder)
+            {
+                Directory.CreateSymbolicLink(link, outside);
+            }
+            else
+            {
+                File.CreateSymbolicLink(link, kept);
+            }
+            ChildResult ran = await ChildProcesses.RunAsync(ChildProcesses.Command("python3", ["-I", "-B", Path.Combine(Debuggees.Root, "tools", row.Tool), given, .. row.After], top),
+                limit: TimeSpan.FromMinutes(1).Scaled(), cancel: TestContext.Current.CancellationToken);
+            string said = ran.Output + ran.Error;
+            Assert.True(!ran.Succeeded && said.Contains($"{link} is a symbolic link", StringComparison.Ordinal) && !said.Contains("Traceback", StringComparison.Ordinal),
+                $"tools/{row.Tool} went on past {link} with exit {ran.ExitCode}, so a folder holding a link has it read or write outside that folder:\n{said}");
+            Assert.True(File.ReadAllText(kept) == "{}\n" && Directory.EnumerateFileSystemEntries(outside).Count() == 1,
+                $"tools/{row.Tool} wrote through {link} into {outside}, outside the folder it was given:\n{said}");
+        }, row => row.Holds);
+    }
+
     /// <summary>Each line of the tools' own folder's files of a pattern but one, outside comments, that matches.</summary>
     private static List<string> Lines(string tools, string pattern, string home, string comment, Func<string, bool> matches) =>
         [.. Directory.EnumerateFiles(tools, pattern).Where(file => Path.GetFileName(file) != home).Order(StringComparer.Ordinal)
@@ -56,4 +216,13 @@ public sealed partial class ToolsRulesTests
 
     [GeneratedRegex(@"^\s*fail\s*\(\s*\)")]
     private static partial Regex FailDeclared();
+
+    [GeneratedRegex(@"\b(?:print|sys\.exit)\(|\bsys\.std(?:out|err)\.(?!reconfigure\()|\bSystemExit\b")]
+    private static partial Regex PythonWrites();
+
+    [GeneratedRegex(@"^(?:async def|def|class) ", RegexOptions.Multiline)]
+    private static partial Regex PythonDeclares();
+
+    [GeneratedRegex(@"^\s*(\w+)\.loader\.exec_module\((\w+)\)")]
+    private static partial Regex ModuleRun();
 }

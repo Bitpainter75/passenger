@@ -156,6 +156,7 @@ public sealed class OutputView : DockPanel, IOwnKeys
         made.AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
         made.AddHandler(TextInputEvent, OnText, RoutingStrategies.Tunnel);
         body.Children.Insert(0, made);
+        made.MarksCaretLine = !empty.IsVisible;
         made.Selections = SelectionSet.Single(typedFrom);
         made.ScrollToEnd();
         return made;
@@ -187,7 +188,15 @@ public sealed class OutputView : DockPanel, IOwnKeys
 
     private void Ask(string action) => ActionRequested?.Invoke(this, action);
 
-    private void ShowEmpty() => empty.IsVisible = saysEmpty && !running && Document.Snapshot.Length == 0;
+    private void ShowEmpty()
+    {
+        empty.IsVisible = saysEmpty && !running && Document.Snapshot.Length == 0;
+        if (editor is not null)
+        {
+            // Its caret's line drawn under the words would stand there as an empty bar.
+            editor.MarksCaretLine = !empty.IsVisible;
+        }
+    }
 
     /// <summary>Shows Apply Hot Reload Changes while the program runs with Hot Reload, with what waits for it
     /// (<see cref="ToolButtons.Waiting"/>).</summary>
@@ -501,7 +510,7 @@ public sealed class OutputView : DockPanel, IOwnKeys
 
     /// <summary>Has the console stand at the first line naming an error, where a build first said it rather than its summary
     /// saying it again: the caret at the line's start, the view brought to it as every jump brings one
-    /// (<see cref="CodeEditor.GoTo"/>), the console staying there as more comes until it is emptied. False where no line
+    /// (<see cref="CodeEditor.GoTo(TextPosition)"/>), the console staying there as more comes until it is emptied. False where no line
     /// names one, the console following its end as before.</summary>
     public bool StandAtFirstError()
     {
@@ -959,15 +968,17 @@ public sealed class OutputView : DockPanel, IOwnKeys
         }
     }
 
-    /// <summary>Drops the oldest lines while the text is past the limit, from a line's start where one is near enough.</summary>
+    /// <summary>Drops the oldest lines once the text is past the limit, down to a sixteenth below it, from a line's start where
+    /// one is near enough: a program writing without pause moves the text along now and then, never at every batch, whose
+    /// every row on screen a cut at the top moves and so draws again.</summary>
     private void Trim()
     {
         TextSnapshot text = Document.Snapshot;
-        int over = text.Length - limit;
-        if (over <= 0)
+        if (text.Length <= limit)
         {
             return;
         }
+        int over = text.Length - (limit - (limit / 16));
         int line = text.GetLineFromOffset(over);
         int cut = text.GetLineStart(line) == over || line + 1 >= text.LineCount ? over : text.GetLineStart(line + 1);
         cut = Math.Min(cut, typedFrom);

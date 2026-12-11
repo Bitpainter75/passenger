@@ -692,6 +692,16 @@
         <target state="translated" state-qualifier="leveraged-mt">Um arquivo de texto vazio</target>
         <note>Passenger's own item template's description.</note>
       </trans-unit>
+      <trans-unit id="OwnItemName">
+        <source>{kind, select, Interface {Interface} Record {Record} Struct {Struct} Enum {Enum} TextFile {Text File} other {Class}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{kind, select, Interface {Interface} Record {Registro} Struct {Struct} Enum {Enumeração} TextFile {Arquivo de Texto} other {Classe}}</target>
+        <note>The name of one of Passenger's own item templates, a title: in New Item's list and heading, Add | New's menu and New Class/Interface's kinds. Interface, Record, Struct, Enum and Class are kinds of C# type.</note>
+      </trans-unit>
+      <trans-unit id="VisualBasicItemName">
+        <source>{kind, select, Module {Module} Interface {Interface} Structure {Structure} Enum {Enum} other {Class}}</source>
+        <target state="new">{kind, select, Module {Module} Interface {Interface} Structure {Structure} Enum {Enum} other {Class}}</target>
+        <note>The name of one of Passenger's own Visual Basic item templates, a title: in New Item's list and heading and New Class/Interface's kinds. Module, Interface, Structure, Enum and Class are kinds of Visual Basic type.</note>
+      </trans-unit>
       <trans-unit id="ListFailed">
         <source>dotnet new list failed: {why}</source>
         <target state="translated" state-qualifier="leveraged-mt">O dotnet new list falhou: {why}</target>

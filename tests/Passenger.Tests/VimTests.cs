@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Passenger.Core;
@@ -255,10 +256,13 @@ public sealed partial class VimTests
     }
 
     /// <summary>A case: the text's lines (a final line break after the last), where the cursor starts, and the commands
-    /// pressed; its closed folds, each from the line it shows on to the last it hides (from 1).</summary>
+    /// pressed; its closed folds, each from the line it shows on to the last it hides (from 1); its mappings, each a line
+    /// of a vimrc both read.</summary>
     private sealed record VimCase(IReadOnlyList<string> Lines, int Line, int Column, IReadOnlyList<VimCommand> Commands)
     {
         public IReadOnlyList<(int First, int Last)> Folds { get; init; } = [];
+
+        public IReadOnlyList<string> Maps { get; init; } = [];
 
         /// <summary>Whether the folds the keys leave closed are compared too, for keys that open and close them.</summary>
         public bool ComparesFolds { get; init; }
@@ -271,16 +275,9 @@ public sealed partial class VimTests
         /// <summary>Whether a command of the case uses what <paramref name="use"/> names.</summary>
         public bool Uses(string use) => Commands.Any(command => command.Uses.Contains(use));
 
-        /// <summary>The keys as Vim reads them typed: each named key its control character.</summary>
-        public string Typed => string.Concat(Keys.Select(key => key switch
-        {
-            VimKeys.Escape => "\u001b",
-            VimKeys.Enter => "\r",
-            VimKeys.Backspace => "\b",
-            VimKeys.CtrlV => "\u0016",
-            VimKeys.CtrlR => "\u0012",
-            _ => key,
-        }));
+        /// <summary>The keys as Vim reads them typed: each named key its control character, as a register holds it, but those no
+        /// register holds (an arrow, Home, End, a Page key) in Vim's notation, which the script presses as those keys.</summary>
+        public string Typed => VimKeys.Recorded(Keys);
 
         public string Text => string.Join("\n", Lines) + "\n";
 
@@ -288,7 +285,8 @@ public sealed partial class VimTests
 
         /// <summary>The text with its cursor marked |, and the keys in Vim's notation.</summary>
         public string Shown() => $"keys {string.Concat(Keys)} on {JsonSerializer.Serialize(Text.Insert(Offset, "|"))}"
-            + string.Concat(Folds.Select(fold => $", lines {fold.First} to {fold.Last} folded")) + (LaysOutLate ? ", laid out a key late" : string.Empty);
+            + string.Concat(Folds.Select(fold => $", lines {fold.First} to {fold.Last} folded")) + (LaysOutLate ? ", laid out a key late" : string.Empty)
+            + string.Concat(Maps.Select(map => $", with {map}"));
     }
 
     /// <summary>A command's keys in Vim mode's names, and what of Vim it uses that <see cref="Kept"/> may name.</summary>
@@ -419,6 +417,8 @@ public sealed partial class VimTests
             (vimCase, vim, _) => vimCase.Commands.Select((command, at) => (command, at)).Any(made => made.command.Keys.Contains(VimKeys.CtrlV)
                 && made.command.Keys.Contains("<") && (vim.Cursor.Column > Math.Max(1, vim.Lines[vim.Cursor.Line - 1].Length)
                     || vimCase.Commands.Skip(made.at).SelectMany(command => command.Keys).SkipWhile(key => key != "<").Contains("~")))),
+        (":s whose replacement begins with \\= is refused, saying so: Vim mode runs no Vim script, where Vim works the expression out at each match",
+            (_, _, passenger) => passenger.Seen.Contains(VimWords.NoReplacementExpression.English)),
     ];
 
     private const string TypedEnter = "Enter typed in insert mode";
@@ -701,9 +701,52 @@ public sealed partial class VimTests
         Sentences(["e!", " ( ", "P ", ".P"], 2, 1, "y2as"),
         // as from that white before a last word of one character opening its line after blanks ends at that line, the break before it kept.
         Sentences(["e!", " (", " P"], 2, 1, "yas"),
+        // u takes back all a macro, :normal or a mapping changed, with an insert session it left open; keys typed past a mapping are each their own.
+        Pressing(["abcdefgh"], 1, 1, "qaxxq@au"),
+        Pressing(["abcdefgh"], 1, 1, "qaxxq2@au"),
+        Pressing(["abc", "def", "ghi", "jkl"], 3, 2, "qaxkxqjj@au"),
+        Pressing(["abc", "def", "ghi", "jkl"], 3, 2, "qaxkxqjj@au<C-r>"),
+        Pressing(["abcdefgh"], 1, 1, ":normal xx<CR>u"),
+        Mapping(["abcdefgh"], 1, 1, "Qu", "nnoremap Q xx"),
+        Mapping(["abcdefgh"], 1, 1, "Qb<Esc>u", "nnoremap Q xiz"),
+        Mapping(["abcdefgh"], 1, 1, "xxu", "nnoremap xy dd"),
+        // A count after :> and :j takes as many lines from the range's last, :j's two at least; a count of 0, or anything else after it, refused.
+        .. new[] { ":>2<CR>", ":2,3>2<CR>", ":>>2 l<CR>", "j:<2<CR>", ":5>9<CR>", ":>0<CR>", ":>x<CR>", ":j3<CR>", ":2,3j3<CR>", ":j1<CR>", ":j!3<CR>", ":6j3<CR>", ":j3x<CR>" }
+            .Select(keys => Pressing(["a", "  b", "    c", "d", "  e", "f"], 1, 2, keys)),
+        // it and at from the blanks opening a line read from its first non-blank, a tag there or not.
+        .. new[] { (2, 1, "dit"), (2, 2, "dat"), (2, 1, "yit"), (2, 1, "citZ<Esc>"), (2, 2, "vit") }.Select(c => Pressing(["<ul>", "  <li>a</li>", "</ul>"], c.Item1, c.Item2, c.Item3)),
+        Pressing(["<ul>", "  x <li>a</li>", "</ul>"], 2, 1, "dit"),
+        Pressing(["<ul>", "  <br/><li>a</li>", "</ul>"], 2, 1, "dit"),
+        Pressing(["<ul>", "  <li>", "  <b>a</b>", "  </li>", "</ul>"], 3, 1, "dit"),
+        // A mapping to a key that types nothing presses it: an arrow moves as the keymap's does.
+        Mapping(["abc def", "ghi"], 1, 2, "a<C-l>y<Esc>", "inoremap <C-l> <Right>"),
+        Mapping(["abc def", "ghi"], 1, 2, "<C-l>x", "nnoremap <C-l> <Right>"),
+        Mapping(["abc def", "ghi"], 1, 4, "Q", "nnoremap Q <Left><Left>x"),
+        Mapping(["abc def", "ghi"], 1, 2, "Q", "nnoremap Q i<Right>x<Esc>"),
+        // :u and :red are :undo and :redo, and every command Vim mode does takes each short name Vim's help gives it.
+        .. new[] { "xx:u<CR>", "xx:undo<CR>", "xxuu:red<CR>", "xxu:redo<CR>" }.Select(keys => Pressing(["abcdefgh"], 1, 1, keys)),
+        .. new[] { ":dele<CR>", ":jo<CR>", ":yan<CR>p", ":mov 0<CR>", ":subs/o/0/<CR>", ":gl/o/d<CR>", ":vg/o/d<CR>", ":3norma Ax<CR>", ":s/o/0/<CR>j:sg<CR>" }
+            .Select(keys => Pressing(["one", "two", "three", "four"], 2, 1, keys)),
+        // :s whose replacement is a Vim script expression is refused in words, as Kept says.
+        Pressing(["x 21 y"], 1, 1, ":s/\\d\\+/\\=submatch(0)*2/<CR>"),
+        // An arrow that moves, Home or End in insert mode begins an insert as i does, u . and [ taking what came after, else the change before; Left and Right keep to their line.
+        .. new[] { "ia<Right>b<Esc>u", "ia<Right>b<Esc>0.", "ia<Right>b<Esc>0`[", "3ia<Right><Esc>0.", "cwX<Left>Y<Esc>w.", "Ax<Right>y<Esc>u", "ix<CR><Left>y<Esc>u",
+            "Aa<Home>b<Esc>u", "ix<CR><Home>y<Esc>u", "Ax<End>y<Esc>0." }.Select(keys => Pressing(["abc def", "ghi"], 1, 1, keys)),
+        // An arrow a mapping presses, in a macro too, begins one the same.
+        Mapping(["abc def", "ghi"], 1, 2, "ax<C-l>y<Esc>w.", "inoremap <C-l> <Right>"),
+        Mapping(["abc def", "ghi"], 1, 2, "qaax<C-l>y<Esc>qj0@aw.", "inoremap <C-l> <Right>"),
+        // Replace mode's arrow begins a new insert too, typing over on: . inserts what came after it, u takes that alone back, Backspace puts back nothing from before it, its count goes.
+        .. new[] { "Rx<Right>y<Esc>0.", "Rx<Right>y<Esc>u", "Rx<Right><Esc>0.", "Rxy<Left>z<BS><BS><Esc>", "Rx<Down>y<Esc>0.", "2Rx<Right>y<Esc>", "Rx<Home>y<Esc>u",
+            "Rx<Up>y<Esc>u" }.Select(keys => Pressing(["abc def", "ghi"], 1, 1, keys)),
+        // An indent o, O, cc, Enter or R's Enter left alone goes as Up or Down leaves its line, in the change before; Up on the first line and Down on the last stay, the insert going on; Home goes to the first column.
+        .. new[] { "o<Down>x<Esc>u", "o<Down>x<Esc>uu", "O<Down>x<Esc>", "jcc<Up>x<Esc>u", "ox<CR><Down>y<Esc>0.", "o<Down><Esc>0.", "o<Up><Down>x<Esc>u", "O<Up>x<Esc>",
+            "$Ra<CR><Down>x<Esc>u", "Ax<Up>y<Esc>u", "GAx<Down>y<Esc>u", "Gix<Down>y<Esc>0.", "A<Home>x<Esc>", "A<Home>x<Esc>u", "jA<Home><Home>x<Esc>0." }
+            .Select(keys => Pressing(["    abc", "    ghi jkl", "mn"], 1, 5, keys)),
     ];
 
     private static VimCase Pressing(string[] lines, int line, int column, string keys) => new(lines, line, column, [new VimCommand(VimKeys.Written(keys), [])]);
+
+    private static VimCase Mapping(string[] lines, int line, int column, string keys, string map) => Pressing(lines, line, column, keys) with { Maps = [map] };
 
     private static VimCase Sentences(string[] lines, int line, int column, string keys) =>
         new(lines, line, column, [new VimCommand([.. Each(keys)], [SentenceObject])]);
@@ -962,11 +1005,15 @@ public sealed partial class VimTests
         string named = Path.Combine(folder, $"cases-{Guid.NewGuid():N}.json");
         string results = Path.ChangeExtension(named, ".results.json");
         string script = Path.ChangeExtension(named, ".vim");
-        await File.WriteAllTextAsync(named, JsonSerializer.Serialize(cases.Select(c => new { lines = c.Lines, line = c.Line, col = c.Column, keys = c.Typed })));
+        await File.WriteAllTextAsync(named, JsonSerializer.Serialize(cases.Select(c => new { lines = c.Lines, line = c.Line, col = c.Column, keys = c.Typed, maps = c.Maps })));
         await File.WriteAllTextAsync(script, $$"""
             set nocp sw=4 ts=4 et ai nojoinspaces nofixeol backspace=indent,eol,start nomore shortmess=aoOstTWAIcCqFS cmdheight=20 noswapfile
             let s:registers = split('{{Registers.Replace("'", "''", StringComparison.Ordinal)}}', '\zs')
             let s:results = []
+            " The keys no register holds a character for, an arrow, Home, End and the Page keys, come in Vim's notation: pressed as those keys.
+            function! s:Pressed(keys)
+              return substitute(a:keys, '<\(Left\|Right\|Up\|Down\|Home\|End\|PageUp\|PageDown\)>', '\=eval(''"\<'' . submatch(1) . ''>"'')', 'g')
+            endfunction
             for c in json_decode(join(readfile('{{named.Replace("'", "''", StringComparison.Ordinal)}}'), "\n"))
               silent %delete _
               call setline(1, ['{{Before.Text}}'])
@@ -982,7 +1029,10 @@ public sealed partial class VimTests
               silent! s/\%0l//e
               let @/ = ''
               call setcharsearch({'char': ''})
-              silent! call feedkeys(c.keys, 'xt')
+              for m in c.maps
+                execute m
+              endfor
+              silent! call feedkeys(s:Pressed(c.keys), 'xt')
               let m = mode()
               let visual = []
               if m ==# 'v' || m ==# 'V' || m ==# "\<C-v>"
@@ -995,6 +1045,8 @@ public sealed partial class VimTests
                 let regs[r] = [getreg(r), getregtype(r)]
               endfor
               call add(s:results, {'lines': getline(1, '$'), 'cursor': getpos('.')[1:2], 'visual': visual, 'registers': regs})
+              mapclear
+              mapclear!
             endfor
             call writefile([json_encode(s:results)], '{{results.Replace("'", "''", StringComparison.Ordinal)}}')
             qa!
@@ -1133,7 +1185,7 @@ public sealed partial class VimTests
         (before, SelectionSet left) = Applied(made, before, SelectionSet.Single(0), view);
         vim.Press(VimKeys.Escape, before, left, view);
         view = new VimTextView(new IndentOptions()) { KeepsFinalLineBreak = true };
-        vim.Registers = new VimRegisters();
+        vim.Registers = new VimRegisters { Mappings = VimMappings.Read(string.Join("\n", vimCase.Maps)) };
         TextSnapshot text = TextSnapshot.From(vimCase.Text);
         view.Hold(text);
         foreach ((int first, int last) in vimCase.Folds)
@@ -1206,13 +1258,14 @@ public sealed partial class VimTests
             VimResult result = vim.Press(key, text, carets, view);
             seen.UnionWith(result.Action is not (null or EditorActions.Undo or EditorActions.Redo)
                 || result.Request is { Kind: not (VimRequestKind.Commands or VimRequestKind.Reformat) } ? [Asked] : []);
+            seen.UnionWith(result is { MessageIsError: true, Message: { } refused } ? [refused.English] : []);
             // A key ending a characterwise stretch other than by leaving or yanking it changed it, its text or not.
             seen.UnionWith(charwise && !Vim.IsVisual(vim.Mode) && key is not (VimKeys.Escape or "v" or "y" or "Y" or ":") ? [CharwiseChange] : []);
             if (result.Replay is { } replay)
             {
                 // What the key did lands before the keys it presses, as the editor follows a result before replaying.
                 (text, carets) = Applied(result, text, carets, view, was, vim.Mode);
-                (text, carets) = Played(vim, text, carets, replay, view, seen);
+                (text, carets) = Played(vim, text, carets, replay, result.Played, view, seen);
                 continue;
             }
             if (result.Request is { Kind: VimRequestKind.Commands, Path: { } line })
@@ -1223,7 +1276,7 @@ public sealed partial class VimTests
                     seen.UnionWith(ran.Action is not null || ran.Request is not null ? [Asked] : []);
                     if (ran.Replay is { } keysOf)
                     {
-                        (text, carets) = Played(vim, text, carets, keysOf, view, seen);
+                        (text, carets) = Played(vim, text, carets, keysOf, ran.Played, view, seen);
                     }
                     (text, carets) = Applied(ran, text, carets, view);
                     carets = Vim.Settled(text, carets, view.KeepsFinalLineBreak);
@@ -1234,6 +1287,50 @@ public sealed partial class VimTests
                 }
                 continue;
             }
+            if (!result.Taken && result.Edits is { Count: > 0 })
+            {
+                // What Vim mode did before the keymap takes the key (an indent a move left taken back) lands first, as the editor applies it.
+                (text, carets) = Applied(result, text, carets, view, was, vim.Mode);
+                result = result with { Edits = null, Selections = null };
+            }
+            bool typing = vim.Mode is VimMode.Insert or VimMode.Replace;
+            if (!result.Taken && key is VimKeys.Left or VimKeys.Right)
+            {
+                // The keymap's Left and Right, which Vim mode leaves: a character either way, as the editor's, over a line's end but in insert and replace mode.
+                bool forward = key == VimKeys.Right;
+                if (typing && carets.Items.All(c => c.IsEmpty && Vim.StaysInLine(text, c.Caret, forward)))
+                {
+                    // Where every caret stands at its line's edge nothing moves, and no step of undo begins.
+                    continue;
+                }
+                view.BreakUndo();
+                carets = carets.With(c => Selection.At(typing && Vim.StaysInLine(text, c.Caret, forward) ? c.Caret
+                    : forward ? TextNavigation.NextGrapheme(text, c.Caret) : TextNavigation.PreviousGrapheme(text, c.Caret)));
+                carets = vim.Mode == VimMode.Normal ? Vim.Settled(text, carets, view.KeepsFinalLineBreak) : carets;
+                continue;
+            }
+            if (!result.Taken && typing && key is VimKeys.Home or VimKeys.End)
+            {
+                // The keymap's Home and End in insert and replace mode: the line's start and end, each a step of undo apart, as the editor's.
+                view.BreakUndo();
+                carets = carets.With(c => Selection.At(key == VimKeys.Home ? text.GetLineStart(text.GetLineFromOffset(c.Caret)) : TextNavigation.LineEnd(text, c.Caret)));
+                continue;
+            }
+            if (!result.Taken && typing && key is VimKeys.Up or VimKeys.Down)
+            {
+                // The keymap's Up and Down in insert and replace mode, as the editor's: a line either way at the column aimed for, kept to the text's lines.
+                int step = key == VimKeys.Up ? -1 : 1;
+                if (carets.Items.All(c => StaysOnLine(text, c.Caret, step, view.KeepsFinalLineBreak)))
+                {
+                    continue;
+                }
+                view.BreakUndo();
+                carets = carets.With(c => StaysOnLine(text, c.Caret, step, view.KeepsFinalLineBreak) ? c : Vertically(text, c, step, view.Indent.TabWidth));
+                continue;
+            }
+            // The keymap's other keys a mapping or macro may press are the window's to do.
+            seen.UnionWith(!result.Taken && (key is VimKeys.Up or VimKeys.Down or VimKeys.Home or VimKeys.End or VimKeys.PageUp or VimKeys.PageDown or VimKeys.ShiftTab
+                or VimKeys.Delete || VimKeys.Functions.Contains(key)) ? [Asked] : []);
             if (!result.Taken && vim.Mode == VimMode.Insert)
             {
                 EditPlan? typed = key switch
@@ -1284,21 +1381,64 @@ public sealed partial class VimTests
         return (text, carets);
     }
 
-    /// <summary>Keys a result presses (a macro's, :normal's) driven as the editor presses them, as played, not typed.</summary>
-    private static (TextSnapshot Text, SelectionSet Carets) Played(Vim vim, TextSnapshot text, SelectionSet carets, IEnumerable<string> keys, VimTextView view,
-        HashSet<string> seen)
+    /// <summary>Whether insert and replace mode's Up (<paramref name="step"/> -1) or Down leaves a caret on its line, the
+    /// text's first or the last Vim's text holds, as the editor keeps them there.</summary>
+    private static bool StaysOnLine(TextSnapshot text, int caret, int step, bool breakEnds)
+    {
+        int line = text.GetLineFromOffset(caret) + step;
+        return line < 0 || line >= text.LineCount || Vim.PastLastLine(text, line, breakEnds);
+    }
+
+    /// <summary>A caret a line up or down at the column its run of vertical moves aims for (kept as its preferred x), or
+    /// the line's end where the line is shorter, as the editor's Up and Down go over text of one width a character.</summary>
+    private static Selection Vertically(TextSnapshot text, Selection caret, int step, int tabWidth)
+    {
+        int column = double.IsNaN(caret.PreferredX) ? TextNavigation.VisualColumn(text, caret.Caret, tabWidth) : (int)caret.PreferredX;
+        LineSpan line = text.GetLine(text.GetLineFromOffset(caret.Caret) + step);
+        int at = line.End;
+        for (int p = line.Start, cells = 0; p < line.End; p = TextNavigation.NextGrapheme(text, p))
+        {
+            if (cells >= column)
+            {
+                at = p;
+                break;
+            }
+            cells = TextNavigation.ColumnAfter(text, p, TextNavigation.NextGrapheme(text, p), cells, tabWidth);
+        }
+        return Selection.At(at) with { PreferredX = column };
+    }
+
+    /// <summary>Keys a result presses (a macro's, :normal's, a mapping's) driven as the editor presses them, as played, not
+    /// typed: what the first <paramref name="played"/> change one step of undo as the editor joins them, where they leave an
+    /// insert session open once it ends (<see cref="PlayedOpen"/>), the rest each their own.</summary>
+    private static (TextSnapshot Text, SelectionSet Carets) Played(Vim vim, TextSnapshot text, SelectionSet carets, IReadOnlyList<string> keys, int played,
+        VimTextView view, HashSet<string> seen)
     {
         bool playing = vim.Playing;
         vim.Playing = true;
         try
         {
-            return Drive(vim, text, carets, keys, view, seen);
+            long place = view.UndoPlace;
+            (text, carets) = Drive(vim, text, carets, keys.Take(played), view, seen);
+            if (played > 0 && vim.Mode is VimMode.Insert or VimMode.Replace)
+            {
+                PlayedOpen.AddOrUpdate(view, new StrongBox<long>(PlayedOpen.TryGetValue(view, out StrongBox<long>? open) ? Math.Min(open.Value, place) : place));
+            }
+            else if (played > 0)
+            {
+                view.JoinUndoSince(place);
+            }
+            return Drive(vim, text, carets, keys.Skip(played), view, seen);
         }
         finally
         {
             vim.Playing = playing;
         }
     }
+
+    /// <summary>Where the history stood as played keys began that left an insert session open, by the view they played in:
+    /// what they changed joins one step with what the session types as it ends (<see cref="Applied"/>).</summary>
+    private static readonly ConditionalWeakTable<VimTextView, StrongBox<long>> PlayedOpen = new();
 
     /// <summary>A key that asked the host for what only a window does.</summary>
     private const string Asked = "asked the host";
@@ -1337,7 +1477,7 @@ public sealed partial class VimTests
     /// <summary>What Vim mode did applied to the text, its marks carried through the edits as an editor's anchors are and
     /// its steps of undo kept as an editor keeps them: apart where the mode changes (<paramref name="was"/> to
     /// <paramref name="now"/>), a normal-mode command's several edits joined into one as insert mode's are, a change of
-    /// nothing a step all the same.</summary>
+    /// nothing a step all the same, played keys' changes joined with the insert session they left open as it ends.</summary>
     private static (TextSnapshot, SelectionSet) Applied(VimResult result, TextSnapshot text, SelectionSet carets, VimTextView view,
         VimMode was = VimMode.Normal, VimMode now = VimMode.Normal)
     {
@@ -1354,9 +1494,15 @@ public sealed partial class VimTests
         SelectionSet began = from;
         foreach (EditPlan edit in result.Edits ?? [])
         {
+            long last = view.UndoPlace;
             (text, carets) = (text.Apply(edit.Edits), edit.Selections);
             view.Follow(edit, text, now == VimMode.Insert ? EditKind.Joined : edit.Kind, from);
             from = carets;
+            if (result.Amends && ReferenceEquals(edit, result.Edits![0]))
+            {
+                // It joins the step the text's last change went into, as the editor joins it.
+                view.JoinUndoSince(last - 1);
+            }
         }
         if (oneStep)
         {
@@ -1365,6 +1511,11 @@ public sealed partial class VimTests
         if (result.TakesStep && result.ChangesNothing)
         {
             view.Unchanged(now == VimMode.Insert ? EditKind.Joined : EditKind.Other, began, carets);
+        }
+        if (typing && now is not (VimMode.Insert or VimMode.Replace) && PlayedOpen.TryGetValue(view, out StrongBox<long>? open))
+        {
+            PlayedOpen.Remove(view);
+            view.JoinUndoSince(open.Value);
         }
         if (oneStep || (!entering && now != was))
         {

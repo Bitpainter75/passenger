@@ -101,7 +101,7 @@ public sealed class CodeAssist
         GDScriptAssist gdscript = new(context, completion, parameterInfo, navigation, actions);
         parameterInfo.Own = gdscript;
         parameterInfo.Served = xaml;
-        context.Languages = new LanguageAssists(new LinkAssist(context), new HttpAssist(context, navigation), new EditorConfigAssist(context, completion, navigation),
+        context.Languages = new LanguageAssists(new LinkAssist(context), new HttpAssist(context, navigation, completion), new EditorConfigAssist(context, completion, navigation),
             new GitAttributesAssist(context, completion), new GitIgnoreAssist(context, completion), new MSBuildAssist(context, popups, completion), xaml,
             new ComposeAssist(context, popups, completion, navigation, actions), new SettingsAssist(context, completion, navigation),
             new CssClassAssist(context, completion, navigation), gdscript, new AppHostAssist(context, popups, completion, navigation, actions), new WebAssist(context, popups, completion, parameterInfo, actions),
@@ -181,6 +181,7 @@ public sealed class CodeAssist
                 {
                     completion.CaretMoved();
                     parameterInfo.CaretMoved();
+                    quickInfo.CaretMoved();
                 }
             };
         });
@@ -407,6 +408,9 @@ public sealed class CodeAssist
     /// <summary>The hover card while it shows, its frame the popups' (<c>Border.popup</c>).</summary>
     public Border? HoverCard => quickInfo.Card;
 
+    /// <summary>The words of the link the keys stepped to in the hover card, while it has them; null otherwise.</summary>
+    public string? HoverLink => quickInfo.SteppedLink;
+
     /// <summary>What Parameter Info's card says, while it shows.</summary>
     public string? SignatureText => parameterInfo.Text;
 
@@ -529,12 +533,7 @@ public sealed class CodeAssist
         LineSpan line = text.GetLine(text.GetLineFromOffset(Math.Min(context.Caret, text.Length)));
         foreach (Marker marker in context.Editor.Markers.Where(m => m.Range.Start <= line.End && (m.Range.End > line.Start || m.Range.Start == line.Start)))
         {
-            card.AddText(marker.Shown, marker.Kind switch
-            {
-                MarkerKind.Error => InfoCard.Brush(TokenKeys.Error),
-                MarkerKind.Warning => InfoCard.Brush(TokenKeys.Warning),
-                _ => null,
-            });
+            card.AddText(marker.Shown, marker.Kind);
         }
         return Task.CompletedTask;
     });
@@ -762,6 +761,21 @@ public sealed class CodeAssist
     {
         get => context.Languages.Http.RouteCallers;
         set => context.Languages.Http.RouteCallers = value;
+    }
+
+    /// <summary>The last exchange of each named request of an .http file the session sent, by name, whose parts completion
+    /// offers.</summary>
+    public Func<string, IReadOnlyDictionary<string, Endpoints.SentExchange>>? HttpSent
+    {
+        get => context.Languages.Http.SentOf;
+        set => context.Languages.Http.SentOf = value;
+    }
+
+    /// <summary>The open folder, up to which an .http file's environment files are looked for.</summary>
+    public Func<string?>? HttpFolder
+    {
+        get => context.Languages.Http.Folder;
+        set => context.Languages.Http.Folder = value;
     }
 
     /// <summary>The fixes Passenger offers itself at an offset of a file, which Show Context Actions lists before asking the

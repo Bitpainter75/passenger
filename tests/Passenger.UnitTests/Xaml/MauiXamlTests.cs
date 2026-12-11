@@ -29,7 +29,15 @@ public sealed class MauiXamlTests
         ("MAUI's global namespace maps its own namespaces and those the project maps to it", Mauis_global_namespace_maps_its_own_namespaces_and_those_the_project_maps_to_it),
         ("bindings compile where an x data type names a type and not below one of x null", Bindings_compile_where_an_x_data_type_names_a_type_and_not_below_one_of_x_null),
         ("a namespaces target platform is read and a project builds for it only where its framework names that platform", A_namespaces_target_platform_is_read_and_a_project_builds_for_it_only_where_its_framework_names_that_platform),
-        ("the windows heads winui xaml is left out of mauis", The_windows_heads_winui_xaml_is_left_out_of_mauis));
+        ("the windows heads winui xaml is left out of mauis", The_windows_heads_winui_xaml_is_left_out_of_mauis),
+        ("a csharp extension property is set by its name in the default namespace and through its class as mauis generator sets one", A_csharp_extension_property_is_set_by_its_name_in_the_default_namespace_and_through_its_class_as_mauis_generator_sets_one),
+        ("a csharp extension property is set only where the project resolves a maui whose generator sets one", () => Cases.Each<(string?, bool)>(
+        [
+            ("11.0.10", false),
+            ("11.0.20", true),
+            ("12.0.0-preview.1.26101.3", true),
+            (null, true),
+        ], row => A_csharp_extension_property_is_set_only_where_the_project_resolves_a_maui_whose_generator_sets_one(row.Item1, row.Item2))));
 
     private void A_file_that_declares_no_namespace_reads_xaml_2009s_directives_and_mauis_global_namespace_by_default()
     {
@@ -90,6 +98,28 @@ public sealed class MauiXamlTests
         ], row => A_value_in_braces_that_starts_with_no_markup_extension_is_a_csharp_expression(row.Item1, row.Item2))),
         ("an expression still being typed is read as far as it is written", () => An_expressions_code_is_read_as_mauis_source_generator_reads_it("{Owner.", "Owner.")),
         ("a prefixed type is written by its csharp name and an attached property read as its getters call", A_prefixed_type_is_written_by_its_csharp_name_and_an_attached_property_read_as_its_getters_call),
+        ("a prefixed type in an interpolations hole is put in parentheses before its alignment or format", () => Cases.Each<(string, string)>(
+        [
+            ("{$'{local:Helper.Greeting}, {Name}'}", "$\"{(global::App.Helper.Greeting)}, {Name}\""),
+            ("{$'{ local:Helper.Count :N0} of {Total,4}'}", "$\"{ (global::App.Helper.Count) :N0} of {Total,4}\""),
+            ("{$'{local:Helper.Pick<int, string>(Count),6:x}'}", "$\"{(global::App.Helper.Pick<int, string>(Count)),6:x}\""),
+            ("{$'{label.(local:Layout.Row)}'}", "$\"{(global::App.Layout.GetRow(label))}\""),
+            ("{local:Helper.Greeting + $'{Name}'}", "global::App.Helper.Greeting + $\"{Name}\""),
+        ], row => A_prefixed_type_in_an_interpolations_hole_is_put_in_parentheses_before_its_alignment_or_format(row.Item1, row.Item2))),
+        ("a prefixed type is left as written where mauis generator reads it otherwise", () => Cases.Each<(string, string)>(
+        [
+            ("{Name + $'{local:Helper.Greeting + local:Helper.Greeting}'}", "Name + $\"{(global::App.Helper.Greeting + local):Helper.Greeting}\""),
+            ("{$'{local:Helper.Twice(local:Helper.Seven)}'}", "$\"{(global::App.Helper.Twice(global::App.Helper.Seven))}\""),
+            ("{(local:Helper.Seven) GT Count}", "(local:Helper.Seven) > Count"),
+            ("{(tools:Numbers.Seven) GT Count}", "(global::App.Tools.Numbers.Seven) > Count"),
+            ("{Math.Max(local:Helper.Seven, Count) GT 3}", "Math.Max(global::App.Helper.Seven, Count) > 3"),
+            ("{A ? local:Helper.Greeting : Name}", "A ? global::App.Helper.Greeting : Name"),
+            ("{local:Helper.Kept(local:Helper.Seven) GT Count}", "global::App.Helper.Kept(local:Helper.Seven) > Count"),
+            ("{Math.Max(local:Helper.Twice(Count), Count) GT 3}", "Math.Max(global::App.Helper.Twice(Count), Count) > 3"),
+            ("{(Count is int local AND $'{local:Helper.Seven}' != Name)}", "(Count is int local && $\"{local:Helper.Seven}\" != Name)"),
+            ("{local:Nope.Seven GT Count}", "global::App.Nope.Seven > Count"),
+        ], row => A_prefixed_type_is_left_as_written_where_mauis_generator_reads_it_otherwise(row.Item1, row.Item2))),
+        ("a prefixed type no type has is named in its prefixs one namespace", A_prefixed_type_no_type_has_is_named_in_its_prefixs_one_namespace),
         ("each place of an expressions code is a place of its value as written", Each_place_of_an_expressions_code_is_a_place_of_its_value_as_written),
         ("a caret in an expression being typed finds it with the page its x data type and whether its first name is still open", A_caret_in_an_expression_being_typed_finds_it_with_the_page_its_x_data_type_and_whether_its_first_name_is_still_open));
 
@@ -117,6 +147,73 @@ public sealed class MauiXamlTests
         Assert.Equal("{local:Helper.Shout(Name) + ".Length, code.WrittenAt(label));
         Assert.Equal("{local:".Length, code.WrittenAt(code.Code.IndexOf("Helper", StringComparison.Ordinal)));
         Assert.Equal("{this.(Grid.Row)}", "{" + MauiExpressionCode.Of("{this.(Grid.Row)}")!.Code.Replace("Grid.GetRow(this)", "this.(Grid.Row)", StringComparison.Ordinal) + "}");
+    }
+
+    private static void A_prefixed_type_in_an_interpolations_hole_is_put_in_parentheses_before_its_alignment_or_format(string value, string written)
+    {
+        Dictionary<string, string> types = new() { ["local:Helper"] = "global::App.Helper", ["local:Layout"] = "global::App.Layout" };
+        MauiExpressionCode code = MauiExpressionCode.Of(value, types)!;
+        Assert.Equal(written, code.Code);
+        string own = value.Contains("Helper", StringComparison.Ordinal) ? "Helper" : "Layout";
+        Assert.Equal(value.IndexOf(own, StringComparison.Ordinal), code.WrittenAt(code.Code.IndexOf(own, StringComparison.Ordinal)));
+    }
+
+    /// <summary>A page's project: its class and data type, a helper in its namespace, which C# reaches unqualified, and one in
+    /// another, which it reaches only by its namespace.</summary>
+    private const string PageCode = """
+        namespace App
+        {
+            public partial class MainPage { }
+
+            public class Model
+            {
+                public bool A { get; set; }
+                public int Count { get; set; }
+                public string Name { get; set; } = "";
+            }
+
+            public static class Helper
+            {
+                public static string Greeting => "hi";
+                public static int Seven => 7;
+                public static int Twice(int value) => value * 2;
+                public static int Kept(int local) => local;
+            }
+        }
+
+        namespace App.Tools
+        {
+            public static class Numbers
+            {
+                public static int Seven => 7;
+            }
+        }
+        """;
+
+    private static void A_prefixed_type_is_left_as_written_where_mauis_generator_reads_it_otherwise(string value, string written)
+    {
+        CSharpCompilation compilation = CSharpCompilation.Create("App", [Passenger.Languages.CSharp.CSharpParsing.Parse(PageCode)]);
+        MauiExpressionScope scope = new(compilation, compilation.GetTypeByMetadataName("App.MainPage"), compilation.GetTypeByMetadataName("App.Model"));
+        Dictionary<string, string> types = new()
+        {
+            ["local:Helper"] = "global::App.Helper",
+            ["tools:Numbers"] = "global::App.Tools.Numbers",
+            ["local:Nope"] = "global::App.Nope",
+        };
+        Assert.Equal(written, MauiExpressionCode.Of(value, types, scope)?.Code);
+    }
+
+    private void A_prefixed_type_no_type_has_is_named_in_its_prefixs_one_namespace()
+    {
+        const string Page = """
+            <ContentPage x:Class="App.MainPage" x:DataType="local:Model" xmlns:local="clr-namespace:App">
+                <Label Text="{local:Helper.Greeting + local:Nope.Greeting + Name}" />
+            </ContentPage>
+            """;
+        XamlFile file = XamlFiles.Read("MainPage.xaml", Page, MauiDialect.Instance, ("MainPage.cs", PageCode));
+        XamlExpression expression = Assert.Single(XamlExpressions.In(file));
+        Assert.Equal("global::App.Helper", expression.Types["local:Helper"]);
+        Assert.Equal("global::App.Nope", expression.Types["local:Nope"]);
     }
 
     private void Each_place_of_an_expressions_code_is_a_place_of_its_value_as_written()
@@ -168,6 +265,127 @@ public sealed class MauiXamlTests
         Assert.True(titleHead, "A caret right after an expression's brace was read as past its first name");
         Assert.Equal("App.MainViewModel", title.DataType);
         Assert.Equal(["{Gr}"], XamlExpressions.In(file).Select(e => e.Attribute.Value).Where(v => v.StartsWith("{G", StringComparison.Ordinal)));
+    }
+
+    /// <summary>MAUI's controls, the page, and three static classes of extension blocks: two in a namespace mapped to MAUI's
+    /// own, one in a namespace no xmlns maps.</summary>
+    internal const string Extended = """
+        using Microsoft.Maui.Controls;
+
+        [assembly: XmlnsDefinition("http://schemas.microsoft.com/dotnet/2021/maui", "Microsoft.Maui.Controls")]
+        [assembly: XmlnsDefinition("http://schemas.microsoft.com/dotnet/2021/maui", "App.Extensions")]
+
+        namespace Microsoft.Maui.Controls
+        {
+            public sealed class XmlnsDefinitionAttribute(string uri, string clr) : System.Attribute { }
+            public class VisualElement { }
+            public class View : VisualElement { }
+            public class Label : View { public string Text { get; set; } = ""; }
+            public class Button : View { }
+            public class ContentPage : View { }
+        }
+
+        namespace App
+        {
+            public partial class MainPage : ContentPage { }
+        }
+
+        namespace App.Extensions
+        {
+            public static class LabelExtensions
+            {
+                extension(Label label)
+                {
+                    public string Tag { get => ""; set { } }
+                    public string Text { get => ""; set { } }
+                    public string Shown => "";
+                    public string Inner { get => ""; internal set { } }
+                    public static string Kind { get => ""; set { } }
+                    public string Twice { get => ""; set { } }
+                }
+
+                extension(View view) { public string Note { get => ""; set { } } }
+
+                extension(VisualElement element) { public string Note { get => ""; set { } } }
+
+                extension<T>(T item) where T : Label { public string Generic { get => ""; set { } } }
+            }
+
+            public static class MoreExtensions
+            {
+                extension(Label label) { public string Twice { get => ""; set { } } }
+            }
+        }
+
+        namespace App.Hidden
+        {
+            public static class HiddenExtensions
+            {
+                extension(Label label) { public string Secret { get => ""; set { } } }
+            }
+        }
+        """;
+
+    private void A_csharp_extension_property_is_set_by_its_name_in_the_default_namespace_and_through_its_class_as_mauis_generator_sets_one()
+    {
+        const string Page = """
+            <ContentPage x:Class="App.MainPage" xmlns:local="clr-namespace:App.Extensions" xmlns:hidden="clr-namespace:App.Hidden">
+                <Label Tag="a" Note="b" Text="c" hidden:HiddenExtensions.Secret="d" local:LabelExtensions.Tag="e" Secret="f" Shown="g" Inner="h" Kind="i" Generic="j" Twice="k" local:Tag="l">
+                    <local:LabelExtensions.Tag>m</local:LabelExtensions.Tag>
+                    <Label.Tag>n</Label.Tag>
+                </Label>
+                <Button Note="o" Tag="p" />
+                <Label  />
+            </ContentPage>
+            """;
+        XamlFile file = XamlFiles.Read("MainPage.xaml", Page, MauiDialect.Instance, ("Extended.cs", Extended));
+        XmlElement label = file.Tree.Elements.First(e => e.LocalName == "Label");
+        XmlElement button = file.Tree.Elements.First(e => e.LocalName == "Button");
+        XamlProperty? Set(XmlElement element, string attribute) => file.MeaningOf(element.Attribute(attribute)!).Property;
+        string ReceiverOf(XmlElement element, string attribute) => file.Types.Resolve(Set(element, attribute)?.ClrProperty?.Receiver)?.FullName ?? "none";
+        XamlAttributeMeaning tag = file.MeaningOf(label.Attribute("Tag")!);
+        Assert.Equal(XamlAttributeKind.Property, tag.Kind);
+        Assert.Equal((XamlPropertyKind.Extension, "LabelExtensions", "Microsoft.Maui.Controls.Label"), (tag.Property?.Kind, tag.Property?.Owner.Name, ReceiverOf(label, "Tag")));
+        Assert.Equal("Microsoft.Maui.Controls.View", ReceiverOf(label, "Note"));
+        Assert.Equal("Microsoft.Maui.Controls.View", ReceiverOf(button, "Note"));
+        Assert.Equal(XamlPropertyKind.Clr, Set(label, "Text")?.Kind);
+        Assert.Equal("Microsoft.Maui.Controls.Label", ReceiverOf(label, "hidden:HiddenExtensions.Secret"));
+        Assert.Equal("Microsoft.Maui.Controls.Label", ReceiverOf(label, "local:LabelExtensions.Tag"));
+        Assert.Equal("Tag", file.PropertyElement(label.Children.First(c => c.Name == "local:LabelExtensions.Tag")).Property?.Name);
+        Assert.Null(file.PropertyElement(label.Children.First(c => c.Name == "Label.Tag")).Property);
+        // As MAUI's generator refuses each: unmapped, get-only, internal, static, generic, ambiguous, prefixed, Label's, Button's.
+        string[] marked = [.. XamlDiagnostics.Of(file).Select(d => Page[d.Range.Start..d.Range.End])];
+        Assert.Equal(["Secret", "Shown", "Inner", "Kind", "Generic", "Twice", "local:Tag", "Tag", "Tag"], marked);
+
+        string[] offered = [.. XamlCompletion.At(file, Page.IndexOf("<Label  />", StringComparison.Ordinal) + "<Label ".Length)?.Items.Select(i => i.Label) ?? []];
+        Assert.Equal(["Note", "Tag", "Text"], offered.Where(l => l is "Tag" or "Note" or "Text" or "Twice" or "Shown" or "Inner" or "Kind" or "Generic").Order(StringComparer.Ordinal));
+        Assert.Contains("hidden:HiddenExtensions.Secret", offered);
+        Assert.DoesNotContain(offered, l => l.Contains("LabelExtensions.", StringComparison.Ordinal));
+        XamlTarget declared = XamlNavigation.At(file, Page.IndexOf("Tag=", StringComparison.Ordinal) + 1)!.Targets[0];
+        Assert.Equal((XamlFiles.PathOf("Extended.cs"), Extended.Split('\n').ToList().FindIndex(l => l.Contains("public string Tag", StringComparison.Ordinal))),
+            (declared.Place?.Path, declared.Place?.Line));
+
+        XamlFile wpf = XamlFiles.Read("MainPage.xaml", Page, WpfDialect.Instance, ("Extended.cs", Extended));
+        XmlElement wpfLabel = wpf.Tree.Elements.First(e => e.LocalName == "Label");
+        Assert.True(wpf.MeaningOf(wpfLabel.Attribute("Tag")!).Kind == XamlAttributeKind.Unknown, "WPF's compiler sets no extension property, but Tag was read as set");
+        Assert.Equal(XamlAttributeKind.Unknown, wpf.MeaningOf(wpfLabel.Attribute("hidden:HiddenExtensions.Secret")!).Kind);
+    }
+
+    private static void A_csharp_extension_property_is_set_only_where_the_project_resolves_a_maui_whose_generator_sets_one(string? resolved, bool sets)
+    {
+        const string Page = "<ContentPage x:Class=\"App.MainPage\" xmlns:local=\"clr-namespace:App.Extensions\"><Label Tag=\"a\" local:LabelExtensions.Tag=\"b\" /></ContentPage>";
+        XamlProject project = XamlFiles.Project(MauiDialect.Instance, ("Extended.cs", Extended));
+        Dictionary<string, string> versions = new(StringComparer.OrdinalIgnoreCase);
+        if (resolved is not null)
+        {
+            versions["Microsoft.Maui.Controls"] = resolved;
+        }
+        XamlProject restored = new(project.Inputs with { PackageVersions = versions }, project.Types, project.Dialect, project.Files, project.Assets, project.ThemeKeys, project.Referenced);
+        XamlFile file = new(XamlFiles.PathOf("MainPage.xaml"), XmlTree.Parse(Page), restored);
+        XmlElement label = file.Tree.Elements.First(e => e.LocalName == "Label");
+        XamlAttributeKind expected = sets ? XamlAttributeKind.Property : XamlAttributeKind.Unknown;
+        Assert.True(file.MeaningOf(label.Attribute("Tag")!).Kind == expected, $"Tag on MAUI {resolved ?? "unknown"} was read as {file.MeaningOf(label.Attribute("Tag")!).Kind}");
+        Assert.Equal(sets ? XamlAttributeKind.Attached : XamlAttributeKind.Unknown, file.MeaningOf(label.Attribute("local:LabelExtensions.Tag")!).Kind);
     }
 
     private void A_namespaces_target_platform_is_read_and_a_project_builds_for_it_only_where_its_framework_names_that_platform()

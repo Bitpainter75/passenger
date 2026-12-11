@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using Passenger.App.Containers;
 using Passenger.App.Mcp;
@@ -49,12 +50,35 @@ public sealed class VcsController : IDisposable
     private int opened;
     private TaskCompletionSource? opening;
 
+    /// <summary>Canceled as the folder is left, ending the git of a lookup of its working tree still under way: one that
+    /// went on would keep the folder in use, which Windows then neither deletes nor moves.</summary>
+    private readonly CancellationTokenSource leaving = new();
+
     /// <summary>Reads go one at a time, so an older read never lands after a newer one (a save's status after the
     /// commit's); those asked for while one runs are one read when it ends, answered together, reading the history
     /// too when any of them asked for it.</summary>
     private bool reading;
     private TaskCompletionSource? asked;
     private bool historyAsked;
+
+    /// <summary>How long a read asked by a change in the folder waits after the last read ended, at least, as long as that
+    /// read took where it took longer: a program writing in the folder without pause has the status read about once a
+    /// second, git working half the time at most in a repository whose status takes longer, where each read began as the
+    /// last ended. The first after a quiet spell goes at once, as does one the window asks for itself.</summary>
+    private static readonly TimeSpan ReadPause = TimeSpan.FromSeconds(1);
+
+    /// <summary>When the last read ended (<see cref="Stopwatch.GetTimestamp"/>'s), and how long it took.</summary>
+    private long lastReadEnded;
+    private TimeSpan lastReadTook;
+
+    /// <summary>Whether a read waiting is asked for by the window itself (a save, a refresh, Git's own state moved), so it
+    /// goes at once; and what ends a pause under way for one asked so.</summary>
+    private bool askedAtOnce;
+    private TaskCompletionSource? hurry;
+
+    /// <summary>What git ignored at the last status read, below the working tree's top in forward slashes, a folder ignored
+    /// whole named alone: a change there alone asks no read.</summary>
+    private HashSet<string> ignored = new(PathNames.Comparer);
 
     /// <summary>The working tree the open folder is in, or null when it is in none.</summary>
     public Git? Repository => git;
@@ -219,6 +243,11 @@ public sealed class VcsController : IDisposable
     /// <summary>Raised when the branch or the changed files have been read again.</summary>
     public event EventHandler? Changed;
 
+    /// <summary>How many reads of the status have begun, and how many of them waited for <see cref="ReadPause"/> first.</summary>
+    public long StatusReads => readsBegun;
+
+    public long PausedReads { get; private set; }
+
     /// <summary>How many times git has been asked for last-commit texts: once for all the open files together when HEAD
     /// moves, once for each file looked at since, and never by a refresh that finds HEAD where it was.</summary>
     public int HeadReads { get; private set; }
@@ -243,8 +272,9 @@ public sealed class VcsController : IDisposable
     /// when it did, never for a save.</summary>
     public event EventHandler? HistoryChanged;
 
-    /// <summary>The refs' hash and HEAD's commit as the history was last read.</summary>
-    private (UInt128 Refs, string? Head)? knownHistory;
+    /// <summary>The refs' hash, HEAD's commit and the linked worktrees (<see cref="Git.LinkedWorktreesStamp"/>) as the
+    /// history was last read: a worktree made, removed or checked out anew moves no ref, yet the branches and the log list it.</summary>
+    private (UInt128 Refs, string? Head, string Worktrees)? knownHistory;
 
     /// <summary>Whether Git's own state moving is heard, by the folder watcher where Git's folder is the open folder's .git
     /// and by <see cref="gitWatchers"/> where it is elsewhere, so files changed alone leave the history unread.</summary>
@@ -326,13 +356,17 @@ public sealed class VcsController : IDisposable
         try
         {
             bool trusted = WorkspaceTrust.Trusts(folder);
-            found = await Git.OpenAsync(folder);
+            found = await Git.OpenAsync(folder, leaving.Token);
             if (generation != opened)
             {
                 return;
             }
             foundTrusted = trusted;
             Take(folder, found);
+        }
+        catch (OperationCanceledException) when (leaving.IsCancellationRequested)
+        {
+            return;
         }
         finally
         {
@@ -425,11 +459,12 @@ public sealed class VcsController : IDisposable
     }
 
     /// <summary>Its folder left, it follows the open files no more (their change bars and blame), and a lookup still under
-    /// way is dropped; the views that showed it take the next folder's.</summary>
+    /// way is dropped, its git ended; the views that showed it take the next folder's.</summary>
     public void Dispose()
     {
         UiThread.Check();
         opened++;
+        leaving.Cancel();
         Unwatch();
         foreach (OpenDocument document in documents.Keys.ToList())
         {
@@ -508,21 +543,50 @@ public sealed class VcsController : IDisposable
         return ReadAsync();
     }
 
-    /// <summary>Another program changed the folder's files, or Git's own state with <paramref name="gitMoved"/>: the status
-    /// read again, and the history too where Git's state moved or the folder watcher cannot hear it move; where Git's state
-    /// moved, the working tree is looked for again first, as a repository made, removed or replaced moves it.</summary>
-    public Task FolderChangedAsync(bool gitMoved)
+    /// <summary>Another program changed the folder's files (<paramref name="paths"/>, where known), or Git's own state with
+    /// <paramref name="gitMoved"/>: the status read again, paced while changes keep coming (<see cref="ReadPause"/>), and
+    /// the history too where Git's state moved or the folder watcher cannot hear it move; where Git's state moved, the
+    /// working tree is looked for again first, as a repository made, removed or replaced moves it. A change of what git
+    /// ignores alone asks nothing.</summary>
+    public Task FolderChangedAsync(bool gitMoved, IReadOnlyCollection<string>? paths = null)
     {
         UiThread.Check();
+        if (!gitMoved && paths is { Count: > 0 } && git is { } repository && paths.All(path => Ignores(repository, path)))
+        {
+            return Task.CompletedTask;
+        }
         historyAsked |= gitMoved || !historyHeard;
         lookAgain |= gitMoved;
-        return ReadAsync();
+        return ReadAsync(atOnce: gitMoved);
     }
 
-    /// <summary>Asks for a read: the next one to start, which starts now unless one is running.</summary>
-    private Task ReadAsync()
+    /// <summary>Whether git ignored the path, or a folder over it, at the last status read.</summary>
+    private bool Ignores(Git repository, string path)
+    {
+        if (PathNames.Relative(path, repository.Root) is not { } below || below == ".")
+        {
+            return false;
+        }
+        for (int end = below.IndexOf('/'); end >= 0; end = below.IndexOf('/', end + 1))
+        {
+            if (ignored.Contains(below[..end]))
+            {
+                return true;
+            }
+        }
+        return ignored.Contains(below);
+    }
+
+    /// <summary>Asks for a read: the next one to start, which starts now unless one is running, or, asked by a change in the
+    /// folder rather than <paramref name="atOnce"/>, waits for <see cref="ReadPause"/> after the last.</summary>
+    private Task ReadAsync(bool atOnce = true)
     {
         TaskCompletionSource next = asked ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (atOnce)
+        {
+            askedAtOnce = true;
+            hurry?.TrySetResult();
+        }
         if (!reading)
         {
             IdeErrors.Observe(ReadInTurnAsync());
@@ -530,7 +594,8 @@ public sealed class VcsController : IDisposable
         return next.Task;
     }
 
-    /// <summary>Runs the reads asked for, one after another, until none is.</summary>
+    /// <summary>Runs the reads asked for, one after another, until none is, each asked by a change in the folder alone
+    /// waiting out the pause after the last (background work meanwhile, so a test or a screenshot settles on it).</summary>
     private async Task ReadInTurnAsync()
     {
         reading = true;
@@ -538,11 +603,25 @@ public sealed class VcsController : IDisposable
         {
             while (asked is { } answered)
             {
+                TimeSpan gap = lastReadTook > ReadPause ? lastReadTook : ReadPause;
+                TimeSpan since = Stopwatch.GetElapsedTime(lastReadEnded);
+                if (!askedAtOnce && lastReadEnded != 0 && since < gap)
+                {
+                    PausedReads++;
+                    using (BackgroundWork.Scope())
+                    {
+                        TaskCompletionSource hurried = hurry = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                        await Task.WhenAny(Task.Delay(gap - since), hurried.Task);
+                        hurry = null;
+                    }
+                }
                 asked = null;
+                askedAtOnce = false;
                 bool history = historyAsked;
                 bool again = lookAgain;
                 historyAsked = false;
                 lookAgain = false;
+                long began = Stopwatch.GetTimestamp();
                 try
                 {
                     await ReadOnceAsync(history, again);
@@ -551,6 +630,11 @@ public sealed class VcsController : IDisposable
                 catch (Exception failed)
                 {
                     answered.SetException(failed);
+                }
+                finally
+                {
+                    lastReadEnded = Stopwatch.GetTimestamp();
+                    lastReadTook = Stopwatch.GetElapsedTime(began, lastReadEnded);
                 }
             }
         }
@@ -602,6 +686,7 @@ public sealed class VcsController : IDisposable
         IReadOnlyList<string>? submodules = null;
         MergeState? merge = null;
         UInt128? refs = null;
+        string? worktrees = null;
         (int Ahead, int Behind)? divergence = null;
         Words? failure = null;
         long begun = 0;
@@ -613,6 +698,7 @@ public sealed class VcsController : IDisposable
             submodules = await repository.SubmodulesAsync();
             merge = await repository.MergeStateAsync(status.Branch, status.Head);
             refs = history ? await repository.RefsAsync() : null;
+            worktrees = history ? repository.LinkedWorktreesStamp : null;
             divergence = await DivergenceAsync(repository, status, refs ?? knownHistory?.Refs);
         }
         catch (InvalidOperationException failed)
@@ -652,6 +738,7 @@ public sealed class VcsController : IDisposable
                 ? [.. status.Changes.Where(c => (c.Kind is not ChangeKind.Unversioned || !IgnoredFolders.InToolOutput(c.Path)) && !Others(c))]
                 : status.Changes;
             Conflicts = status.Conflicts;
+            ignored = new HashSet<string>(status.Ignored.Select(path => PathNames.Relative(path, repository.Root)).OfType<string>(), PathNames.Comparer);
             Submodules = submodules ?? [];
             Merge = merge ?? MergeState.Idle;
             if (Conflicts.Count == 0 && begun > readsBeforeUnstash)
@@ -675,9 +762,9 @@ public sealed class VcsController : IDisposable
             return;
         }
         Refreshed?.Invoke(this, EventArgs.Empty);
-        if (status is not null && refs is { } read && (read, status.Head) != knownHistory)
+        if (status is not null && refs is { } read && worktrees is not null && (read, status.Head, worktrees) != knownHistory)
         {
-            knownHistory = (read, status.Head);
+            knownHistory = (read, status.Head, worktrees);
             HistoryChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -707,6 +794,18 @@ public sealed class VcsController : IDisposable
         return found;
     }
 
+    /// <summary>What the next worktree's move to the Trash waits for, and done once it waits (<see cref="HoldNextTrash"/>).</summary>
+    private (Task Until, TaskCompletionSource Holding)? trashHeld;
+
+    /// <summary>Holds the next worktree's move to the Trash, on its worker before the folder moves, until
+    /// <paramref name="until"/> ends, for a test of what the window does meanwhile: done once it is held.</summary>
+    public Task HoldNextTrash(Task until)
+    {
+        TaskCompletionSource holding = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        trashHeld = (until, holding);
+        return holding.Task;
+    }
+
     /// <summary>What the next read of the status waits for once git has answered it (<see cref="HoldNextRead"/>).</summary>
     private (Task Until, TaskCompletionSource Answered)? readHeld;
 
@@ -730,7 +829,15 @@ public sealed class VcsController : IDisposable
         int generation = opened;
         Git? held = git;
         bool trusted = WorkspaceTrust.Trusts(folder);
-        GitLookup found = await Git.OpenAsync(folder);
+        GitLookup found;
+        try
+        {
+            found = await Git.OpenAsync(folder, leaving.Token);
+        }
+        catch (OperationCanceledException) when (leaving.IsCancellationRequested)
+        {
+            return false;
+        }
         if (generation != opened || git != held)
         {
             return false;
@@ -970,7 +1077,7 @@ public sealed class VcsController : IDisposable
     /// <summary>A commit's label, at the first line of each of its blocks: its day and author; a change not committed yet
     /// says so.</summary>
     private static string Label(BlameLine line) =>
-        line.IsCommitted ? $"{Moments.Words(line.Time, MomentParts.Day).Shown} {(line.Author.Length > 14 ? line.Author[..14] : line.Author)}"
+        line.IsCommitted ? $"{Moments.Words(line.Time, MomentParts.Day).Shown} {TextCuts.To(line.Author, 14)}"
         : VcsWords.NotCommittedYet.Shown;
 
     /// <summary>Why the last commit cannot be amended now: git amends none while a merge or a cherry-pick is under way, until
@@ -2092,8 +2199,10 @@ public sealed class VcsController : IDisposable
     public async Task<int?> WorktreeChangesAsync(WorktreeInfo worktree) =>
         git is { } repository && worktree.Gone is null ? await repository.WorktreeChangesAsync(worktree.Folder) : null;
 
-    /// <summary>A working tree removed: its folder moved to the Trash, its changes no commit holds with it (none where the
-    /// folder is gone already), then forgotten by git; told where the folder went. Its branch and commits stay.</summary>
+    /// <summary>A working tree removed, held as Open Worktree…'s work from the person's yes to its end (a second ask told so):
+    /// its folder moved to the Trash off the window's thread, as a large one takes a while (the Recycle Bin reads every
+    /// file), its changes no commit holds with it (none where the folder is gone already), then forgotten by git; told where
+    /// the folder went. Its branch and commits stay.</summary>
     public async Task<VcsOutcome> RemoveWorktreeAsync(WorktreeInfo worktree)
     {
         UiThread.Check();
@@ -2101,12 +2210,27 @@ public sealed class VcsController : IDisposable
         {
             return Report(false, NoRepository);
         }
+        if (Busy(AppActions.Worktrees, VcsWords.RemovingWorktree(Words.Verbatim(worktree.Name)), out Working? work, stoppable: false) is { } underWay)
+        {
+            return underWay;
+        }
+        using Working? held = work;
         Trashed? went = null;
         if (worktree.Gone is null)
         {
+            (Task Until, TaskCompletionSource Holding)? hold = trashHeld;
+            trashHeld = null;
             try
             {
-                went = Trash.Move(worktree.Folder);
+                went = await BackgroundWork.Run(async () =>
+                {
+                    if (hold is { } holding)
+                    {
+                        holding.Holding.SetResult();
+                        await holding.Until;
+                    }
+                    return Trash.Move(worktree.Folder);
+                });
             }
             catch (Exception refused) when (refused is IOException or UnauthorizedAccessException)
             {

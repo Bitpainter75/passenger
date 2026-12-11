@@ -28,8 +28,138 @@ the gate until it is rewritten, and a report-lane failure is an issue (`ci-repor
   - Outside the code: 7 (the runner, GitHub, xunit, Rosetta).
   - Unlabelled: 7.
 
+## 2026-12-10
+
+- `McpTests`' `A_start_or_load_past_its_limit_is_said_still_under_way_and_ready_once_done`, step 2, CI 48573678387
+  (Linux report shard 4), at 9810dfc14: "diagnostics right after another program wrote an error into Program.cs listed
+  the solution as before: CS0219 Helper.cs:5; CS0219 Ordered.cs:5; CS0219 Ordered.cs:12". **A race in the IDE**, not
+  one of that day's head-start changes: Roslyn's server takes a file in a while after it is told it changed on disk, and
+  the count of what moved its answers moved at the telling, so a solution-wide analysis pull asked between the two
+  counted as asked after the write though it analysed the text before it, and diagnostics took it as current. A probe of
+  the step on the Mac logged such a pull asked 32 ms after the telling, answered before the server held the new text and
+  passed over only as the watcher's own telling came later; the count now moves again once a question has seen the
+  server hold what was written (b2645f5df, #2942).
+- `McpDebuggingTests`' `An_agents_debugger_stops_steps_and_binds_breakpoints_as_the_code_is_written`, step 8, CI
+  48573678387 (Linux gate shard 2, its report classes), at 9810dfc14: "debug_state listed the breakpoint whose condition
+  could not be evaluated as [… "line":8,"enabled":true,"status":"bound","condition":"noSuchName == 1" …], where it says
+  why it stopped". **A race in the IDE**: breakpoint_set of a condition on a new line sends the file's breakpoints twice,
+  and each answer crosses from the thread pool to the window's thread on its own, so where the first's landed last the
+  session held the ids of breakpoints the debugger had replaced, and passed over its word at the stop, which named the
+  second's. Only a file's latest sending's answer lands now (6b49a6fe7, #2943); twelve runs of the step each on the Mac
+  and the Ubuntu VM before it met no such order.
+- `McpAspireTests`' `An_agents_real_AppHost_names_its_resources_by_their_AppHost_and_ends_its_tree_with_the_agents_Passenger`,
+  CI 48573678387 (Linux report shard 2), at 9810dfc14: "left programs' runtime files … dotnet-diagnostic-94176-362232-socket".
+  **The IDE's watchdog**: once Passenger has gone it kills the `dotnet build-server shutdown` it runs first where that
+  still runs 10 s on (CI's Mac took 7 to 14 s over it, above), and took the files Passenger told it only of programs
+  gone within 2 s of its kills, so a program of Passenger's lineage its own starter ends later (Aspire's dashboard, which
+  the orchestrator kills once its AppHost has gone) kept them; the job's log names no program by its id, and a probe of
+  the flow on the Ubuntu VM saw both kinds end just before their Passenger did and left nothing. The program run first
+  now makes no runtime files, and the watchdog takes each one left as its program goes, for 30 s more (e9916983e,
+  #2944).
+- `AvaloniaSimulatorTests` and `MauiSimulatorTests`, unreached in CI 48573678387 (macOS report shard 3: 0 of 1 and 0 of
+  1 of their tests ran), at 9810dfc14: "No test began or ended for 9 minutes: the test host ends itself before blame
+  would dump it whole", Avalonia's head after a 5.4-minute boot of the simulator, the iostest step after a 3-minute boot
+  and a 1.5-minute install. **The test**: each test's own wait gave up at its 8.5 minutes, as 2a6ab956e meant, but
+  closing its window (MSBuild's nodes, `dotnet build-server shutdown` 7 to 14 s, `simctl shutdown` of the simulator it
+  booted 16 to 23 s) and ending what it started outlasted the half minute left before the host ended itself, so no
+  failure was told. A test of minutes now leaves itself a minute and a half to tell one in (da5900206), and
+  MauiSimulatorTests' flow, whose two device-test steps alone took 9 to 10 minutes on that Mac, is four tests,
+  MauiCatalystTests' three (c36bba550). The runner: three processors, 7 GB with 0.8 GB free at the least, load averages
+  321 to 531 as the simulator first booted.
+- `SolutionViewTests`' `The_gates_solution_view_holds_as_one_flow`, step 1, CI 48504202452 (gate shard 2 on Linux,
+  Windows and macOS), at 41cc94310: "Expected: ··· public int Total;\n}\n" "Actual: ··· public int Total; // the
+  sum\n}\n". **The test**: since 1e76bbfa8 (#2864) Undo in a file's editor reaches the latest command of several files
+  where nothing of the file's own is newer, asking first; the step typed in a file, cut and pasted it, and held Undo in
+  its editor to the typing, older than the move, so the question stood open. The step answers it, finds the move taken
+  back with the same tab, and a second Undo taking the typing back (6c5facd24).
+- `McpUnityTests`' `An_agents_own_passenger_links_only_an_editor_started_on_its_state_and_reads_the_scenes_it_plays`,
+  step 3, CI 48504202452 (Windows gate shard 1), at 41cc94310: "Usages of a Unity package's type asked from
+  Library\PackageCache\com.example.kit@1.2.0\Kit.cs did not list its declaration in the package's source and its use,
+  each once: … "3:25 public sealed class Wheel","3:25 public sealed class Wheel"". **The IDE on Windows**: Roslyn's
+  server writes a Windows file's URI as vscode-uri does (file:///c%3A/…), Passenger and its extension as .NET does, so
+  the places' URI text told the declaration apart from itself, and read as a path the server's kept its forward slashes,
+  so from a script the usages named a decompiled copy; a file's URI is read as its path made whole, by which places are
+  told apart and a library read where it lies is known (6098e5fbe). The Windows VM failed both ways before and passes
+  after.
+- `FileTests`' `The_gates_saves_hold_as_one_flow`, step 6, CI 48504202452 (Windows gate shard 1), at 41cc94310: "The
+  process cannot access the file '…\test-93f3ca85' because it is being used by another process. Processes working in it:
+  … git.exe rev-parse --show-toplevel --absolute-git-dir". **A git left running**: the window's look for the folder's
+  working tree, which a folder in none runs at each save, still worked in the folder 30 s after the window closed; why
+  it ran so long is not known, as the flow passed 35 times on the Windows VM, two of them under load. Leaving a folder
+  now ends that git, and the rig names how long a program holding a folder has run and how its threads stand (387c8d661).
+- `WordsCheckTests`' `The_sites_translations_are_refused_where_their_markup_is_not_their_Englishs`, CI 48504202452
+  (Linux report shard 4), at 41cc94310: "AttributeError: 'NoneType' object has no attribute '__dict__'" from
+  tools/site-words.py's `@dataclass` at line 87. **The tools**: a module loaded from its file ran before sys.modules
+  held it, where a dataclass looks up its annotations written as text on Python before 3.15 (the runner's 3.14; the
+  Mac's Homebrew 3.15 passes over it); every tool's and test's loader puts its module there first, ToolsRulesTests
+  holding the tools to it, and site-words.py runs on macOS's own 3.9 (e71edaccb).
+
+## 2026-12-09
+
+- `SameOnEverySystemRulesTests`' `A_class_marked_same_on_every_system_runs_nothing_that_behaves_otherwise_on_another`,
+  CI 48398997614 (Linux report shard 3, Windows report shard 3), at c053ec86f: "ActiveEditorTests asks which system it
+  runs on: … Ui.WaitFor → Limits.SpentSaid → Limits.get_TestsTime → System.OperatingSystem::IsMacOS", 18 more classes
+  the same, and "RigRulesTests's words name a system (macOS)", "ToolsRulesTests's words name a system (Windows)". **The
+  test**: since 2a6ab956e (#2876) a test's own time is the rig's by system, so every wait asked which system it ran on,
+  and two rule tests' new words (#2876, #2875) named one; the rule passes over that time as the rig's own, a row still
+  failing a class that asks the system, and the words name none (e2e8ec76a). The Mac, reading the same IL, named the
+  same 19 classes before and passes after.
+- `UnityEditorLinkTests`' `The_Unity_Editor_linked_through_Passengers_package_plays_pauses_and_stops_from_here_and_opens_its_scripts_here`,
+  CI 48398997614 (Linux report shard 4), at c053ec86f: "System.InvalidOperationException : The stream is currently in
+  use by a previous operation on the stream." from the stand-in's reading, rethrown as it was disposed. **The test's
+  stand-in**: the Unity Editor's stand-in wrote the window's answers from its reading and its test's tells from another
+  thread to one writer, which refuses a write while another is in flight, ending the reading; its writes now go out in
+  turn, its writer let go once none is in flight (f5ea57110).
+
 ## 2026-12-08
 
+- `MobileNeedsWindowTests`' `An_iOS_projects_Xcode_refused_or_lacking_a_simulator_runtime_is_said_with_how_to_get_one`,
+  step 3, CI 48178885249 (macOS report shard 2), at c4ad0bf12: "A second window on the project asked MSBuild 3 questions
+  the first was answered …: Ios.csproj: _GetRequiredWorkloads; Ios.csproj (net11.0-ios): _DetectSdkLocations; Ios.csproj
+  (net11.0-ios): _DetectSdkLocations _DetectAppManifest". **A race in the IDE**: a window asked again whenever it came in
+  front with its banner saying something an install could change, its own first coming in front too, which the headless
+  window posts as it shows (on the Mac 107 ms after Show, the second window's kept answers in hand by 363 ms); on the
+  runner it landed after the answers and was taken for the person's return. A probe on the Mac keeping the window's
+  thread busy until the answers landed failed with the same words each time, the coming in front 1 ms after them. The
+  window asks again only once it was left, and the step brings its second window in front again, never left (1a39d251a).
+- `McpNavigationTests`' `An_agent_finds_symbols_usages_and_hierarchies_the_persons_first_and_a_generators_answered_from_its_text`,
+  step 2, CI 48205769970 (Windows report shard 3), at 914d39e52, its first run on Windows since the check came: "A
+  generated class's member read in Saying.cs is not described by its .resx's words (… neutral: Beside {thing} …) or does
+  not lead to its entry ([… {"path":"Said\\Clauses.resx","line":5,"column":15, …}])". **The test**, since 4de8a895d:
+  it looks for the entry's path as "Said/Clauses.resx", where an agent's answer names a path below the open folder with
+  the system's separator (`PassengerTools.Relative`), a backslash on Windows; the words and the place were right. The
+  step writes the path it expects with Path.Combine, as McpContainerDebuggingTests' stop location now is, the one other
+  such compare of an agent's path (8c34da8c2).
+- `McpUnityTests`' `An_agents_own_passenger_links_only_an_editor_started_on_its_state_and_reads_the_scenes_it_plays`,
+  step 3, CI 48205769970 (Windows gate shard 2's report lane), at 914d39e52, its first run on Windows since the step
+  came: "Go to Declaration on a Unity package's type did not land on it in the package's source under
+  Library/PackageCache, as its build's symbols name it: [{"path":"Library\\PackageCache\\com.example.kit\\Kit.cs",
+  "line":3,"column":25,"text":"public sealed class Wheel"}]". **The test**, since 906a475d4: it compares the path with
+  "Library/PackageCache/com.example.kit/Kit.cs", and Windows' answer names it with backslashes; the place was right.
+  The step names the file from UnityProject.PackageCache with Path.Combine and passes whole on the Windows VM, its last
+  check, an agent's edit of the package's file refused as Unity's, reached there too (7bdd983aa).
+- Ten classes unreached in CI 48205769970 (Linux report shard 2), at 914d39e52: AspireContainersTests,
+  AspireFunctionsTests, AspireTests, GDScriptColoursTests, GodotScriptScenesTests, McpGoDotTestTests,
+  McpGodotScriptTests, UnitTestsDebuggingTests, UnityLiveTests and WpfXamlHotReloadTests: "The action 'Test' has timed
+  out after 60 minutes". **Outside the code: the shard's deal stands at its step's limit**, and no test failed, hung or
+  ended its host: the two processes at once took 29.9 and 31.4 minutes and the classes run alone 28.7 more when the limit
+  came, six seconds after GodotExportTests' skip. The same step took 57 min 11 s at c4ad0bf12 (CI 48178885249, every
+  class reached) and 47 min 57 s at v0.5.1 (CI 47795039187); this runner ran the same tests about a fifth slower (the 47
+  of the alone part it reached: 1,627 s against 1,349 s), the same run's shard 3 nine minutes quicker than before.
+  TestTimes.json dates from 2026-11-22. Six of the ten passed on Windows in the same run; the three Aspire classes run
+  on Linux alone and last passed at c4ad0bf12. TestTimes.json is written again from CI 48205769970, 48196772258 and
+  48178885249, which deals each of Linux's five report shards 47.4 minutes (34aa360a5); a runner a fifth slower brings
+  that to 57, so Linux's report lane is dealt to six shards, 39.2 minutes each, its fourth job of its own (829da8937).
+- `RunConfigurationsTests`' `Run_configurations_are_chosen_and_run_as_their_projects_and_launch_profiles_make_them`,
+  step 11, CI 48205769970 and 48196772258 (Windows report shard 2), at 914d39e52 and b62c3740c, and every run on the
+  Windows VM: "Waited 225 s for the tip saying Hello: WW….Second whole". **The IDE**, since 307a44ac4: PointerTips took
+  the pointer's place from the moves the window's route carried, and in a window nobody sees a menu is a popup drawn in
+  the window's own layer, outside that route, so the chooser's second row's tip opened where the toolbar widget was last
+  hovered; on Windows the widget stands left of the rows, so the tip lay over the pointer resting on the row, the row
+  was left for the tip, TrimmedTip took its words back, the tip closed, and the tooltip service, still on the row, never
+  opened it again (the VM's probe: the row's tip open, the row left 3 ms later for the tip at 746, 61). A person's menus
+  are windows of their own, followed all along. PointerTips takes the place from moves over such popups too
+  (56b34a68d), and the wait says what the tooltip service and the pointer are on (d57d35097).
 - `DiffTabsTests`' `A_diff_opens_in_a_tab_that_follows_the_Commit_window_saves_its_edits_and_lets_go_once_closed`, step
   11, CI 48178885249 (Linux report shard 2), at c4ad0bf12, and on the Mac at once: "Waited 180 s for Shop.cs's document,
   closed after its diff's tab, to be let go". **The IDE**: since 423773b87 a signpost's words are made when first read
@@ -60,7 +190,8 @@ the gate until it is rewritten, and a report-lane failure is an issue (`ci-repor
   processors and 7 GB with 0.8 GB free at the least, load averages 178 to 450 as the simulator first booted; each flow
   is one test of about 8 minutes where it passes. On macOS the host's own end, the run's 10 minutes less 1, comes before
   the tests' own limit (`Limits.BeginHang`, 10 minutes less 30 s), so no wait named itself and the tests after went
-  unreached. Not changed: an issue asks for the two limits in order and the flows dealt into shorter tests.
+  unreached. The two limits are in order since 2a6ab956e, the test's own time ending half a minute before the host's on
+  macOS; each flow is still one test.
 - No test: the Restore step of every Windows shard, CI 48178885249 and the Release dry run 48184061965:
   "BlazorGraphs.Wasm.csproj : error NU1004: The package reference Microsoft.NET.Sdk.WebAssembly.Pack version has changed
   from [10.0.16, ) to [10.0.15, )", the other 87 projects restored. **Outside the code**: setup-dotnet's installer on

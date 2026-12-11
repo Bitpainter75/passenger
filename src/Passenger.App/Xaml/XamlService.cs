@@ -120,6 +120,18 @@ public sealed class XamlService : IDisposable
         }
     }
 
+    /// <summary>The design-time builds landed, writing the code they make again: each project read reads the assembly
+    /// attributes MSBuild writes for it again (<see cref="XamlProjectBuilder.MadeWritten"/>), its XAML checked again where
+    /// they changed.</summary>
+    public void MadeWritten()
+    {
+        UiThread.Check();
+        foreach (XamlLoading loading in projects.Values.ToList())
+        {
+            IdeErrors.Observe(UpdateAsync(loading, builder => builder.MadeWritten()));
+        }
+    }
+
     /// <summary>The C# language server of the session, which checks a MAUI file's expressions and reruns MAUI's source
     /// generator over it as it is typed; null before one has started.</summary>
     public Func<Passenger.Lsp.RoslynSession?>? Server { get; set; }
@@ -714,7 +726,8 @@ public sealed class XamlService : IDisposable
             generatorInputs[loading.ProjectPath] = new HashSet<string>(found.Inputs ?? [], PathNames.Comparer);
         }
         List<Passenger.Xaml.Metadata.GeneratedPart> parts = [.. found.Types.Select(Part)];
-        await ChangeAsync(loading, b => b.Generated(parts, files));
+        List<Passenger.Xaml.Metadata.ClrAttribute> attributes = [.. (found.Attributes ?? []).Select(Attribute)];
+        await ChangeAsync(loading, b => b.Generated(parts, files, attributes));
     }
 
     /// <summary>Done once the server holds the files given as the disk has them (one it holds no document of passed over), or
@@ -758,7 +771,8 @@ public sealed class XamlService : IDisposable
                     shape.IsAbstract, shape.IsStatic, shape.HasDefaultConstructor, shape.GenericParameters)
                 : null);
 
-    private static Passenger.Xaml.Metadata.ClrAttribute Attribute(Roslyn.Extension.MemberAttribute attribute) => new(attribute.Name, [.. attribute.Arguments], []);
+    private static Passenger.Xaml.Metadata.ClrAttribute Attribute(Roslyn.Extension.MemberAttribute attribute) =>
+        new(attribute.Name, [.. attribute.Arguments], [.. (attribute.Named ?? []).Select(n => new KeyValuePair<string, object?>(n.Name, n.Value))]);
 
     /// <summary>A type as the language server names it, nested no deeper than its answer's JSON was read.</summary>
     private static Passenger.Xaml.Metadata.TypeRef Reference(Roslyn.Extension.MemberType type) =>
@@ -797,6 +811,11 @@ public sealed class XamlService : IDisposable
             IdeErrors.Report(error);
         }
     }
+
+    /// <summary>Whether any of the projects given may hold XAML: one read, or one whose folders have yet to be walked for it.
+    /// UI thread.</summary>
+    public bool MayHoldXaml(IEnumerable<string> projectFiles) =>
+        !disposed && projectFiles.Any(p => p.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) && !withoutXaml.Contains(p));
 
     /// <summary>Where the XAML of the projects given uses a symbol of their C# (<see cref="CodeSymbol"/>): each project's
     /// XAML read first where no open file has had it read and its folders hold XAML, and the C# typed in that it has yet to

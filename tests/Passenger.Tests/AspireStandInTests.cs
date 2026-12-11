@@ -40,6 +40,7 @@ public sealed class AspireStandInTests(StandInAppHost project) : IClassFixture<S
         Flow.StepApart("running and Rerun follow the configuration chosen while an AppHost runs", () => new AspireStandInTests(project), t => t.Running_and_Rerun_follow_the_configuration_chosen_while_an_AppHost_runs());
         Flow.StepApart("an AppHost whose chosen resource service port was taken as it started is started again on another saying so", () => new AspireStandInTests(project), t => t.An_AppHost_whose_chosen_resource_service_port_was_taken_as_it_started_is_started_again_on_another_saying_so());
         Flow.StepApart("an AppHost given no dashboard address has its logs read where its orchestrator placed the dashboard", () => new AspireStandInTests(project), t => t.An_AppHost_given_no_dashboard_address_has_its_logs_read_where_its_orchestrator_placed_the_dashboard());
+        Flow.StepApart("an AppHost that opens the browser opens its dashboard signed in and the Aspire window links to it", () => new AspireStandInTests(project), t => t.An_AppHost_that_opens_the_browser_opens_its_dashboard_signed_in_and_the_Aspire_window_links_to_it());
         Flow.StepApart("a run of an AppHost ends with its own AppHosts while another configurations runs on", () => new AspireStandInTests(project), t => t.A_run_of_an_AppHost_ends_with_its_own_AppHosts_while_another_configurations_runs_on());
         Flow.StepApart("run or Debug of a configuration that runs starts it again and only the Run consoles own is said running", () => new AspireStandInTests(project), t => t.Run_or_Debug_of_a_configuration_that_runs_starts_it_again_and_only_the_Run_consoles_own_is_said_running());
         Flow.StepApart("an AppHost an older Passenger kept as a plain project opens with its Aspire configuration", () => new AspireStandInTests(project), t => t.An_AppHost_an_older_Passenger_kept_as_a_plain_project_opens_with_its_Aspire_configuration());
@@ -216,11 +217,11 @@ public sealed class AspireStandInTests(StandInAppHost project) : IClassFixture<S
         static bool Found(MainWindow window, string file) => window.Configurations.Any(c => c.Aspire && PathNames.Same(c.Project, file));
     }
 
-    /// <summary>An AppHost whose launch profile serves HTTPS, with no trusted development certificate, has the person
-    /// asked once before it starts (dev-certs is <see cref="DevCerts"/>' stand-in, which trusts nothing on this
-    /// machine): Stop closes the question and starts nothing; Run over HTTP has it serve HTTP where it would have
-    /// served HTTPS, unsecured transport allowed, the status bar saying why; and Create and Trust has dev-certs trust
-    /// it, the AppHost serving HTTPS as its profile says.</summary>
+    /// <summary>An AppHost serving HTTPS with no trusted development certificate (<see cref="DevCerts"/>' stand-in) asks once
+    /// before it starts: Stop closes the question and starts nothing; Run over HTTP serves HTTP, unsecured transport allowed,
+    /// the status bar saying why; Create and Trust has dev-certs trust it and the AppHost serve HTTPS, or a failed trust says
+    /// all dev-certs said; on Linux a certificate dev-certs trusted for OpenSSL in its folder is found trusted with the folder
+    /// named in SSL_CERT_DIR, which the AppHost is told too.</summary>
     private void An_AppHost_that_serves_HTTPS_with_no_trusted_certificate_asks_once_before_it_starts_to_run_over_HTTP_or_trust_it()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in dev-certs is a shell script");
@@ -271,6 +272,34 @@ public sealed class AspireStandInTests(StandInAppHost project) : IClassFixture<S
             Assert.True(told[0].StartsWith(Https + ";", StringComparison.Ordinal) && told[1].Length == 0, $"The AppHost was told {string.Join(" and ", told)}");
             Assert.Equal("dev-certs https --check --trust\ndev-certs https --trust\n", DevCerts.Asked(standIn));
             Assert.DoesNotContain("over HTTP", window.Status, StringComparison.Ordinal);
+            Assert.True(window.Perform(AppActions.Stop), "Stop could not run");
+            Ui.WaitFor(() => window.AspireRuntime.Apps.Count == 0 && !window.IsRunning, "Stop to end the AppHost");
+            File.Delete(project.KeyFile);
+
+            // A trust dev-certs could not finish is said with all it said, which names the step that failed.
+            const string Why = "There was an error trusting the HTTPS developer certificate. It will be trusted by some clients but not by others.";
+            File.WriteAllText(Path.Combine(standIn, "untrustable"), Why);
+            running = window.RunAsync();
+            Ui.Click(Question(window, running).CreateButton);
+            Ui.Launched(window, running, "the AppHost to start over HTTP as its certificate's trust failed");
+            Assert.True(window.Status?.Contains(Why, StringComparison.Ordinal) == true && Told()[1] == "true",
+                $"A failed trust was said as \"{window.Status}\", not with what dev-certs said, the AppHost told {string.Join(" and ", Told())}");
+            Assert.True(window.Perform(AppActions.Stop), "Stop could not run");
+            Ui.WaitFor(() => window.AspireRuntime.Apps.Count == 0 && !window.IsRunning, "Stop to end the AppHost");
+            File.Delete(project.KeyFile);
+
+            // Linux's dev-certs trusts it for OpenSSL in a folder counted only where SSL_CERT_DIR names it, as Passenger does.
+            if (OperatingSystem.IsLinux())
+            {
+                string trust = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".aspnet", "dev-certs", "trust");
+                File.WriteAllText(Path.Combine(standIn, "openssl"), trust);
+                File.Delete(Path.Combine(standIn, "asked"));
+                running = window.RunAsync();
+                Ui.Launched(window, running, "the AppHost to start over HTTPS with no question, its certificate trusted for OpenSSL");
+                Assert.True(File.ReadAllText(project.OpenSslFile).StartsWith(trust + ":", StringComparison.Ordinal),
+                    $"The AppHost was told SSL_CERT_DIR={File.ReadAllText(project.OpenSslFile)}, which leaves out dev-certs' trust folder or puts it after another");
+                Assert.Equal("dev-certs https --check --trust\n", DevCerts.Asked(standIn));
+            }
         }
         finally
         {
@@ -1278,6 +1307,7 @@ public sealed class AspireStandInTests(StandInAppHost project) : IClassFixture<S
             FindAction(window, "Show Aspire Resources");
             Ui.Click(Tab(window, "Telemetry"));
             Assert.True(app.Telemetry is null, $"The dashboard was read at {app.Telemetry?.Endpoint} before its resource said where it was placed");
+            Assert.False(window.AspireWindow.DashboardLink.IsVisible, "The Aspire window offered a dashboard whose address was not yet placed");
 
             backend.PushResource(new Resource
             {
@@ -1293,6 +1323,7 @@ public sealed class AspireStandInTests(StandInAppHost project) : IClassFixture<S
             int sent = SendLogs(dashboard, 0, 1);
             Ui.WaitFor(() => LogLanded(window, sent), "the placed dashboard's log to land in the Telemetry tab");
             Assert.Equal(File.ReadAllText(project.DashboardKeyFile), dashboard.Requests[^1].Key);
+            Ui.WaitFor(() => window.AspireWindow.DashboardLink.IsEffectivelyVisible, "the Aspire window to offer the dashboard once placed");
             Assert.Empty(backend.Errors);
         }
         finally
@@ -1300,6 +1331,55 @@ public sealed class AspireStandInTests(StandInAppHost project) : IClassFixture<S
             window.Close();
             Ui.Await(Complete(dashboard.DisposeAsync().AsTask()), "the stand-in dashboard to stop");
             Ui.Await(Complete(backend.DisposeAsync().AsTask()), "the stand-in resource service to stop");
+        }
+    }
+
+    /// <summary>An AppHost whose launch profile opens the browser has its dashboard opened once it answers, signed in with its
+    /// token on no command line: the browser is given an address of Passenger's own, which redirects once to the dashboard's
+    /// login with the token the AppHost was given, and never again; the Aspire window's Dashboard link, its tip naming the
+    /// dashboard, opens it the same way, as does the login link the AppHost writes in its console, and goes with the run.</summary>
+    private void An_AppHost_that_opens_the_browser_opens_its_dashboard_signed_in_and_the_Aspire_window_links_to_it()
+    {
+        project.Reset();
+        AspireInteractionHost backend = Ui.Await(AspireInteractionHost.StartAsync(project.KeyFile), "the stand-in resource service");
+        AspireDashboardHost dashboard = Ui.Await(AspireDashboardHost.StartAsync(), "the stand-in dashboard");
+        MainWindow window = OpenRunning(backend, dashboard.Endpoint, launchBrowser: true);
+        using HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false });
+        try
+        {
+            string token = File.ReadAllText(project.BrowserTokenFile);
+            Uri login = new(dashboard.Endpoint, "/login?t=" + token);
+            Ui.WaitFor(() => window.Browsed.Count == 1, () => $"the dashboard to open in the browser once it answered ({window.Status})");
+            Uri opened = window.Browsed[0];
+            Assert.True(token.Length >= 32 && opened.IsLoopback && !opened.AbsoluteUri.Contains(token, StringComparison.Ordinal),
+                $"The dashboard was opened at {opened}, the browser's command line holding its token, or the AppHost given none ({token})");
+            Assert.Equal(login, Redirected(opened));
+            Assert.True(Redirected(opened) is null, "The address the browser was given opened the dashboard signed in a second time");
+
+            FindAction(window, "Show Aspire Resources");
+            Button link = window.AspireWindow.DashboardLink;
+            Assert.True(link.IsEffectivelyVisible && ToolTip.GetTip(link) is string tip && tip.Contains(dashboard.Endpoint.AbsoluteUri, StringComparison.Ordinal),
+                $"The Aspire window's Dashboard link is not offered, or its tip does not say where it opens ({ToolTip.GetTip(link)})");
+            Ui.Click(link);
+            Assert.Equal(login, Redirected(Assert.Single(window.Browsed.Skip(1))));
+            window.OpenLink(new WebLink(login));
+            Assert.Equal(login, Redirected(window.Browsed[2]));
+
+            Assert.True(window.Perform(AppActions.Stop), "Stop could not run");
+            Ui.WaitFor(() => window.AspireRuntime.Apps.Count == 0 && !link.IsVisible, "Stop to end the AppHost and its Dashboard link to go");
+            Assert.Equal("The chosen AppHost has no dashboard Passenger opens", window.Actions.WhyNot(AppActions.AspireDashboard, window.Actions.Context())?.English);
+        }
+        finally
+        {
+            window.Close();
+            Ui.Await(Complete(dashboard.DisposeAsync().AsTask()), "the stand-in dashboard to stop");
+            Ui.Await(Complete(backend.DisposeAsync().AsTask()), "the stand-in resource service to stop");
+        }
+
+        Uri? Redirected(Uri address)
+        {
+            using HttpResponseMessage answer = Ui.Await(http.GetAsync(address), "Passenger's address for the dashboard to answer");
+            return answer.StatusCode == HttpStatusCode.Redirect ? answer.Headers.Location : null;
         }
     }
 
@@ -3488,7 +3568,7 @@ public sealed class AspireStandInTests(StandInAppHost project) : IClassFixture<S
     /// <summary>A window on the stand-in AppHost, run from its Aspire configuration as a person runs it, once the
     /// window has connected to the stand-in resource service its launch profile names; no C# language server, which
     /// nothing here asks.</summary>
-    private MainWindow OpenRunning(AspireInteractionHost backend, Uri? dashboard = null)
+    private MainWindow OpenRunning(AspireInteractionHost backend, Uri? dashboard = null, bool launchBrowser = false)
     {
         if (dashboard is null)
         {
@@ -3496,7 +3576,7 @@ public sealed class AspireStandInTests(StandInAppHost project) : IClassFixture<S
         }
         else
         {
-            project.Serve(backend, dashboard);
+            project.Serve(backend, dashboard, launchBrowser);
         }
         MainWindow window = project.Open(project.Program, languageServer: false);
         try
@@ -3846,6 +3926,8 @@ public sealed class StandInAppHost : SharedProject
             string keyFile = Environment.GetEnvironmentVariable("PASSENGER_STAND_IN_KEY")!;
             File.WriteAllText(keyFile + ".urls", $"{Environment.GetEnvironmentVariable("ASPNETCORE_URLS")}\n{Environment.GetEnvironmentVariable("ASPIRE_ALLOW_UNSECURED_TRANSPORT")}");
             File.WriteAllText(keyFile + ".dashboard", Environment.GetEnvironmentVariable("AppHost__DashboardApiKey"));
+            File.WriteAllText(keyFile + ".browser", Environment.GetEnvironmentVariable("ASPIRE_DASHBOARD_FRONTEND_BROWSERTOKEN"));
+            File.WriteAllText(keyFile + ".openssl", Environment.GetEnvironmentVariable("SSL_CERT_DIR"));
             File.WriteAllText(keyFile + ".session", $"{Environment.GetEnvironmentVariable("DEBUG_SESSION_PORT")}\n{Environment.GetEnvironmentVariable("DEBUG_SESSION_TOKEN")}\n{Environment.GetEnvironmentVariable("DEBUG_SESSION_INFO")}");
             // Said before the key, which lets its resource service answer: an agent's run answers once its resources are up.
             Console.WriteLine($"Built into {AppContext.BaseDirectory}");
@@ -4247,6 +4329,12 @@ public sealed class StandInAppHost : SharedProject
     /// requests carry.</summary>
     public string DashboardKeyFile => KeyFile + ".dashboard";
 
+    /// <summary>Where the stand-in AppHost writes, before its key, the token its dashboard's pages are opened with.</summary>
+    public string BrowserTokenFile => KeyFile + ".browser";
+
+    /// <summary>Where the stand-in AppHost writes, before its key, the folders it was told OpenSSL reads certificates from.</summary>
+    public string OpenSslFile => KeyFile + ".openssl";
+
     /// <summary>When the stand-in AppHost began (its <see cref="UrlsFile"/> written) and wrote its key, or that it has not,
     /// as a run that found no resource service says them beside the IDE's log.</summary>
     internal string StartSaid() => $"\nThe stand-in AppHost {Written(UrlsFile, "began")} and {Written(KeyFile, "wrote its key")}";
@@ -4264,15 +4352,16 @@ public sealed class StandInAppHost : SharedProject
     internal Task ServeAsync(AspireInteractionHost backend) => WriteAsync($"{Name}/Properties/launchSettings.json", Profile(backend.Endpoint));
 
     /// <summary>The launch profile of <see cref="Serve(AspireInteractionHost, string?)"/>, the AppHost's own address
-    /// (applicationUrl, where the IDE finds its dashboard) the stand-in dashboard's.</summary>
-    internal void Serve(AspireInteractionHost backend, Uri dashboard) =>
-        Write($"{Name}/Properties/launchSettings.json", Profile(backend.Endpoint, applicationUrl: dashboard.AbsoluteUri.TrimEnd('/')));
+    /// (applicationUrl, where the IDE finds its dashboard) the stand-in dashboard's, the browser opened after launch where
+    /// <paramref name="launchBrowser"/>.</summary>
+    internal void Serve(AspireInteractionHost backend, Uri dashboard, bool launchBrowser = false) =>
+        Write($"{Name}/Properties/launchSettings.json", Profile(backend.Endpoint, applicationUrl: dashboard.AbsoluteUri.TrimEnd('/'), launchBrowser: launchBrowser));
 
     /// <inheritdoc cref="Serve(AspireInteractionHost, Uri)"/>
     internal Task ServeAsync(AspireInteractionHost backend, Uri dashboard) =>
         WriteAsync($"{Name}/Properties/launchSettings.json", Profile(backend.Endpoint, applicationUrl: dashboard.AbsoluteUri.TrimEnd('/')));
 
-    private string Profile(Uri? resourceService, string? https = null, string? applicationUrl = null, string? runtime = null)
+    private string Profile(Uri? resourceService, string? https = null, string? applicationUrl = null, string? runtime = null, bool launchBrowser = false)
     {
         Dictionary<string, string> environment = new()
         {
@@ -4296,7 +4385,7 @@ public sealed class StandInAppHost : SharedProject
         }
         return applicationUrl is null
             ? JsonSerializer.Serialize(new { profiles = new { http = new { commandName = "Project", environmentVariables = environment } } })
-            : JsonSerializer.Serialize(new { profiles = new { http = new { commandName = "Project", applicationUrl, environmentVariables = environment } } });
+            : JsonSerializer.Serialize(new { profiles = new { http = new { commandName = "Project", applicationUrl, launchBrowser, environmentVariables = environment } } });
     }
 }
 

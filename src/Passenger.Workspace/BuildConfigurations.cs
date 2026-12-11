@@ -125,6 +125,11 @@ public sealed record BuildChoice(BuildConfiguration Chosen, bool OfSolution)
     /// <summary>What the solution's chosen configuration maps each project to, built or not; none with no solution.</summary>
     public IReadOnlyList<SolutionBuilt> Mapped { get; init; } = [];
 
+    /// <summary>Whether the solution maps its projects to more than one configuration and platform, so a project's build
+    /// may be told what the projects it references are mapped to (<see cref="ToldOf"/>), which their evaluations say.</summary>
+    public bool MapsApart => Mapped.Select(m => new BuildConfiguration(m.Configuration, BuildConfigurations.OfProject(m.Platform)).Key)
+        .Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any();
+
     /// <summary>The global properties a project's build and evaluation take: the configuration and platform its solution
     /// maps it to, or the configuration (and the platform, where <paramref name="platforms"/> declares it) with none.</summary>
     public IReadOnlyDictionary<string, string> PropertiesOf(string project, string? platforms)
@@ -214,6 +219,24 @@ public sealed record BuildChoice(BuildConfiguration Chosen, bool OfSolution)
             }
         }
         return told;
+    }
+
+    /// <summary>The global properties a restore of the solution, or of a project alone, takes for a choice: its configuration,
+    /// and its platform where that is not AnyCPU, which a restore given none takes, and is written alike in a solution's
+    /// form and a project's; none for the one MSBuild takes given none.</summary>
+    public static IReadOnlyDictionary<string, string> Restored(BuildChoice? choice)
+    {
+        Dictionary<string, string> properties = new(StringComparer.OrdinalIgnoreCase);
+        if (choice is null)
+        {
+            return properties;
+        }
+        properties[MSBuildNames.Configuration] = choice.Chosen.Configuration;
+        if (!BuildConfigurations.OfProject(choice.Chosen.Platform).Equals(BuildConfigurations.AnyCpu, StringComparison.OrdinalIgnoreCase))
+        {
+            properties[MSBuildNames.Platform] = choice.Chosen.Platform;
+        }
+        return properties;
     }
 
     /// <summary>What a build of a solution tells each project of its references' configurations

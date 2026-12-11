@@ -281,10 +281,12 @@
     <Compile Include="../../src/Passenger.WpfPreview/Protocol.cs" Link="WpfPreview/Protocol.cs" />
   </ItemGroup>
 
-  <!-- Where an AppHost's dashboard is called from where it listens, its deploy steps and their logins, and the id an AppHost
-       of another language's Aspire secrets are kept under, compiled in since their project is the app's. -->
+  <!-- Where an AppHost's dashboard is called from where it listens, its deploy steps and their logins, the id an AppHost
+       of another language's Aspire secrets are kept under, and the folders OpenSSL reads a development certificate from,
+       compiled in since their project is the app's. -->
   <ItemGroup>
     <Compile Include="../../src/Passenger.App/Aspire/DashboardAddress.cs" Link="App/DashboardAddress.cs" />
+    <Compile Include="../../src/Passenger.App/Run/OpenSslFolders.cs" Link="App/OpenSslFolders.cs" />
     <Compile Include="../../src/Passenger.App/Aspire/AppHostPipeline.cs" Link="App/AppHostPipeline.cs" />
     <AdditionalFiles Include="../../src/Passenger.App/Aspire/AppHostPipeline.resx" WordsNamespace="Passenger.App.Aspire" />
     <EmbeddedResource Include="../../src/Passenger.App/Aspire/AppHostPipeline.resx" LogicalName="Passenger.App.Aspire.AppHostPipeline.resources" WordsNamespace="Passenger.App.Aspire" />
@@ -360,6 +362,13 @@
     <Compile Include="../../src/Passenger.Languages/SignatureLines.cs" Link="Languages/SignatureLines.cs" />
   </ItemGroup>
 
+  <!-- A language server's folding ranges laid as the editor's regions, compiled in since its project's editor brings
+       Avalonia. -->
+  <ItemGroup>
+    <Compile Include="../../src/Passenger.Languages/ServerFoldRanges.cs" Link="Languages/ServerFoldRanges.cs" />
+    <Compile Include="../../src/Passenger.Languages/CommentRun.cs" Link="Languages/CommentRun.cs" />
+  </ItemGroup>
+
   <!-- What an MSBuild file's elements say, read from its markup alone, compiled in since its project is the app's. -->
   <ItemGroup>
     <Compile Include="../../src/Passenger.App/MSBuild/MSBuildSyntax.cs" Link="App/MSBuildSyntax.cs" />
@@ -410,6 +419,7 @@
     <Compile Include="../../src/Passenger.App/Endpoints/Expectation.cs" Link="App/Expectation.cs" />
     <Compile Include="../../src/Passenger.App/Endpoints/EndpointClient.cs" Link="App/EndpointClient.cs" />
     <Compile Include="../../src/Passenger.App/Endpoints/HttpVariables.cs" Link="App/HttpVariables.cs" />
+    <Compile Include="../../src/Passenger.App/Endpoints/RequestVariables.cs" Link="App/RequestVariables.cs" />
     <Compile Include="../../src/Passenger.App/Endpoints/MultipartBody.cs" Link="App/MultipartBody.cs" />
     <Compile Include="../../src/Passenger.App/Endpoints/RouteRequests.cs" Link="App/RouteRequests.cs" />
     <Compile Include="../../src/Passenger.App/Endpoints/OpenApiAddresses.cs" Link="App/OpenApiAddresses.cs" />
@@ -460,6 +470,7 @@
        compiled in since their project is built against Roslyn's server. -->
   <ItemGroup>
     <Compile Include="../../src/Passenger.Roslyn.Extension/SyntaxReads.cs" Link="Roslyn/SyntaxReads.cs" />
+    <Compile Include="../../src/Passenger.Roslyn.Extension/LibraryMembers.cs" Link="Roslyn/LibraryMembers.cs" />
     <Compile Include="../../src/Passenger.Roslyn.Extension/JsInteropImport.cs" Link="Roslyn/JsInteropImport.cs" />
   </ItemGroup>
 

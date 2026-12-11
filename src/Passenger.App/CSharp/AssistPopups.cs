@@ -23,9 +23,10 @@ namespace Passenger.App.CSharp;
 /// completion list's item. Code is drawn as the editor draws it (<see cref="ColouredCode"/>), a signature too long for the
 /// card a parameter a line, prose in the interface's font, a problem in its severity's colour; as wide as what it holds,
 /// up to the popups' Medium, a width words read well at. It takes the pointer, its words and code selectable and copied as
-/// any words to read are (<see cref="SelectableWords"/>), taking the keys only once the person moves into it. A paused
-/// program's value with members is its row of the stop's values (<see cref="AddValues"/>), up to the popups' Wide. A
-/// screen reader meets it as a tooltip called by what it is for (Parameter Info).</summary>
+/// any words to read are (<see cref="SelectableWords"/>), taking the keys only once the person moves into it or Quick
+/// Documentation gives them (<see cref="TakeKeys"/>). A paused program's value with members is its row of the stop's
+/// values (<see cref="AddValues"/>), up to the popups' Wide. A screen reader meets it as a tooltip called by what it is
+/// for (Parameter Info).</summary>
 internal class InfoCard : Border, IHoverCard, IGivesWayInHeight, IHeardPopup
 {
     /// <summary>The most rows of a value the card shows before it scrolls.</summary>
@@ -114,8 +115,13 @@ internal class InfoCard : Border, IHoverCard, IGivesWayInHeight, IHeardPopup
         _ => null,
     }).OfType<string>());
 
+    /// <summary>Whether the card says a symbol's whole documentation (Quick Documentation's), until it is cleared.</summary>
+    public bool Whole { get; set; }
+
     public void Clear()
     {
+        Whole = false;
+        stepped = null;
         parts.Children.Clear();
         Into = parts;
         foreach (Avalonia.Media.Imaging.Bitmap picture in pictures)
@@ -133,6 +139,106 @@ internal class InfoCard : Border, IHoverCard, IGivesWayInHeight, IHeardPopup
     /// value is being typed in it.</summary>
     public bool InUse => IsKeyboardFocusWithin || Values?.IsInUse == true
         || parts.GetVisualDescendants().OfType<SelectableWords>().Any(words => words.ContextFlyout is { IsOpen: true } menu && menu.Target == words);
+
+    /// <summary>The card given the keys, as Quick Documentation pressed again gives them: a value's rows at their row, else
+    /// the card itself, which keeps them as its words do (<see cref="OnKeyDown"/>) until Escape takes it away.</summary>
+    public void TakeKeys()
+    {
+        if (Values is { } values)
+        {
+            values.FocusRow();
+            return;
+        }
+        Focusable = true;
+        Focus(NavigationMethod.Directional);
+    }
+
+    /// <summary>The link the keys stepped to, in the words drawing it; null until Tab is pressed in the card.</summary>
+    private (SelectableWords Words, WordsLink Link)? stepped;
+
+    /// <summary>A link the keys stepped to, by its words; a screen reader is told them.</summary>
+    public event EventHandler<string>? LinkStepped;
+
+    /// <summary>The words of the link the keys stepped to, while the card has them; null for none.</summary>
+    public string? SteppedLink => stepped is ({ } words, var link) && IsKeyboardFocusWithin ? words.TextOf(link) : null;
+
+    /// <summary>The keys in a card of words, however they came there (Quick Documentation's, a click in its words): the arrows
+    /// and the Page keys, Home and End scroll it where it scrolls, Tab and Shift+Tab step through its links round from either
+    /// end, Enter follows the one stepped to; none of them leaves the card. A value's rows take their own.</summary>
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || Values is not null)
+        {
+            return;
+        }
+        ScrollViewer? scrolled = Scrolling;
+        e.Handled = (e.Key, e.KeyModifiers) switch
+        {
+            (Key.Tab, KeyModifiers.None) => Step(1),
+            (Key.Tab, KeyModifiers.Shift) => Step(-1),
+            (Key.Enter, KeyModifiers.None) => FollowStepped(),
+            (Key.Up, KeyModifiers.None) => Scrolled(() => scrolled?.LineUp()),
+            (Key.Down, KeyModifiers.None) => Scrolled(() => scrolled?.LineDown()),
+            (Key.PageUp, KeyModifiers.None) => Scrolled(() => scrolled?.PageUp()),
+            (Key.PageDown, KeyModifiers.None) => Scrolled(() => scrolled?.PageDown()),
+            (Key.Home, KeyModifiers.None) => Scrolled(() => scrolled?.ScrollToHome()),
+            (Key.End, KeyModifiers.None) => Scrolled(() => scrolled?.ScrollToEnd()),
+            (Key.Left or Key.Right, KeyModifiers.None) => true,
+            _ => false,
+        };
+
+        static bool Scrolled(Action scroll)
+        {
+            scroll();
+            return true;
+        }
+    }
+
+    /// <summary>What scrolls the card's words where it was held lower than they are tall; null where they show whole.</summary>
+    private protected virtual ScrollViewer? Scrolling => lowered;
+
+    /// <summary>The keys stepped to the next link of the card's words (back for a negative step), round past either end,
+    /// scrolled into sight; the first or last where none was stepped to.</summary>
+    private bool Step(int by)
+    {
+        List<(SelectableWords Words, WordsLink Link)> links = [.. this.GetVisualDescendants().OfType<SelectableWords>().Where(w => w.IsEffectivelyVisible)
+            .SelectMany(w => w.WordLinks.OrderBy(l => l.Start).Select(l => (w, l)))];
+        if (links.Count == 0)
+        {
+            return true;
+        }
+        int at = stepped is { } now ? links.IndexOf(now) : -1;
+        (SelectableWords words, WordsLink link) = links[at < 0 ? (by > 0 ? 0 : links.Count - 1) : (at + by + links.Count) % links.Count];
+        stepped?.Words.Stepped = null;
+        stepped = (words, link);
+        words.Stepped = link;
+        words.BringIntoView(words.BoundsOf(link));
+        LinkStepped?.Invoke(this, words.TextOf(link));
+        return true;
+    }
+
+    /// <summary>The link stepped to followed, as a click on it follows it.</summary>
+    private bool FollowStepped()
+    {
+        if (stepped is ({ } words, var link))
+        {
+            words.Follow?.Invoke(link);
+        }
+        return true;
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsKeyboardFocusWithinProperty && change.NewValue is false)
+        {
+            // The keys gone, the card takes them again only when given them, and marks no link.
+            Focusable = false;
+            stepped?.Words.Stepped = null;
+            stepped = null;
+        }
+    }
 
     /// <summary>Held to a room narrower than it would be, its words wrapping to it; as wide as it takes of itself, up to
     /// <see cref="Widest"/>, in a wider one.</summary>
@@ -264,12 +370,12 @@ internal class InfoCard : Border, IHoverCard, IGivesWayInHeight, IHeardPopup
         return code;
     }
 
-    public void AddText(string text, IBrush? colour = null) => Into.Children.Add(new SelectableWords
+    /// <summary>Words at the caption's step, muted, or in a problem's colour where they say one (an error's, a warning's).</summary>
+    public void AddText(string text, MarkerKind? problem = null) => Into.Children.Add(new SelectableWords
     {
         Text = text,
         TextWrapping = TextWrapping.Wrap,
-        Classes = { StyleClasses.Caption },
-        Foreground = colour ?? Brush(TokenKeys.TextMuted),
+        Classes = { StyleClasses.Caption, problem switch { MarkerKind.Error => StyleClasses.Error, MarkerKind.Warning => StyleClasses.Warning, _ => StyleClasses.Muted } },
     });
 
     void IHoverCard.AddText(Words text) => AddText(text.Shown);
@@ -296,7 +402,7 @@ internal class InfoCard : Border, IHoverCard, IGivesWayInHeight, IHeardPopup
                 {
                     Orientation = Orientation.Horizontal,
                     Spacing = Gaps.Small,
-                    Children = { play, new TextBlock { Classes = { StyleClasses.Caption }, Text = preview.Named, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush(TokenKeys.TextMuted) } },
+                    Children = { play, new TextBlock { Classes = { StyleClasses.Caption, StyleClasses.Muted }, Text = preview.Named, VerticalAlignment = VerticalAlignment.Center } },
                 });
                 break;
             default:
@@ -329,7 +435,8 @@ internal class InfoCard : Border, IHoverCard, IGivesWayInHeight, IHeardPopup
     }
 
     /// <summary>A language server's hover, read by its kind: plain text as written, Markdown as <see cref="AddMarkdown"/>
-    /// shows it.</summary>
+    /// shows it; then a symbol's whole documentation where it came, each part under its heading
+    /// (<see cref="HoverWords.PartsOf"/>), an example's code drawn as code.</summary>
     public void AddHover(Lsp.Hover hover, bool csharp = false)
     {
         string text = Lsp.Shapes.Text(hover.Contents);
@@ -340,6 +447,16 @@ internal class InfoCard : Border, IHoverCard, IGivesWayInHeight, IHeardPopup
         else
         {
             AddMarkdown(text, hover.Code, rich: csharp);
+        }
+        foreach ((Words heading, IReadOnlyList<string> said) in hover.Documentation is { } whole ? HoverWords.PartsOf(whole) : [])
+        {
+            SelectableWords headed = new() { TextWrapping = TextWrapping.Wrap, Classes = { StyleClasses.Caption, StyleClasses.Strong, StyleClasses.Muted } };
+            ShownWords.Set(headed, TextBlock.TextProperty, heading);
+            Into.Children.Add(headed);
+            foreach (string markdown in said)
+            {
+                AddMarkdown(markdown, rich: true);
+            }
         }
     }
 
@@ -398,7 +515,7 @@ internal class InfoCard : Border, IHoverCard, IGivesWayInHeight, IHeardPopup
                 MarkdownText words = MarkdownText.Of(Markdown.Inlines(HoverMarkdown.Dataless(text)), documentationPage, StyleClasses.Caption);
                 if (words.Shown.Length > 0)
                 {
-                    words.Foreground = Brush(TokenKeys.TextMuted);
+                    words.Classes.Add(StyleClasses.Muted);
                     Into.Children.Add(words);
                 }
             }
@@ -418,9 +535,6 @@ internal class InfoCard : Border, IHoverCard, IGivesWayInHeight, IHeardPopup
         return !root.ContainsDiagnostics && root.DescendantNodes().Any(node => node is PredefinedTypeSyntax or UsingDirectiveSyntax
             or BaseNamespaceDeclarationSyntax or BaseTypeDeclarationSyntax or VariableDeclarationSyntax { Type.IsVar: true });
     }
-
-    internal static IBrush Brush(string key) =>
-        Application.Current is { } app ? Tokens.Brush(app, key) : Brushes.Transparent;
 }
 
 /// <summary>Parameter Info's card: a card as every other (<see cref="InfoCard"/>), whose signature stays whole while what
@@ -446,6 +560,8 @@ internal sealed class SignatureCard(Words called, Action<Uri> browse) : InfoCard
         Parts.Children.Add(scroller);
         Into = below;
     }
+
+    private protected override ScrollViewer? Scrolling => scroller.Parent is null ? null : scroller;
 
     /// <summary>Held to a room lower than it would be, what lies under the signature scrolled, down to
     /// <see cref="LeastBelow"/>; as tall as it is of itself in a taller one.</summary>
@@ -825,8 +941,7 @@ internal sealed class CompletionPopup : Border, IHeardPopup, IGivesWayInHeight
 internal sealed class CompletionRowView : Decorator
 {
     private readonly CompletionPopup popup;
-    private readonly Border badge;
-    private readonly TextBlock letter;
+    private readonly SymbolBadge badge = SymbolBadge.Of(after: Gaps.Normal);
     private readonly TextBlock detail;
     private readonly TextBlock label;
 
@@ -834,8 +949,6 @@ internal sealed class CompletionRowView : Decorator
     {
         this.popup = popup;
         Height = ListRow.Height;
-        badge = Tags.Kind(out letter);
-        badge.Margin = new Thickness(0, 0, Gaps.Normal, 0);
         label = new TextBlock
         {
             FontFeatures = Fonts.NoLigatures,
@@ -844,10 +957,8 @@ internal sealed class CompletionRowView : Decorator
             VerticalAlignment = VerticalAlignment.Center,
         };
         detail = ListRow.DetailText();
-        detail.Foreground = InfoCard.Brush(TokenKeys.TextMuted);
         detail.MaxWidth = 200;
-        Child = new ShrinkingRow { Children = { badge, label, detail } };
-        AutomationProperties.SetLabeledBy(this, label);
+        Child = new ShrinkingRow { Children = { badge.Badge, label, detail } };
         this.Showing<CompletionSlot>(slot =>
         {
             if (slot.Row is { } row)
@@ -859,9 +970,14 @@ internal sealed class CompletionRowView : Decorator
 
     private void Show(CompletionRow row)
     {
-        IBrush? swatch = popup.Swatch?.Invoke(row.Item);
-        letter.Text = swatch is null ? row.Letter : string.Empty;
-        badge.Background = swatch ?? InfoCard.Brush(row.BadgeKey);
+        if (popup.Swatch?.Invoke(row.Item) is { } swatch)
+        {
+            badge.ShowSwatch(swatch);
+        }
+        else
+        {
+            badge.Show((row.Letter, row.BadgeKey));
+        }
         detail.Text = row.Detail;
         label.Text = row.Label;
     }
@@ -945,19 +1061,16 @@ public sealed class ChoicePopup : FittingFrame, IHeardPopup, IHeldToEditor
     /// font for code.</summary>
     private static Control ChoiceRow(bool numbered)
     {
-        TextBlock digit = new() { Classes = { StyleClasses.Code }, Width = 10, IsVisible = numbered, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, Gaps.Normal, 0) };
-        TextBlock text = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        TextBlock digit = new() { Classes = { StyleClasses.Code, StyleClasses.Muted }, Width = 10, IsVisible = numbered, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, Gaps.Normal, 0) };
+        TextBlock text = ReusedRows.Names(new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
         TextBlock detail = ListRow.DetailText();
         detail.MaxWidth = 460;
         ShrinkingRow row = new() { Height = ListRow.Height, Children = { digit, text, detail } };
-        AutomationProperties.SetLabeledBy(row, text);
         return row.Showing<Choice>(choice =>
         {
             digit.Text = choice.Mnemonic?.ToString();
-            digit.Foreground = InfoCard.Brush(TokenKeys.TextMuted);
             ShownWords.Set(text, TextBlock.TextProperty, choice.Text);
             ShownWords.Set(detail, TextBlock.TextProperty, choice.Detail);
-            detail.Foreground = InfoCard.Brush(TokenKeys.TextMuted);
             detail.Classes.Set(StyleClasses.Code, choice.DetailIsCode);
         });
     }
@@ -982,10 +1095,10 @@ public sealed class ChoicePopup : FittingFrame, IHeardPopup, IHeldToEditor
 /// chooses it, if it has one.</summary>
 public sealed record Choice(Words Text, Words Detail, object Value, bool DetailIsCode = false, char? Mnemonic = null);
 
-/// <summary>Inline rename: the name in a box over itself, all of it selected; Enter renames (a new name's box, under its
-/// own caption, names what a refactoring makes). For a
-/// type declared in files named after it, Also rename files to reflect this change is a check box under it, with the
-/// files it would rename, clicked while the keys stay with the name.</summary>
+/// <summary>Inline rename: the name in a box over itself, all of it selected; Enter renames, wherever the keys are in it (a
+/// new name's box, under its own caption, names what a refactoring makes). For a type declared in files named after it,
+/// Also rename files to reflect this change is a check box under it (<see cref="PopupFrame.Option"/>), with the files it
+/// would rename, clicked while the keys stay with the name, or reached by Tab and turned by Space.</summary>
 public sealed class RenameBox : Border, IHeardPopup, IGivesWayInHeight
 {
     private const int VisibleNameLimit = 6;
@@ -1015,7 +1128,7 @@ public sealed class RenameBox : Border, IHeardPopup, IGivesWayInHeight
             },
         };
         Child = body;
-        name.AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         Dispatcher.UIThread.Post(() =>
         {
             name.Focus();

@@ -552,6 +552,10 @@
     <value>The worktree {name} was not removed: its folder could not be moved to the Trash: {why}</value>
     <comment>Remove Worktree failed: its folder stayed; {why} is the system's words.</comment>
   </data>
+  <data name="RemovingWorktree" xml:space="preserve">
+    <value>Removing the worktree {name}…</value>
+    <comment>Remove Worktree's stage, from the person's yes until its folder is in the Trash and git has forgotten it.</comment>
+  </data>
   <data name="WorktreeGone" xml:space="preserve">
     <value>{how, select, forgot {Forgot the worktree} trashed {Moved to the Trash the folder of the worktree} other {Moved to the Trash, as {at}, the folder of the worktree}} {name}</value>
     <comment>What Remove Worktree did with the worktree {name}: forgot one whose folder was gone, or moved its folder to the Trash (as {at} where the Trash names it).</comment>
@@ -2165,8 +2169,8 @@ Click to compare {branch} with {upstream} in the Git window</value>
     <comment>Open Worktree's work while it reads the repository's worktrees.</comment>
   </data>
   <data name="WorktreesHint" xml:space="preserve">
-    <value>Open a worktree; {keys} opens it in a new window</value>
-    <comment>Open Worktree's hint in its search field: Enter opens the worktree chosen where Open project in says, and {keys} (Command+Enter on a Mac, Ctrl+Enter elsewhere) always opens it in a new window.</comment>
+    <value>Open a worktree; {keys} for a new window, {remove} to remove it</value>
+    <comment>Open Worktree's hint in its search field: Enter opens the worktree chosen where Open project in says, and {keys} (Command+Enter on a Mac, Ctrl+Enter elsewhere) always opens it in a new window; {remove} (the keys of the keymap's Delete: Delete, ⌦ on a Mac; else the action's own name, Delete) removes the worktree chosen, asked first, while the field is empty.</comment>
   </data>
   <data name="NoWorktreeMatches" xml:space="preserve">
     <value>No worktree matches</value>

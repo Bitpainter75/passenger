@@ -33,19 +33,20 @@ public sealed class McpUnityTests : McpRig
             t => t.A_Unity_projects_code_is_read_as_Unity_compiled_it_and_a_packages_type_declared_in_its_source());
     }
 
-    /// <summary>A Unity project of Unity's MSBuild compilation, stood in for (no Unity needed): its own assembly's project,
-    /// the solution's one, references a package's project under Library, compiled in Release as its compilation data says,
-    /// its symbols naming its sources from the Unity project's folder as Unity's do. An agent's diagnostics of a script
-    /// using the package's type find it (read in Debug, the reference was to no output), and its definition of the type is
-    /// in the package's source under Library/PackageCache, which it may not change, never in code written of its assembly.</summary>
+    /// <summary>A Unity project of Unity's MSBuild compilation, stood in for as Unity compiled it (no Unity needed): its own
+    /// project references a package's under Library/PackageCache, in a folder named as Unity names one, both built in Release
+    /// as its compilation data says. Each fresh start reads it in one round of design-time builds, in Release alone, its script
+    /// clean; the package's type is declared in its source, its usages each listed once, and no agent may change that file, from
+    /// a window on the project or on the folder above it.</summary>
     internal async Task A_Unity_projects_code_is_read_as_Unity_compiled_it_and_a_packages_type_declared_in_its_source()
     {
-        string project = PathNames.Canonical(TestFolders.Create("unity-mcp-compiled-"));
+        string outer = PathNames.Canonical(TestFolders.Create("unity-mcp-compiled-"));
+        string project = Path.Combine(outer, "Game");
         try
         {
+            const string Kit = "com.example.kit@1.2.0";
             TestFolders.Write(project, UnityProject.VersionFile, "m_EditorVersion: 7000.0.0a23\n");
-            string package = Path.Combine(project, UnityProject.Library, "PackageCache", "com.example.kit", "Kit.gen.csproj");
-            TestFolders.Write(project, "Library/PackageCache/com.example.kit/Kit.gen.csproj", $"""
+            TestFolders.Write(project, $"Library/PackageCache/{Kit}/Kit.gen.csproj", $"""
                 <Project Sdk="Microsoft.NET.Sdk">
                   <PropertyGroup>
                     <TargetFramework>{TestProjects.Framework}</TargetFramework>
@@ -53,42 +54,78 @@ public sealed class McpUnityTests : McpRig
                   </PropertyGroup>
                 </Project>
                 """);
-            TestFolders.Write(project, "Library/PackageCache/com.example.kit/Kit.cs", "namespace Example.Kit\n{\n    public sealed class Wheel\n    {\n    }\n}\n");
-            TestFolders.Write(project, "Assets/Assembly-CSharp.gen.csproj", $$"""
+            TestFolders.Write(project, $"Library/PackageCache/{Kit}/Kit.cs", "namespace Example.Kit\n{\n    public sealed class Wheel\n    {\n    }\n}\n");
+            string own = TestFolders.Write(project, "Assets/Assembly-CSharp.gen.csproj", $$"""
                 <Project Sdk="Microsoft.NET.Sdk">
                   <PropertyGroup>
                     <TargetFramework>{{TestProjects.Framework}}</TargetFramework>
                   </PropertyGroup>
                   <ItemGroup>
                     <ProjectCapability Include="Unity" />
-                    <ProjectReference Include="../Library/PackageCache/com.example.kit/Kit.gen.csproj" />
+                    <ProjectReference Include="../Library/PackageCache/{{Kit}}/Kit.gen.csproj" />
                   </ItemGroup>
                 </Project>
                 """);
             TestFolders.Write(project, "Assets/Mover.cs", "using Example.Kit;\n\npublic class Mover\n{\n    public Wheel Front;\n}\n");
             TestFolders.Write(project, "compiled.slnx", "<Solution>\n  <Project Path=\"Assets/Assembly-CSharp.gen.csproj\" />\n</Solution>\n");
-            ChildResult built = await ChildProcesses.RunAsync(ChildProcesses.DotnetCommand(["build", package, "-c", "Release", "-nologo", "-v:q"], project), limit: Restore.Limit.Scaled());
-            Assert.True(built.Succeeded, $"The package's project could not be built in Release as Unity builds it:\n{built.Output}{built.Error}");
+            ChildResult built = await ChildProcesses.RunAsync(ChildProcesses.DotnetCommand(["build", own, "-c", "Release", "-nologo", "-v:q"], project), limit: Restore.Limit.Scaled());
+            Assert.True(built.Succeeded, $"The project and its package could not be built in Release as Unity builds them:\n{built.Output}{built.Error}");
             TestFolders.Write(project, Path.Combine(UnityProject.CompilationData, "EditorRelease.json"), "{}\n");
-            await using McpClient client = await Start(["--mcp", project]);
-            JsonElement[] found = [.. (await Call(client, McpTools.Diagnostics, new() { ["path"] = "Assets/Mover.cs" })).EnumerateArray()];
-            Assert.True(!found.Any(d => JsonMembers.Text(d, "severity") == "error"),
-                $"A script using a package's type was read with errors, as if Unity had compiled the package in Debug: {string.Join("; ", found.Select(d => d.ToString()))}");
+
+            McpClient? client = null;
+            for (int start = 1; start <= 3; start++)
+            {
+                if (client is not null)
+                {
+                    await client.DisposeAsync();
+                }
+                string state = FreshState();
+                client = await Start(["--mcp", project], environment: new() { [StateStore.Variable] = state });
+                JsonElement[] found = [.. (await Call(client, McpTools.Diagnostics, new() { ["path"] = "Assets/Mover.cs" })).EnumerateArray()];
+                Assert.True(!found.Any(d => JsonMembers.Text(d, "severity") == "error"),
+                    $"Start {start}: a script using a package's type was read with errors, as if Unity had compiled the package in another configuration: {string.Join("; ", found.Select(d => d.ToString()))}");
+                string logged = Path.Combine(state, "logs", "passenger.log");
+                string log = string.Empty;
+                await Until(() => (log = Ui.Shared(logged)).Contains(") loaded ", StringComparison.Ordinal), $"start {start}'s log to say the language server loaded the project");
+                string[] configured = [.. Directory.GetDirectories(Path.Combine(project, "Assets", "obj")).Select(Path.GetFileName).OfType<string>()];
+                Assert.True(log.Contains("at design time ahead of its window", StringComparison.Ordinal) && !log.Contains("at design time in", StringComparison.Ordinal)
+                    && configured.SequenceEqual(["Release"]),
+                    $"Start {start} of a Unity project compiled in Release built it at design time in another round, or in another configuration (obj holds {string.Join(", ", configured)}):\n{log}");
+            }
 
             // The package's type, declared where the package's build says its source is.
-            const string source = "Library/PackageCache/com.example.kit/Kit.cs";
-            JsonElement declared = await Call(client, McpTools.Definition, new() { ["path"] = "Assets/Mover.cs", ["line"] = 5, ["column"] = 12 });
+            string source = Path.Combine(UnityProject.PackageCache, Kit, "Kit.cs");
+            JsonElement declared = await Call(client!, McpTools.Definition, new() { ["path"] = "Assets/Mover.cs", ["line"] = 5, ["column"] = 12 });
             Assert.True(declared.EnumerateArray().ToArray() is [{ } place] && JsonMembers.Text(place, "path") == source && JsonMembers.Number(place, "line") == 3
                 && JsonMembers.Number(place, "column") == 25,
                 $"Go to Declaration on a Unity package's type did not land on it in the package's source under Library/PackageCache, as its build's symbols name it: {declared}");
-            CallToolResult changed = await Result(client, McpTools.Edit, new() { ["path"] = source, ["oldText"] = "Wheel", ["newText"] = "Tyre" });
+            CallToolResult changed = await Result(client!, McpTools.Edit, new() { ["path"] = source, ["oldText"] = "Wheel", ["newText"] = "Tyre" });
             Assert.True(changed.IsError == true && Text(changed).Contains(Refusals.OfUnityPackage("Kit.cs", "com.example.kit").English, StringComparison.Ordinal)
                 && File.ReadAllText(Path.Combine(project, source)).Contains("class Wheel", StringComparison.Ordinal),
                 $"A file of a package Unity fetched was changed by an agent, or its refusal did not say whose it is: {Text(changed)}");
+
+            // Its usages, asked from the package's source or from a script, list each place once, the declaration in that source.
+            string[] both = [$"{source} 3:25", $"{Path.Combine(UnityProject.Assets, "Mover.cs")} 5:12"];
+            foreach ((string path, int line, int column) in ((string, int, int)[])[(source, 3, 25), ("Assets/Mover.cs", 5, 12)])
+            {
+                JsonElement used = await Call(client!, McpTools.Usages, new() { ["path"] = path, ["line"] = line, ["column"] = column });
+                string[] places = [.. JsonMembers.Items(used, "files").SelectMany(file => JsonMembers.Texts(file, "places")
+                    .Select(place => $"{JsonMembers.Text(file, "path")} {place.Split(' ')[0]}"))];
+                Assert.True(places.Order(StringComparer.Ordinal).SequenceEqual(both.Order(StringComparer.Ordinal)),
+                    $"Usages of a Unity package's type asked from {path} did not list its declaration in the package's source and its use, each once: {used}");
+            }
+            await client!.DisposeAsync();
+
+            // A Unity project's fetched packages are read-only to a window whose folder only holds it, as to one opened on it.
+            await using McpClient above = await Start(["--mcp", outer], languageServer: false, environment: new() { [StateStore.Variable] = FreshState() });
+            CallToolResult held = await Result(above, McpTools.Edit, new() { ["path"] = Path.Combine("Game", source), ["oldText"] = "Wheel", ["newText"] = "Tyre" });
+            Assert.True(held.IsError == true && Text(held).Contains(Refusals.OfUnityPackage("Kit.cs", "com.example.kit").English, StringComparison.Ordinal)
+                && File.ReadAllText(Path.Combine(project, source)).Contains("class Wheel", StringComparison.Ordinal),
+                $"A file of a package Unity fetched into a project below the open folder was changed by an agent, or its refusal did not say whose it is: {Text(held)}");
         }
         finally
         {
-            TestFolders.Delete(project);
+            TestFolders.Delete(outer);
         }
     }
 

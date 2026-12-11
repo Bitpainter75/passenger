@@ -91,12 +91,13 @@ public sealed class LanguageServer : IAsyncDisposable
 
     /// <summary>A count of what may have changed the server's answers since it started: each notification it was sent (an
     /// open, a change or close of a document, files changed on disk, options), each project it was given, each time it said
-    /// its projects loaded or its diagnostics changed, and each change it made as it was asked that nothing said
+    /// its projects loaded or its diagnostics changed, and each change it made, as asked or as told, that nothing said
     /// (<see cref="AnswersMoved"/>); never a request that only reads (a completion list, a symbol's lookup, a pull).
     /// Roslyn's server watches nothing itself, so an answer pulled at one count stands while the count does.</summary>
     public long Changes => Interlocked.Read(ref changes);
 
-    /// <summary>Counts a change the server has made as it was asked, which it says only seconds later, if at all.</summary>
+    /// <summary>Counts a change the server has made as it was asked, or as it took in a file it was told changed on disk
+    /// (<see cref="WrittenLately.TookIn"/>), which it says only seconds later, if at all.</summary>
     internal void AnswersMoved() => Interlocked.Increment(ref changes);
 
     /// <summary>Counts one more of what may change the server's answers (<see cref="Changes"/>): a method of the protocol's
@@ -165,11 +166,18 @@ public sealed class LanguageServer : IAsyncDisposable
         watch = new Timer(_ => Watch(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
         memory = process is null ? null : HelperMemory.Watch(process, () => MemoryBound, held =>
         {
-            if (!disposing)
+            if (disposing)
             {
-                Note($"Held {Sizes.Said(held)}, past the {Sizes.Said(MemoryBound)} a helper may hold");
-                HeldTooMuch?.Invoke(this, held);
+                return true;
             }
+            // Nobody to end it yet: the next look past the bound asks again.
+            if (HeldTooMuch is not { } heard)
+            {
+                return false;
+            }
+            Note($"Held {Sizes.Said(held)}, past the {Sizes.Said(MemoryBound)} a helper may hold");
+            heard(this, held);
+            return true;
         });
     }
 
@@ -187,7 +195,8 @@ public sealed class LanguageServer : IAsyncDisposable
     public event EventHandler<string>? NotResponding;
 
     /// <summary>The server's process held more of the machine's memory than a helper may (<see cref="MemoryBound"/>): raised
-    /// once, with the bytes it held, on any thread; the server is left running for the caller to <see cref="Kill"/>.</summary>
+    /// once, with the bytes it held, on any thread, at the first look past it with a handler here; the server is left
+    /// running for the caller to <see cref="Kill"/>.</summary>
     public event EventHandler<long>? HeldTooMuch;
 
     /// <summary>The most the server's process may hold before <see cref="HeldTooMuch"/>: <see cref="HelperMemory.Bound"/>,
@@ -540,7 +549,7 @@ public sealed class LanguageServer : IAsyncDisposable
             // NuGet's scratch stays where Passenger's own restores take it, its extraction locks shared with them.
             NuGetScratch.Give(start);
         }
-        // The server's restore takes no properties, and off Windows a WPF project restores only with this (NETSDK1100).
+        // The server's restore is given no property but the build configuration, and off Windows a WPF project restores only with this (NETSDK1100).
         if (!OperatingSystem.IsWindows() && !start.Environment.ContainsKey(MSBuildNames.EnableWindowsTargeting))
         {
             start.Environment[MSBuildNames.EnableWindowsTargeting] = "true";

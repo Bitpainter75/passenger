@@ -450,6 +450,10 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
                     + "Godot's scenes, shaders and scripts, and .editorconfig, .slnx and .http files");
             }
             string? unmatched = Bdd.FeatureChecks.IsFeature(marked.Path) ? await FeatureMatchedAsync(marked, cancel) : null;
+            if (Session.Xaml.For(marked) is { } xaml)
+            {
+                await XamlCheckedAsync(xaml, cancel);
+            }
             TimeSpan waited = await Checked(marked, cancel);
             List<Finding> missing = [];
             if (unmatched is not null)
@@ -529,6 +533,25 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         return (read is { Reading.Steps.Count: > 0 } && Session.ProjectOf(feature.Path)?.Path is { } project && Session.CSharp?.FailedLoadOf(project) is { } failed
             ? Refusals.StepsUnmatched(Relative(project), failed.Message)
             : null)?.English;
+    }
+
+    /// <summary>Waits until a XAML file's marks are its check's of its text as it stands, and, where that check asks the C#
+    /// language server (a MAUI page's, whose generator the server runs again over it; an x:Code block's), of the server as
+    /// the page's C# questions wait for it (<see cref="PageSettledAsync"/>): asked first in a folder never restored, the
+    /// page is checked once the server has restored, loaded and generated its project, never answered as if clean before;
+    /// refused, as its project's C# files are, where the project met an error loading (<see cref="NotLoadedAsync"/>).</summary>
+    private async Task XamlCheckedAsync(global::Passenger.App.Xaml.XamlDocument xaml, CancellationToken cancel)
+    {
+        await xaml.CheckedAsync().WaitAsync(cancel);
+        if (xaml.AsksServer)
+        {
+            await PageSettledAsync(xaml.Document.Path, cancel);
+            if (await NotLoadedAsync(xaml.Document.Path, cancel) is { } notLoaded)
+            {
+                throw new InvalidOperationException(notLoaded);
+            }
+            await xaml.CheckedByServerAsync().WaitAsync(cancel);
+        }
     }
 
     /// <summary>Waits, within <see cref="MarkersLimit"/>, for a file's own checks of its text as it stands (<see
@@ -1538,10 +1561,11 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     }
 
     /// <summary>What the hover card says of an offset of a file, as the languages' one order says it (<see
-    /// cref="LanguageAssists.HoverAsync"/>), read as an agent reads it; empty where it says nothing.</summary>
+    /// cref="LanguageAssists.HoverAsync"/>), a symbol's documentation whole as Quick Documentation says it, read as an agent
+    /// reads it; empty where it says nothing.</summary>
     private async Task<string> CardAsync(OpenDocument document, int offset, CancellationToken cancel)
     {
-        HoverWords card = new();
+        HoverWords card = new(whole: true);
         await window.Assist.Languages.HoverAsync(card, document, offset, cancel);
         return card.Text;
     }
@@ -4249,11 +4273,11 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         [.. (Session.CSharp?.ProjectProblems ?? []).Where(p => p.Severity == ProblemSeverity.Error).GroupBy(p => p.Project, PathNames.Comparer)
             .Select(g => (Path.GetFileNameWithoutExtension(g.Key), g.First().Message))];
 
-    /// <summary>Why the server holds a C# file of one of the folder's projects in none: the project met an error loading,
-    /// said with it; null where it holds the file, or the project met none.</summary>
+    /// <summary>Why the server holds a C# file, or a XAML page whose C# it answers for, of one of the folder's projects in none:
+    /// the project met an error loading, said with it; null where it holds the file, or the project met none.</summary>
     private async Task<string?> NotLoadedAsync(string path, CancellationToken cancel)
     {
-        if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || Session.CSharp is not { Session: { } server } csharp || Session.ProjectOf(path) is not { } project
+        if (!(path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || global::Passenger.App.Xaml.XamlService.IsXaml(path)) || Session.CSharp is not { Session: { } server } csharp || Session.ProjectOf(path) is not { } project
             || csharp.ProjectProblems.FirstOrDefault(p => p.Severity == ProblemSeverity.Error && PathNames.Same(p.Project, project.Path)) is not { } error)
         {
             return null;
@@ -4393,6 +4417,8 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     {
         await LookedAgainForCodeAsync(cancel);
         Words? reloading = null;
+        // What the call is told it waits for: what the restore brought, else the restore itself, as workspace says them.
+        Words? told = null;
         bool waited = false;
         bool settled = false;
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -4404,7 +4430,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             await PostedHeardAsync().WaitAsync(cancel);
             await Until(Settled, ServerLimit - System.Diagnostics.Stopwatch.GetElapsedTime(began), cancel);
         }
-        if (reloading is not null)
+        if (told is not null)
         {
             SayWaiting(null);
         }
@@ -4436,15 +4462,25 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             {
                 reloading = what;
                 waited |= what is not null;
-                SayWaiting(what);
             }
-            return settled = csharp.IsReady && reloading is null && RestoreAwaited(csharp) is null && held(csharp);
+            Words? restore = csharp.IsReady && RestoreAwaited(csharp) is { } project ? AssistWords.ServerToRestore(project) : null;
+            if ((reloading ?? restore) is var waiting && waiting?.English != told?.English)
+            {
+                told = waiting;
+                SayWaiting(waiting);
+            }
+            return settled = csharp.IsReady && reloading is null && restore is null && held(csharp);
         }
 
-        // The project whose restore the answer waits for, by name: the file's, or with none, any the server loaded.
+        // The restore waited for, by name: the one under way, else the file's project's, or with no file, any loaded.
         Words? RestoreAwaited(CSharpService csharp) => path is null ? csharp.RestoreAwaited()
-            : csharp.AwaitsRestore(path) ? Session.ProjectOf(path)?.Name ?? string.Empty : null;
+            : csharp.AwaitsRestore(path) ? csharp.RestoreUnderWay() ?? Session.ProjectOf(path)?.Name ?? string.Empty : null;
     }
+
+    /// <summary>What a question of the whole solution waits for of a loaded C# language server (<see cref="ServerSettledAsync"/>),
+    /// in words: a restore, or what it brought; null where it waits for none of it, so workspace says ready only then.</summary>
+    private static Words? SolutionAwaits(CSharpService csharp) =>
+        csharp.ReloadingWhat(null) ?? (csharp.RestoreAwaited() is { } project ? AssistWords.ServerToRestore(project) : null);
 
     /// <summary>Done once the window's thread has run what was posted to it before now at <see cref="UiThread.Post(Action,
     /// string, int)"/>'s priority, below a wait's own turns: the C# language server's words among it.</summary>
@@ -4859,7 +4895,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             })],
             [.. session.Configurations.All.Where(c => inside is null || PlacesOf(c).Any(Here)).Select(c => c.Name)],
             session.Configurations.Chosen?.Name,
-            session.CSharp is not { } csharp ? "none" : csharp.IsReady ? "ready" : csharp.State.English,
+            session.CSharp is not { } csharp ? "none" : !csharp.IsReady ? csharp.State.English : SolutionAwaits(csharp) is { } awaited ? $"waiting for {awaited.English}" : "ready",
             [.. Editors.Documents.Where(d => (d.IsModified || Editors.HasTab(d) || !kept.Keeps(d)) && Here(d.Path)).Select(d => Relative(d.Path) + (d.IsModified ? " (unsaved)" : "")),
                 .. Editors.Diffs.Where(d => Here(d.Path)).Select(DiffNamed)],
             active is null ? null : ActiveNamed(active, caret!.Value),

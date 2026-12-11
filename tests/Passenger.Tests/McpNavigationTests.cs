@@ -65,9 +65,9 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
 
     /// <summary>MAUI expressions as an agent reads them as one flow, each step one test's check in an instance of its
     /// own: a page's InitializeComponent answered from the generator's declaration in a copy of its code, an attached
-    /// property's element, a method and its type renamed with the expression naming them, a definition asked first
-    /// waiting for the generator's code, and an element's usages listing each expression and the code-
-    /// behind's.</summary>
+    /// property's element, a method and its type renamed with the expression naming them, a definition and a page's
+    /// diagnostics asked first waiting for the generator's code, a page of a project that did not load refused, an element's
+    /// usages listing each expression and the code-behind's, and an expression's error placed in the solution's diagnostics.</summary>
     [Fact]
     public async Task An_agent_reads_and_renames_what_a_MAUI_expression_names_through_the_generators_code()
     {
@@ -76,17 +76,24 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
         await Flow.StepApartAsync("renaming a method and its type a maui expression names renames the expression with them", () => new McpNavigationTests(restored), t => t.Renaming_a_method_and_its_type_a_maui_expression_names_renames_the_expression_with_them());
         await Flow.StepApartAsync("definition in a maui expression asked first waits for the generators code and answers the element", () => new McpNavigationTests(restored), t => t.Definition_in_a_maui_expression_asked_first_waits_for_the_generators_code_and_answers_the_element());
         await Flow.StepApartAsync("usages of an element a maui expression reads list the element each expression and the code behinds use and rename renames them", () => new McpNavigationTests(restored), t => t.Usages_of_an_element_a_maui_expression_reads_list_the_element_each_expression_and_the_code_behinds_use_and_rename_renames_them());
+        await Flow.StepApartAsync("a maui expressions error is placed at its pages line in the solutions diagnostics as in the pages own", () => new McpNavigationTests(restored), t => t.A_maui_expressions_error_is_placed_at_its_pages_line_in_the_solutions_diagnostics_as_in_the_pages_own());
+        await Flow.StepApartAsync("diagnostics of a maui page asked first in a folder never restored waits for the generators code and answers its error", () => new McpNavigationTests(restored), t => t.Diagnostics_of_a_maui_page_asked_first_in_a_folder_never_restored_waits_for_the_generators_code_and_answers_its_error());
+        await Flow.StepApartAsync("diagnostics of a maui page whose project did not load are refused as its csharps are", () => new McpNavigationTests(restored), t => t.Diagnostics_of_a_maui_page_whose_project_did_not_load_are_refused_as_its_csharps_are());
     }
 
-    /// <summary>Code questions as files, builds and loads change as one flow, each step one test's check in an instance
-    /// of its own: what a restore brings waited for beside one that fails, a project a solution filter leaves out taken
-    /// in by its builds, diagnostics during a build not outlasting it, find_symbol answering from files another program
-    /// wrote, made or deleted as they stand, Unload and Reload Project, and Go to Declaration into a project the filter
-    /// leaves out.</summary>
+    /// <summary>Code questions as files, builds, loads and restores change, one flow of steps each in an instance of its own:
+    /// a restore's load waited for beside a failed restore, not once a restore wrote nothing, a configuration a solution maps
+    /// followed by references, the opening ahead and restores, a filtered-out project taken in by its builds, diagnostics
+    /// not outlasting a build, find_symbol answering from files written, made or deleted, Unload and Reload Project, and Go
+    /// to Declaration into a project the filter leaves out.</summary>
     [Fact]
     public async Task An_agents_code_questions_answer_from_the_files_and_builds_as_they_stand_waiting_for_what_a_restore_or_load_brings()
     {
         await Flow.StepApartAsync("definition of what a restore brings waits for its projects load again beside a restore that fails", () => new McpNavigationTests(restored), t => t.Definition_of_what_a_restore_brings_waits_for_its_projects_load_again_beside_a_restore_that_fails());
+        await Flow.StepApartAsync("diagnostics after a restore that writes nothing answers once the server has loaded nothing again", () => new McpNavigationTests(restored), t => t.Diagnostics_after_a_restore_that_writes_nothing_answers_once_the_server_has_loaded_nothing_again());
+        await Flow.StepApartAsync("a use of a project the solution maps to another configuration reads the project as loaded", () => new McpNavigationTests(restored), t => t.A_use_of_a_project_the_solution_maps_to_another_configuration_reads_the_project_as_loaded());
+        await Flow.StepApartAsync("a project the solution maps to another configuration loads once as mapped from a cold start", () => new McpNavigationTests(restored), t => t.A_project_the_solution_maps_to_another_configuration_loads_once_as_mapped_from_a_cold_start());
+        await Flow.StepApartAsync("a package the chosen configuration alone references is restored by the language server once", () => new McpNavigationTests(restored), t => t.A_package_the_chosen_configuration_alone_references_is_restored_by_the_language_server_once());
         await Flow.StepApartAsync("a first build of a project a solution filter leaves out takes its assembly in and each build after it what it added", () => new McpNavigationTests(restored), t => t.A_first_build_of_a_project_a_solution_filter_leaves_out_takes_its_assembly_in_and_each_build_after_it_what_it_added());
         await Flow.StepApartAsync("diagnostics asked while a build goes on do not outlast it once it has answered with what it wrote", () => new McpNavigationTests(restored), t => t.Diagnostics_asked_while_a_build_goes_on_do_not_outlast_it_once_it_has_answered_with_what_it_wrote());
         await Flow.StepApartAsync("find symbol asked right after another program wrote a closed file answers from it as written", () => new McpNavigationTests(restored), t => t.Find_symbol_asked_right_after_another_program_wrote_a_closed_file_answers_from_it_as_written());
@@ -231,6 +238,80 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
             $"definition of CounterBtn in {Read}, asked as the folder opened, answered no place naming the element: {answer.GetRawText()}");
     }
 
+    /// <summary>A C# error in a MAUI page's expression, which the language server finds in the code MAUI's generator writes of
+    /// the page, is placed at the page's line and column in an agent's solution-wide diagnostics, as the page's own place it,
+    /// never in that code, whose document names no file.</summary>
+    private async Task A_maui_expressions_error_is_placed_at_its_pages_line_in_the_solutions_diagnostics_as_in_the_pages_own()
+    {
+        string folder = MauiPage("mcp-maui-error-");
+        DeleteAtEnd(folder);
+        TestFolders.Write(folder, "Greeter.cs", "namespace MauiApp1;\n\npublic class Greeter\n{\n    public string Name { get; set; } = \"\";\n}\n");
+        const string Read = "Text=\"{Name.Nope}\"";
+        string page = File.ReadAllText(Path.Combine(folder, "MainPage.xaml"))
+            .Replace("<ContentPage x:Class=\"MauiApp1.MainPage\">", "<ContentPage x:Class=\"MauiApp1.MainPage\" xmlns:local=\"clr-namespace:MauiApp1\">", StringComparison.Ordinal)
+            .Replace("Text=\"Hello, World!\"", $"x:DataType=\"local:Greeter\" {Read}", StringComparison.Ordinal);
+        TestFolders.Write(folder, "MainPage.xaml", page);
+        string[] lines = page.Split('\n');
+        int line = Array.FindIndex(lines, l => l.Contains(Read, StringComparison.Ordinal));
+        string expected = $"CS1061 MainPage.xaml:{line + 1}:{lines[line].IndexOf("Nope", StringComparison.Ordinal) + 1}";
+        await using McpClient client = await Start(["--mcp", folder]);
+        await Call(client, McpTools.SettingsSet, new() { ["changes"] = new Dictionary<string, object> { ["solutionWideAnalysis"] = true } });
+
+        // The solution's first, which waits for the analysis of the code the generator wrote once the server loaded.
+        string[] solution = [.. (await Call(client, McpTools.Diagnostics)).GetProperty("solution").EnumerateArray().Select(Said)];
+        string[] own = [.. (await Call(client, McpTools.Diagnostics, new() { ["path"] = "MainPage.xaml" })).EnumerateArray().Select(Said)];
+        Assert.True(own.Where(Missing).SequenceEqual([expected]) && solution.Where(Missing).SequenceEqual([expected]),
+            $"{Read}'s error, at {expected}, placed otherwise: the page's own diagnostics {string.Join("; ", own)}, the solution's {string.Join("; ", solution)}");
+
+        static bool Missing(string problem) => problem.StartsWith("CS1061 ", StringComparison.Ordinal);
+
+        static string Said(JsonElement problem) =>
+            $"{problem.GetProperty("code").GetString()} {problem.GetProperty("path").GetString()}:{problem.GetProperty("line").GetInt32()}:{problem.GetProperty("column").GetInt32()}";
+    }
+
+    /// <summary>A MAUI page's diagnostics, asked as an agent's first question of a folder never restored, wait as a C# file's
+    /// do, through the server's restore, the load after it and its generators' run, and answer the C# error in the page's
+    /// expression at its line and column, never an empty list as if the page were clean.</summary>
+    private async Task Diagnostics_of_a_maui_page_asked_first_in_a_folder_never_restored_waits_for_the_generators_code_and_answers_its_error()
+    {
+        string folder = MauiPage("mcp-maui-page-first-");
+        DeleteAtEnd(folder);
+        TestFolders.Write(folder, "Greeter.cs", "namespace MauiApp1;\n\npublic class Greeter\n{\n    public string Name { get; set; } = \"\";\n}\n");
+        const string Read = "Text=\"{Name.Nope}\"";
+        string page = File.ReadAllText(Path.Combine(folder, "MainPage.xaml"))
+            .Replace("<ContentPage x:Class=\"MauiApp1.MainPage\">", "<ContentPage x:Class=\"MauiApp1.MainPage\" xmlns:local=\"clr-namespace:MauiApp1\">", StringComparison.Ordinal)
+            .Replace("Text=\"Hello, World!\"", $"x:DataType=\"local:Greeter\" {Read}", StringComparison.Ordinal);
+        TestFolders.Write(folder, "MainPage.xaml", page);
+        string[] lines = page.Split('\n');
+        int line = Array.FindIndex(lines, l => l.Contains(Read, StringComparison.Ordinal));
+        string expected = $"CS1061 {line + 1}:{lines[line].IndexOf("Nope", StringComparison.Ordinal) + 1}";
+        await using McpClient client = await Start(["--mcp", folder]);
+
+        JsonElement answer = await Call(client, McpTools.Diagnostics, new() { ["path"] = "MainPage.xaml" });
+        string[] found = [.. answer.EnumerateArray().Select(p => $"{(p.TryGetProperty("code", out JsonElement code) ? code.GetString() : "-")} {p.GetProperty("line").GetInt32()}:{p.GetProperty("column").GetInt32()}")];
+        Assert.True(found.Contains(expected), $"{Read}'s error, at {expected}, missing from the page's first diagnostics: {answer.GetRawText()}");
+    }
+
+    /// <summary>A MAUI page of a project the language server met an error loading (a target of its build refusing, its
+    /// packages restored) is refused by diagnostics in the words its code-behind's are, saying the project did not load
+    /// and why, never answered with an empty list as if the page were clean.</summary>
+    private async Task Diagnostics_of_a_maui_page_whose_project_did_not_load_are_refused_as_its_csharps_are()
+    {
+        string folder = MauiPage("mcp-maui-unloaded-");
+        DeleteAtEnd(folder);
+        string project = Path.Combine(folder, "MauiApp1.csproj");
+        TestFolders.Write(folder, "MauiApp1.csproj", File.ReadAllText(project).Replace("</Project>",
+            "  <Target Name=\"Refuse\" BeforeTargets=\"CoreCompile\">\n    <Error Text=\"MauiApp1 refuses to compile\" />\n  </Target>\n</Project>", StringComparison.Ordinal));
+        await Restore.RunAsync(project);
+        await using McpClient client = await Start(["--mcp", folder]);
+
+        CallToolResult page = await Result(client, McpTools.Diagnostics, new() { ["path"] = "MainPage.xaml" });
+        CallToolResult code = await Result(client, McpTools.Diagnostics, new() { ["path"] = "MainPage.xaml.cs" });
+        const string Why = "MauiApp1 did not load into the C# language server, which holds none of its code to answer from: ";
+        Assert.True(page.IsError == true && Text(page).Contains(Why, StringComparison.Ordinal) && Text(page).Contains("refuses to compile", StringComparison.Ordinal)
+            && Text(page) == Text(code), $"the page of a project that did not load answered {Text(page)}, where its code-behind answered {Text(code)}");
+    }
+
     /// <summary>An element a MAUI page's C# expressions read by its name (<c>label.(Grid.Row)</c>, the field MAUI's generator
     /// makes for it): usages from the name in an expression lists the element, each expression reading it and the
     /// code-behind's use, as from a code-behind's field, and none of the generator's own code; and rename from the element
@@ -366,17 +447,10 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
     {
         string folder = PathNames.Canonical(TestFolders.Create("mcp-restored-"));
         DeleteAtEnd(folder);
-        await using StandInFeed feed = new();
-        feed.Add("Passenger.Sample", "1.0.0", new Dictionary<string, string>
-        {
-            ["build/Passenger.Sample.targets"] = "<Project>\n  <ItemGroup>\n    <Compile Include=\"$(MSBuildThisFileDirectory)Brought.cs\" />\n  </ItemGroup>\n</Project>\n",
-            ["build/Brought.cs"] = "namespace Sample;\n\npublic static class Brought\n{\n    public static string Say() => \"brought\";\n}\n",
-        });
+        await using StandInFeed feed = Bringing();
         TaskCompletionSource answering = new(TaskCreationOptions.RunContinuationsAsynchronously);
         feed.Hold("Passenger.Missing", answering.Task);
-        // Only the stand-in, and restores kept out of the person's own package cache.
-        TestFolders.Write(folder, "nuget.config", $"<configuration>\n  <packageSources>\n    <clear />\n    <add key=\"stand-in\" value=\"{feed.Index}\" protocolVersion=\"3\" allowInsecureConnections=\"true\" />\n"
-            + "  </packageSources>\n  <config>\n    <add key=\"globalPackagesFolder\" value=\"packages\" />\n  </config>\n</configuration>\n");
+        FedAlone(folder, feed);
         TestFolders.Write(folder, "Uses/Uses.csproj", TestProjects.Library());
         TestFolders.Write(folder, "Uses/Caller.cs", "namespace Uses;\n\npublic static class Caller\n{\n    public static string Call() => Sample.Brought.Say();\n}\n");
         TestFolders.Write(folder, "Lacks/Lacks.csproj", TestProjects.Library());
@@ -397,6 +471,179 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
             $"definition of a class a restore brought, asked as it ran beside a restore that failed, answered: {said}");
     }
 
+    /// <summary>A solution's project referencing a package its design-time builds alone read: each load of it has the server
+    /// restore the solution, which reads it as a build does, as it was, writing nothing, so no load comes after. An agent's
+    /// diagnostics asked then answers once the server has loaded nothing again for a while, never waiting out its limit for a
+    /// load that never comes, workspace saying in the call's words what it waits for (a restore, or the load after it) at
+    /// whatever moment it is asked, and ready after.</summary>
+    private async Task Diagnostics_after_a_restore_that_writes_nothing_answers_once_the_server_has_loaded_nothing_again()
+    {
+        string folder = PathNames.Canonical(TestFolders.Create("mcp-restored-nothing-"));
+        DeleteAtEnd(folder);
+        await using StandInFeed feed = Bringing();
+        FedAlone(folder, feed);
+        TestFolders.Write(folder, "Uses/Uses.csproj", TestProjects.Library()
+            .With("  <ItemGroup Condition=\"'$(DesignTimeBuild)' == 'true'\">\n    <PackageReference Include=\"Passenger.Sample\" Version=\"1.0.0\" />\n  </ItemGroup>\n"));
+        TestFolders.Write(folder, "Uses/Caller.cs", "namespace Uses;\n\npublic static class Caller\n{\n    public static int Call() => 1;\n}\n");
+        TestFolders.Write(folder, "Shop.slnx", Debug2Solution(("Uses/Uses.csproj", false)));
+        await using McpClient client = await Start(["--mcp", folder]);
+
+        // The first restore writes the assets a load reads; the second, for the package no restore reads, writes nothing.
+        Assert.True(await Waiting.UntilAsync(() => ServerLines("] Restore complete") >= 2, TimeSpan.FromMinutes(2), Cancel), $"The server did not restore the solution again{Said()}");
+        Heard heard = new();
+        Task<CallToolResult> asked = Result(client, McpTools.Diagnostics, new() { ["path"] = "Uses/Caller.cs" }, heard: heard);
+        string awaited = global::Passenger.App.CSharp.AssistWords.ServerToLoadRestoredProjects.English;
+        // Workspace's answers before the call's, with how many of the call's words had come as each was asked and answered.
+        List<(string Said, int Asked, int Answered)> moments = [];
+        await Waiting.UntilAsync(async () =>
+        {
+            int before = heard.Told.Count;
+            string? now = LanguageServer(await Call(client, McpTools.Workspace));
+            if (!asked.IsCompleted && now is not null)
+            {
+                moments.Add((now, before, heard.Told.Count));
+            }
+            return asked.IsCompleted;
+        }, TimeSpan.FromMinutes(3), Cancel, TimeSpan.FromMilliseconds(100));
+        CallToolResult answer = await asked;
+        Assert.True(answer.IsError != true, $"diagnostics after a restore that wrote nothing did not answer: {Text(answer)}{Said()}");
+        string?[] told = [.. heard.Told.Select(t => WaitIn(t.Message))];
+        List<string> disagreed = [];
+        int loadsCompared = 0;
+        foreach ((string said, int askedAt, int answeredAt) in moments)
+        {
+            // Compared where the call said one wait from its word before the question through two words after the answer.
+            if (askedAt > 0 && answeredAt + 1 < told.Length && told[(askedAt - 1)..(answeredAt + 2)].Distinct().ToArray() is [{ } wait])
+            {
+                loadsCompared += wait == $"waiting for {awaited}" ? 1 : 0;
+                if (said != wait)
+                {
+                    disagreed.Add($"\"{said}\" where the call was told \"{wait}\"");
+                }
+            }
+        }
+        Assert.True(disagreed.Count == 0, $"While diagnostics waited, workspace said the language server was {string.Join(", ", disagreed.Distinct())}");
+        Assert.True(told.Count(t => t == $"waiting for {awaited}") < 5 || loadsCompared > 0,
+            $"diagnostics was told {told.Count(t => t == $"waiting for {awaited}")} times that it waited for {awaited}, and workspace was never asked between them");
+        string? after = null;
+        Assert.True(await Waiting.UntilAsync(async () => (after = LanguageServer(await Call(client, McpTools.Workspace))) == "ready", TimeSpan.FromMinutes(2), Cancel, TimeSpan.FromMilliseconds(100)),
+            $"Once diagnostics answered, workspace did not come to say the language server was ready but \"{after}\"{Said()}");
+
+        static string? LanguageServer(JsonElement workspace) => workspace.GetProperty("languageServer").GetString();
+        // A progress word's wait as workspace says it ("Waiting for X (3 s)" as "waiting for X"); null for any other word.
+        static string? WaitIn(string? message) => message is null || !message.StartsWith("Waiting for ", StringComparison.Ordinal) ? null
+            : $"w{(message.EndsWith(')') && message.LastIndexOf(" (", StringComparison.Ordinal) is > 0 and var cut ? message[1..cut] : message[1..])}";
+    }
+
+    /// <summary>A solution mapping its Debug to a library's Debug2, the project using the library built as Debug: its build is
+    /// told the library's mapping, as the solution's build is, so its reference reads the outputs the library is loaded with
+    /// and the language server takes the two together, never the library's Debug outputs, which nothing loads (#2923).</summary>
+    private async Task A_use_of_a_project_the_solution_maps_to_another_configuration_reads_the_project_as_loaded()
+    {
+        string folder = PathNames.Canonical(TestFolders.Create("mcp-mapped-reference-"));
+        DeleteAtEnd(folder);
+        TestFolders.Write(folder, "Lib/Lib.csproj", TestProjects.Library("<Configurations>Debug;Debug2</Configurations>"));
+        TestFolders.Write(folder, "Lib/Greeter.cs", "namespace Lib;\n\npublic static class Greeter\n{\n    public static string Greet() => \"hello\";\n}\n");
+        TestFolders.Write(folder, "App/App.csproj", TestProjects.Library().With("  <ItemGroup>\n    <ProjectReference Include=\"../Lib/Lib.csproj\" />\n  </ItemGroup>\n"));
+        TestFolders.Write(folder, "App/Uses.cs", "namespace App;\n\npublic static class Uses\n{\n    public static string Twice() => Lib.Greeter.Greet() + Lib.Greeter.Greet();\n}\n");
+        TestFolders.Write(folder, "Shop.slnx", Debug2Solution(("App/App.csproj", false), ("Lib/Lib.csproj", true)));
+        await using McpClient client = await Start(["--mcp", folder]);
+
+        string[] errors = await ErrorsAsync(client, "App/Uses.cs");
+        Assert.True(errors.Length == 0, $"App's use of Lib, which the solution builds as Debug2, was marked as Lib's code is not known: {string.Join(", ", errors)}");
+        JsonElement declared = Assert.Single((await Call(client, McpTools.Definition, new() { ["path"] = "App/Uses.cs", ["line"] = 5, ["column"] = 50 })).EnumerateArray());
+        Assert.Equal(Path.Combine("Lib", "Greeter.cs"), declared.GetProperty("path").GetString());
+    }
+
+    /// <summary>A solution mapping its Debug to a project's Debug2, the project referencing a package only there, restored as
+    /// the solution's build restores it, opened afresh by an agent: the opening begun ahead of the window evaluates and builds
+    /// the project as Debug2, as the window will, so the language server loads it once, finds the package restored and
+    /// restores nothing, and the package's code is known (#2924).</summary>
+    private async Task A_project_the_solution_maps_to_another_configuration_loads_once_as_mapped_from_a_cold_start()
+    {
+        string folder = PathNames.Canonical(TestFolders.Create("mcp-mapped-ahead-"));
+        DeleteAtEnd(folder);
+        await using StandInFeed feed = Bringing();
+        FedAlone(folder, feed);
+        string project = Path.Combine(folder, "Uses", "Uses.csproj");
+        TestFolders.Write(folder, "Uses/Uses.csproj", Debug2Only());
+        TestFolders.Write(folder, "Uses/Caller.cs", BroughtCaller);
+        TestFolders.Write(folder, "Shop.slnx", Debug2Solution(("Uses/Uses.csproj", true)));
+        await Restore.RunAsync(Path.Combine(folder, "Shop.slnx"));
+        await using McpClient client = await Start(["--mcp", folder]);
+
+        string[] errors = await ErrorsAsync(client, "Uses/Caller.cs");
+        Assert.True(errors.Length == 0, $"The code of a package Uses references as Debug2, which the solution builds it as, was not known: {string.Join(", ", errors)}");
+        int loads = ServerLines($"completed load of {project}") + ServerLines($"while loading {project}");
+        Assert.True(loads == 1 && ServerLines("Running dotnet restore on") == 0,
+            $"The language server loaded Uses {loads} times and restored {ServerLines("Running dotnet restore on")} times as the folder opened, where it is built as the solution maps it from the first{Said()}");
+    }
+
+    /// <summary>A project referencing a package only in its Debug2 configuration, which an agent switches the folder to: the
+    /// project's load as Debug2 has the server restore it in Debug2, so the package comes, its code is known, and no load
+    /// after asks for a restore again (#2925).</summary>
+    private async Task A_package_the_chosen_configuration_alone_references_is_restored_by_the_language_server_once()
+    {
+        string folder = PathNames.Canonical(TestFolders.Create("mcp-restored-chosen-"));
+        DeleteAtEnd(folder);
+        await using StandInFeed feed = Bringing();
+        FedAlone(folder, feed);
+        TestFolders.Write(folder, "Uses/Uses.csproj", Debug2Only());
+        TestFolders.Write(folder, "Uses/Caller.cs", BroughtCaller);
+        TestFolders.Write(folder, "Shop.slnx", Debug2Solution(("Uses/Uses.csproj", false)));
+        await using McpClient client = await Start(["--mcp", folder]);
+        Assert.NotEmpty(await ErrorsAsync(client, "Uses/Caller.cs"));
+        int restored = ServerLines("Running dotnet restore on");
+
+        await Call(client, McpTools.IdeAction, new() { ["action"] = AppActions.ChooseBuildConfiguration, ["input"] = "Debug2" });
+        Assert.True(await Waiting.UntilAsync(() => ServerLines("Running dotnet restore on") > restored, TimeSpan.FromMinutes(2), Cancel), $"The server did not restore Uses once it built as Debug2{Said()}");
+        string[] errors = await ErrorsAsync(client, "Uses/Caller.cs");
+        Assert.True(errors.Length == 0, $"The code of a package Uses references as Debug2 alone was not known once the folder built as Debug2: {string.Join(", ", errors)}");
+        Assert.True(ServerLines("Running dotnet restore on") == restored + 1, $"The server restored Uses again after the restore that brought its package{Said()}");
+    }
+
+    /// <summary>A stand-in feed holding Passenger.Sample 1.0.0, whose build files bring a class of code (Sample.Brought).</summary>
+    private static StandInFeed Bringing()
+    {
+        StandInFeed feed = new();
+        feed.Add("Passenger.Sample", "1.0.0", new Dictionary<string, string>
+        {
+            ["build/Passenger.Sample.targets"] = "<Project>\n  <ItemGroup>\n    <Compile Include=\"$(MSBuildThisFileDirectory)Brought.cs\" />\n  </ItemGroup>\n</Project>\n",
+            ["build/Brought.cs"] = "namespace Sample;\n\npublic static class Brought\n{\n    public static string Say() => \"brought\";\n}\n",
+        });
+        return feed;
+    }
+
+    /// <summary>A class calling the code Passenger.Sample brings (<see cref="Bringing"/>).</summary>
+    private const string BroughtCaller = "namespace Uses;\n\npublic static class Caller\n{\n    public static string Call() => Sample.Brought.Say();\n}\n";
+
+    /// <summary>A library of the configurations Debug and Debug2 referencing Passenger.Sample in Debug2 alone.</summary>
+    private static string Debug2Only() => TestProjects.Library("<Configurations>Debug;Debug2</Configurations>")
+        .With("  <ItemGroup Condition=\"'$(Configuration)' == 'Debug2'\">\n    <PackageReference Include=\"Passenger.Sample\" Version=\"1.0.0\" />\n  </ItemGroup>\n");
+
+    /// <summary>A solution of the configurations Debug and Debug2 holding the projects given, those marked mapped built as
+    /// Debug2 under its Debug.</summary>
+    internal static string Debug2Solution(params (string Path, bool Mapped)[] projects) =>
+        "<Solution>\n  <Configurations>\n    <BuildType Name=\"Debug\" />\n    <BuildType Name=\"Debug2\" />\n  </Configurations>\n"
+        + string.Concat(projects.Select(p => p.Mapped ? $"  <Project Path=\"{p.Path}\">\n    <BuildType Solution=\"Debug|*\" Project=\"Debug2\" />\n  </Project>\n" : $"  <Project Path=\"{p.Path}\" />\n"))
+        + "</Solution>\n";
+
+    /// <summary>The codes of the errors diagnostics answers of a file.</summary>
+    private async Task<string[]> ErrorsAsync(McpClient client, string path) => [.. (await Call(client, McpTools.Diagnostics, new() { ["path"] = path })).EnumerateArray()
+        .Where(d => d.GetProperty("severity").GetString() == "error").Select(d => d.GetProperty("code").GetString()!)];
+
+    /// <summary>How many lines of the language servers' logs of the test's own state say <paramref name="said"/> (the
+    /// server's English resources' words, a project by its path).</summary>
+    private int ServerLines(string said) => Directory.Exists(Path.Combine(OwnState, "logs", "roslyn"))
+        ? Directory.EnumerateFiles(Path.Combine(OwnState, "logs", "roslyn"), "server-*.log").Sum(log => Ui.Shared(log).Split('\n').Count(l => l.Contains(said, StringComparison.Ordinal)))
+        : 0;
+
+    /// <summary>A folder's nuget.config naming the stand-in feed alone, its restores kept out of the person's own package
+    /// cache.</summary>
+    private static void FedAlone(string folder, StandInFeed feed) =>
+        TestFolders.Write(folder, "nuget.config", $"<configuration>\n  <packageSources>\n    <clear />\n    <add key=\"stand-in\" value=\"{feed.Index}\" protocolVersion=\"3\" allowInsecureConnections=\"true\" />\n"
+            + "  </packageSources>\n  <config>\n    <add key=\"globalPackagesFolder\" value=\"packages\" />\n  </config>\n</configuration>\n");
+
     /// <summary>The solution a filter leaves a library out of, as a fresh clone opens it: the assembly of the library is
     /// not there as C# loads the app, so nothing of it is known, and the first build, however quick, takes it in with no
     /// restart, what the agent asks next finding the library's types; each build after that brings what it added.</summary>
@@ -405,19 +652,16 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
         string folder = await AppWithoutItsLibraryAsync();
         await using McpClient client = await Start(["--mcp", Path.Combine(folder, "App.slnf")]);
 
-        Assert.Contains("CS0246", await ErrorsAsync());
+        Assert.Contains("CS0246", await ErrorsAsync(client, "App/Program.cs"));
         await BuiltAsync();
-        Assert.Empty(await ErrorsAsync());
+        Assert.Empty(await ErrorsAsync(client, "App/Program.cs"));
         Assert.Equal((Path.Combine("Lib", "Greeter.cs"), 7), await DeclaredAsync());
 
         TestFolders.Write(folder, "Lib/Greeter.cs", File.ReadAllText(Path.Combine(folder, "Lib/Greeter.cs")).Replace("    public string Who", "    public string Twice() => Who + Who;\n\n    public string Who", StringComparison.Ordinal));
         await Call(client, McpTools.Edit, new() { ["path"] = "App/Program.cs", ["oldText"] = "greeter.Who);", ["newText"] = "greeter.Twice());" });
-        Assert.Contains("CS1061", await ErrorsAsync());
+        Assert.Contains("CS1061", await ErrorsAsync(client, "App/Program.cs"));
         await BuiltAsync();
-        Assert.Empty(await ErrorsAsync());
-
-        async Task<string[]> ErrorsAsync() => [.. (await Call(client, McpTools.Diagnostics, new() { ["path"] = "App/Program.cs" })).EnumerateArray()
-            .Where(d => d.GetProperty("severity").GetString() == "error").Select(d => d.GetProperty("code").GetString()!)];
+        Assert.Empty(await ErrorsAsync(client, "App/Program.cs"));
 
         async Task BuiltAsync()
         {
@@ -451,25 +695,22 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
         await using McpClient client = await Start(["--mcp", Path.Combine(folder, "App.slnf")]);
         await Call(client, McpTools.SettingsSet, new() { ["changes"] = new Dictionary<string, object> { ["traceProtocols"] = true } });
         string trace = Path.Combine(OwnState, "logs", "lsp.log");
-        await ErrorsAsync();
+        await ErrorsAsync(client, "App/Program.cs");
         await BuiltAsync(Call(client, McpTools.Build));
 
         TestFolders.Write(folder, "Lib/Greeter.cs", File.ReadAllText(Path.Combine(folder, "Lib/Greeter.cs")).Replace("    public string Who", "    public string Twice() => Who + Who;\n\n    public string Who", StringComparison.Ordinal));
         await Call(client, McpTools.Edit, new() { ["path"] = "App/Program.cs", ["oldText"] = "greeter.Who);", ["newText"] = "greeter.Twice());" });
-        await ErrorsAsync();
+        await ErrorsAsync(client, "App/Program.cs");
         int told = Told(trace);
         TestFolders.Write(folder, "hold", string.Empty);
         Task<JsonElement> building = Call(client, McpTools.Build);
         await Until(() => File.Exists(Path.Combine(folder, "held")) && Told(trace) > told, "the build to reach the app's compile with the language server told of the library's assembly");
-        await ErrorsAsync();
+        await ErrorsAsync(client, "App/Program.cs");
         TestFolders.Write(folder, "go", string.Empty);
         await BuiltAsync(building);
 
-        string[] errors = await ErrorsAsync();
+        string[] errors = await ErrorsAsync(client, "App/Program.cs");
         Assert.True(errors.Length == 0, $"build answered, but diagnostics still said what it said before the build took in the method the library gained: {string.Join(", ", errors)}");
-
-        async Task<string[]> ErrorsAsync() => [.. (await Call(client, McpTools.Diagnostics, new() { ["path"] = "App/Program.cs" })).EnumerateArray()
-            .Where(d => d.GetProperty("severity").GetString() == "error").Select(d => d.GetProperty("code").GetString()!)];
 
         static async Task BuiltAsync(Task<JsonElement> asked)
         {
@@ -770,7 +1011,7 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
         JsonElement read = await Call(client, McpTools.Diagnostics, new() { ["path"] = "Greeting.cs" });
         Assert.True(read.EnumerateArray().All(d => d.GetProperty("severity").GetString() != "error"), $"Greeting.cs, which uses Strings, is marked: {read.GetRawText()}");
         // A member of either class at a call site says its words and leads to its .resx's entry, as a key read through a localizer does.
-        foreach ((string file, int column, string words, string entry) in ((string, int, string, string)[])[("Greeting.cs", 46, "neutral: Hello", "Strings.resx"), ("Saying.cs", 52, "neutral: Beside {thing}", "Said/Clauses.resx")])
+        foreach ((string file, int column, string words, string entry) in ((string, int, string, string)[])[("Greeting.cs", 46, "neutral: Hello", "Strings.resx"), ("Saying.cs", 52, "neutral: Beside {thing}", Path.Combine("Said", "Clauses.resx"))])
         {
             string described = (await Call(client, McpTools.SymbolInfo, new() { ["path"] = file, ["line"] = 3, ["column"] = column })).GetString()!;
             JsonElement declared = await Call(client, McpTools.Definition, new() { ["path"] = file, ["line"] = 3, ["column"] = column });
@@ -1077,7 +1318,10 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
     private const string Shelf = "sealed class Shelf\n{\n    private readonly string[] books = [\"a\", \"b\"];\n\n"
         + "    /// <summary>The book_at a place on the shelf, from a List&lt;string&gt; of them kept under <c>C:\\temp</c> in C:\\temp\\books.</summary>\n"
         + "    public string this[int at] => books[at];\n\n"
-        + "    public int Size()\n    {\n        int unused = 1;\n        return books.Length;\n    }\n}\n";
+        + "    public int Size()\n    {\n        int unused = 1;\n        return books.Length;\n    }\n\n"
+        + "    /// <summary>Moves a book.</summary>\n    /// <param name=\"from\">Where it stands.</param>\n    /// <param name=\"to\">Where it goes.</param>\n"
+        + "    /// <exception cref=\"System.IndexOutOfRangeException\">Either place is off the shelf.</exception>\n"
+        + "    /// <example><code>int moved = new Shelf().Move(0, 1);</code></example>\n    public int Move(int from, int to) => to - from;\n}\n";
 
     private async Task An_agent_finds_a_name_itself_first_an_indexer_by_name_reads_a_card_as_plain_text_and_a_fixs_suppressions_counted()
     {
@@ -1105,6 +1349,12 @@ public sealed class McpNavigationTests : McpRig, IClassFixture<RestoredFolders>
         Assert.True(card.Contains("string Shelf.this[int at] { get; }", StringComparison.Ordinal)
             && card.Contains(@"The book_at a place on the shelf, from a List<string> of them kept under `C:\temp` in C:\temp\books.", StringComparison.Ordinal)
             && !card.Contains("```", StringComparison.Ordinal), $"symbol_info of the indexer said:\n{card}");
+
+        // A method's documentation whole, as Quick Documentation says it: each parameter's and its exception's words, its example.
+        string move = (await Call(client, McpTools.SymbolInfo, new() { ["symbol"] = "Shelf.Move" })).GetString()!.ReplaceLineEndings("\n");
+        Assert.True(move.Contains("Parameters:\nfrom – Where it stands.\nto – Where it goes.", StringComparison.Ordinal)
+            && move.Contains("Exceptions:\nIndexOutOfRangeException – Either place is off the shelf.", StringComparison.Ordinal)
+            && move.Contains("Example:\nint moved = new Shelf().Move(0, 1);", StringComparison.Ordinal), $"symbol_info of a documented method said:\n{move}");
 
         // A warning's Suppress and Configure choices are counted, and listed when the agent names that action.
         Dictionary<string, object?> unused = new() { ["path"] = "Shelf.cs", ["line"] = 10, ["column"] = 13 };

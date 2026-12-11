@@ -55,6 +55,10 @@ public sealed record DidSaveTextDocumentParams(TextDocumentIdentifier TextDocume
 
 public sealed record TextDocumentPositionParams(TextDocumentIdentifier TextDocument, LspPosition Position);
 
+/// <summary>A C# hover asked of Passenger's extension for the symbol's whole documentation (<see cref="Hover.Documentation"/>).</summary>
+public sealed record WholeHoverParams(TextDocumentIdentifier TextDocument, LspPosition Position,
+    [property: JsonPropertyName(Roslyn.Extension.CodeParts.Whole)] bool Whole);
+
 public sealed record LspTextEdit(LspRange Range, string NewText);
 
 public sealed record WorkspaceFolder(string Uri, string Name);
@@ -310,6 +314,10 @@ public sealed class Hover
     /// <summary>A C# hover's blocks of code in parts, through Passenger's extension; null otherwise.</summary>
     [JsonPropertyName(Roslyn.Extension.CodeParts.Member)]
     public IReadOnlyList<IReadOnlyList<Roslyn.Extension.CodePart>>? Code { get; init; }
+
+    /// <summary>A C# symbol's whole documentation, where it was asked for and the symbol has some; null otherwise.</summary>
+    [JsonPropertyName(Roslyn.Extension.CodeParts.Documentation)]
+    public Roslyn.Extension.WholeDocumentation? Documentation { get; init; }
 }
 
 public sealed class SignatureHelp
@@ -419,6 +427,22 @@ public sealed record WorkspaceSymbolParams(string Query);
 public sealed record DocumentSymbolParams(TextDocumentIdentifier TextDocument);
 
 public sealed record FoldingRangeParams(TextDocumentIdentifier TextDocument);
+
+/// <summary>A stretch the server says folds, in its lines (from zero): where it begins and ends on them when it says, and
+/// what it holds when it says (<see cref="FoldingRangeKinds"/>).</summary>
+public sealed record LspFoldingRange(int StartLine, int? StartCharacter, int EndLine, int? EndCharacter, [IdentifierOf(typeof(FoldingRangeKinds))] string? Kind);
+
+/// <summary>What a folding range holds, as the protocol names it, and as Roslyn names a member's body.</summary>
+[IdentifierHome]
+public static class FoldingRangeKinds
+{
+    public const string Comment = "comment";
+    public const string Imports = "imports";
+    public const string Region = "region";
+
+    /// <summary>Roslyn's own: a member's body.</summary>
+    public const string Implementation = "implementation";
+}
 
 /// <summary>A symbol found by name across the workspace.</summary>
 public sealed record SymbolInformation(string Name, SymbolKind Kind, LspLocation Location, string? ContainerName = null)

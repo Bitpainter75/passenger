@@ -817,6 +817,11 @@
         <target state="translated" state-qualifier="leveraged-mt">{ended}: o dotnet watch o inicia de novo quando uma alteração for salva</target>
         <note>The Run window's line while dotnet watch waits for a change to start the program that ended.</note>
       </trans-unit>
+      <trans-unit id="WatchedWritesUnlisted">
+        <source>Hot Reload: dotnet watch hears every file the program writes in its project folder; a write that changes no code is not listed here</source>
+        <target state="translated" state-qualifier="leveraged-mt">Recarga Dinâmica: o dotnet watch percebe cada arquivo que o programa grava na pasta do projeto; uma gravação que não altera código não é listada aqui</target>
+        <note>Said once in the Run window under Run with Hot Reload, the first time dotnet watch reports a file the program wrote (a log, a database) whose change it applied nothing for: such reports are left out of the window.</note>
+      </trans-unit>
       <trans-unit id="WatchBuildFailed">
         <source>Hot Reload: {name}'s build failed; dotnet watch builds it again when a change is saved</source>
         <target state="translated" state-qualifier="leveraged-mt">Recarga Dinâmica: o build de {name} falhou; o dotnet watch o compila de novo quando uma alteração for salva</target>
@@ -3396,6 +3401,16 @@
         <source>dotnet dev-certs https -ep ended with {ending}</source>
         <target state="translated" state-qualifier="leveraged-mt">dotnet dev-certs https -ep terminou com {ending}</target>
         <note>Why the HTTPS development certificate was not exported for a container: the command, as typed, ended so ({ending}: its exit code and first line).</note>
+      </trans-unit>
+      <trans-unit id="CertificateTrustEnded">
+        <source>dotnet dev-certs https --trust ended with {ending}</source>
+        <target state="translated" state-qualifier="leveraged-mt">dotnet dev-certs https --trust terminou com {ending}</target>
+        <note>Why the HTTPS development certificate was not trusted: the command, as typed, ended so ({ending}: its exit code and everything it said, as written).</note>
+      </trans-unit>
+      <trans-unit id="CertificateTrustTimedOut">
+        <source>dotnet dev-certs https --trust did not end within {limit} (the system's certificate store may be asking for a password)</source>
+        <target state="translated" state-qualifier="leveraged-mt">dotnet dev-certs https --trust não terminou em {limit} (o repositório de certificados do sistema pode estar pedindo uma senha)</target>
+        <note>Why the HTTPS development certificate was not trusted: the command, as typed, ran past {limit}.</note>
       </trans-unit>
       <trans-unit id="CertificateExportTimedOut">
         <source>dotnet dev-certs https -ep did not end within {limit} (the system's certificate store may be asking for a password)</source>

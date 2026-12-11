@@ -162,6 +162,9 @@ public sealed partial class BuildRunController
     /// <summary>The workspace whose build configuration the build under way is given, a run's own (<see cref="ProjectSession.WorkspaceOfAsync"/>);
     /// null for the folder's, which a build of its own is given.</summary>
     private WorkspaceModel? buildConfigured;
+
+    /// <summary>The SDK the build under way runs on, which decides the switches its command line takes (<see cref="SdkOfAsync"/>).</summary>
+    private string? buildSdk;
     private Action<BuildOutcome>? afterBuild;
 
     /// <summary>What a person's build under way checked before each of its dotnet steps (<see cref="UpToDate"/>), kept once
@@ -509,18 +512,20 @@ public sealed partial class BuildRunController
 
     /// <summary>Starts the build once the saves still landing have (<see cref="EditorArea.LandedAsync"/>), so it compiles what
     /// was saved, and the projects stand as saved (<see cref="ProjectSession.ProjectsAsWrittenAsync"/>), so what it is given
-    /// and checks by them (Windows targeting, a project's frameworks) is as written: one that never lands, or a stop
-    /// meanwhile, ends the build unstarted, saying why.</summary>
+    /// and checks by them (Windows targeting, a project's frameworks) is as written, with the SDK it runs on named
+    /// (<see cref="SdkOfAsync"/>): one that never lands, or a stop meanwhile, ends the build unstarted, saying why.</summary>
     private async Task BuildAsSavedAsync()
     {
         Working? work = buildWork;
         CancellationToken stopping = work?.Stopping ?? CancellationToken.None;
         Words? stage = work?.Stage;
+        string folder = session.Folder!;
         if (FileText.Landings().Count > 0 && await EditorArea.LandedAsync(work, stopping) is { } unsaved)
         {
             FinishBuild(work is { IsStopped: true } ? new BuildOutcome(BuildStatus.Stopped, BuildWords.Stopped("build")) : new BuildOutcome(BuildStatus.NotStarted, unsaved));
             return;
         }
+        string? sdk = null;
         try
         {
             await session.ProjectsAsWrittenAsync(said =>
@@ -534,6 +539,7 @@ public sealed partial class BuildRunController
             {
                 await JoinAsync();
             }
+            sdk = await SdkOfAsync(folder, stopping);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
@@ -549,7 +555,23 @@ public sealed partial class BuildRunController
         }
         else
         {
+            buildSdk = sdk;
             BuildNext(first: true);
+        }
+    }
+
+    /// <summary>The SDK the folder's dotnet runs, as dotnet --version names it there, whose MSBuild every step of a build
+    /// runs on (<see cref="BuildOutput.TakenBy"/>); null where it names none (a folder gone, a global.json asking for an SDK
+    /// not installed), the build's own dotnet then saying why.</summary>
+    private static async Task<string?> SdkOfAsync(string folder, CancellationToken stopping)
+    {
+        try
+        {
+            return await BackgroundWork.Run(() => Dotnet.SdkAsync(folder, stopping));
+        }
+        catch (Exception unnamed) when (unnamed is InvalidOperationException or IOException or TimeoutException)
+        {
+            return null;
         }
     }
 
@@ -611,7 +633,7 @@ public sealed partial class BuildRunController
         buildWork?.Say(doing);
         bool windows = WindowsTargeting(together?.Projects ?? [target]);
         IReadOnlyList<string> arguments = BuildOutput.TakenBy(publishing is { } publish ? publish.Arguments(windows)
-            : BuildOutput.Arguments(target, buildKind, buildFramework, windows, buildOutput, [.. Configured(target), .. buildProperties ?? []]), session.Models.SdkVersion);
+            : BuildOutput.Arguments(target, buildKind, buildFramework, windows, buildOutput, [.. Configured(target), .. buildProperties ?? []]), buildSdk);
         Func<CancellationToken, Task>? after = first ? BeforeFirstStepAsync : null;
         if (checking is { } checks)
         {
@@ -1618,7 +1640,7 @@ public sealed partial class BuildRunController
             // A package's app is told its id by its starter, which Windows' start lasts as long as.
             string? startedFile = package is not null && heldStart && OperatingSystem.IsWindows() ? WindowsPackages.StartedFile() : null;
             // Its fork off the window's thread (#441): the program runs from now as Stop and IsRunning see it, its id known once started.
-            Words? notStarted = Started(watched ? await session.Runner.StartDotnetAsync(Watch(plan), plan.WorkingDirectory, variables, plan.Placed)
+            Words? notStarted = Started(watched ? await session.Runner.StartDotnetAsync(Watch(plan), plan.WorkingDirectory, variables, plan.Placed, WatchedWrites())
                 : package is not null && OperatingSystem.IsWindows()
                     ? await session.Runner.StartAsync(WindowsPackages.Starter(package, plan.Arguments, variables, plan.WorkingDirectory, startedFile), new Dictionary<string, string>())
                 : await session.Runner.StartAsync(plan.Start(), variables));
@@ -2312,6 +2334,34 @@ public sealed partial class BuildRunController
     private const string WatchBuildFails = "Fix the error to continue";
 
     private const string WatchWatches = "Waiting for changes";
+
+    /// <summary>dotnet watch's reports of files it heard written that changed no code, a log or a database the program
+    /// writes in its project folder among them: its "File updated" line and the "No managed code changes" line after it,
+    /// which the Run window passes over, saying so once in a run (<see cref="ConsolePairs"/>). A file whose change it
+    /// applied, or any other line of its, still shows.</summary>
+    private static ConsolePairs WatchedWrites() =>
+        new(shown => WatchSays(shown) is var said && (said.StartsWith(WatchUpdated, StringComparison.Ordinal) || said.StartsWith(WatchUpdatedSeveral, StringComparison.Ordinal)),
+            (_, next) => WatchSays(next).EndsWith(WatchAppliedNothing, StringComparison.Ordinal), LaunchWords.WatchedWritesUnlisted);
+
+    private const string WatchUpdated = "File updated: ";
+
+    private const string WatchUpdatedSeveral = "Files updated: ";
+
+    private const string WatchAppliedNothing = "No managed code changes to apply.";
+
+    /// <summary>What a line of dotnet watch's own says after its name and its mark (":", or an emoji where they are not
+    /// suppressed); nothing for any other line.</summary>
+    private static ReadOnlySpan<char> WatchSays(ReadOnlySpan<char> line)
+    {
+        const string named = "dotnet watch ";
+        if (!line.StartsWith(named, StringComparison.Ordinal))
+        {
+            return [];
+        }
+        ReadOnlySpan<char> marked = line[named.Length..];
+        int mark = marked.IndexOf(' ');
+        return mark < 0 ? [] : marked[(mark + 1)..];
+    }
 
     /// <summary>dotnet watch said the program it ran in the Run window ended, or that its build failed, and it waits for a
     /// change (<see cref="HotReloadResult.Failed"/>), or that a change started it again (<see cref="HotReloadResult.Applied"/>),

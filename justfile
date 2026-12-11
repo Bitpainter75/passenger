@@ -240,8 +240,9 @@ mcp-call folder tool="" arguments="":
 godot-sweep *args:
     @python3 -I tools/godot-sweep.py {{args}}
 
-# Retake the site's pictures, site/images/<scene>-<dark|light>.webp, after just build (macOS): just site-shots [SCENE...];
-# --language TAG first takes the pages' main pictures in that language into site/images/TAG/
+# Retake the site's pictures after just build (macOS): just site-shots [--language TAG]... [SCENE...], each scene set up
+# once in each theme, a page's main one pictured there in English and every language of the site (site/images/TAG/), or
+# in the languages named alone (en English); it ends saying each scene's time
 [unix]
 site-shots *scenes:
     tools/site-shots/shots.sh {{scenes}}
@@ -256,7 +257,8 @@ site *args:
 
 # The site's words in each language Passenger carries (tools/site-words.py): each language's tools/site-words/site.<lang>.xlf
 # in step with the English pages just site built, untranslated units listed and put, the share cards drawn; --check writes
-# nothing and fails naming each unit or card out of step: just site-words [--check | todo LANG | put LANG FILE | cards]
+# nothing and fails naming each unit or card out of step and each translation whose markup is not its English's:
+# just site-words [--check | todo LANG | put LANG FILE | cards]
 site-words *args:
     python3 -I tools/site-words.py {{args}}
 

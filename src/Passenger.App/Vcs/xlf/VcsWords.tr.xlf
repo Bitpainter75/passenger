@@ -677,6 +677,11 @@
         <target state="translated" state-qualifier="leveraged-mt">{name} worktree’si kaldırılmadı: klasörü Çöp Kutusu’na taşınamadı: {why}</target>
         <note>Remove Worktree failed: its folder stayed; {why} is the system's words.</note>
       </trans-unit>
+      <trans-unit id="RemovingWorktree">
+        <source>Removing the worktree {name}…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} worktree’si kaldırılıyor…</target>
+        <note>Remove Worktree's stage, from the person's yes until its folder is in the Trash and git has forgotten it.</note>
+      </trans-unit>
       <trans-unit id="WorktreeGone">
         <source>{how, select, forgot {Forgot the worktree} trashed {Moved to the Trash the folder of the worktree} other {Moved to the Trash, as {at}, the folder of the worktree}} {name}</source>
         <target state="translated" state-qualifier="leveraged-mt">{how, select, forgot {{name} worktree’si unutuldu} trashed {{name} worktree’sinin klasörü Çöp Kutusu’na taşındı} other {{name} worktree’sinin klasörü {at} olarak Çöp Kutusu’na taşındı}}</target>
@@ -2705,9 +2710,9 @@ Git penceresinde {branch} dalını {upstream} ile karşılaştırmak için tıkl
         <note>Open Worktree's work while it reads the repository's worktrees.</note>
       </trans-unit>
       <trans-unit id="WorktreesHint">
-        <source>Open a worktree; {keys} opens it in a new window</source>
-        <target state="translated" state-qualifier="leveraged-mt">Bir worktree açın; {keys} onu yeni bir pencerede açar</target>
-        <note>Open Worktree's hint in its search field: Enter opens the worktree chosen where Open project in says, and {keys} (Command+Enter on a Mac, Ctrl+Enter elsewhere) always opens it in a new window.</note>
+        <source>Open a worktree; {keys} for a new window, {remove} to remove it</source>
+        <target state="translated" state-qualifier="leveraged-mt">Bir worktree açın; yeni pencere için {keys}, kaldırmak için {remove}</target>
+        <note>Open Worktree's hint in its search field: Enter opens the worktree chosen where Open project in says, and {keys} (Command+Enter on a Mac, Ctrl+Enter elsewhere) always opens it in a new window; {remove} (the keys of the keymap's Delete: Delete, ⌦ on a Mac; else the action's own name, Delete) removes the worktree chosen, asked first, while the field is empty.</note>
       </trans-unit>
       <trans-unit id="NoWorktreeMatches">
         <source>No worktree matches</source>

@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using Microsoft.CodeAnalysis.CSharp;
 using Passenger.Core;
 
 namespace Passenger.Xaml.Metadata;
@@ -26,7 +27,7 @@ public sealed class AssemblyTypes
         "PseudoClassesAttribute", "RuntimeNamePropertyAttribute", "DictionaryKeyPropertyAttribute", "MarkupExtensionReturnTypeAttribute",
         "ObsoleteAttribute", "EditorBrowsableAttribute", "ConstructorArgumentAttribute", "TypeConverterAttribute", "AssignBindingAttribute",
         "InheritDataTypeFromItemsAttribute", "TemplateContentAttribute", "DataTypeAttribute", "ControlTemplateAttribute",
-        "TrimSurroundingWhitespaceAttribute", "WhitespaceSignificantCollectionAttribute", "UsableDuringInitializationAttribute",
+        "TrimSurroundingWhitespaceAttribute", "WhitespaceSignificantCollectionAttribute", "UsableDuringInitializationAttribute", "ExtensionMarkerAttribute",
     };
 
     private readonly PEReader pe;
@@ -131,16 +132,17 @@ public sealed class AssemblyTypes
     /// <summary>The kind of a PDB's custom debug information that names the documents of a type with no method body.</summary>
     private static readonly Guid TypeDefinitionDocuments = new("932E74BC-DBA9-4478-8D46-0F32A7BAB3D3");
 
-    /// <summary>What its portable PDB beside it places only in documents <paramref name="written"/> says are none of a project's
-    /// own (a source generator's, a build step's), what the compilation held beyond the files it was given: each type whose
-    /// code it places there alone, and each member whose code it places there alone of a type the project's own files declare
-    /// too (a property by its accessors, an event by its adder), as a part of that type. None where it has no such PDB, or one
-    /// of another build; a type or member the PDB places nowhere (a field) is not among them.</summary>
-    public MadeOutsideCode MadeOutside(Func<string, bool> written)
+    /// <summary>What its PDB beside it places only in documents <paramref name="written"/> says are none of a project's own (a
+    /// generator's, a build step's): each type whose code it places there alone, each member it places there alone of a type
+    /// the project's files declare too (a property by its accessors, an event by its adder), and the assembly attributes the
+    /// code it embeds of them (a generator's, whole) declares, read with <paramref name="parsing"/>. None without such a PDB,
+    /// or with one of another build; a type or member the PDB places nowhere (a field) is not among them.</summary>
+    public MadeOutsideCode MadeOutside(Func<string, bool> written, CSharpParseOptions parsing)
     {
         string pdb = System.IO.Path.ChangeExtension(Path, ".pdb");
         List<ClrType> made = [];
         List<(ClrType Type, HashSet<(MemberKind, string)> Members)> added = [];
+        List<ClrAttribute> attributes = [];
         try
         {
             using FileStream stream = new(pdb, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -168,15 +170,22 @@ public sealed class AssemblyTypes
                     }
                 }
             }
+            foreach (DocumentHandle document in debug.Documents)
+            {
+                if (!Own(document) && PortablePdbs.EmbeddedText(debug, document) is { } code)
+                {
+                    attributes.AddRange(SourceTypes.AssemblyAttributesOf(debug.GetString(debug.GetDocument(document).Name), code, parsing));
+                }
+            }
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException or InvalidDataException)
         {
             return MadeOutsideCode.None;
         }
         // Read outside the lock: a type's members are read under it, perhaps on another thread already.
         return new MadeOutsideCode(made, [.. added.Select(a => new GeneratedPart(a.Type.FullName, [], [.. a.Type.Members.Where(m => a.Members.Contains((m.Kind, m.Name)))
             .Select(m => new GeneratedMember(m.Name, m.Kind, m.Type, m.IsStatic, m.CanWrite, m.Parameters, m.ParameterNames, m.Attributes, null))]))
-            .Where(p => p.Members.Count > 0)]);
+            .Where(p => p.Members.Count > 0)], attributes);
     }
 
     /// <summary>The members of a type, by kind and name, whose methods a PDB places only in documents none of a project's own
@@ -580,9 +589,72 @@ public sealed class AssemblyTypes
             TypeAttributes flags = definition.Attributes;
             bool isAbstract = (flags & TypeAttributes.Abstract) != 0;
             bool sealedType = (flags & TypeAttributes.Sealed) != 0;
+            List<ClrMember> extensions = [];
+            if (isAbstract && sealedType && generics.Length == 0)
+            {
+                ReadExtensions(type, definition, extensions, types);
+            }
             return new ClrTypeDetails(baseType, interfaces, ReadAttributes(definition.GetCustomAttributes()), members,
-                isAbstract && !sealedType, isAbstract && sealedType, true, defaultConstructor || type.Kind == ClrTypeKind.Struct, generics);
+                isAbstract && !sealedType, isAbstract && sealedType, true, defaultConstructor || type.Kind == ClrTypeKind.Struct, generics,
+                extensions.Count > 0 ? extensions : null);
         }
+    }
+
+    /// <summary>The extension properties a static class's extension blocks of no type parameters declare, as C# compiles
+    /// them: a nested type of a name C# cannot write for each receiver, declaring the blocks' properties, each marked with
+    /// <c>[ExtensionMarker]</c> naming the marker type beside it whose <c>&lt;Extension&gt;$</c> method takes the receiver.
+    /// Only a public accessor counts, as the class's own static method that each compiles to is called with the element.</summary>
+    private void ReadExtensions(ClrType container, TypeDefinition holder, List<ClrMember> extensions, SignatureTypes types)
+    {
+        GenericContext none = new([], []);
+        foreach (TypeDefinitionHandle nested in holder.GetNestedTypes())
+        {
+            TypeDefinition block = reader.GetTypeDefinition(nested);
+            if (!reader.GetString(block.Name).StartsWith('<') || block.GetGenericParameters().Count > 0)
+            {
+                continue;
+            }
+            foreach (PropertyDefinitionHandle handle in block.GetProperties())
+            {
+                PropertyDefinition property = reader.GetPropertyDefinition(handle);
+                PropertyAccessors accessors = property.GetAccessors();
+                MethodDefinition? getter = accessors.Getter.IsNil ? null : reader.GetMethodDefinition(accessors.Getter);
+                MethodDefinition? setter = accessors.Setter.IsNil ? null : reader.GetMethodDefinition(accessors.Setter);
+                bool publicGet = getter is { } g && (g.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public;
+                bool publicSet = setter is { } s && (s.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public;
+                IReadOnlyList<ClrAttribute> attributes = ReadAttributes(property.GetCustomAttributes());
+                if ((!publicGet && !publicSet) || attributes.FirstOrDefault(a => a.ShortName == "ExtensionMarker")?.StringArgument(0) is not { } marker
+                    || ReceiverOf(block, marker, types, none) is not { } receiver || property.DecodeSignature(types, none) is not { ParameterTypes.Length: 0 } signature)
+                {
+                    continue;
+                }
+                MethodDefinition accessor = (publicGet ? getter : setter)!.Value;
+                extensions.Add(new ClrMember(container, reader.GetString(property.Name), MemberKind.Property, signature.ReturnType,
+                    (accessor.Attributes & MethodAttributes.Static) != 0, true, publicSet, attributes: attributes, receiver: receiver));
+            }
+        }
+    }
+
+    /// <summary>The receiver the marker type of that name beside an extension block's properties takes.</summary>
+    private TypeRef? ReceiverOf(TypeDefinition block, string marker, SignatureTypes types, GenericContext none)
+    {
+        foreach (TypeDefinitionHandle nested in block.GetNestedTypes())
+        {
+            TypeDefinition markerType = reader.GetTypeDefinition(nested);
+            if (reader.GetString(markerType.Name) != marker)
+            {
+                continue;
+            }
+            foreach (MethodDefinitionHandle handle in markerType.GetMethods())
+            {
+                MethodDefinition method = reader.GetMethodDefinition(handle);
+                if (reader.GetString(method.Name) == "<Extension>$" && method.DecodeSignature(types, none) is { ParameterTypes: [var receiver] })
+                {
+                    return receiver;
+                }
+            }
+        }
+        return null;
     }
 
     private IReadOnlyList<ClrAttribute> ReadAttributes(CustomAttributeHandleCollection handles)
@@ -694,8 +766,8 @@ public sealed class AssemblyTypes
 }
 
 /// <summary>What a build holds beyond a project's own files (<see cref="AssemblyTypes.MadeOutside"/>): the types made there
-/// alone, and the members made there of types the project's own files declare.</summary>
-public sealed record MadeOutsideCode(IReadOnlyList<ClrType> Types, IReadOnlyList<GeneratedPart> Parts)
+/// alone, the members made there of types the project's own files declare, and the assembly attributes declared there.</summary>
+public sealed record MadeOutsideCode(IReadOnlyList<ClrType> Types, IReadOnlyList<GeneratedPart> Parts, IReadOnlyList<ClrAttribute> Attributes)
 {
-    public static readonly MadeOutsideCode None = new([], []);
+    public static readonly MadeOutsideCode None = new([], [], []);
 }

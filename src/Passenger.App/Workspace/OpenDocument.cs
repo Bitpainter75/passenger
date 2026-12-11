@@ -767,7 +767,8 @@ public sealed class OpenDocument : Observable
     /// <summary>Whether the file's regions have been found, so which of them are folded is the person's to keep.</summary>
     public bool FoldsFound { get; private set; }
 
-    /// <summary>What finds the file's regions: its C# parse (<see cref="Syntax"/>), or XML's or JSON's scan.</summary>
+    /// <summary>What finds the file's regions: its C# parse (<see cref="Syntax"/>), XML's or JSON's scan, or its server's
+    /// answers (<see cref="ServerFolds"/>: a Razor, HTML, stylesheet or script file's).</summary>
     public IFoldFinder? FoldFinder => finder;
 
     /// <summary>The bookmarked lines.</summary>
@@ -941,7 +942,7 @@ public sealed class OpenDocument : Observable
         {
             (parser as IDisposable)?.Dispose();
         }
-        (finder as FoldScan)?.Dispose();
+        LetGoOfFinder();
     }
 
     public string Path { get; private set; }
@@ -965,8 +966,8 @@ public sealed class OpenDocument : Observable
         if (language != Language)
         {
             Language = language;
+            LetGoOfFinder();
             (parser as IDisposable)?.Dispose();
-            (finder as FoldScan)?.Dispose();
             parser = Parser();
             FoldRegions = [];
             FoldsFound = false;
@@ -1356,7 +1357,17 @@ public sealed class OpenDocument : Observable
         return colours;
     }
 
-    /// <summary>What finds the file's folds: C#'s parse, XML's and JSON's scan; none for another language.</summary>
+    /// <summary>Lets go of a fold finder of its own (a scan, a server's), never the parser that finds the folds too.</summary>
+    private void LetGoOfFinder()
+    {
+        if (!ReferenceEquals(finder, parser))
+        {
+            (finder as IDisposable)?.Dispose();
+        }
+    }
+
+    /// <summary>What finds the file's folds: C#'s parse, XML's and JSON's scan, a web language's server
+    /// (<see cref="ServerFolds"/>); none for another language.</summary>
     private IFoldFinder? Finder()
     {
         IFoldFinder? found = Highlighters.FoldsFor(Language, Text, parser);

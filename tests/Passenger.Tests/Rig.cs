@@ -530,16 +530,25 @@ public static partial class Limits
     /// <summary>When the running test's waits held to <see cref="WithinHang"/> give up, from <see cref="BeginHang"/>.</summary>
     private static readonly AsyncLocal<Deadline?> HangEnd = new();
 
-    /// <summary>Starts the running test's time within <see cref="Hang"/>, less half a minute to tell a failure in, until the
-    /// scope ends: a test of minutes begins with it, so a wait that stalls fails naming itself before the run ends the test.</summary>
+    /// <summary>Starts the running test's time within <see cref="Hang"/>, less the time to tell a failure in (<see cref="Telling"/>),
+    /// until the scope ends: a test of minutes begins with it, so a wait that stalls fails naming itself before the run ends the test.</summary>
     public static IDisposable BeginHang()
     {
         HangEnd.Value = Deadline.In(TestsTime);
         return new HangScope();
     }
 
-    /// <summary>A test's time within <see cref="Hang"/> from <see cref="BeginHang"/>: half a minute short of it.</summary>
-    private static TimeSpan TestsTime => Hang - TimeSpan.FromSeconds(30);
+    /// <summary>A test's time from <see cref="BeginHang"/> on this system (<see cref="TestsTimeOn"/>).</summary>
+    private static TimeSpan TestsTime => TestsTimeOn(OperatingSystem.IsMacOS());
+
+    /// <summary>A test's time from <see cref="BeginHang"/>: <see cref="Telling"/> short of its test host's end as hung,
+    /// blame's or, on macOS, its own once its report is written (<see cref="HangReportsAttribute.HostEnds"/>).</summary>
+    public static TimeSpan TestsTimeOn(bool onMacOS) => HangReportsAttribute.HostEnds(onMacOS) - Telling;
+
+    /// <summary>How long a test that ran out of its own time takes to tell its failure once its wait gives up: its windows
+    /// closed and what they started ended, a simulator a window booted shut down and a device's start under way ended among
+    /// them, which on a loaded Mac of three processors takes more than half a minute.</summary>
+    public static readonly TimeSpan Telling = TimeSpan.FromSeconds(90);
 
     /// <summary>A wait's limit as Ui's waits take one, before their scaling: <paramref name="limit"/>, or what is left of
     /// the running test's time within <see cref="Hang"/> where that is less; <paramref name="limit"/> outside such a time.</summary>
@@ -1242,7 +1251,7 @@ public static class TestFolders
                 return false;
             }
             string[] working = [.. processes.Where(p => Processes.WindowsWorkingFolder(p.Key) is { } folder && PathNames.Within(Path.TrimEndingDirectorySeparator(folder), path))
-                .Select(p => p.Value.Row.Replace('\t', ' '))];
+                .Select(p => $"{p.Value.Row.Replace('\t', ' ')} ({Standing(p.Key)})")];
             string[] holding = [.. processes.Where(p => Ours(p.Key) || p.Value.Row.Contains(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase)
                 || p.Value.Row.Split('\t')[2].Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase)).Select(p => p.Value.Row.Replace('\t', ' '))];
             return $"working in it: {(working.Length == 0 ? "none" : string.Join("; ", working))}. Still running: {(holding.Length == 0 ? "nothing of the run's" : string.Join("; ", holding))}";
@@ -1250,6 +1259,24 @@ public static class TestFolders
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
             return $"(the processes could not be listed: {error.Message})";
+        }
+    }
+
+    /// <summary>How long a Windows process has run and how its threads stand (each waiting, and for what, or suspended): a
+    /// program holding a folder long after it began is told from one started there again and again.</summary>
+    private static string Standing(int id)
+    {
+        try
+        {
+            using System.Diagnostics.Process process = System.Diagnostics.Process.GetProcessById(id);
+            IEnumerable<string> threads = process.Threads.Cast<ProcessThread>()
+                .CountBy(thread => thread.ThreadState == System.Diagnostics.ThreadState.Wait ? $"waiting for {thread.WaitReason}" : thread.ThreadState.ToString())
+                .Select(counted => $"{counted.Value} {counted.Key}");
+            return $"running {Durations.Said(DateTime.Now - process.StartTime)}, threads: {string.Join(", ", threads)}";
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+        {
+            return $"not read: {error.Message}";
         }
     }
 
@@ -1366,6 +1393,17 @@ public static class Ui
     private static readonly Action<Dispatcher> PromoteTimers = typeof(Dispatcher).GetMethod("PromoteTimers", BindingFlags.Instance | BindingFlags.NonPublic) is { } promote
         ? promote.CreateDelegate<Action<Dispatcher>>()
         : throw new MissingMethodException("Avalonia's Dispatcher no longer has PromoteTimers, by which a settle fires the timers come due");
+
+    /// <summary>Avalonia's own record of a top level's tooltip service, the control it last chose and its tip's delay, and
+    /// where the pointer last stood on the screen, read for a wait's words alone (<see cref="TipsAround"/>), which say
+    /// "unknown" where a version of Avalonia keeps them otherwise.</summary>
+    private static readonly FieldInfo? TooltipService = typeof(TopLevel).GetField("_tooltipService", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    private static readonly FieldInfo? TipControl = typeof(ToolTip).Assembly.GetType("Avalonia.Controls.ToolTipService")?.GetField("_tipControl", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    private static readonly FieldInfo? ShowTimer = TipControl?.DeclaringType?.GetField("_timer", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    private static readonly PropertyInfo? LastPointer = typeof(TopLevel).GetProperty("LastPointerPosition", BindingFlags.Instance | BindingFlags.NonPublic);
 
     /// <summary>The announcers a test hears (<see cref="Hears"/>), each with its window, whose gathering of words told a
     /// settle waits out while the window shows, as it draws nothing and so holds no background work.</summary>
@@ -1610,12 +1648,23 @@ public static class Ui
     /// windows are otherwise all active at once.</summary>
     public static void Leave(Window window)
     {
-        object shown = window.PlatformImpl ?? throw new InvalidOperationException($"{window.Title} has no window of the platform's to leave");
-        PropertyInfo deactivated = shown.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            .FirstOrDefault(p => p.Name.EndsWith("Deactivated", StringComparison.Ordinal) && p.PropertyType == typeof(Action))
-            ?? throw new InvalidOperationException($"Avalonia's headless window no longer tells its window it was left through Deactivated ({shown.GetType().Name})");
-        ((Action?)deactivated.GetValue(shown))?.Invoke();
+        PlatformTells<Action>(window, "Deactivated")?.Invoke();
         Settle();
+    }
+
+    /// <summary>The window's platform tells it its state, as X11's does only once the window manager has taken it: the
+    /// headless platform tells none of its own, a state set on the window standing as set.</summary>
+    public static void TellState(Window window, WindowState state) => PlatformTells<Action<WindowState>>(window, "WindowStateChanged")?.Invoke(state);
+
+    /// <summary>The way a window's platform tells it news (its Deactivated, its WindowStateChanged), taken from Avalonia's
+    /// headless window, whose interface keeps it from callers outside Avalonia.</summary>
+    private static T? PlatformTells<T>(Window window, string news) where T : Delegate
+    {
+        object shown = window.PlatformImpl ?? throw new InvalidOperationException($"{window.Title} has no window of the platform's to tell its {news}");
+        PropertyInfo told = shown.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .FirstOrDefault(p => p.Name.EndsWith(news, StringComparison.Ordinal) && p.PropertyType == typeof(T))
+            ?? throw new InvalidOperationException($"Avalonia's headless window no longer tells its window news through {news} ({shown.GetType().Name})");
+        return (T?)told.GetValue(shown);
     }
 
     /// <summary>A finger's fling: put down on the window at <paramref name="from"/>, drawn to <paramref name="to"/> in
@@ -1912,6 +1961,30 @@ public static class Ui
         ToolTip tip = top.GetVisualDescendants().OfType<ToolTip>().FirstOrDefault(t => t.Parent is Avalonia.Controls.Primitives.Popup { PlacementTarget: { } owner } && owner == control)
             ?? throw new Xunit.Sdk.XunitException($"{Named(control)} shows no tip");
         return tip.Content as TextBlock ?? tip.GetVisualDescendants().OfType<TextBlock>().Single();
+    }
+
+    /// <summary>What a wait for a control's tip finds instead, for its words: whether the control is shown (a label, cut
+    /// short), the control the tooltip service last chose, and in the control's window and each under it, whether the
+    /// pointer is over it, what it finds where the pointer last stood, and whose tips are open there.</summary>
+    public static string TipsAround(Control control)
+    {
+        List<string> said = [$"{Named(control)} {(control.IsEffectivelyVisible ? "shown" : "hidden")}"
+            + (control is TextBlock label ? Passenger.App.TrimmedTip.IsCutShort(label) ? " cut short" : " whole" : string.Empty)
+            + (ToolTip.GetTip(control) is null ? " with no tip" : string.Empty)];
+        TopLevel? top = TopLevel.GetTopLevel(control);
+        object? service = top is null ? null : TooltipService?.GetValue(top);
+        said.Add(service is null || TipControl is null ? "the tooltip service's choice unknown"
+            : TipControl.GetValue(service) is Control chosen ? $"the tooltip service on {Named(chosen)}" + (ShowTimer?.GetValue(service) is null ? string.Empty : ", its tip's delay running")
+            : "the tooltip service on nothing");
+        for (TopLevel? window = top; window is not null; window = (window as Avalonia.Controls.Primitives.PopupRoot)?.ParentTopLevel)
+        {
+            string[] open = [.. window.GetVisualDescendants().OfType<Control>().Where(ToolTip.GetIsOpen).Select(Named)];
+            string pointer = !window.IsPointerOver ? "not over it"
+                : LastPointer?.GetValue(window) is PixelPoint last && window.InputHitTest(window.PointToClient(last), enabledElementsOnly: false) is Control found
+                ? $"over it, on {Covering(found)}" : "over it, on nothing known";
+            said.Add($"{Named(window)}: the pointer {pointer}; tips open: {(open.Length == 0 ? "none" : string.Join(", ", open))}");
+        }
+        return string.Join("; ", said);
     }
 
     /// <summary>A right click as <see cref="Click(Control, Point?, RawInputModifiers, bool)"/> makes a click, which opens
@@ -3203,6 +3276,70 @@ public sealed class RestoredFolders : IDisposable
         while (ready.TryDequeue(out string? folder))
         {
             TestFolders.Delete(folder);
+        }
+    }
+}
+
+/// <summary>A test class's apps, each made by the first of its tests to take it and handed to the others in its one folder,
+/// so a test after the first builds again only what changed since: its files outside bin and obj are written back as made
+/// first, as the IDE saves what a window changed in them. One that could not be made skips each test taking it, saying why.
+/// Removed with the class (a class fixture).</summary>
+public sealed class MadeApps : IDisposable
+{
+    private readonly Dictionary<string, Made> made = new(StringComparer.Ordinal);
+
+    /// <summary>The app called <paramref name="name"/>: its folder and project, made the first time in a folder of its own by
+    /// <paramref name="make"/>, which gives its project and why it could not be made, or null; a skip, saying why, where it
+    /// could not be.</summary>
+    public (string Folder, string Project) Take(string name, Func<string, (string Project, string? Unmade)> make)
+    {
+        if (made.TryGetValue(name, out Made? app))
+        {
+            app.WriteBack();
+        }
+        else
+        {
+            string folder = PathNames.Canonical(TestFolders.Unowned(name));
+            (string Project, string? Unmade) result = (string.Empty, null);
+            TestFolders.Prepare(() => result = make(folder), folder);
+            if (result.Unmade is not null)
+            {
+                TestFolders.Delete(folder);
+            }
+            made[name] = app = new Made(folder, result.Project, result.Unmade, result.Unmade is null ? Made.FilesOf(folder) : []);
+        }
+        if (app.Unmade is { } why)
+        {
+            Assert.Skip(why);
+        }
+        return (app.Folder, app.Project);
+    }
+
+    public void Dispose()
+    {
+        foreach (Made app in made.Values.Where(app => app.Unmade is null))
+        {
+            TestFolders.Delete(app.Folder);
+        }
+    }
+
+    /// <summary>An app as it was made: its files outside bin and obj, by their paths.</summary>
+    private sealed record Made(string Folder, string Project, string? Unmade, Dictionary<string, byte[]> Files)
+    {
+        public static Dictionary<string, byte[]> FilesOf(string folder) => Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+            .Where(file => PathNames.Relative(file, folder)!.Split('/').SkipLast(1).All(part => part is not ("bin" or "obj")))
+            .ToDictionary(file => file, File.ReadAllBytes, PathNames.Comparer);
+
+        public void WriteBack()
+        {
+            foreach ((string file, byte[] bytes) in Files)
+            {
+                if (!File.Exists(file) || !File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                    File.WriteAllBytes(file, bytes);
+                }
+            }
         }
     }
 }

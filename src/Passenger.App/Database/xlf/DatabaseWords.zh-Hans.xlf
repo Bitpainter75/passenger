@@ -74,7 +74,7 @@
       </trans-unit>
       <trans-unit id="ConnectionChanged">
         <source>The connection changed. Reopen this table from DB Deck.</source>
-        <target state="translated" state-qualifier="leveraged-mt">连接已更改。请从数据库甲板重新打开此表。</target>
+        <target state="translated" state-qualifier="leveraged-mt">连接已更改。请从数据库工作台重新打开此表。</target>
         <note>What a table tab says once its connection was edited or removed. DB Deck is the databases' tool window, named as its title is.</note>
       </trans-unit>
       <trans-unit id="RowsShown">
@@ -592,8 +592,8 @@ Write and Commit submits the tables' changes and commits the transactions; Disca
       </trans-unit>
       <trans-unit id="FoundIn">
         <source>found in {from}</source>
-        <target state="translated" state-qualifier="leveraged-mt">found in {from}</target>
-        <note>Where a connection was found: a run configuration's or project's settings ({from} is its name). Kept as written in English as what Passenger keeps of the connection is keyed.</note>
+        <target state="translated" state-qualifier="leveraged-mt">在 {from} 中找到</target>
+        <note>Where a connection was found: a run configuration's or project's settings ({from} is its name).</note>
       </trans-unit>
       <trans-unit id="FoundInRunningService">
         <source>found in {project} · running service</source>
@@ -627,8 +627,8 @@ Write and Commit submits the tables' changes and commits the transactions; Disca
       </trans-unit>
       <trans-unit id="UsedByRequests">
         <source>used by {app}'s requests</source>
-        <target state="translated" state-qualifier="leveraged-mt">used by {app}'s requests</target>
-        <note>Where a connection was found: the SQLite file a running app's requests used, from the Requests window. Kept as written in English as what Passenger keeps of the connection is keyed.</note>
+        <target state="translated" state-qualifier="leveraged-mt">由 {app} 的请求使用</target>
+        <note>Where a connection was found: the SQLite file a running app's requests used, from the Requests window.</note>
       </trans-unit>
       <trans-unit id="SigningInToAws">
         <source>Signing in to AWS profile {profile}…</source>

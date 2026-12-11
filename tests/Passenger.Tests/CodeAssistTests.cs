@@ -102,10 +102,10 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         Flow.StepApart("a statement's list of more than ten thousand lists the names found alike in the server's order", () => new CodeAssistTests(project), t => t.A_statements_list_of_more_than_ten_thousand_lists_the_names_found_alike_in_the_servers_order());
     }
 
-    /// <summary>What the window says of the code around the caret: the status bar's path, a hover card and File
-    /// Structure, once the server has the file; the structure and syntax tree windows following the editor; Go to Symbol's generated
-    /// declarations; parameter info's overloads, those the arguments no longer fit set back, its card off the line typed; documentation as its tags
-    /// write it in every card, a long one's scrolling inside the editor; a hover's signature with the attributes declared
+    /// <summary>What the window says of the code around the caret: the status bar's path, a hover card and File Structure, once
+    /// the server has the file; the structure and syntax tree windows following the editor; Go to Symbol's generated declarations;
+    /// parameter info's overloads, those the arguments no longer fit set back, its card off the line typed; documentation as its tags
+    /// write it in every card, Quick Documentation's whole and read by the keys; a hover's signature with the attributes declared
     /// on what it names; and the peeks at the caret.</summary>
     [AvaloniaFact]
     public void The_code_around_the_caret_is_named_and_its_overloads_shown_as_the_server_has_it()
@@ -120,12 +120,15 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         Flow.StepApart("Go to Symbol lists a generated method's own declaration alone, and what only a generator wrote after", () => new CodeAssistTests(project), t => t.Go_to_Symbol_lists_a_generated_methods_own_declaration_alone_and_what_only_a_generator_wrote_after());
         Flow.StepApart("parameter info shows every overload, setting back those the arguments no longer fit", () => new CodeAssistTests(project), t => t.Parameter_info_shows_every_overload_setting_back_those_the_arguments_no_longer_fit());
         Flow.StepApart("parameter info typed mid-editor stands off the line typed, its parameter strong", () => new CodeAssistTests(project), t => t.Parameter_info_typed_mid_editor_stands_off_the_line_typed_its_parameter_strong());
-        Flow.StepApart("Quick Documentation of a long description stands inside the editor, its words scrolling", () => new CodeAssistTests(project), t => t.Quick_documentation_of_a_long_description_stands_inside_the_editor_its_words_scrolling());
+        Flow.StepApart("Quick Documentation of a long description stands inside the editor, and pressed again gives its card the keys to read it and follow a link", () => new CodeAssistTests(project),
+            t => t.Quick_documentation_of_a_long_description_stands_inside_the_editor_and_pressed_again_gives_its_card_the_keys_to_read_it_and_follow_a_link());
         Flow.StepApart("the peeks show an interface member's implementation, the caret line's problem, an expression's type and the file's folders", () => new CodeAssistTests(project), t => t.The_peeks_show_an_interface_members_implementation_the_caret_lines_problem_an_expressions_type_and_the_files_folders());
         Flow.StepApart("paste from history pastes a line copied before the one the clipboard holds now", () => new CodeAssistTests(project), t => t.Paste_from_history_pastes_a_line_copied_before_the_one_the_clipboard_holds_now());
         Flow.StepApart("copy reference names the symbol at the caret whole and elsewhere the file's place", () => new CodeAssistTests(project), t => t.Copy_reference_names_the_symbol_at_the_caret_whole_and_elsewhere_the_files_place());
         Flow.StepApart("smart type completion lists only what fits the type expected at the caret", () => new CodeAssistTests(project), t => t.Smart_type_completion_lists_only_what_fits_the_type_expected_at_the_caret());
         Flow.StepApart("documentation shows bold, emphasis, underline, code and links in the hover, completion and parameter cards, tags written escaped too", () => new CodeAssistTests(project), t => t.Documentation_shows_its_tags_in_the_hover_completion_and_parameter_cards_tags_written_escaped_too());
+        Flow.StepApart("Quick Documentation says a method's whole documentation, each part under its heading, where the hover card says less", () => new CodeAssistTests(project),
+            t => t.Quick_documentation_says_a_methods_whole_documentation_each_part_under_its_heading_where_the_hover_card_says_less());
         Flow.StepApart("a documentation comment's tags, attributes' names and values and words take colours of their own and a cref's names keep those of what they name", () => new CodeAssistTests(project), t => t.A_documentation_comments_tags_attributes_names_and_values_and_words_take_colours_of_their_own_and_a_crefs_names_keep_those_of_what_they_name());
         Flow.StepApart("a hover's signature shows the attributes declared on the symbol and its parameters, those out of reach left out", () => new CodeAssistTests(project), t => t.A_hovers_signature_shows_the_attributes_declared_on_the_symbol_and_its_parameters_those_out_of_reach_left_out());
     }
@@ -144,6 +147,7 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         Flow.StepApart("the call hierarchy at a use in another file and at a record's positional property shows its callers", () => new CodeAssistTests(project), t => t.Call_hierarchy_at_a_use_in_another_file_and_at_a_records_positional_property_shows_its_callers());
         Flow.StepApart("Inspect This offers what the caret's symbol has to inspect and follows where its value comes from and goes", () => new CodeAssistTests(project), t => t.Inspect_this_offers_what_the_carets_symbol_has_to_inspect_and_follows_where_its_value_comes_from_and_goes());
         Flow.StepApart("signposts above each type and member count what uses and implements it, a press shows them and Settings turns them off", () => new CodeAssistTests(project), t => t.Signposts_above_each_type_and_member_count_what_uses_and_implements_it_a_press_shows_them_and_settings_turns_them_off());
+        Flow.StepApart("a symbol's usages count alike in its signpost, Show Usages and Highlight Usages in File, through its hierarchy too", () => new CodeAssistTests(project), t => t.A_symbols_usages_count_alike_in_its_signpost_show_usages_and_highlight_usages_in_file_through_its_hierarchy_too());
         Flow.StepApart("a function's cognitive complexity shows in its signpost in its colour, a press showing what each line adds", () => new CodeAssistTests(project), t => t.Complexity_signposts_toggle_the_increments_at_the_line_ends_and_follow_edits());
         Flow.StepApart("the dependency map opens at the caret and reads its nodes and edges as the compiler binds them", () => new CodeAssistTests(project), t => t.The_dependency_map_opens_at_the_caret_and_reads_its_nodes_and_edges_as_the_compiler_binds_them());
     }
@@ -1049,11 +1053,11 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         window.Close();
     }
 
-    /// <summary>Parameter Info at a call of several overloads shows each: those the arguments so far no longer fit set back,
-    /// the parameter the caret's argument fills strong in each that fits. An argument typed that only one overload takes sets
-    /// the other back, and once it is gone again both fit; an argument not typed yet is no evidence against either. Arguments
-    /// fit as C# converts them: a constant a smaller number's overload, strings a params span of strings, an interpolated
-    /// string its handler. A call closed inside another hands the card back to the outer call, whose own close ends it.</summary>
+    /// <summary>Parameter Info at a call of several overloads shows each, those the arguments no longer fit set back, the
+    /// caret's parameter strong in each that fits: an argument only one takes sets the other back until it is gone, one not
+    /// typed yet, or empty brackets, is no evidence against any. Arguments fit as C# converts them: a constant a smaller number,
+    /// strings a params span of strings, an interpolated string its handler. A call closed inside another hands the card back
+    /// to the outer call, whose own close ends it.</summary>
     private void Parameter_info_shows_every_overload_setting_back_those_the_arguments_no_longer_fit()
     {
         MainWindow window = project.Open("Kinds.cs");
@@ -1129,6 +1133,21 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
             () => $"Math.Max's overloads again once Abs's call closed inside it, not {window.Assist.SignatureText ?? "no card"}");
         window.KeyTextInput(")");
         Ui.WaitFor(() => window.Assist.SignatureCard is null, () => $"the card gone once Max's call closed, not {window.Assist.SignatureText}");
+
+        // Brackets closed with nothing in them fit every overload, the one the call binds to chosen, until an argument is typed.
+        Ui.Press(window, "END");
+        Ui.Press(window, "ENTER");
+        window.KeyTextInput("System.Console.WriteLine");
+        window.KeyTextInput("(");
+        Ui.WaitFor(() => Chosen().EndsWith("WriteLine()", StringComparison.Ordinal),
+            () => $"WriteLine() chosen as its brackets close, not {(Chosen() is { Length: > 0 } chosenNow ? chosenNow : window.Assist.SignatureText ?? "no card")}");
+        Assert.True(Overloads().Count > 1 && Overloads().All(o => o.Fits),
+            $"Empty brackets set back overloads they fit, the one they bind to among them: {string.Join(" | ", Overloads().Where(o => !o.Fits))}");
+        window.KeyTextInput("1");
+        Ui.WaitFor(() => Chosen().EndsWith("(int value)", StringComparison.Ordinal), () => $"WriteLine(int) chosen once 1 is typed, not {Chosen()}: {window.Assist.SignatureText}");
+        Assert.True(Overloads().Any(o => !o.Fits) && Overloads().Where(o => o.Code.EndsWith("()", StringComparison.Ordinal) || o.Code.EndsWith("(bool value)", StringComparison.Ordinal)).All(o => !o.Fits)
+            && Overloads().Where(o => o.Code.EndsWith("(long value)", StringComparison.Ordinal) || o.Code.EndsWith("(double value)", StringComparison.Ordinal)).All(o => o.Fits),
+            $"The first argument typed, 1, set back none or the wrong ones: {string.Join(" | ", Overloads())}");
         window.Close();
 
         // The overload the card marks chosen.
@@ -1210,11 +1229,14 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
     }
 
     /// <summary>Quick Documentation of a member documented at length stands inside the editor's rows and clear of the line
-    /// it is of, its words scrolling in the card to their end where they are taller than the room.</summary>
-    private void Quick_documentation_of_a_long_description_stands_inside_the_editor_its_words_scrolling()
+    /// it is of, its words scrolling in the card where they are taller than the room. Pressed again it gives the card the
+    /// keys (#2859): Down and Page Down read it to its end, Home back, Tab steps to a link and Enter follows it, the code
+    /// unchanged; and a card the caret moves off the word of is gone.</summary>
+    private void Quick_documentation_of_a_long_description_stands_inside_the_editor_and_pressed_again_gives_its_card_the_keys_to_read_it_and_follow_a_link()
     {
         MainWindow window = project.Open("Scenes.cs", height: 500);
         CodeEditor editor = window.EditorArea.CodeEditor;
+        string code = editor.Document.Snapshot.ToString();
         Ui.PlaceAfter(editor, "public void AddCh");
         editor.Focus();
         Ui.Run(window, AppActions.QuickDocumentation);
@@ -1229,12 +1251,40 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         ScrollViewer words = Assert.Single(card.GetVisualDescendants().OfType<ScrollViewer>(), s => s.Content is StackPanel);
         Assert.True(words.Extent.Height > words.Viewport.Height + 1,
             $"The card's words show whole ({words.Extent.Height:0.#} in {words.Viewport.Height:0.#}), so the room was not short for them");
-        words.Offset = new Vector(0, words.Extent.Height);
-        Ui.Settle();
+
+        Ui.Run(window, AppActions.QuickDocumentation);
+        Assert.True(card.IsKeyboardFocusWithin, "Quick Documentation pressed again left the keys in the editor, not the card");
+        Ui.Press(window, "DOWN");
+        Assert.True(words.Offset.Y > 0, "Down in the card moved nothing of its words");
+        for (int i = 0; i < 30 && words.Offset.Y < words.Extent.Height - words.Viewport.Height - 0.5; i++)
+        {
+            Ui.Press(window, "PAGE_DOWN");
+        }
         Control last = card.GetVisualDescendants().OfType<TextBlock>().Last(t => t.IsEffectivelyVisible && t.Bounds.Height > 0);
         Rect end = new(last.TranslatePoint(default, window)!.Value, last.Bounds.Size);
-        Assert.True(end.Bottom <= at.Bottom + 0.5 && end.Bottom > at.Top, $"Scrolled to its end, the card at {at} shows its last words at {end}, not inside it");
-        Ui.Press(window, "ESCAPE");
+        Assert.True(end.Bottom <= at.Bottom + 0.5 && end.Bottom > at.Top, $"Paged to its end, the card at {at} shows its last words at {end}, not inside it");
+        Ui.Press(window, "HOME");
+        Assert.True(words.Offset.Y == 0, $"Home in the card left its words {words.Offset.Y:0.#} down");
+
+        for (int i = 0; i < 40 && window.Assist.HoverLink != "Disabled"; i++)
+        {
+            Ui.Press(window, "TAB");
+        }
+        Assert.True(window.Assist.HoverLink == "Disabled", $"Tab in the card never stepped to InternalMode.Disabled's link, stopping at {window.Assist.HoverLink ?? "none"}");
+        Ui.Press(window, "ENTER");
+        TextSnapshot text = editor.Document.Snapshot;
+        int disabled = text.GetLineFromOffset(code.IndexOf("Disabled,", StringComparison.Ordinal));
+        Ui.WaitFor(() => editor.CaretPosition.Line == disabled, () => $"the caret at InternalMode.Disabled's line once Enter followed its link, not at line {editor.CaretPosition.Line + 1}");
+        Assert.Null(window.Assist.HoverCard);
+        Assert.True(editor.Document.Snapshot.ToString() == code, "The keys given the card reached the code, which changed");
+
+        Ui.PlaceAfter(editor, "bool forceRead");
+        Ui.Run(window, AppActions.QuickDocumentation);
+        Ui.WaitFor(() => window.Assist.HoverCard is not null, "forceReadableName's card at Quick Documentation");
+        Ui.Press(window, "RIGHT");
+        Assert.True(window.Assist.HoverCard is not null, "A card went as the caret moved within the word it is of");
+        Ui.Press(window, "END");
+        Ui.WaitFor(() => window.Assist.HoverCard is null, "the card gone once the caret moved off the word it is of");
         window.Close();
     }
 
@@ -1849,7 +1899,7 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         // An interface member, its name in a comment before it, whose implementation is called too: its list is what its count counts.
         window.NavigateTo(project.PathOf("Gauges.cs"), new TextPosition(12, 4));
         Ui.Settle();
-        Ui.WaitFor(() => Said(2) == "1 usage / 1 implementation", () => $"IGauge.Read's signpost says '{Said(2)}', where it is called once itself and implemented once");
+        Ui.WaitFor(() => Said(2) == "2 usages / 1 implementation", () => $"IGauge.Read's signpost says '{Said(2)}', where it is called once itself and once through its implementation");
         Ui.WaitFor(() => Said(12) == "no usages", () => $"Both's signpost says '{Said(12)}', where nothing calls it");
         // Gone to at its last code, the file fits the view, which stays at its top as the signposts land above its lines (#2642).
         Assert.True(editor.ScrollOffset.Y == 0 && editor.CaretPosition == new TextPosition(12, 4),
@@ -1857,8 +1907,8 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         Ui.Click(editor, editor.RowAbovePoint(2, 0, 0) ?? throw new InvalidOperationException("IGauge.Read's signpost is not drawn"));
         Ui.WaitFor(() => window.Popup is UsagesPopup, () => $"Show Usages' popup from IGauge.Read's signpost ({window.Status})");
         IReadOnlyList<Usage> read = ((UsagesPopup)window.Popup!).Rows;
-        Assert.True(read is [{ Line: 12 } only] && only.LineText.Contains("any.Read()", StringComparison.Ordinal),
-            $"Show Usages from IGauge.Read's signpost, which counts 1 use, lists {string.Join("; ", read.Select(u => $"line {u.Line + 1}: {u.LineText.Trim()}"))}");
+        Assert.True(read is [{ Line: 12, Marked.Count: 2 } only] && only.LineText.Contains("any.Read()", StringComparison.Ordinal),
+            $"Show Usages from IGauge.Read's signpost, which counts 2 uses on one line, lists {string.Join("; ", read.Select(u => $"line {u.Line + 1}: {u.LineText.Trim()}"))}");
         Ui.Press(window, "ESCAPE");
         window.OpenFile(project.PathOf("Shapes.cs"));
         Ui.Settle();
@@ -1903,6 +1953,35 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
             window.ApplySettings(before);
             window.Close();
         }
+    }
+
+    /// <summary>A symbol's usages count alike in its signpost, Show Usages' title and Highlight Usages in File: a class made
+    /// by a new(), an interface member with two implementations and one of them, a virtual member with an override, each
+    /// member's uses through its hierarchy counted (a call made on an implementation, or through the interface an
+    /// implementation stands for), the declarations listed or highlighted but none counted (#2964).</summary>
+    private void A_symbols_usages_count_alike_in_its_signpost_show_usages_and_highlight_usages_in_file_through_its_hierarchy_too()
+    {
+        MainWindow window = project.Open("Meters.cs");
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        string Counted(int line) => editor.RowsAbove.Where(r => editor.Document.Snapshot.GetLineFromOffset(r.Offset) == line).SelectMany(r => r.Words).Select(w => w.Text).FirstOrDefault() ?? string.Empty;
+        foreach ((string at, int line, string name, int uses) in new[] { ("class Cra", 15, "Crate", 4), ("int Rea", 2, "Read", 2), ("public int Rea", 7, "Read", 2), ("virtual int Si", 17, "Size", 2) })
+        {
+            string said = Passenger.Languages.CSharp.SignpostWords.Usages(uses).English;
+            Ui.WaitFor(() => Counted(line) == said, () => $"the signpost over {at}… saying '{said}', where it says '{Counted(line)}'");
+            Ui.PlaceAfter(editor, at);
+            Ui.Run(window, AppActions.ShowUsages);
+            Ui.WaitFor(() => window.Popup is UsagesPopup, () => $"Show Usages of {at}… ({window.Status})");
+            string title = ((UsagesPopup)window.Popup!).Title.English;
+            Ui.Press(window, "ESCAPE");
+            Ui.PlaceAfter(editor, at);
+            Ui.Run(window, AppActions.HighlightUsages);
+            Ui.WaitFor(() => editor.UsagesKept, () => $"Highlight Usages in File of {at}… ({window.Status})");
+            string highlighted = window.Status ?? string.Empty;
+            Ui.Run(window, AppActions.HighlightUsages);
+            Assert.True(title == $"Usages of {name}  {Plural.Of(uses, "usage")}" && highlighted.StartsWith($"{Plural.Of(uses, "usage")} of {name} found", StringComparison.Ordinal),
+                $"{at}…'s signpost counts {said}, where Show Usages' title says '{title}' and Highlight Usages in File '{highlighted}'");
+        }
+        window.Close();
     }
 
     private void Complexity_signposts_toggle_the_increments_at_the_line_ends_and_follow_edits()
@@ -1977,7 +2056,7 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         Ui.Press(window, window.Actions.Keymap.ShortcutsFor(AppActions.ShowUsages)[0].Notation());
         Ui.WaitFor(() => window.Popup is UsagesPopup { Rows.Count: 3 }, () => $"the usages of total in Show Usages' popup ({window.Status})");
         UsagesPopup usages = (UsagesPopup)window.Popup!;
-        Assert.Equal("Usages of total  3 usages", usages.Title.English);
+        Assert.Equal("Usages of total  2 usages", usages.Title.English);
         Assert.Equal([(4, "int total = 0;"), (7, "total += i * 2;"), (9, "return total;")], usages.Rows.Select(u => (u.Line, u.LineText.Trim())));
         Assert.Equal(Languages.CSharp.UsageKind.Declaration, usages.Rows[0].Kind);
         Border frame = PopupFrame.FrameOf(usages)!;
@@ -2000,7 +2079,38 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         Ui.WaitFor(() => window.Find.Shown == "Usages of total", "Open in Find Window to list the usages there");
         Assert.True(window.Popup is null, "Show Usages' popup stayed open once its usages went to the Find window");
         Assert.Equal(3, window.Find.Rows.Count(r => r.Usage is not null));
+
+        // A type's usages: where it is named or a new() makes one, a line one row, its declaration none, as its signpost counts (#2956).
+        window.OpenFile(project.PathOf("Greeters.cs"));
+        Ui.Settle();
+        editor = window.EditorArea.CodeEditor;
+        string Signpost() => string.Join(" / ", editor.RowsAbove.Where(r => editor.Document.Snapshot.GetLineFromOffset(r.Offset) == 0).SelectMany(r => r.Words).Select(w => w.Text));
+        Ui.WaitFor(() => Signpost() == "3 usages", () => $"Greeter's signpost counting its return type, its local and the new() making it: it says '{Signpost()}'");
+        Ui.Settle();
+        // The view at the file's top stays there as the signpost lands over its first line (#2965).
+        Assert.True(editor.ScrollOffset.Y == 0 && editor.RowAbovePoint(0, 0, 0) is not null,
+            $"Greeter's signpost, over the file's first line, landed out of view: the view scrolled {editor.ScrollOffset.Y} px down from the top");
+        Ui.Click(editor, editor.RowAbovePoint(0, 0, 0)!.Value);
+        Ui.WaitFor(() => window.Popup is UsagesPopup, () => $"Show Usages' popup from Greeter's signpost ({window.Status})");
+        UsagesPopup pressed = (UsagesPopup)window.Popup!;
+        Assert.True(pressed.Title.English == "Usages of Greeter  3 usages" && Marked(pressed.Rows).SequenceEqual(["7: Greeter", "9: Greeter new"]),
+            $"Greeter's signpost, which counts 3 usages, shows '{pressed.Title.English}': {string.Join("; ", Marked(pressed.Rows))}");
+        Ui.Press(window, "ESCAPE");
+        Ui.PlaceAfter(editor, "class Gree");
+        Ui.Run(window, AppActions.ShowUsages);
+        Ui.WaitFor(() => window.Popup is UsagesPopup, () => $"Show Usages of Greeter ({window.Status})");
+        UsagesPopup shown = (UsagesPopup)window.Popup!;
+        Assert.True(shown.Title.English == "Usages of Greeter  3 usages" && Marked(shown.Rows).SequenceEqual(["1: Greeter", "7: Greeter", "9: Greeter new"]) && shown.Rows[0].Uses == 0,
+            $"Show Usages of Greeter, whose signpost counts 3 usages, shows '{shown.Title.English}': {string.Join("; ", Marked(shown.Rows))}");
+        Ui.Click(shown.FindWindow);
+        Ui.WaitFor(() => window.Find.Shown == "Usages of Greeter", "Open in Find Window to list Greeter's usages there");
+        Assert.Equal([("Declaration", "1 declaration"), ("Usage", "3 usages")], window.Find.Rows.Where(r => r.Depth == 0).Select(r => (r.Label, r.Detail)));
+        Assert.Equal(["1: Greeter", "7: Greeter", "9: Greeter new"], Marked(window.Find.Rows.Select(r => r.Usage).OfType<Usage>()));
         window.Close();
+
+        // Each row's line and the usages it marks in bold.
+        static IEnumerable<string> Marked(IEnumerable<Usage> rows) =>
+            rows.Select(u => $"{u.Line + 1}: {string.Join(" ", u.Marked.Select(m => u.LineText.Substring(m.Start, m.Length)))}");
     }
 
     private void The_error_stripe_marks_a_problem_in_its_colour_says_what_it_is_and_a_click_goes_there()
@@ -3606,9 +3716,9 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         MarkdownText[] blocks = [.. window.Assist.HoverCard!.GetVisualDescendants().OfType<MarkdownText>()];
         (string Words, Uri Target)[] symbols = [.. blocks.SelectMany(b => b.Links).Where(l => l.Target.Scheme == Passenger.Roslyn.Extension.SymbolLinks.Scheme)];
         string[] named = [.. symbols.Select(l => l.Words)];
-        // The cref is written as its minimal name, Documented.Related(), each name in it a link to its own symbol.
-        Assert.True(named.Length == 4 && named[0] == "Documented" && named[1] == "Related" && named[2] == "value" && named[3] is "T" or "int",
-            $"The documentation's cref, paramref and typeparamref are links [{string.Join(", ", named)}]");
+        // The cref is written as its minimal name, Documented.Related(), each name in it a link to its own symbol, then the parameter given words.
+        Assert.True(named.Length == 5 && named[0] == "Documented" && named[1] == "Related" && named[2] == "value" && named[3] is "T" or "int" && named[4] == "value",
+            $"The documentation's cref, paramref, typeparamref and the parameter it gives words to are links [{string.Join(", ", named)}]");
         Avalonia.Controls.Documents.Run[] runs = [.. blocks.SelectMany(b => b.Inlines!.OfType<Avalonia.Controls.Documents.Run>())];
         FontFamily code = runs.First(run => run.Text == "<b>literal</b>").FontFamily;
         Assert.Contains(runs, run => run.Text == "null" && run.FontFamily == code);
@@ -3662,12 +3772,46 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
 
         static MarkdownText AssertDocumentation(Border card, string bold, string label, Uri target)
         {
-            MarkdownText words = Assert.Single(card.GetVisualDescendants().OfType<MarkdownText>(), block => block.Links.Any(link => link.Target == target));
-            Assert.Contains((label, target), words.Links);
+            MarkdownText words = Assert.Single(card.GetVisualDescendants().OfType<MarkdownText>(), block => block.Links.Contains((label, target)));
             Assert.Contains(words.Inlines!.OfType<Avalonia.Controls.Documents.Run>(), run => run.Text == bold && run.FontWeight == FontWeight.Bold);
             Assert.DoesNotContain("<see", words.Shown, StringComparison.Ordinal);
             return words;
         }
+    }
+
+    /// <summary>Quick Documentation says a method's whole documentation (#2860): its type parameter's and each parameter's
+    /// words, what it returns, its exception's words, its remarks, its example drawn as C# and what it says to see also, each
+    /// part under its heading in that order, a parameter's name a link; the card the pointer brings says what a hover says.</summary>
+    private void Quick_documentation_says_a_methods_whole_documentation_each_part_under_its_heading_where_the_hover_card_says_less()
+    {
+        MainWindow window = project.Open("Documented.cs");
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        Ui.PlaceAfter(editor, "public static int Sca");
+        Ui.Run(window, AppActions.QuickDocumentation);
+        Ui.WaitFor(() => window.Assist.HoverText?.Contains("Rounds toward zero.", StringComparison.Ordinal) == true,
+            () => $"Scale's whole documentation at Quick Documentation, not {window.Assist.HoverText ?? "no card"}");
+        string said = window.Assist.HoverText!.Replace('\u00A0', ' ');
+        string[] parts = ["Scales a value.", "Type parameters", "TUnit – The unit it is measured in.", "Parameters", "value – The value to scale.",
+            "factor – How many times over.", "Returns", "The value scaled.", "Exceptions", "ArgumentOutOfRangeException – The factor is below zero.",
+            "Remarks", "Rounds toward zero.", "Example", "int twice = Scale<int>(2, 2);", "See also", "Related"];
+        int[] at = [.. parts.Select(part => said.IndexOf(part, StringComparison.Ordinal))];
+        Assert.True(at.All(i => i >= 0) && at.SequenceEqual(at.Order()),
+            $"Quick Documentation says Scale's documentation otherwise than [{string.Join(" | ", parts)}], in that order:\n{said}");
+        Border card = window.Assist.HoverCard!;
+        ColouredCode example = Assert.Single(card.GetVisualDescendants().OfType<ColouredCode>(), c => c.Code == "int twice = Scale<int>(2, 2);");
+        Assert.True(example.Language == Passenger.Languages.Language.CSharp.Name, $"The example is drawn as {example.Language ?? "plain text"}, not C#");
+        MarkdownText factor = Assert.Single(card.GetVisualDescendants().OfType<MarkdownText>(), b => b.Shown.StartsWith("factor", StringComparison.Ordinal));
+        Assert.True(factor.Links.Any(l => l.Words == "factor") && factor.Inlines!.OfType<Avalonia.Controls.Documents.Run>().Any(run => run.Text == "over" && run.FontWeight == FontWeight.Bold),
+            $"factor's words show without its name's link or their bold: {factor.Shown}");
+        Ui.Press(window, "ESCAPE");
+
+        int name = editor.Document.Snapshot.ToString().IndexOf("Scale<TUnit>", StringComparison.Ordinal) + 2;
+        Ui.RestOn(editor, name);
+        Ui.WaitFor(() => window.Assist.HoverText?.Contains("Scales a value.", StringComparison.Ordinal) == true, "Scale's hover card under the pointer");
+        string hovered = window.Assist.HoverText!;
+        Assert.True(!hovered.Contains("How many times over", StringComparison.Ordinal) && !hovered.Contains("The factor is below zero", StringComparison.Ordinal)
+            && !hovered.Contains("int twice", StringComparison.Ordinal), $"The hover card says the whole documentation, as only Quick Documentation does:\n{hovered}");
+        window.Close();
     }
 
     private static T Await<T>(Task<T> task, string what) => Ui.Await(task, what, TimeSpan.FromSeconds(30));
@@ -4151,9 +4295,14 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         Ui.PlaceAfter(editor, "interface ISh");
         Task<Words?> types = window.ShowTypeHierarchyAsync();
         Ui.WaitFor(() => types.IsCompleted, "the type hierarchy");
-        Task subtypes = window.Hierarchy.ChooseAsync(first: false);
-        Ui.WaitFor(() => subtypes.IsCompleted, "the subtypes");
+        // An interface has no base but object: it opens on what implements it, a type with a base on its bases.
+        Assert.False(window.Hierarchy.IsFirst, "Type Hierarchy of an interface opened on its supertypes, where it has none");
         Assert.Contains(window.Hierarchy.Rows, r => r.Depth == 1 && r.Node.Item.Name.Contains("Square", StringComparison.Ordinal));
+        Ui.PlaceAfter(editor, "class Squ");
+        Task<Words?> square = window.ShowTypeHierarchyAsync();
+        Ui.WaitFor(() => square.IsCompleted, "Square's type hierarchy");
+        Assert.True(window.Hierarchy.IsFirst && window.Hierarchy.Rows.Any(r => r.Depth == 1 && r.Node.Item.Name.Contains("IShape", StringComparison.Ordinal)),
+            "Type Hierarchy of a class implementing an interface was to open on its supertypes, IShape among them");
         window.Close();
     }
 
@@ -4997,6 +5146,11 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
             File.WriteAllText(PathOf("Shapes.cs"), "interface IShape\n{\n    int Sides { get; }\n}\n\nclass Square : IShape\n{\n    public int Sides => 4;\n}\n");
             File.WriteAllText(PathOf("Gauges.cs"), "interface IGauge\n{\n    /* Read */ int Read();\n}\n\nclass Dial : IGauge\n{\n    public int Read() => 1;\n}\n\n"
                 + "static class Readings\n{\n    static int Both(Dial dial, IGauge any) => dial.Read() + any.Read();\n}\n");
+            File.WriteAllText(PathOf("Meters.cs"), "interface IMeter\n{\n    int Read();\n}\n\nclass Analog : IMeter\n{\n    public int Read() => 1;\n}\n\n"
+                + "class Digital : IMeter\n{\n    public int Read() => 2;\n}\n\nclass Crate\n{\n    public virtual int Size() => 0;\n}\n\nclass Chest : Crate\n{\n"
+                + "    public override int Size() => 1;\n}\n\nstatic class Meters\n{\n"
+                + "    static int Sum(IMeter any, Analog analog, Crate crate, Chest chest) => any.Read() + analog.Read() + crate.Size() + chest.Size();\n\n"
+                + "    static Crate Made() => new();\n}\n");
             File.WriteAllText(PathOf("Area.cs"), "static class Area\n{\n    public static int Of(int width, int height) => width * height;\n    public static int Room() => Of(3, 4);\n}\n");
             File.WriteAllText(PathOf("Point.cs"), "class Point\n{\n    public int X { get; }\n    public int Y { get; }\n}\n");
             File.WriteAllText(PathOf("Selected.cs"), SelectedLines);
@@ -5116,6 +5270,17 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
                     /// </param>
                     public static T Echo<T>(T value) => value;
                     public static int Related() => 0;
+
+                    /// <summary>Scales a value.</summary>
+                    /// <typeparam name="TUnit">The unit it is measured in.</typeparam>
+                    /// <param name="value">The value to scale.</param>
+                    /// <param name="factor">How many times <b>over</b>.</param>
+                    /// <returns>The value scaled.</returns>
+                    /// <exception cref="System.ArgumentOutOfRangeException">The factor is below zero.</exception>
+                    /// <remarks>Rounds toward zero.</remarks>
+                    /// <example><code>int twice = Scale&lt;int&gt;(2, 2);</code></example>
+                    /// <seealso cref="Related"/>
+                    public static int Scale<TUnit>(int value, int factor) => value * factor;
                 }
 
                 static class Reader

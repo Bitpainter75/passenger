@@ -76,9 +76,10 @@ public partial class MainWindow
     private void AskType(string into)
     {
         Vcs.NamePopup? popup = null;
-        IReadOnlyList<string> kinds = InVisualBasic(into) ? Templates.OwnTemplates.VisualBasicKinds : TypeKinds;
-        popup = new Vcs.NamePopup(WindowWords.NewClassTitle, string.Empty, name => Task.FromResult(CreateType(into, name, popup?.Kind ?? kinds[0])),
-            [.. kinds.Select(kind => (kind, TypeBadge(kind)))]);
+        bool visualBasic = InVisualBasic(into);
+        IReadOnlyList<Templates.ProjectTemplate> kinds = [.. Templates.OwnTemplates.All.Where(t => visualBasic ? t.Own!.VisualBasic : t.Own!.DeclaresType)];
+        popup = new Vcs.NamePopup(WindowWords.NewClassTitle, string.Empty, name => Task.FromResult(CreateType(into, name, popup?.Kind ?? kinds[0].Name)),
+            [.. kinds.Select(t => (t.Name, t.Titled, TypeBadge(t.Name)))]);
         popups.Show(popup, _ => { });
     }
 

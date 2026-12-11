@@ -354,7 +354,8 @@ public sealed partial class CSharpService : IAsyncDisposable
     private static readonly TimeSpan GeneratorsRerun = TimeSpan.FromSeconds(5);
 
     /// <summary>Whether a restore of a solution brought something to its projects, which load again with it in the batch
-    /// after: the restore names no project, so that batch's end ends the wait.</summary>
+    /// after: the restore names no project, so that batch's end ends the wait, or the server's quiet where none comes
+    /// (<see cref="LetGoOfQuietRestores"/>).</summary>
     private bool reloadingRestored;
 
     /// <summary>The projects a restore of theirs brought something to that the server has not loaded since: it loads each
@@ -365,8 +366,8 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// batch's end, which may load it again (a load asked for meanwhile), and only that end queues the generators' wait.</summary>
     private bool restoredLoaded;
 
-    /// <summary>When the server last said how its loads and restores went, or was given a project's builds to load: a
-    /// project restored that it has not loaded again once it has said nothing for <see cref="LoadsQuiet"/>, with no restore
+    /// <summary>When the server last said how its loads and restores went, or was given a project's builds to load: what a
+    /// restore brought that it has not loaded again once it has said nothing for <see cref="LoadsQuiet"/>, with no restore
     /// under way and no builds asked for still to give, it never will (its assets written as they were).</summary>
     private long loadSaid;
 
@@ -383,15 +384,26 @@ public sealed partial class CSharpService : IAsyncDisposable
         return restoredToLoad.Count > 0;
     }
 
-    /// <summary>Lets go for good of the projects restored that the server has not loaded again once it has said nothing of
-    /// its loads for <see cref="LoadsQuiet"/>, with no restore under way and no builds asked for still to give: it never
-    /// will (the restore left their assets as they were), so nothing it says later waits for them again.</summary>
+    /// <summary>Lets go for good of what a restore brought that the server has not loaded again, the projects restored or a
+    /// solution's, none loaded in a batch under way, once it has said nothing of its loads for <see cref="LoadsQuiet"/>, with
+    /// no restore under way and no builds asked for still to give: it never will (the restore left their assets as they
+    /// were: a project's package references read otherwise than its restore reads them), so nothing waits for it again.</summary>
     private void LetGoOfQuietRestores()
     {
-        if (restoredToLoad.Count > 0 && !restoringTheirs && buildsAsked == 0 && Stopwatch.GetElapsedTime(loadSaid) >= LoadsQuiet)
+        bool solution = reloadingRestored && !restoredLoaded;
+        if ((restoredToLoad.Count == 0 && !solution) || restoringTheirs || buildsAsked > 0 || Stopwatch.GetElapsedTime(loadSaid) < LoadsQuiet)
         {
-            restoredToLoad.Clear();
+            return;
         }
+        List<string> restored = [.. restoredToLoad.Select(Path.GetFileName).OfType<string>()];
+        if (solution)
+        {
+            restored.Add($"{Path.GetFileName(session?.Solution) ?? "the solution"}'s projects");
+            reloadingRestored = false;
+        }
+        restoredToLoad.Clear();
+        IdeErrors.Write(string.Create(CultureInfo.InvariantCulture, $"C# language server (process {session?.Server.ProcessId}) had loaded none of {string.Join(", ", restored)} again ")
+            + Durations.Said(LoadsQuiet) + " after its restore, which left what their builds read as it was: agents' questions no longer wait for them");
     }
 
     /// <summary>The files the server's builds wrote that it held otherwise than the disk as the generators' wait last looked
@@ -579,15 +591,24 @@ public sealed partial class CSharpService : IAsyncDisposable
     public Words? RestoreAwaited()
     {
         UiThread.Check();
-        if (restoringTheirs)
+        if (RestoreUnderWay() is { } underWay)
         {
-            return restoring.FirstOrDefault() is { } begun ? Path.GetFileNameWithoutExtension(begun) : AssistWords.FolderProjects;
+            return underWay;
         }
         if (restoreFailed || workspace is not { } opened || session is not { } running || reported.Server != running.Server)
         {
             return null;
         }
         return (ProjectsNow?.Invoke() ?? opened.Projects).FirstOrDefault(p => reported.Projects.Contains(p.Path) && RestoreAhead(p))?.Name;
+    }
+
+    /// <summary>The restore the server is running, by the name of what it began it for (the folder's projects while it names
+    /// none), which every question waiting for a restore names, its file's own or the solution's; null while it runs none.</summary>
+    public Words? RestoreUnderWay()
+    {
+        UiThread.Check();
+        return !restoringTheirs ? null
+            : restoring.FirstOrDefault() is { } begun ? Path.GetFileNameWithoutExtension(begun) : AssistWords.FolderProjects;
     }
 
     /// <summary>Whether the server is still to restore a project, its assets file, as its evaluation names it, not yet
@@ -1134,16 +1155,17 @@ public sealed partial class CSharpService : IAsyncDisposable
     }
 
     /// <summary>The reports a pull changed, each URI made a path once and each file with problems looked at as the server read
-    /// it (a file not open is the disk's) for breaks only the server counts, its problems placed on the editor's lines: off
-    /// the UI thread, as they come.</summary>
-    private static List<WorkspaceReport> Placed(IReadOnlyList<WorkspaceDocumentDiagnosticReport> changed)
+    /// it (a file not open is the disk's) for breaks only the server counts, its problems placed on the editor's lines, a
+    /// source generator's document's where <paramref name="made"/> shows them: off the UI thread, as they come.</summary>
+    private static List<WorkspaceReport> Placed(IReadOnlyList<WorkspaceDocumentDiagnosticReport> changed, IReadOnlyDictionary<string, MadeShown> made)
     {
         Dictionary<string, string> paths = DocumentUris.ToPaths(changed.Select(r => r.Uri));
         Dictionary<string, ServerLines?> lines = new(PathNames.Comparer);
         List<WorkspaceReport> placed = new(changed.Count);
         foreach (WorkspaceDocumentDiagnosticReport report in changed)
         {
-            string path = paths[report.Uri];
+            MadeShown? shown = made.GetValueOrDefault(report.Uri);
+            string path = shown is null ? paths[report.Uri] : PathNames.Canonical(shown.Path);
             List<SolutionProblem> problems = [];
             foreach (Diagnostic diagnostic in report.Items ?? [])
             {
@@ -1155,12 +1177,53 @@ public sealed partial class CSharpService : IAsyncDisposable
                 {
                     lines[path] = counted = ServerPlaces.DifferingOnDisk(path);
                 }
-                problems.Add(new SolutionProblem(path, diagnostic, ServerPlaces.PositionOf(counted, diagnostic.Range.Start)));
+                LspPosition at = shown?.At?[problems.Count] ?? diagnostic.Range.Start;
+                problems.Add(new SolutionProblem(path, diagnostic, ServerPlaces.PositionOf(counted, at)));
             }
             placed.Add(new WorkspaceReport(report.Uri, path, report.ResultId is { } id ? new PreviousResultId(report.Uri, id, report.ProjectContext) : null, problems,
                 report.ProjectContext));
         }
         return placed;
+    }
+
+    /// <summary>Where the problems the reports list of source generators' documents show, by each report's URI: in the file
+    /// of the project's own the code is written from, each at its place there, where every one shows in one such file (a
+    /// MAUI page's expressions in its XAML, <see cref="Roslyn.Extension.MadePlaces"/>); else in the code as the build wrote it or
+    /// copied (<see cref="GeneratedCode"/>), at its own places, as the server's URI names no file; where the server named them
+    /// when it can't say.</summary>
+    private async Task<IReadOnlyDictionary<string, MadeShown>> MadeShownAsync(RoslynSession running, IReadOnlyList<WorkspaceDocumentDiagnosticReport> changed,
+        CancellationToken cancel)
+    {
+        List<(WorkspaceDocumentDiagnosticReport Report, Diagnostic[] Listed)> made = [.. changed.Where(r => DocumentUris.GeneratedName(r.Uri) is not null)
+            .Select(r => (r, (r.Items ?? []).Where(Listed).ToArray())).Where(r => r.Item2.Length > 0)];
+        Dictionary<string, MadeShown> shown = new(StringComparer.Ordinal);
+        if (made.Count == 0)
+        {
+            return shown;
+        }
+        try
+        {
+            IReadOnlyList<Roslyn.Extension.MadePlace?> places = await running.MadePlacesAsync([.. made.SelectMany(m => m.Listed.Select(d => new Roslyn.Extension.UriSpan(
+                m.Report.Uri, new Roslyn.Extension.Place(d.Range.Start.Line, d.Range.Start.Character), new Roslyn.Extension.Place(d.Range.End.Line, d.Range.End.Character))))], cancel);
+            int next = 0;
+            foreach ((WorkspaceDocumentDiagnosticReport report, Diagnostic[] listed) in made)
+            {
+                Roslyn.Extension.MadePlace?[] own = [.. places.Skip(next).Take(listed.Length)];
+                next += listed.Length;
+                if (own.Length == listed.Length && own.All(p => p is not null) && own.Select(p => p!.Path).Distinct(PathNames.Comparer).Count() == 1)
+                {
+                    shown[report.Uri] = new MadeShown(own[0]!.Path, [.. own.Select(p => new LspPosition(p!.At.Line, p.At.Character))]);
+                    continue;
+                }
+                IReadOnlyList<LspLocation> written = await running.WrittenAsync([new LspLocation(report.Uri, listed[0].Range)], cancel);
+                shown[report.Uri] = new MadeShown(new Uri((await Generated.CopiedAsync(written, cancel))[0].Uri).LocalPath, null);
+            }
+        }
+        catch (LanguageServerFailed) when (!cancel.IsCancellationRequested)
+        {
+            shown.Clear();
+        }
+        return shown;
     }
 
     /// <summary>A file's report let go of, its file's problems merged again by the caller.</summary>
@@ -1383,13 +1446,20 @@ public sealed partial class CSharpService : IAsyncDisposable
             {
                 return 0;
             }
-            List<WorkspaceReport> placed = await BackgroundWork.Run(() => Placed(changed), cancel);
+            IReadOnlyDictionary<string, MadeShown> made = await MadeShownAsync(running, changed, cancel);
+            List<WorkspaceReport> placed = await BackgroundWork.Run(() => Placed(changed, made), cancel);
             cancel.ThrowIfCancellationRequested();
             HashSet<string> files = new(PathNames.Comparer);
             foreach (WorkspaceReport report in placed)
             {
                 ReportKey key = new(source, report.Uri, report.Context?.Id);
                 files.Add(report.Path);
+                if (solutionReports.TryGetValue(key, out WorkspaceReport? kept) && !PathNames.Same(kept.Path, report.Path))
+                {
+                    // A generator's document whose problems show in another file now: they go from where they showed.
+                    Forget(key, kept.Path);
+                    files.Add(kept.Path);
+                }
                 // A report with no result says the document is gone from the source, or from the project it names.
                 if (report.Previous is null && report.Problems.Count == 0)
                 {
@@ -2972,6 +3042,10 @@ public sealed partial class CSharpService : IAsyncDisposable
 
 /// <summary>One error or warning of the solution's, in its file, where it starts as the editor counts the file's lines.</summary>
 public readonly record struct SolutionProblem(string Path, Diagnostic Diagnostic, TextPosition At);
+
+/// <summary>Where a source generator's document's listed problems show: the file, as given, and each one's place in it as
+/// the server counts its lines, in the order listed (none where they keep the document's own places).</summary>
+internal sealed record MadeShown(string Path, IReadOnlyList<LspPosition>? At);
 
 /// <summary>A file's last report from one source of the solution-wide analysis: its URI, made a path once, the result id
 /// to give back on the next pull, its errors and warnings placed, and the project it was analysed in where the server

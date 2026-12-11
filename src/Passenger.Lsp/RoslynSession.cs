@@ -254,7 +254,7 @@ public sealed partial class RoslynSession : IAsyncDisposable, IDocumentHost
                 Loading(project.Path, infos);
             }
         }
-        return Server.NotifyAsync(ProjectMethods.Load, new LoadProjectsParams(projects, Solution));
+        return Server.NotifyAsync(ProjectMethods.Load, new LoadProjectsParams(projects, Solution, Server.Feed?.Restored));
     }
 
     /// <summary>Whether the server loads its projects from the client's design-time builds (<see cref="IProjectFeed"/>)
@@ -275,7 +275,7 @@ public sealed partial class RoslynSession : IAsyncDisposable, IDocumentHost
                     opens++;
                 }
             }
-            Server.Notify(ProjectMethods.Load, new LoadProjectsParams([.. projects.Select(p => new ProjectToOpen(p, null))], Solution));
+            Server.Notify(ProjectMethods.Load, new LoadProjectsParams([.. projects.Select(p => new ProjectToOpen(p, null))], Solution, Server.Feed?.Restored));
         }
     }
 
@@ -313,7 +313,7 @@ public sealed partial class RoslynSession : IAsyncDisposable, IDocumentHost
             IsLoaded = false;
             opens = completed + 1;
         }
-        Server.Notify(ProjectMethods.Load, new LoadProjectsParams([.. projects.Select(p => new ProjectToOpen(p, null))], Solution));
+        Server.Notify(ProjectMethods.Load, new LoadProjectsParams([.. projects.Select(p => new ProjectToOpen(p, null))], Solution, Server.Feed?.Restored));
     }
 
     /// <summary>Starts following a document open in an editor: the server is sent its text, then every
@@ -532,6 +532,14 @@ public sealed partial class RoslynSession : IAsyncDisposable, IDocumentHost
         Server.ExtensionProblem is null
             ? await ExtensionAsync<Roslyn.Extension.GeneratedMembersFound>(Roslyn.Extension.Handlers.GeneratedMembers, new Roslyn.Extension.GeneratedMembersAsked(projects, files, asking), cancel).ConfigureAwait(false)
             : null;
+
+    /// <summary>Where each span of a source generator's document shows in the file of the project's own its code is written
+    /// from (Passenger's extension's <see cref="Roslyn.Extension.MadePlaces"/>), in order: null for one written from none,
+    /// and for every one when the server has no extension to ask.</summary>
+    public async Task<IReadOnlyList<Roslyn.Extension.MadePlace?>> MadePlacesAsync(IReadOnlyList<Roslyn.Extension.UriSpan> spans, CancellationToken cancel = default) =>
+        Server.ExtensionProblem is null
+            ? (await ExtensionAsync<Roslyn.Extension.MadePlacesFound>(Roslyn.Extension.Handlers.MadePlaces, new Roslyn.Extension.MadePlacesAsked(spans), cancel).ConfigureAwait(false)).Places
+            : [.. spans.Select(_ => (Roslyn.Extension.MadePlace?)null)];
 
     /// <summary>Whether each document the server names is generated code as Roslyn's own check tells it (Passenger's
     /// extension's <see cref="Roslyn.Extension.GeneratedDocumentsAsked"/>), in order; null when the server has no extension
@@ -948,9 +956,11 @@ public sealed class LspDocument : IDisposable
     public Task<CompletionItem?> ResolveAsync(CompletionItem item, CancellationToken cancel = default) =>
         Server.RequestAsync<CompletionItem>(ResolveMethod, item, cancel);
 
-    /// <summary>What the server says of a place (<see cref="HoverMethod"/>).</summary>
-    public async Task<Hover?> HoverAsync(int offset, CancellationToken cancel = default) =>
-        await Server.RequestAsync<Hover>(HoverMethod, new TextDocumentPositionParams(Identifier, PositionOf(offset)), cancel);
+    /// <summary>What the server says of a place (<see cref="HoverMethod"/>); of a C# symbol, with its whole documentation where
+    /// <paramref name="whole"/> asks it of Passenger's extension (<see cref="Hover.Documentation"/>).</summary>
+    public async Task<Hover?> HoverAsync(int offset, CancellationToken cancel = default, bool whole = false) =>
+        await Server.RequestAsync<Hover>(HoverMethod, whole && CodedCards ? new WholeHoverParams(Identifier, PositionOf(offset), Whole: true)
+            : new TextDocumentPositionParams(Identifier, PositionOf(offset)), cancel);
 
     /// <summary>Where the symbol carried by a hover signature part is declared.</summary>
     public async Task<IReadOnlyList<LspLocation>> HoverDeclarationAsync(string symbolKey) =>
@@ -988,7 +998,7 @@ public sealed class LspDocument : IDisposable
     }
 
     /// <summary>A place Passenger's extension names, as the protocol's.</summary>
-    private static LspLocation Located(Roslyn.Extension.UriSpan place) =>
+    public static LspLocation Located(Roslyn.Extension.UriSpan place) =>
         new(place.Uri, new LspRange(new LspPosition(place.Start.Line, place.Start.Character), new LspPosition(place.End.Line, place.End.Character)));
 
     /// <summary>Where the parts source generators made of the type at an offset declare it (<see cref="Roslyn.Extension.PartsFound"/>);
@@ -1014,8 +1024,9 @@ public sealed class LspDocument : IDisposable
 
     /// <summary>Every place the symbol at an offset is used, its declaration included, each once: Roslyn names a place
     /// once for each symbol declared there (a type and its primary constructor, a record's positional property and its
-    /// parameter), so such a declaration came twice. Told apart by the server's own URI text, never a path made
-    /// canonical, which asks the disk once a place.</summary>
+    /// parameter), so such a declaration came twice. Told apart as their URIs write them (<see cref="DocumentUris.Once"/>),
+    /// as the server's answer and Passenger's extension's spell one file two ways (com.example.kit@1.2.0's @ escaped, a
+    /// Windows drive as vscode-uri writes it), never by a path made canonical, which asks the disk once a place.</summary>
     public Task<IReadOnlyList<LspLocation>> ReferencesAsync(int offset, CancellationToken cancel = default) =>
         ReferencesAsync(Server, Identifier, PositionOf(offset), cancel);
 
@@ -1033,7 +1044,7 @@ public sealed class LspDocument : IDisposable
                 new Roslyn.Extension.LibraryCaret(document.Uri, new Roslyn.Extension.Place(at.Line, at.Character)), cancel).ConfigureAwait(false)).Places.Select(Located)];
         }
         served = await LibraryDeclaredAsync(server, document, at, served, cancel);
-        return [.. served.Concat(await HalvesAsync(server, document, at, cancel)).DistinctBy(place => (place.Uri, place.Range.Start))];
+        return DocumentUris.Once(served.Concat(await HalvesAsync(server, document, at, cancel)));
     }
 
     /// <summary>A library's symbol's usages with its declaration in the library's code asked from, where that file declares it
@@ -1055,7 +1066,7 @@ public sealed class LspDocument : IDisposable
         if (declared.Count == 0)
         {
             declared = [.. Shapes.Locations(await Read(server.RequestAsync<JsonElement>(LspMethods.Definition, new TextDocumentPositionParams(document, at), cancel)))
-                .Where(place => MetadataAsSource.HoldsDocument(place.Uri))];
+                .Where(place => MetadataAsSource.ReadsDocument(place.Uri))];
         }
         return declared.Count == 0 ? served : [.. served.Where(place => !Copied(place)), .. declared];
     }
@@ -1383,6 +1394,15 @@ public sealed class LspDocument : IDisposable
         LspRange whole = new(new LspPosition(0, 0), PositionOf(Text.Snapshot.Length));
         JsonElement result = await Read(Server.RequestAsync<JsonElement>(LspMethods.InlayHint, new InlayHintParams(Identifier, whole), cancel));
         return (Shapes.InlayHints(result), version);
+    }
+
+    /// <summary>What the server says folds in the document (Razor's: its C#, its markup's elements and its own blocks, in one
+    /// list), and the version it answers.</summary>
+    public async Task<(IReadOnlyList<LspFoldingRange> Ranges, int Version)> FoldingRangesAsync(CancellationToken cancel = default)
+    {
+        int version = Text.Version;
+        JsonElement result = await Read(Server.RequestAsync<JsonElement>(LspMethods.FoldingRange, new FoldingRangeParams(Identifier), cancel));
+        return (Shapes.FoldingRanges(result), version);
     }
 
     /// <summary>What the server says of a hint it gave (a type's description, a parameter's), as markdown; empty when it

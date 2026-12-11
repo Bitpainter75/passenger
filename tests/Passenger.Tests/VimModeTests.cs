@@ -29,6 +29,7 @@ public sealed class VimModeTests : IDisposable
         ("normal mode's keys move and delete, only insert mode types, and the status bar says the mode", Vim_mode_takes_normal_modes_keys_types_only_in_insert_mode_and_says_its_mode),
         ("an insert session is one step of undo, undo and redo leave the caret where Vim's leave the cursor and mark [ ] as Vim's, and a change of nothing is a step, = that lays out nothing too",
             An_insert_session_is_one_step_of_undo_and_undo_leaves_the_caret_on_a_character),
+        ("insert mode's Home, Up and Down at the text's ends and a click move as Vim's do", Insert_modes_home_up_and_down_and_a_click_move_as_vims_do),
         ("registers keep what was yanked, and + is the system clipboard", Registers_keep_what_was_yanked_and_plus_is_the_system_clipboard),
         ("a read-only file refuses Vim's every change, saying why", A_read_only_file_refuses_vims_every_change_saying_why),
         ("a closed fold is one line to Vim's keys and insert mode opens it", A_closed_fold_is_one_line_to_vims_keys_and_insert_mode_opens_it));
@@ -39,26 +40,37 @@ public sealed class VimModeTests : IDisposable
         (":bufdo and :windo change every file as one command of undo", Bufdo_and_windo_change_every_file_as_one_command_of_undo));
 
     /// <summary>The mappings file in the state folder is read as Vim mode comes on and again as it changes: its mappings
-    /// take keys in their modes, the leader it sets among them, a line it cannot read said in the status bar and passed over.</summary>
+    /// take keys in their modes, the leader it sets among them and Shift+Tab, press an arrow as the keymap has it, and are
+    /// undone as one change; a line it cannot read said in the status bar and passed over.</summary>
     [AvaloniaFact]
     public void The_mappings_file_maps_keys_and_is_read_again_as_it_changes()
     {
         string state = Path.Combine(folder, "state");
         Directory.CreateDirectory(state);
         string vimrc = Path.Combine(state, "vimrc");
-        File.WriteAllText(vimrc, "let mapleader = \",\"\nnnoremap <leader>d dd\ninoremap jk <Esc>\n");
+        File.WriteAllText(vimrc, "let mapleader = \",\"\nnnoremap <leader>d dd\ninoremap jk <Esc>\ninoremap <C-l> <Right>\nnnoremap <S-Tab> xx\n");
         (MainWindow window, CodeEditor editor) = Open("one\ntwo\nthree\n", state: state);
         try
         {
             Assert.Equal(PathNames.Canonical(vimrc), PathNames.Canonical(window.VimMappingsPath));
             window.ApplySettings(window.Settings with { VimMode = true });
-            Ui.WaitFor(() => window.VimMappings.All.Count == 2, "the mappings file read as Vim mode came on");
+            Ui.WaitFor(() => window.VimMappings.All.Count == 4, "the mappings file read as Vim mode came on");
             Keys(window, ",d", together: true);
             Assert.Equal("two\nthree\n", Text(editor));
             Keys(window, "ix");
             Keys(window, "jk", together: true);
             Assert.Equal(("NORMAL", "1:1"), Status(window));
             Assert.Equal("xtwo\nthree\n", Text(editor));
+            // A key a mapping presses that types nothing is pressed as the keymap has it, and such a key maps as Vim names it.
+            Keys(window, "a");
+            Ui.Press(window, "control L");
+            Keys(window, "y<Esc>");
+            Assert.Equal("xtywo\nthree\n", Text(editor));
+            Ui.Press(window, "shift TAB");
+            Assert.Equal("xto\nthree\n", Text(editor));
+            // u takes back all a mapping changed.
+            Keys(window, "u");
+            Ui.WaitFor(() => Text(editor) == "xtywo\nthree\n", () => $"u after a mapping of two changes left \"{Text(editor)}\", not both taken back");
 
             File.WriteAllText(vimrc, "nnoremap Q dd\nnmap\n");
             Ui.WaitFor(() => window.VimMappings.All.Count == 1, "the mappings file read again as it changed");
@@ -254,10 +266,57 @@ public sealed class VimModeTests : IDisposable
         }
     }
 
+    /// <summary>The window's Home, Up and Down and a click in insert mode go as Vim's do, as VimTests holds the keys alone:
+    /// Home to the line's first column past its indent, Up on the first line and Down on the last staying with the insert
+    /// going on as one step, Down off a line o opened and left blank taking its indent back with o's own step, and a click
+    /// beginning a new insert that u takes back alone, leaving the caret where it began, and . types again.</summary>
+    private void Insert_modes_home_up_and_down_and_a_click_move_as_vims_do()
+    {
+        (MainWindow window, CodeEditor editor) = Open("    alpha\nomega\n");
+        try
+        {
+            window.ApplySettings(window.Settings with { VimMode = true });
+            Ui.Settle();
+            Keys(window, "A");
+            Ui.Press(window, "HOME");
+            Keys(window, "x<Esc>");
+            Assert.True(Text(editor) == "x    alpha\nomega\n", $"Home in insert mode stopped short of the line's first column, leaving \"{Text(editor)}\"");
+            Keys(window, "u");
+            Ui.WaitFor(() => Text(editor) == "    alpha\nomega\n", () => $"u left \"{Text(editor)}\"");
+            Keys(window, "Ax");
+            Ui.Press(window, "UP");
+            Keys(window, "y<Esc>");
+            Assert.True(Text(editor) == "    alphaxy\nomega\n", $"Up on the first line in insert mode moved the caret, leaving \"{Text(editor)}\"");
+            Keys(window, "jAx");
+            Ui.Press(window, "DOWN");
+            Keys(window, "y<Esc>u");
+            Ui.WaitFor(() => Text(editor) == "    alphaxy\nomega\n", () => $"u after Down on the last line in insert mode left \"{Text(editor)}\", the insert split or typed past the text's last line");
+            Keys(window, "ggo");
+            Ui.Press(window, "DOWN");
+            Keys(window, "x<Esc>");
+            Assert.True(Text(editor) == "    alphaxy\n\nomegxa\n", $"Down off a line o left blank in insert mode kept its indent, leaving \"{Text(editor)}\"");
+            Keys(window, "u");
+            Ui.WaitFor(() => Text(editor) == "    alphaxy\n\nomega\n", () => $"u after Down off a line o left blank put its indent back, leaving \"{Text(editor)}\"");
+            Keys(window, "u");
+            Ui.WaitFor(() => Text(editor) == "    alphaxy\nomega\n", () => $"u left \"{Text(editor)}\"");
+            Keys(window, "gg0ia");
+            Ui.Click(editor, editor.PointOf(editor.Document.Snapshot.GetLineStart(1) + 1) + new Vector(1, editor.LineHeight / 2));
+            Keys(window, "b<Esc>u");
+            Ui.WaitFor(() => Text(editor) == "a    alphaxy\nomega\n", () => $"u after a click in insert mode left \"{Text(editor)}\", not what came after the click alone taken back");
+            Assert.Equal(("NORMAL", "2:2"), Status(window));
+            Keys(window, ".");
+            Assert.True(Text(editor) == "a    alphaxy\nobmega\n", $". after a click in insert mode typed more than what came after it, leaving \"{Text(editor)}\"");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     /// <summary>What insert mode types, Enter and Backspace included, is one step of undo however long it took, from the
-    /// key that began it (o opening its line too) to Escape; the caret undo puts back stands where Vim's undo leaves the
-    /// cursor, u's and the window's own alike; a change of nothing is a step of its own, and u and CTRL-R say what they took
-    /// back or made again as Vim's do.</summary>
+    /// key that began it (o opening its line too) to Escape, an arrow that moves beginning another as Vim's does, Right at a
+    /// line's end staying; the caret undo puts back stands where Vim's undo leaves the cursor, u's and the window's own
+    /// alike; a change of nothing is a step of its own, and u and CTRL-R say what they took back or made again as Vim's do.</summary>
     private void An_insert_session_is_one_step_of_undo_and_undo_leaves_the_caret_on_a_character()
     {
         (MainWindow window, CodeEditor editor) = Open("alpha\nomega\n");
@@ -285,6 +344,20 @@ public sealed class VimModeTests : IDisposable
             Key(window, "U", "u");
             Ui.WaitFor(() => Text(editor) == "alpha\nomega\n", () => $"u left \"{Text(editor)}\"");
             Assert.Equal(("NORMAL", "1:5"), Status(window));
+            // The keymap's Right in insert mode begins a new insert, u taking back only what came after it; at a line's end it stays, the insert going on.
+            Keys(window, "0ia");
+            Ui.Press(window, "RIGHT");
+            Keys(window, "b<Esc>u");
+            Ui.WaitFor(() => Text(editor) == "aalpha\nomega\n", () => $"u after Right in insert mode left \"{Text(editor)}\", not what came after it alone taken back");
+            Assert.Equal(("NORMAL", "1:3"), Status(window));
+            Keys(window, "u");
+            Ui.WaitFor(() => Text(editor) == "alpha\nomega\n", () => $"u left \"{Text(editor)}\"");
+            Keys(window, "Ax");
+            Ui.Press(window, "RIGHT");
+            Keys(window, "y<Esc>");
+            Assert.True(Text(editor) == "alphaxy\nomega\n", $"Right at a line's end in insert mode moved on, leaving \"{Text(editor)}\"");
+            Keys(window, "u");
+            Ui.WaitFor(() => Text(editor) == "alpha\nomega\n", () => $"u after Right at a line's end in insert mode left \"{Text(editor)}\", the insert split in two");
             // The window's undo and redo of a line put above mark ] as Vim's undo does, on the line after it.
             Keys(window, "yyPu`]");
             Assert.Equal(("NORMAL", "2:1"), Status(window));
@@ -417,7 +490,8 @@ public sealed class VimModeTests : IDisposable
         }
     }
 
-    /// <summary>:s over a range is one step of undo, :m carries a line's mark with it, a mark J joins to the line above
+    /// <summary>:s over a range is one step of undo, which :red makes again and :u takes back, as u takes back all a macro
+    /// changed; :m carries a line's mark with it, a mark J joins to the line above
     /// stays on its character there, its indent gone, whatever is taken before it later, : in visual mode names its lines,
     /// :w saves as Save does, :e opens a file and :q closes its tab as Close Tab does.</summary>
     private void Ex_commands_substitute_as_one_step_save_open_and_close()
@@ -433,7 +507,14 @@ public sealed class VimModeTests : IDisposable
             Assert.Equal("one 2\nfoo 2\n2 three\n", Text(editor));
             Keys(window, "u");
             Ui.WaitFor(() => Text(editor) == "one two\nfoo two\ntwo three\n", () => $"u took back part of :s, leaving \"{Text(editor)}\"");
-            Keys(window, "ggma:1m$<CR>gg'a");
+            Keys(window, ":red<CR>");
+            Ui.WaitFor(() => Text(editor) == "one 2\nfoo 2\n2 three\n", () => $":red left \"{Text(editor)}\", not :s made again");
+            Keys(window, ":u<CR>");
+            Ui.WaitFor(() => Text(editor) == "one two\nfoo two\ntwo three\n", () => $":u left \"{Text(editor)}\", not :s taken back");
+            // u takes back all a macro changed.
+            Keys(window, "gg0qaxxqj0@au");
+            Ui.WaitFor(() => Text(editor) == "e two\nfoo two\ntwo three\n", () => $"u after a macro left \"{Text(editor)}\", not all it changed taken back");
+            Keys(window, "uuggma:1m$<CR>gg'a");
             Assert.Equal(("foo two\ntwo three\none two\n", "3:1"), (Text(editor), Status(window).Caret));
             Keys(window, "ugg");
             Ui.WaitFor(() => Text(editor) == "one two\nfoo two\ntwo three\n", () => $"u took back :m, leaving \"{Text(editor)}\"");
