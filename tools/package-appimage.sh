@@ -20,7 +20,7 @@ for tool in file mksquashfs unsquashfs; do
 done
 app=io.github.zaneris.passenger
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(checkout_root)
 out="$root/artifacts/package"
 work="$out/appimage-$rid"
 publish="$work/publish"

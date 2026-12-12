@@ -28,7 +28,7 @@ public partial class MainWindow
                         store.SqlServers.Set(change(store.SqlServers.Value));
                     }
                 },
-                action => Request(action), said => Say(said), this);
+                action => Request(action), said => Say(said), work, this);
             ActionButtons.ShowMarked(view, actions!);
             return view;
         }, Docking.ToolAnchor.BottomLeft)

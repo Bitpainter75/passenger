@@ -224,6 +224,10 @@
     <value>Back Up</value>
     <comment>The backup dialog's button.</comment>
   </data>
+  <data name="ReadingBackupFolder" xml:space="preserve">
+    <value>Reading the server's backup folder…</value>
+    <comment>Status bar: the stage before the Back Up or Restore dialog opens.</comment>
+  </data>
   <data name="BackingUp" xml:space="preserve">
     <value>Backing up…</value>
     <comment>The SQL Server window's status while a backup runs.</comment>

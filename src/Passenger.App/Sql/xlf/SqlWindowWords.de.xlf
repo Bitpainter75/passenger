@@ -267,6 +267,11 @@
         <target state="translated" state-qualifier="leveraged-mt">Sichern</target>
         <note>The backup dialog's button.</note>
       </trans-unit>
+      <trans-unit id="ReadingBackupFolder">
+        <source>Reading the server's backup folder…</source>
+        <target state="translated" state-qualifier="leveraged-mt">Sicherungsordner des Servers wird gelesen…</target>
+        <note>Status bar: the stage before the Back Up or Restore dialog opens.</note>
+      </trans-unit>
       <trans-unit id="BackingUp">
         <source>Backing up…</source>
         <target state="translated" state-qualifier="leveraged-mt">Wird gesichert…</target>

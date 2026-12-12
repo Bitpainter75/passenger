@@ -267,6 +267,11 @@
         <target state="new">Back Up</target>
         <note>The backup dialog's button.</note>
       </trans-unit>
+      <trans-unit id="ReadingBackupFolder">
+        <source>Reading the server's backup folder…</source>
+        <target state="new">Reading the server's backup folder…</target>
+        <note>Status bar: the stage before the Back Up or Restore dialog opens.</note>
+      </trans-unit>
       <trans-unit id="BackingUp">
         <source>Backing up…</source>
         <target state="new">Backing up…</target>

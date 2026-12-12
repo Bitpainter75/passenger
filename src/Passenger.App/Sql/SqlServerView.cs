@@ -33,6 +33,7 @@ public sealed class SqlServerView : DockPanel
     private readonly Action<Func<SqlServersState, SqlServersState>> keep;
     private readonly Action<string> request;
     private readonly Action<Words> say;
+    private readonly ActionWork work;
     private readonly Window owner;
     private readonly TreeRows<SqlNode> rows = [];
     private readonly TreeList tree = new() { Name = "SqlTree", Classes = { StyleClasses.Tree } };
@@ -52,9 +53,10 @@ public sealed class SqlServerView : DockPanel
     /// <summary>What opened the rows shown, to read them again after a change: where, and the table or view.</summary>
     private (SqlTarget Target, SqlObject Opened)? opened;
 
-    public SqlServerView(Func<SqlServersState> kept, Action<Func<SqlServersState, SqlServersState>> keep, Action<string> request, Action<Words> say, Window owner)
+    public SqlServerView(Func<SqlServersState> kept, Action<Func<SqlServersState, SqlServersState>> keep, Action<string> request, Action<Words> say, ActionWork work, Window owner)
     {
         this.owner = owner;
+        this.work = work;
         this.kept = kept;
         this.keep = keep;
         this.request = request;
@@ -500,18 +502,11 @@ public sealed class SqlServerView : DockPanel
         {
             return;
         }
-        try
-        {
-            string folder = await BackgroundWork.Run(() => server.BackupFolderAsync());
-            if (await AskFileAsync(new SqlFileDialog(SqlWindowWords.BackUpTitle(database), SqlWindowWords.BackUpAbout,
+        if (await BackupFolderAsync(AppActions.SqlBackup, server) is { } folder
+            && await AskFileAsync(new SqlFileDialog(SqlWindowWords.BackUpTitle(database), SqlWindowWords.BackUpAbout,
                 SqlWindowWords.BackUpButton, database, names: false, $"{folder}{database}.bak", local: null)) is { } asked)
-            {
-                await WorkAsync(SqlWindowWords.BackingUp, stop => server.BackupAsync(database, asked.File, stop));
-            }
-        }
-        catch (SqlFailure refused)
         {
-            say(refused.Why);
+            await WorkAsync(SqlWindowWords.BackingUp, stop => server.BackupAsync(database, asked.File, stop));
         }
     }
 
@@ -522,20 +517,34 @@ public sealed class SqlServerView : DockPanel
         {
             return;
         }
+        string named = node.Database ?? string.Empty;
+        if (await BackupFolderAsync(AppActions.SqlRestore, server) is { } folder
+            && await AskFileAsync(new SqlFileDialog(SqlWindowWords.RestoreTitle, SqlWindowWords.RestoreAbout,
+                SqlWindowWords.RestoreButton, named, names: true, $"{folder}{(named.Length > 0 ? named : "Database")}.bak", local: null)) is { } asked
+            && await WorkAsync(SqlWindowWords.Restoring, stop => server.RestoreAsync(asked.Database, asked.File, stop)))
+        {
+            await RefreshAsync(node.ServerRow);
+        }
+    }
+
+    /// <summary>The folder the server keeps its backups in, read as the work of the action asking, which ends as the file
+    /// is asked for; null where the server refused, said, or the action is under way already.</summary>
+    private async Task<string?> BackupFolderAsync(string action, SqlServer server)
+    {
+        using Working? reading = work.Begin(action, SqlWindowWords.ReadingBackupFolder, stoppable: false);
+        if (reading is null)
+        {
+            say(work.Busy(action));
+            return null;
+        }
         try
         {
-            string folder = await BackgroundWork.Run(() => server.BackupFolderAsync());
-            string named = node.Database ?? string.Empty;
-            if (await AskFileAsync(new SqlFileDialog(SqlWindowWords.RestoreTitle, SqlWindowWords.RestoreAbout,
-                SqlWindowWords.RestoreButton, named, names: true, $"{folder}{(named.Length > 0 ? named : "Database")}.bak", local: null)) is { } asked
-                && await WorkAsync(SqlWindowWords.Restoring, stop => server.RestoreAsync(asked.Database, asked.File, stop)))
-            {
-                await RefreshAsync(node.ServerRow);
-            }
+            return await BackgroundWork.Run(() => server.BackupFolderAsync());
         }
         catch (SqlFailure refused)
         {
-            say(refused.Why);
+            reading.Tell(false, refused.Why);
+            return null;
         }
     }
 
