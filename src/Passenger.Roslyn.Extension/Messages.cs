@@ -46,6 +46,7 @@ public static class Handlers
     public const string LibraryDeclaredHere = "Passenger.Roslyn.Extension.LibraryDeclaredHere";
     public const string LibraryUsages = "Passenger.Roslyn.Extension.LibraryUsages";
     public const string LibraryHold = "Passenger.Roslyn.Extension.LibraryHold";
+    public const string LibrarySourceHold = "Passenger.Roslyn.Extension.LibrarySourceHold";
     public const string LibraryDeclaration = "Passenger.Roslyn.Extension.LibraryDeclaration";
     public const string ParameterAliases = "Passenger.Roslyn.Extension.ParameterAliases";
     public const string SymbolContainers = "Passenger.Roslyn.Extension.SymbolContainers";
@@ -89,6 +90,7 @@ public static class Handlers
     public const string Dependencies = "Passenger.Roslyn.Extension.Dependencies";
     public const string CodeMetrics = "Passenger.Roslyn.Extension.CodeMetrics";
     public const string DependencyAt = "Passenger.Roslyn.Extension.DependencyAt";
+    public const string ClassDiagram = "Passenger.Roslyn.Extension.ClassDiagram";
     public const string LayerChecks = "Passenger.Roslyn.Extension.LayerChecks";
     public const string TestDoublesOffered = "Passenger.Roslyn.Extension.TestDoublesOffered";
     public const string CreateFake = "Passenger.Roslyn.Extension.CreateFake";
@@ -105,11 +107,11 @@ public static class Handlers
     [
         DescribeSignature, ChangeSignature, DescribeInterface, ExtractInterface, DescribeType, MoveTypeToFile, MoveTypeToNamespace,
         DescribeHierarchy, PullMembersUp, PushMembersDown, InterfacesLacking, DocumentTexts, DocumentsWritten, MadeEdits, MadePlaces, ServerWordings, EnglishWords, ReferencesRead, ReferencedFiles, GeneratorsRun, AspireProjectDeclaration, AspireCodeHelp, AspireReferenceFix, AspireRunResources,
-        AspireRename, AspireParameters, AspireNames, AspireRenameReads, ConnectionReads, WebRoutes, RouteBody, LocalizedReads, SymbolsNamed, SymbolAt, LibrarySymbolAt, LibraryDeclaredHere, LibraryUsages, LibraryHold, LibraryDeclaration, ParameterAliases, SymbolContainers, WrittenPlaces,
+        AspireRename, AspireParameters, AspireNames, AspireRenameReads, ConnectionReads, WebRoutes, RouteBody, LocalizedReads, SymbolsNamed, SymbolAt, LibrarySymbolAt, LibraryDeclaredHere, LibraryUsages, LibraryHold, LibrarySourceHold, LibraryDeclaration, ParameterAliases, SymbolContainers, WrittenPlaces,
         ComponentClass, GeneratedTexts, GeneratedNamed, GeneratedListed, PartialHalf, GeneratedParts, GeneratedDocuments, JsInteropCalls, GodotCode, GodotNames, GodotPaths, GodotKindStrings, GodotNameStrings, GodotFix, ToolkitRenames, GeneratedMembers,
         MauiExpressionCompletion, MauiExpressionSymbol, MauiXamlChecks, MauiExpressionUses, MauiExpressionHover, XamlCodeCompletion, XamlCodeSymbol, XamlCodeChecks, XamlCodeHover, XamlCodeUses,
         XamlCodeRename, XamlCodeSignatures,
-        CompletionCall, RenameSuggestions, StepBindings, EditorConfigKeys, EditorConfigValues, Signposts, CodeClones, ExtractClones, Dependencies, DependencyAt, LayerChecks,
+        CompletionCall, RenameSuggestions, StepBindings, EditorConfigKeys, EditorConfigValues, Signposts, CodeClones, ExtractClones, Dependencies, DependencyAt, ClassDiagram, LayerChecks,
         TestDoublesOffered, CreateFake, FillArguments, ExpressionType, SymbolReference, TypeFits, InspectAt, ValueFlow, Inspections, RunInspection,
     ];
 }
@@ -154,6 +156,12 @@ public static class ExtensionMethods
     /// <summary>textDocument/signatureHelp, answered as the server answers it, with each signature's label in parts
     /// (<see cref="CodeParts"/>).</summary>
     public const string SignatureHelp = "passenger/signatureHelp";
+
+    /// <summary>The source of a document's diagnostics the extension adds to the server's, in place of its NonLocal one: what
+    /// analysing the document's whole project reports in it, by the analyzers that can report outside the document they
+    /// analyse alone, at every severity.</summary>
+    [IdentifierHome]
+    public const string ProjectWideSource = "PassengerProjectWide";
 }
 
 /// <summary>The code a C# card shows (a symbol's description, a signature) in the parts Roslyn tags it in, each with the
@@ -183,6 +191,9 @@ public static class CodeParts
 
     /// <summary>A hover's member giving the symbol's whole documentation where it was asked for and the symbol has some.</summary>
     public const string Documentation = "passengerDocumentation";
+
+    /// <summary>Whether the compact hover can show additional documentation for its symbol.</summary>
+    public const string CanExpandDocumentation = "passengerCanExpandDocumentation";
 }
 
 /// <summary>A symbol's documentation as Quick Documentation shows it whole, past what a hover says of it: each type
@@ -367,7 +378,12 @@ public sealed record LibraryFileGiven(
     [property: JsonPropertyName("entry")] string Entry,
     [property: JsonPropertyName("assembly")] string? Assembly);
 
-/// <summary>Whether the server holds a file of a library's code given it (<see cref="Handlers.LibraryHold"/>).</summary>
+/// <summary>A library's source the server reads where it lies for it to hold before the file is opened in it (<see
+/// cref="Handlers.LibrarySourceHold"/>), by its URI as it is opened.</summary>
+public sealed record LibrarySourceGiven([property: JsonPropertyName("uri")] string Uri);
+
+/// <summary>Whether the server holds a file of a library's code given it (<see cref="Handlers.LibraryHold"/>, <see
+/// cref="Handlers.LibrarySourceHold"/>).</summary>
 public sealed record LibraryFileHeld([property: JsonPropertyName("held")] bool Held);
 
 /// <summary>A library's type, or a member of it, that a file names (a XAML file, or the compiled code of a C# file), whose
@@ -1385,20 +1401,24 @@ public sealed record GeneratedMembersAsked(
 
 /// <summary>Each type asked of that generators add members to; the files the projects asked whole give their source
 /// generators (<paramref name="Inputs"/>: additional and analyzer config files), whose change changes what they make; and the
-/// assembly attributes their generated code declares (<paramref name="Attributes"/>: an XmlnsDefinition).</summary>
+/// assembly attributes their generated code declares (<paramref name="Attributes"/>: an XmlnsDefinition), each of the
+/// assembly <paramref name="AttributeAssemblies"/> names at its place.</summary>
 public sealed record GeneratedMembersFound(
     [property: JsonPropertyName("types")] IReadOnlyList<GeneratedType> Types,
     [property: JsonPropertyName("inputs")] IReadOnlyList<string>? Inputs = null,
-    [property: JsonPropertyName("attributes")] IReadOnlyList<MemberAttribute>? Attributes = null);
+    [property: JsonPropertyName("attributes")] IReadOnlyList<MemberAttribute>? Attributes = null,
+    [property: JsonPropertyName("attributeAssemblies")] IReadOnlyList<string>? AttributeAssemblies = null);
 
 /// <summary>A type of the solution's own files by its metadata name (a nested one's after its declaring type's and a '+'),
 /// the files of its own that declare it, and the members only generators declare; of a type generated code alone declares,
-/// no file, every member the project's own code reaches, and its <paramref name="Shape"/>.</summary>
+/// no file, every member the project's own code reaches, and its <paramref name="Shape"/>; and the assembly its project
+/// compiles it into.</summary>
 public sealed record GeneratedType(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("files")] IReadOnlyList<string> Files,
     [property: JsonPropertyName("members")] IReadOnlyList<GeneratedMember> Members,
-    [property: JsonPropertyName("shape")] GeneratedShape? Shape = null);
+    [property: JsonPropertyName("shape")] GeneratedShape? Shape = null,
+    [property: JsonPropertyName("assembly")] string? Assembly = null);
 
 /// <summary>A type generated code alone declares: its namespace, its metadata name and the type it is nested in; its kind
 /// (<c>class</c>, <c>struct</c>, <c>interface</c>, <c>enum</c> or <c>delegate</c>), base and interfaces, its attributes,
@@ -1420,7 +1440,8 @@ public sealed record GeneratedShape(
 /// <summary>A member a generator declares, its kind as a documentation id names it (P, F, M or E), reachable from the
 /// project's own code; and where a person goes to it in the type's own files (<paramref name="Path"/>, <paramref name="At"/>):
 /// the field or method of the type marked for the generator that the member's code uses, else the type's own declaration;
-/// nowhere for a member of a type generated code alone declares.</summary>
+/// nowhere for a member of a type generated code alone declares. A property of an extension block of the type names the
+/// type the block extends (<paramref name="Receiver"/>).</summary>
 public sealed record GeneratedMember(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("kind")] string Kind,
@@ -1431,7 +1452,8 @@ public sealed record GeneratedMember(
     [property: JsonPropertyName("parameterNames")] IReadOnlyList<string> ParameterNames,
     [property: JsonPropertyName("attributes")] IReadOnlyList<MemberAttribute> Attributes,
     [property: JsonPropertyName("path")] string? Path,
-    [property: JsonPropertyName("at")] Place? At);
+    [property: JsonPropertyName("at")] Place? At,
+    [property: JsonPropertyName("receiver")] MemberType? Receiver = null);
 
 /// <summary>A type as metadata names it (<c>System.Collections.Generic.List`1</c>), with its generic arguments; an array of
 /// it; or a generic parameter by its name.</summary>

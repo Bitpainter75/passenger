@@ -32,9 +32,14 @@ public sealed class ProblemsTests : IClassFixture<ProblemsTests.Project>
     {
         Flow.StepApart("solution-wide analysis lists every file's errors and follows an edit that breaks a file nobody has open", () => new ProblemsTests(project), t => t.Solution_wide_analysis_lists_every_files_errors_and_follows_an_edit_that_breaks_a_file_nobody_has_open());
         Flow.StepApart("a file held open with no tab, as an agent's calls hold one, keeps its problems listed and follows an edit that breaks it", () => new ProblemsTests(project), t => t.A_file_held_open_with_no_tab_keeps_its_problems_listed_and_follows_an_edit_that_breaks_it());
+        Flow.StepApart("files in tabs behind the one shown are pulled again one after another, each listing the error an edit made in it", () => new ProblemsTests(project), t => t.Files_in_tabs_behind_the_one_shown_are_pulled_again_one_after_another_each_listing_the_error_an_edit_made_in_it());
+        Flow.StepApart("files in tabs behind the one shown ask for their colours again only once shown, not at the server's word that colours moved", () => new ProblemsTests(project), t => t.Files_in_tabs_behind_the_one_shown_ask_for_their_colours_again_only_once_shown_not_at_the_servers_word_that_colours_moved());
+        Flow.StepApart("two files of one project asked for their diagnostics together take turns at its whole analysis", () => new ProblemsTests(project), t => t.Two_files_of_one_project_asked_for_their_diagnostics_together_take_turns_at_its_whole_analysis());
         Flow.StepApart("turned on while the server starts, it lists the error of a file nobody opened", () => new ProblemsTests(project), t => t.Solution_wide_analysis_turned_on_while_the_server_starts_lists_the_error_of_a_file_nobody_opened());
         Flow.StepApart("turned off, it narrows the running server's scope to its own", () => new ProblemsTests(project), t => t.Solution_wide_analysis_turned_off_narrows_the_running_servers_scope_to_its_own());
         Flow.StepApart("its first round ends once the server has analysed every source, though its answer waits", () => new ProblemsTests(project), t => t.The_first_round_ends_once_the_server_has_analysed_every_source_though_its_answer_waits());
+        Flow.StepApart("closed files are analysed as a build analyses them: a suggestion left out, listed where .editorconfig raises it to a warning", () => new ProblemsTests(project), t => t.Closed_files_are_analysed_as_a_build_leaving_out_a_suggestion_and_listing_it_where_editorconfig_raises_it_to_a_warning());
+        Flow.StepApart("an open file's project-wide diagnostics come from the analyzers that report elsewhere alone, its suggestions and fading kept", () => new ProblemsTests(project), t => t.An_open_files_project_wide_diagnostics_come_from_the_analyzers_that_report_elsewhere_alone_its_suggestions_and_fading_kept());
         Flow.StepApart("it goes on following edits after the server refuses a pull", () => new ProblemsTests(project), t => t.Solution_wide_analysis_goes_on_following_edits_after_the_server_refuses_a_pull());
         Flow.StepApart("keys typed in a burst have it ask the server again once typing pauses", () => new ProblemsTests(project), t => t.Keys_typed_in_a_burst_have_solution_wide_analysis_ask_the_server_again_once_typing_pauses());
         Flow.StepApart("a kept server loading its project again between windows has its builds from the next window, which lists a new file's error", () => new ProblemsTests(project), t => t.A_kept_server_loading_its_project_again_between_windows_has_its_builds_from_the_next_window_which_lists_a_new_files_error());
@@ -188,6 +193,290 @@ public sealed class ProblemsTests : IClassFixture<ProblemsTests.Project>
         }
         window.Close();
     }
+
+    /// <summary>Files in tabs behind the one shown, as an attached agent's edits leave each file they change: an edit that
+    /// breaks them has them pulled again one after another, never all at once, which with many tabs ran the server so far
+    /// behind that it held every pull's solution (#2975); each lists its own error.</summary>
+    private void Files_in_tabs_behind_the_one_shown_are_pulled_again_one_after_another_each_listing_the_error_an_edit_made_in_it()
+    {
+        const int Behind = 6;
+        for (int i = 0; i < Behind; i++)
+        {
+            Write($"Behind{i}.cs", $"static class Behind{i}\n{{\n    public static int Six() => Helper.Twice(3) + {i};\n}}\n");
+        }
+        MainWindow window = project.Open("Helper.cs");
+        ProblemsModel problems = window.BottomPanel.Problems;
+        AnalyseSolution(window);
+        for (int i = 0; i < Behind; i++)
+        {
+            Assert.Null(window.OpenFile(project.PathOf($"Behind{i}.cs")));
+        }
+        Assert.Null(window.OpenFile(project.PathOf("Helper.cs")));
+        Ui.Settle();
+        Passenger.App.CSharp.CSharpService service = window.CSharpService!;
+        long since = System.Diagnostics.Stopwatch.GetTimestamp();
+        Rename(window, "Twice", "Thrice");
+        bool Listed(int i) => problems.SolutionProblems?.Any(p => p.Path?.EndsWith($"Behind{i}.cs", StringComparison.Ordinal) == true) == true;
+        Ui.WaitFor(() => Enumerable.Range(0, Behind).All(Listed), () => $"the errors of the {Behind} files in tabs behind, {Enumerable.Range(0, Behind).Count(Listed)} listed",
+            TimeSpan.FromMinutes(1));
+        int most = service.AnalysisSteps().Where(s => s.At >= since && s.Kind == Passenger.App.CSharp.AnalysisStepKind.FilePullBegun)
+            .Select(s => s.Count).DefaultIfEmpty().Max();
+        Assert.True(most <= 4, $"{most} open files' pulls were under way at once after an edit with {Behind} files in tabs behind the one shown, "
+            + $"which are pulled one after another:\n{StepsSince(service, since, [])}");
+        window.Close();
+    }
+
+    /// <summary>Files in tabs behind the one shown, as an attached agent's edits leave each file they change: the server's word
+    /// that colours moved, which it says about every second edit, has only the file on screen ask for its colours again and
+    /// each file behind once shown, where every tab asked for its whole file's colours at once at each word (#2975).</summary>
+    private void Files_in_tabs_behind_the_one_shown_ask_for_their_colours_again_only_once_shown_not_at_the_servers_word_that_colours_moved()
+    {
+        const int Behind = 6;
+        for (int i = 0; i < Behind; i++)
+        {
+            Write($"Tinted{i}.cs", $"static class Tinted{i}\n{{\n    public static int Six() => Helper.Twice(3) + {i};\n}}\n");
+        }
+        MainWindow window = project.Open("Helper.cs");
+        for (int i = 0; i < Behind; i++)
+        {
+            Assert.Null(window.OpenFile(project.PathOf($"Tinted{i}.cs")));
+        }
+        Assert.Null(window.OpenFile(project.PathOf("Helper.cs")));
+        bool Coloured(int i) => window.EditorArea.Documents.Single(d => PathNames.Same(d.Path, project.PathOf($"Tinted{i}.cs"))).Highlighter
+            is Passenger.Languages.CSharp.SemanticHighlighter { Asking: false };
+        Ui.WaitFor(() => Enumerable.Range(0, Behind).All(Coloured), "the colours the files behind asked for as they opened");
+        Passenger.App.CSharp.CSharpService service = window.CSharpService!;
+        Passenger.Lsp.LanguageServer server = service.Session!.Server;
+        int asked = 0;
+        bool shown = false;
+        // Every ask of a file behind for its whole file's colours counted; held, and so done, once the one shown asks.
+        Task shownAsked = server.HoldNext(service.For(window.EditorArea.Active!)!.Lsp!.ColoursMethod, parameters =>
+        {
+            if (parameters is not Passenger.Lsp.SemanticTokensParams { TextDocument.Uri: string uri } || !uri.Contains("/Tinted", StringComparison.Ordinal))
+            {
+                return false;
+            }
+            Interlocked.Increment(ref asked);
+            return Volatile.Read(ref shown) && uri.EndsWith("/Tinted0.cs", StringComparison.Ordinal);
+        }, Task.CompletedTask);
+        int words = 0;
+        EventHandler heard = (_, _) => Interlocked.Increment(ref words);
+        server.ColoursRefreshRequested += heard;
+        try
+        {
+            Rename(window, "Twice", "Thrice");
+            Ui.WaitFor(() => Volatile.Read(ref words) > 0, "the server's word that colours moved after an edit", TimeSpan.FromMinutes(1));
+            Ui.Settle();
+            Assert.True(Volatile.Read(ref asked) == 0, $"The server's word that colours moved had the {Behind} files in tabs behind the one shown ask for "
+                + $"their whole files' colours {asked} times, where none is drawn until shown: with an attached agent's tabs the server took every tab's at once");
+            Volatile.Write(ref shown, true);
+            Assert.Null(window.OpenFile(project.PathOf("Tinted0.cs")));
+            Ui.WaitFor(() => shownAsked.IsCompleted, "Tinted0.cs, shown, asking for the colours the server's word passed over");
+        }
+        finally
+        {
+            server.ColoursRefreshRequested -= heard;
+        }
+        window.Close();
+    }
+
+    /// <summary>Two open files of one project asked for their diagnostics together, as an agent's diagnostics of each asks:
+    /// their project-wide parts, each Roslyn's whole analysis of the project, are never under way at once. The second is
+    /// asked once the first has answered, so the server answers it from the first's analysis, where it made the whole
+    /// analysis again for each, on a copy of the compilation each (#2975).</summary>
+    private void Two_files_of_one_project_asked_for_their_diagnostics_together_take_turns_at_its_whole_analysis()
+    {
+        Write("Turn0.cs", "static class Turn0\n{\n    public static int Six() => 6;\n}\n");
+        Write("Turn1.cs", "static class Turn1\n{\n    public static int Seven() => 7;\n}\n");
+        MainWindow window = project.Open("Turn0.cs");
+        AnalyseSolution(window);
+        Assert.Null(window.OpenFile(project.PathOf("Turn1.cs")));
+        Ui.Settle();
+        Passenger.App.CSharp.CSharpService service = window.CSharpService!;
+        Passenger.Lsp.RoslynSession session = service.Session!;
+        Passenger.Lsp.LspDocument Opened(string name) => service.For(window.EditorArea.Documents.Single(d => PathNames.Same(d.Path, project.PathOf(name))))!.Lsp!;
+        static bool ProjectWide(object asked) => asked is Passenger.Lsp.DocumentDiagnosticParams
+        {
+            Identifier: Passenger.Lsp.LspDocument.ProjectWideSource, TextDocument.Uri: string uri,
+        } && uri.Contains("/Turn", StringComparison.Ordinal);
+        TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool other = false;
+        bool otherWhileHeld = false;
+        // The first file's project-wide pull held unsent until let go; the other's seen as it is asked.
+        Task held = session.Server.HoldNext(Passenger.Lsp.LspMethods.DocumentDiagnostic, ProjectWide, released.Task);
+        Task asked = session.Server.HoldNext(Passenger.Lsp.LspMethods.DocumentDiagnostic, parameters =>
+        {
+            if (!ProjectWide(parameters))
+            {
+                return false;
+            }
+            Volatile.Write(ref otherWhileHeld, !released.Task.IsCompleted);
+            Volatile.Write(ref other, true);
+            return true;
+        }, Task.CompletedTask);
+        Task<(IReadOnlyList<Passenger.Lsp.Diagnostic>, int)>[] pulls = [Opened("Turn0.cs").LastDiagnosticsAsync(wholeSolution: true),
+            Opened("Turn1.cs").LastDiagnosticsAsync(wholeSolution: true)];
+        // Pumped, not settled: the held pull stands for the server's work in flight until it is let go.
+        Ui.PumpUntil(() => held.IsCompleted, "one file's project-wide pull, held");
+        Ui.PumpUntil(() => session.ProjectWideWaiting > 0 || Volatile.Read(ref other), "the other file's project-wide pull, waiting its turn or asked");
+        Assert.False(Volatile.Read(ref otherWhileHeld), "The other file's project-wide pull was asked while the first's was under way: the server "
+            + "made the project's whole analysis for each at once, on a copy of the compilation each, as it did for every tab an attached agent left open");
+        released.SetResult();
+        Ui.PumpUntil(() => pulls.All(p => p.IsCompleted), "both files' diagnostics");
+        Assert.True(pulls.All(p => p.IsCompletedSuccessfully) && asked.IsCompleted,
+            $"Both files' diagnostics were to be answered once the first's turn ended, the other's project-wide part asked then: {string.Join(", ", pulls.Select(p => p.Status))}, the other asked: {asked.IsCompleted}");
+        window.Close();
+    }
+
+    /// <summary>Files no tab holds are analysed as a build analyses them: a code-style rule left at a suggestion is not run
+    /// over them, where checking each local function of a large top-level program held a core for minutes (#3005), and is
+    /// listed as a warning where the folder's .editorconfig raises it, by the rule's own severity or by its option's.</summary>
+    private void Closed_files_are_analysed_as_a_build_leaving_out_a_suggestion_and_listing_it_where_editorconfig_raises_it_to_a_warning()
+    {
+        string folder = PathNames.Canonical(TestFolders.Create("as-built-"));
+        TestFolders.Write(folder, "Sample.csproj", TestProjects.Console());
+        TestFolders.Write(folder, "Program.cs", "class Program\n{\n    static void Main()\n    {\n    }\n}\n");
+        TestFolders.Write(folder, "Bad.cs", "class Bad\n{\n    public int Count = \"none\";\n}\n");
+        foreach (string place in new[] { "Plain", "ByRule", "ByOption" })
+        {
+            TestFolders.Write(folder, $"{place}/Statics.cs", $"static class {place}\n{{\n    public static int Six()\n    {{\n        return Twice(3);\n\n        int Twice(int value) => value * 2;\n    }}\n}}\n");
+        }
+        TestFolders.Write(folder, "ByRule/.editorconfig", "[*.cs]\ndotnet_diagnostic.IDE0062.severity = warning\n");
+        TestFolders.Write(folder, "ByOption/.editorconfig", "[*.cs]\ncsharp_prefer_static_local_function = true:warning\n");
+        Restore.Run(folder);
+        MainWindow window = Ui.OpenFolder(folder);
+        window.OpenFile("Program.cs");
+        ProblemsModel problems = window.BottomPanel.Problems;
+        AnalyseSolution(window);
+        Passenger.App.CSharp.CSharpService service = window.CSharpService!;
+        Ui.WaitFor(() => !service.IsAnalysing && problems.SolutionProblems?.Any(p => p.Code == "CS0029") == true, "the first round of solution-wide analysis",
+            TimeSpan.FromMinutes(2));
+        string[] listed = [.. problems.SolutionProblems!.Where(p => p.Code == "IDE0062").Select(p => $"{Path.GetFileName(Path.GetDirectoryName(p.Path))} {p.Severity}").Order(StringComparer.Ordinal)];
+        Assert.True(listed.SequenceEqual(["ByOption Warning", "ByRule Warning"], StringComparer.Ordinal),
+            $"Solution-wide analysis listed IDE0062 (make local function static) as [{string.Join(", ", listed)}], where a build leaves the plain suggestion out "
+            + "and warns where the folder's .editorconfig raises it, by the rule's severity and by its option's");
+        window.Close();
+    }
+
+    /// <summary>An open file's diagnostics from analysing its whole project run only the analyzers that can report outside
+    /// the file they analyse, those with a compilation-end or symbol-start action, never every analyzer over every other file,
+    /// which on a project with one huge method took minutes after each pause (#3011): reports into the open file from a
+    /// compilation's end and from a partial type's end in other files show at their own severity, a suggestion, where an
+    /// analyzer of another file's tree is not run for it; and the open file's unused private field still fades.</summary>
+    private void An_open_files_project_wide_diagnostics_come_from_the_analyzers_that_report_elsewhere_alone_its_suggestions_and_fading_kept()
+    {
+        string folder = PathNames.Canonical(TestFolders.Create("elsewhere-"));
+        TestProjects.CompileLibrary(Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "Analyzers")).FullName, "Elsewhere.dll"), ElsewhereAnalyzers, "the project's analyzers reporting into Open.cs",
+            typeof(Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer).Assembly.Location);
+        TestFolders.Write(folder, "Sample.csproj", TestProjects.Console().With("  <ItemGroup>\n    <Analyzer Include=\"Analyzers/Elsewhere.dll\" />\n  </ItemGroup>\n"));
+        TestFolders.Write(folder, "Program.cs", "class Program\n{\n    static void Main()\n    {\n        new Open().Set();\n    }\n}\n");
+        TestFolders.Write(folder, "Open.cs", "class Open\n{\n    private int never;\n\n    public void Set()\n    {\n    }\n}\n");
+        TestFolders.Write(folder, "Other.cs", "static class Other\n{\n    public static int Two() => 2;\n}\n");
+        TestFolders.Write(folder, "Halves/One.cs", "partial class Halves\n{\n    public int One() => 1;\n}\n");
+        TestFolders.Write(folder, "Halves/Two.cs", "partial class Halves\n{\n    public int Two() => 2;\n}\n");
+        Restore.Run(folder);
+        MainWindow window = Ui.OpenFolder(folder);
+        AnalyseSolution(window);
+        window.OpenFile("Open.cs");
+        string text = window.EditorArea.CodeEditor.Document.Snapshot.ToString();
+        IReadOnlyList<Marker> Markers() => window.EditorArea.Active!.Markers;
+        string Marked() => string.Join("; ", Markers().Select(m => $"{m.Code} {m.Kind}{(m.Faded ? " faded" : "")} {text[m.Range.Start..m.Range.End]}"));
+        Ui.WaitFor(() => Markers().Any(m => m.Code == "PSGE1") && Markers().Any(m => m.Code == "PSGE3") && Markers().Any(m => m.Code == "IDE0051"),
+            () => $"the reports from the compilation's end and from Halves' end, and the unused field's fading, in Open.cs; it is marked [{Marked()}]",
+            TimeSpan.FromMinutes(2));
+        Marker unused = Markers().First(m => m.Code == "IDE0051");
+        Assert.True(Markers().Where(m => m.Code is "PSGE1" or "PSGE3").All(m => m.Kind == MarkerKind.Info)
+            && unused is { Kind: MarkerKind.Unnecessary } or { Faded: true } && text[unused.Range.Start..unused.Range.End] == "never" && Markers().All(m => m.Code != "PSGE2"),
+            $"Open.cs is marked [{Marked()}], where an analyzer's reports from the compilation's end and from a partial type's end in other files are "
+            + "suggestions, the unused field fades, and an analyzer of another file's tree is not run for the open file's project-wide diagnostics");
+        window.Close();
+    }
+
+    /// <summary>A project's analyzers reporting into Open.cs: PSGE1 at its compilation's end, PSGE2 from its analysis of
+    /// Other.cs's tree, PSGE3 at the end of Halves, a partial type of two other files; all three suggestions.</summary>
+    private const string ElsewhereAnalyzers = """
+        using System.Collections.Immutable;
+        using System.Linq;
+        using Microsoft.CodeAnalysis;
+        using Microsoft.CodeAnalysis.Diagnostics;
+        using Microsoft.CodeAnalysis.Text;
+
+        [DiagnosticAnalyzer(LanguageNames.CSharp)]
+        public sealed class AtTheEnd : DiagnosticAnalyzer
+        {
+            private static readonly DiagnosticDescriptor Rule = new("PSGE1", "At the end", "Said at the compilation's end", "Test", DiagnosticSeverity.Info, true,
+                customTags: WellKnownDiagnosticTags.CompilationEnd);
+
+            public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
+
+            public override void Initialize(AnalysisContext context)
+            {
+                context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+                context.EnableConcurrentExecution();
+                context.RegisterCompilationStartAction(start => start.RegisterCompilationEndAction(end =>
+                {
+                    SyntaxTree open = end.Compilation.SyntaxTrees.FirstOrDefault(t => t.FilePath.EndsWith("Open.cs"));
+                    if (open != null)
+                    {
+                        end.ReportDiagnostic(Diagnostic.Create(Rule, Location.Create(open, new TextSpan(0, 5))));
+                    }
+                }));
+            }
+        }
+
+        [DiagnosticAnalyzer(LanguageNames.CSharp)]
+        public sealed class FromAnother : DiagnosticAnalyzer
+        {
+            private static readonly DiagnosticDescriptor Rule = new("PSGE2", "From another file", "Said from Other.cs's tree", "Test", DiagnosticSeverity.Info, true);
+
+            public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
+
+            public override void Initialize(AnalysisContext context)
+            {
+                context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+                context.EnableConcurrentExecution();
+                context.RegisterCompilationStartAction(start =>
+                {
+                    SyntaxTree open = start.Compilation.SyntaxTrees.FirstOrDefault(t => t.FilePath.EndsWith("Open.cs"));
+                    start.RegisterSyntaxTreeAction(tree =>
+                    {
+                        if (open != null && tree.Tree.FilePath.EndsWith("Other.cs"))
+                        {
+                            tree.ReportDiagnostic(Diagnostic.Create(Rule, Location.Create(open, new TextSpan(0, 5))));
+                        }
+                    });
+                });
+            }
+        }
+
+        [DiagnosticAnalyzer(LanguageNames.CSharp)]
+        public sealed class AtHalvesEnd : DiagnosticAnalyzer
+        {
+            private static readonly DiagnosticDescriptor Rule = new("PSGE3", "At the type's end", "Said at Halves' end", "Test", DiagnosticSeverity.Info, true);
+
+            public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
+
+            public override void Initialize(AnalysisContext context)
+            {
+                context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+                context.EnableConcurrentExecution();
+                context.RegisterSymbolStartAction(start =>
+                {
+                    if (start.Symbol.Name == "Halves")
+                    {
+                        start.RegisterSymbolEndAction(end =>
+                        {
+                            SyntaxTree open = end.Compilation.SyntaxTrees.FirstOrDefault(t => t.FilePath.EndsWith("Open.cs"));
+                            if (open != null)
+                            {
+                                end.ReportDiagnostic(Diagnostic.Create(Rule, Location.Create(open, new TextSpan(0, 5))));
+                            }
+                        });
+                    }
+                }, SymbolKind.NamedType);
+            }
+        }
+        """;
 
     /// <summary>Solution-wide analysis turned on by the status bar's action, from off whatever the settings opened on.</summary>
     internal static void AnalyseSolution(MainWindow window)

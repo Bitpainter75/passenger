@@ -2719,6 +2719,11 @@ Clique para comparar {branch} com {upstream} na janela Git</target>
         <target state="translated" state-qualifier="leveraged-mt">Nenhuma worktree corresponde</target>
         <note>Open Worktree's list when nothing matches its search.</note>
       </trans-unit>
+      <trans-unit id="OpenInAnotherWindow">
+        <source>open in another window</source>
+        <target state="translated" state-qualifier="leveraged-mt">aberta em outra janela</target>
+        <note>After a worktree's name and a comma, in Open Worktree's list where another window of Passenger has that worktree open: its row's tip, and what a screen reader says of it, as a window's mark only shows it.</note>
+      </trans-unit>
       <trans-unit id="RemoveWorktreeTitle">
         <source>Remove Worktree</source>
         <target state="translated" state-qualifier="leveraged-mt">Remover Worktree</target>

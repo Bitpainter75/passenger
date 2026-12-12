@@ -54,7 +54,7 @@ public sealed class AspireDetailsPane(Action<Uri> browse, Action<string> open, A
         IReadOnlyList<(string Name, string Type)> own = Relations(resource);
         List<(Words, Control)> about = [(AspireWords.DetailsType, Words(resource.TypeShown is { } type ? type : AspireWords.DetailsUnknown))];
         about.Add((ToolWindowWords.DetailsState, leftUnstarted ? State(AspireWords.DetailsNotStarted, null)
-            : State(resource.State is { } state ? state : AspireWords.DetailsUnknown, Health(resource))));
+            : State(AspireStates.Said(resource.State), Health(resource))));
         if (leftUnstarted)
         {
             about.Add((AspireWords.DetailsWhy, Words(AspireAppRun.NotStartedWhy, brush: TokenKeys.TextMuted)));
@@ -160,7 +160,7 @@ public sealed class AspireDetailsPane(Action<Uri> browse, Action<string> open, A
     {
         List<(string Name, AspireResource? Resource)> waited = [.. own.Where(r => r.Type == WaitFor).Select(r => (r.Name, others.FirstOrDefault(o => o.IsNamed(r.Name))))];
         List<Words> unready = [.. waited.Where(w => w.Resource is not { State: AspireStates.Running, HealthStatus: null or "Healthy" })
-            .Select(w => w.Resource?.State is { } state ? AspireWords.ResourceInState(w.Name, state.ToLowerInvariant()) : Core.Words.Verbatim(w.Name))];
+            .Select(w => w.Resource?.State is { } state ? AspireWords.ResourceInState(w.Name, AspireStates.Said(state)) : Core.Words.Verbatim(w.Name))];
         return waited.Count == 0 ? null : Plural.Listed(unready.Count > 0 ? unready : Core.Words.Names(waited.Select(w => w.Name)));
     }
 
@@ -191,21 +191,21 @@ public sealed class AspireDetailsPane(Action<Uri> browse, Action<string> open, A
     private Control ResourceLink(string name, IReadOnlyList<AspireResource> others) =>
         others.Any(o => o.IsNamed(name)) ? Link(name, AspireWords.ShowResource(name), () => choose(name), "aspireRelated") : Words(name);
 
-    /// <summary>A resource's health as the lists show it (healthy, unhealthy, degraded), or null for one with no health
+    /// <summary>A resource's health as the lists show it (<see cref="HealthStates"/>), or null for one with no health
     /// report, as a container with no health check shows none (Aspire calls such a resource healthy once it runs).</summary>
     internal static string? Health(AspireResource resource) =>
         JsonMembers.Properties(resource.Data, "healthReports").Count > 0 ? resource.HealthStatus?.ToLowerInvariant() : null;
 
-    /// <summary>A health report: its status, what it says, and an exception it carries.</summary>
+    /// <summary>A health report: its status in Passenger's words, what it says, and an exception it carries.</summary>
     private static SelectableWords Report(JsonElement report)
     {
-        string? status = JsonMembers.Text(report, "status")?.ToLowerInvariant();
-        Words? said = status is null ? AspireWords.NoStatus : null;
-        foreach (string part in ((string?[])[status, JsonMembers.Text(report, "description"), JsonMembers.Text(report, "exceptionMessage")]).OfType<string>().Where(w => w.Length > 0))
+        string? status = JsonMembers.Text(report, "status");
+        Words said = status is { Length: > 0 } ? HealthStates.Said(status) : AspireWords.NoStatus;
+        foreach (string part in ((string?[])[JsonMembers.Text(report, "description"), JsonMembers.Text(report, "exceptionMessage")]).OfType<string>().Where(w => w.Length > 0))
         {
-            said = said is null ? part : AspireWords.ReportSaid(said, part);
+            said = AspireWords.ReportSaid(said, part);
         }
-        return Words(said ?? Core.Words.Verbatim(string.Empty), brush: status == "unhealthy" ? TokenKeys.Error : null);
+        return Words(said, brush: HealthStates.IsUnhealthy(status) ? TokenKeys.Error : null);
     }
 
     /// <summary>A variable's or property's value, a secret's masked whatever the AppHost sent (a list's items as a program's

@@ -345,6 +345,7 @@ public partial class MainWindow : IdeWindow
         AddErrorFiles();
         AddContextMenus();
         AddProjectWindows();
+        AddDiagramRefactorings();
         AddMainMenu();
         // Once every tool window is added, so the theme's default places each.
         FollowThemeLayout();
@@ -378,7 +379,8 @@ public partial class MainWindow : IdeWindow
         if ((options.Workspace ?? options.Folder) is { } path)
         {
             begun = options.Starts is null ? null : new TaskCompletionSource<MainWindow>(TaskCreationOptions.RunContinuationsAsynchronously);
-            PassengerApp.OpenProject(path, OpenTarget.ThisWindow, this, begun is null ? null : into => begun.TrySetResult(into));
+            PassengerApp.OpenProject(path, OpenTarget.ThisWindow, this, begun is null ? null : into => begun.TrySetResult(into),
+                options.Repository is { } repository ? (options.Folder!, repository) : null);
         }
         else if (handed.Count > 0)
         {
@@ -391,18 +393,10 @@ public partial class MainWindow : IdeWindow
         {
             ReopenLast();
         }
-        foreach (string file in options.Files)
+        if (options.Files.Count > 0)
         {
-            if (file.EndsWith(".nettrace", StringComparison.OrdinalIgnoreCase))
-            {
-                IdeErrors.Observe(OpenSnapshotAsync(Path.GetFullPath(file)));
-                continue;
-            }
-            OpenFile(file, options.Caret is not null && file == options.Files[^1] ? Navigation.OpenedAs.AtPlace : Navigation.OpenedAs.Whole);
-        }
-        if (options.Caret is { } caret && Editors.Active is not null)
-        {
-            Editors.CodeEditor.GoTo(caret);
+            // Once the folder's kept tabs and carets are back, so the command line's file and caret come over them.
+            OnceOpen(() => TakeLaunch(options.Files, options.Caret));
         }
         if (session.Folder is null && Editors.Documents.Count == 0)
         {
@@ -436,13 +430,34 @@ public partial class MainWindow : IdeWindow
     }
 
     /// <summary>Opens a file in the editor; null once it is open, else why not, which the status bar says too.</summary>
-    public Words? OpenFile(string path) => OpenFile(path, null);
+    public Words? OpenFile(string path) => OpenInEditor(OpenedPath(path), null);
 
     /// <summary>Opens a file as a person opened it (<paramref name="opened"/>), a Windows Forms form's file showing its design
-    /// or its code by how (<see cref="ShowFormAsOpened"/>); null once it is open, else why not, which the status bar says too.</summary>
+    /// or its code by how (<see cref="ShowFormAsOpened"/>), a database file of the folder opened whole shown in DB Deck
+    /// (<see cref="ShowDatabaseFileAsync"/>), a class diagram's in the Dependency Map (<see cref="ShowDiagramFileAsync"/>);
+    /// null once it is open, else why not, which the status bar says too.</summary>
     public Words? OpenFile(string path, Navigation.OpenedAs? opened)
     {
-        string full = PathNames.Canonical(Path.IsPathRooted(path) || session.Folder is not { } open ? path : Path.Combine(open, path));
+        string full = OpenedPath(path);
+        if (opened == Navigation.OpenedAs.Whole && MayShowInDatabase(full))
+        {
+            IdeErrors.Observe(ShowDatabaseFileAsync(full));
+            return null;
+        }
+        if (opened == Navigation.OpenedAs.Whole && MayShowAsDiagram(full))
+        {
+            IdeErrors.Observe(ShowDiagramFileAsync(full));
+            return null;
+        }
+        return OpenInEditor(full, opened);
+    }
+
+    /// <summary>A path to open, canonical: one written from the open folder taken under it.</summary>
+    private string OpenedPath(string path) => PathNames.Canonical(Path.IsPathRooted(path) || session.Folder is not { } open ? path : Path.Combine(open, path));
+
+    /// <summary>Opens a file by its canonical path in the editor, as <see cref="OpenFile(string, Navigation.OpenedAs?)"/> does.</summary>
+    private Words? OpenInEditor(string full, Navigation.OpenedAs? opened)
+    {
         if (Editors.Open(full) is { } problem)
         {
             status.Text = problem;
@@ -529,7 +544,8 @@ public partial class MainWindow : IdeWindow
         }
         if (EditorWithKeys(window, focused) is not { } editor)
         {
-            if (!shifted && (ExplorerTakes(action) || CommitTakes(action, focused) || (focused as Visual)?.FindAncestorOfType<ReleaseNotesView>(includeSelf: true)?.Move(action) == true))
+            if (!shifted && (ExplorerTakes(action) || CommitTakes(action, focused) || DiagramTakes(action, focused)
+                || (focused as Visual)?.FindAncestorOfType<ReleaseNotesView>(includeSelf: true)?.Move(action) == true))
             {
                 e.Handled = true;
             }

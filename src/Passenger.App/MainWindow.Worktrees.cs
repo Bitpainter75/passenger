@@ -48,14 +48,15 @@ public partial class MainWindow
         }
         else
         {
-            TrustAsRepository(PathNames.Canonical(choice.Plan.Folder));
+            TrustAsRepository(PathNames.Canonical(choice.Plan.Folder), vcs.Repository?.CommonDir);
         }
     }
 
     /// <summary>Open Worktree…: the repository's worktrees to choose from, each by what it has checked out with its folder's
-    /// name beside it, this window's first and marked so; another chosen opens through <see cref="OpenWorktree"/>, in a
-    /// window of its own where asked (<see cref="WorktreesPopup.InNewWindow"/>), and its Delete removes the one chosen as
-    /// Remove Worktree… does, the rest read again. Null, said, with no other worktree or the action under way.</summary>
+    /// name beside it, this window's first and marked so, then the last used first (opened in Passenger, else made), one
+    /// another window shows saying so and, chosen, bringing that window forward (<see cref="ShownElsewhere"/>); another opens
+    /// through <see cref="OpenWorktree"/>, in a window of its own where asked (<see cref="WorktreesPopup.InNewWindow"/>), and
+    /// Delete removes the one chosen as Remove Worktree… does. Null, said, with no other worktree or the action under way.</summary>
     public async Task<WorktreesPopup?> ShowWorktreesAsync()
     {
         VcsController vcs = session.Vcs;
@@ -78,16 +79,40 @@ public partial class MainWindow
             vcs == session.Vcs && await RemoveWorktreeAsync(chosen.Worktree) ? Listed(await vcs.WorktreesAsync()) : null);
         popups.Show(popup, chosen =>
         {
-            if (chosen is { Here: false })
+            if (chosen is not { Here: false })
+            {
+                return;
+            }
+            if (ShownElsewhere(chosen.Worktree) is { } other)
+            {
+                PassengerApp.BringForward(other);
+            }
+            else
             {
                 OpenWorktree(chosen.Worktree.Folder, popup.InNewWindow);
             }
         });
         return popup;
 
-        IReadOnlyList<WorktreeRow> Listed(IReadOnlyList<WorktreeInfo> read) => [.. read.Where(w => w.Gone is null)
-            .Select(w => new WorktreeRow(ToolWindows.BranchesPanel.CheckedOut(w), ToolWindows.BranchesPanel.Named(w, read), w, vcs.Shows(w)))];
+        IReadOnlyList<WorktreeRow> Listed(IReadOnlyList<WorktreeInfo> read)
+        {
+            IReadOnlyDictionary<WorktreeInfo, DateTimeOffset> opened = WorktreeRow.LastOpened(read, (RecentKept?.Value ?? new()).Solutions.Select(recent => KeyValuePair.Create(recent.Key, recent.Value.Opened)));
+            return [.. read.Where(w => w.Gone is null && !w.Bare).Select(w => new WorktreeRow(ToolWindows.BranchesPanel.CheckedOut(w), ToolWindows.BranchesPanel.Named(w, read), w, vcs.Shows(w),
+                Elsewhere: ShownElsewhere(w) is not null, Used: opened.TryGetValue(w, out DateTimeOffset at) ? at : w.Made))];
+        }
     }
+
+    /// <summary>Another window on a worktree (<see cref="IsOn"/>): the one a row's mark in Open Worktree… is for, which
+    /// choosing the row brings forward.</summary>
+    private MainWindow? ShownElsewhere(WorktreeInfo worktree) =>
+        PassengerApp.Windows.FirstOrDefault(other => other != this && IsOn(other, PathNames.Canonical(worktree.Folder)));
+
+    /// <summary>Whether a window is on the worktree in a folder, whatever solution, project or folder of it the window shows
+    /// or is opening: its repository's top is that folder, so a window in a worktree nested in another counts for the nested
+    /// one alone and one on a submodule for neither; its repository not yet read, it holds that folder itself. The one rule
+    /// for Open Worktree…'s mark and choice, the refusal to remove a worktree, and the window a launch's --worktree goes to.</summary>
+    internal static bool IsOn(MainWindow window, string worktree) =>
+        window.Vcs.Repository is { } read ? PathNames.Same(read.Root, worktree) : window.FolderHeld is { } held && PathNames.Same(held, worktree);
 
     /// <summary>The one way a worktree opens (Open Worktree…, the branches panel's Open, New Worktree…): showing what this
     /// window shows of its repository, the solution, project or folder at the same path below the worktree's top where it
@@ -95,20 +120,38 @@ public partial class MainWindow
     /// else where Open project in says.</summary>
     public void OpenWorktree(string worktree, bool newWindow)
     {
-        string folder = PathNames.Canonical(worktree);
-        TrustAsRepository(folder);
-        string? same = session.Workspace is { } open && session.Vcs.Repository is { } repository && PathNames.Relative(open.OpenedAs, repository.Root) is { } below
-            ? PathNames.Canonical(Path.Combine(folder, below))
-            : null;
-        string opened = same is not null && (File.Exists(same) || Directory.Exists(same)) ? same : folder;
         if (newWindow)
         {
-            PassengerApp.OpenProject(opened, OpenTarget.NewWindow, this);
+            OpenWorktreeApart(worktree);
         }
         else
         {
-            OpenChosen(opened, null);
+            OpenChosen(TrustedInWorktree(worktree), null);
         }
+    }
+
+    /// <summary>A worktree opened in a window of its own as <see cref="OpenWorktree"/> opens one (a launch's too,
+    /// <see cref="WorktreeLaunch"/>): that window.</summary>
+    internal MainWindow OpenWorktreeApart(string worktree) => PassengerApp.OpenProject(TrustedInWorktree(worktree), OpenTarget.NewWindow, this);
+
+    /// <summary>What this window opens of a worktree (<see cref="SameInWorktree"/>), the worktree first trusted as the
+    /// repository is.</summary>
+    private string TrustedInWorktree(string worktree)
+    {
+        string folder = PathNames.Canonical(worktree);
+        TrustAsRepository(folder, session.Vcs.Repository?.CommonDir);
+        return SameInWorktree(session.Workspace?.OpenedAs, session.Vcs.Repository?.Root, folder);
+    }
+
+    /// <summary>What a worktree opens on (<see cref="OpenWorktree"/>, <see cref="WorktreeLaunch"/>): the solution, project or
+    /// folder at the same path below its folder as <paramref name="shown"/> lies below <paramref name="top"/>, the top of
+    /// the worktree it was opened in, where the worktree has one; else the worktree's folder. Canonical paths.</summary>
+    internal static string SameInWorktree(string? shown, string? top, string worktree)
+    {
+        string? same = shown is not null && top is not null && PathNames.Relative(shown, top) is { } below
+            ? PathNames.Canonical(Path.Combine(worktree, below))
+            : null;
+        return same is not null && (File.Exists(same) || Directory.Exists(same)) ? same : worktree;
     }
 
     /// <summary>Remove Worktree… in the branches panel, and Delete in Open Worktree…: refused, said, by the one rule
@@ -150,19 +193,39 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Why a worktree cannot be removed while a window of this Passenger shows it; null where none does.</summary>
+    /// <summary>Why a worktree cannot be removed while a window of this Passenger is on it (<see cref="IsOn"/>); null where
+    /// none is.</summary>
     private static Words? WhyNotRemoveWorktree(WorktreeInfo worktree) =>
-        PassengerApp.Windows.Any(w => w.Folder is { } shown && PathNames.Same(shown, PathNames.Canonical(worktree.Folder)))
-            ? VcsWords.WorktreeShownElsewhere(worktree.Name)
-            : null;
+        PassengerApp.Windows.Any(w => IsOn(w, PathNames.Canonical(worktree.Folder))) ? VcsWords.WorktreeShownElsewhere(worktree.Name) : null;
 
-    /// <summary>A worktree of a trusted repository trusted as it is, where trusting it trusts it alone (beside the
-    /// repository, in no other): its files are the repository's own, checked out elsewhere.</summary>
-    private void TrustAsRepository(string worktree)
+    /// <summary>The one rule a worktree opened as a worktree (Open Worktree…, the branches panel, New Worktree…, a launch's
+    /// --worktree) is trusted by: as its repository is, the folder git keeps it in (<paramref name="repository"/>, its common
+    /// folder, which trusting the main worktree trusts), never as the worktree it was opened from happens to be; only where
+    /// trusting it trusts it alone (beside the repository, in no other), and never on an agent's input (<see cref="TrustFolder"/>).</summary>
+    private void TrustAsRepository(string worktree, string? repository)
     {
-        if (session.Vcs.Repository is { } repository && WorkspaceTrust.Trusts(repository.Root) && !WorkspaceTrust.Trusts(worktree) && WorkspaceTrust.TrustsAlone(worktree))
+        if (repository is not null && WorkspaceTrust.Trusts(repository) && !WorkspaceTrust.Trusts(worktree) && WorkspaceTrust.TrustsAlone(worktree))
         {
             TrustFolder(worktree);
         }
+    }
+
+    /// <summary>A launch's worktree this window is about to open, with its repository's folder, trusted as Open Worktree…
+    /// trusts one (<see cref="TrustAsRepository"/>) as the folder begins, once the person's kept trust is in.</summary>
+    private (string Worktree, string Repository)? launchedWorktree;
+
+    /// <summary>The next folder this window opens is a launch's worktree (<c>--worktree</c>): it begins trusted as its
+    /// repository is (<see cref="TrustLaunchedWorktree"/>).</summary>
+    internal void OpensWorktree(string worktree, string repository) => launchedWorktree = (worktree, repository);
+
+    /// <summary>The folder beginning, where it is the launch's worktree this window was opening, trusted as its repository
+    /// is, before its session asks the person; the launch's mark gone either way.</summary>
+    private void TrustLaunchedWorktree(string folder)
+    {
+        if (launchedWorktree is { } launched && PathNames.Within(folder, launched.Worktree))
+        {
+            TrustAsRepository(launched.Worktree, launched.Repository);
+        }
+        launchedWorktree = null;
     }
 }

@@ -105,8 +105,8 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
     /// <summary>What the window says of the code around the caret: the status bar's path, a hover card and File Structure, once
     /// the server has the file; the structure and syntax tree windows following the editor; Go to Symbol's generated declarations;
     /// parameter info's overloads, those the arguments no longer fit set back, its card off the line typed; documentation as its tags
-    /// write it in every card, Quick Documentation's whole and read by the keys; a hover's signature with the attributes declared
-    /// on what it names; and the peeks at the caret.</summary>
+    /// write it in every card, Quick Documentation's whole and read by the keys, which a hover card grows into; a hover's
+    /// signature with the attributes declared on what it names; and the peeks at the caret.</summary>
     [AvaloniaFact]
     public void The_code_around_the_caret_is_named_and_its_overloads_shown_as_the_server_has_it()
     {
@@ -127,8 +127,8 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         Flow.StepApart("copy reference names the symbol at the caret whole and elsewhere the file's place", () => new CodeAssistTests(project), t => t.Copy_reference_names_the_symbol_at_the_caret_whole_and_elsewhere_the_files_place());
         Flow.StepApart("smart type completion lists only what fits the type expected at the caret", () => new CodeAssistTests(project), t => t.Smart_type_completion_lists_only_what_fits_the_type_expected_at_the_caret());
         Flow.StepApart("documentation shows bold, emphasis, underline, code and links in the hover, completion and parameter cards, tags written escaped too", () => new CodeAssistTests(project), t => t.Documentation_shows_its_tags_in_the_hover_completion_and_parameter_cards_tags_written_escaped_too());
-        Flow.StepApart("Quick Documentation says a method's whole documentation, each part under its heading, where the hover card says less", () => new CodeAssistTests(project),
-            t => t.Quick_documentation_says_a_methods_whole_documentation_each_part_under_its_heading_where_the_hover_card_says_less());
+        Flow.StepApart("Quick Documentation says a method's whole documentation, each part under its heading, which the hover card grows into at its link or by Settings", () => new CodeAssistTests(project),
+            t => t.Quick_documentation_says_a_methods_whole_documentation_each_part_under_its_heading_which_the_hover_card_grows_into_at_its_link_or_by_settings());
         Flow.StepApart("a documentation comment's tags, attributes' names and values and words take colours of their own and a cref's names keep those of what they name", () => new CodeAssistTests(project), t => t.A_documentation_comments_tags_attributes_names_and_values_and_words_take_colours_of_their_own_and_a_crefs_names_keep_those_of_what_they_name());
         Flow.StepApart("a hover's signature shows the attributes declared on the symbol and its parameters, those out of reach left out", () => new CodeAssistTests(project), t => t.A_hovers_signature_shows_the_attributes_declared_on_the_symbol_and_its_parameters_those_out_of_reach_left_out());
     }
@@ -150,6 +150,8 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         Flow.StepApart("a symbol's usages count alike in its signpost, Show Usages and Highlight Usages in File, through its hierarchy too", () => new CodeAssistTests(project), t => t.A_symbols_usages_count_alike_in_its_signpost_show_usages_and_highlight_usages_in_file_through_its_hierarchy_too());
         Flow.StepApart("a function's cognitive complexity shows in its signpost in its colour, a press showing what each line adds", () => new CodeAssistTests(project), t => t.Complexity_signposts_toggle_the_increments_at_the_line_ends_and_follow_edits());
         Flow.StepApart("the dependency map opens at the caret and reads its nodes and edges as the compiler binds them", () => new CodeAssistTests(project), t => t.The_dependency_map_opens_at_the_caret_and_reads_its_nodes_and_edges_as_the_compiler_binds_them());
+        Flow.StepApart("a class diagram in the map lists its types' members and lines, adds derived and held types, saves as a .cd and reopens as saved, keeps a Visual Studio .cd whole but for a move, and renames a member through Rename",
+            () => new CodeAssistTests(project), t => t.A_class_diagram_lists_its_types_members_and_lines_adds_related_types_saves_as_a_cd_and_keeps_a_visual_studio_cd_whole_but_for_a_move_and_renames_a_member_through_rename());
     }
 
     /// <summary>Reformat Code of a method, on save as one step of Undo or turned off, changes only its own file and
@@ -3781,8 +3783,10 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
 
     /// <summary>Quick Documentation says a method's whole documentation (#2860): its type parameter's and each parameter's
     /// words, what it returns, its exception's words, its remarks, its example drawn as C# and what it says to see also, each
-    /// part under its heading in that order, a parameter's name a link; the card the pointer brings says what a hover says.</summary>
-    private void Quick_documentation_says_a_methods_whole_documentation_each_part_under_its_heading_where_the_hover_card_says_less()
+    /// part under its heading in that order, a parameter's name a link. The pointer's card grows into it at its Show Full
+    /// Documentation link, clicked or reached by Tab, the keys kept, or at once by Settings (#2963); one whose whole says no
+    /// more than a hover offers none. Each writes an exception's type as C# does (#2973).</summary>
+    private void Quick_documentation_says_a_methods_whole_documentation_each_part_under_its_heading_which_the_hover_card_grows_into_at_its_link_or_by_settings()
     {
         MainWindow window = project.Open("Documented.cs");
         CodeEditor editor = window.EditorArea.CodeEditor;
@@ -3803,6 +3807,7 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         MarkdownText factor = Assert.Single(card.GetVisualDescendants().OfType<MarkdownText>(), b => b.Shown.StartsWith("factor", StringComparison.Ordinal));
         Assert.True(factor.Links.Any(l => l.Words == "factor") && factor.Inlines!.OfType<Avalonia.Controls.Documents.Run>().Any(run => run.Text == "over" && run.FontWeight == FontWeight.Bold),
             $"factor's words show without its name's link or their bold: {factor.Shown}");
+        AssertThrown(card, "Quick Documentation");
         Ui.Press(window, "ESCAPE");
 
         int name = editor.Document.Snapshot.ToString().IndexOf("Scale<TUnit>", StringComparison.Ordinal) + 2;
@@ -3811,7 +3816,65 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         string hovered = window.Assist.HoverText!;
         Assert.True(!hovered.Contains("How many times over", StringComparison.Ordinal) && !hovered.Contains("The factor is below zero", StringComparison.Ordinal)
             && !hovered.Contains("int twice", StringComparison.Ordinal), $"The hover card says the whole documentation, as only Quick Documentation does:\n{hovered}");
+        Border compact = window.Assist.HoverCard!;
+        Button expand = Assert.Single(compact.GetVisualDescendants().OfType<Button>(), IsExpandButton);
+        Ui.Click(expand);
+        Ui.WaitFor(() => window.Assist.HoverText?.Contains("int twice", StringComparison.Ordinal) == true, "the clicked hover's example");
+        Assert.Same(compact, window.Assist.HoverCard);
+        Assert.Single(compact.GetVisualDescendants().OfType<ColouredCode>(), c => c.Code == "int twice = Scale<int>(2, 2);");
+        Assert.DoesNotContain(compact.GetVisualDescendants().OfType<Button>(), IsExpandButton);
+        AssertThrown(compact, "the grown hover card");
+        Assert.True(compact.IsKeyboardFocusWithin || editor.IsKeyboardFocusWithin,
+            $"The keys went nowhere as Show Full Documentation's link left the grown card, but to {window.FocusManager?.GetFocusedElement()?.GetType().Name ?? "nothing"}");
+        Ui.Press(window, "ESCAPE");
+        Ui.WaitFor(() => window.Assist.HoverCard is null, "the grown card gone at Escape");
+
+        Assert.False(window.Settings.FullDocumentationOnHover);
+        HoverAgain();
+        Ui.WaitFor(() => window.Assist.HoverCard?.GetVisualDescendants().OfType<Button>().Any(IsExpandButton) == true, "the next hover's expand button");
+        Assert.DoesNotContain("int twice", window.Assist.HoverText, StringComparison.Ordinal);
+        Border keyed = window.Assist.HoverCard!;
+        MarkdownText summary = keyed.GetVisualDescendants().OfType<MarkdownText>().First(words => words.Shown.Contains("Scales a value.", StringComparison.Ordinal));
+        Ui.Click(summary, new Point(4, summary.Bounds.Height / 2));
+        Button stepped = Assert.Single(keyed.GetVisualDescendants().OfType<Button>(), IsExpandButton);
+        for (int i = 0; i < 20 && !stepped.IsFocused; i++)
+        {
+            Ui.Press(window, "TAB");
+        }
+        Assert.True(stepped.IsFocused, $"Tab in the card never stepped to Show Full Documentation, stopping at {window.Assist.HoverLink ?? "no link"}");
+        Ui.Press(window, "ENTER");
+        Ui.WaitFor(() => window.Assist.HoverText?.Contains("int twice", StringComparison.Ordinal) == true, "the hover grown whole at Enter");
+        Assert.True(keyed.IsKeyboardFocusWithin, "The card grown whole at Enter let go of the keys it had, which went nowhere");
+        Ui.Press(window, "ESCAPE");
+        Ui.WaitFor(() => window.Assist.HoverCard is null, "the card grown by keys gone at Escape");
+        HoverAgain(editor.Document.Snapshot.ToString().IndexOf("Doubled(int", StringComparison.Ordinal) + 2);
+        Ui.WaitFor(() => window.Assist.HoverText?.Contains("Twice the value.", StringComparison.Ordinal) == true, "Doubled's hover card, its summary and what it returns");
+        Assert.DoesNotContain(window.Assist.HoverCard!.GetVisualDescendants().OfType<Button>(), IsExpandButton);
+
+        window.ApplySettings(window.Settings with { FullDocumentationOnHover = true });
+        HoverAgain();
+        Ui.WaitFor(() => window.Assist.HoverText?.Contains("int twice", StringComparison.Ordinal) == true, "the automatic hover's example");
+        Border automatic = window.Assist.HoverCard!;
+        Assert.Single(automatic.GetVisualDescendants().OfType<ColouredCode>(), c => c.Code == "int twice = Scale<int>(2, 2);");
+        Assert.DoesNotContain(automatic.GetVisualDescendants().OfType<Button>(), IsExpandButton);
         window.Close();
+
+        void HoverAgain(int? at = null)
+        {
+            window.MouseMove(new Point(1, 1), Avalonia.Input.RawInputModifiers.None);
+            Ui.WaitFor(() => window.Assist.HoverCard is null, "the previous hover dismissed");
+            Ui.RestOn(editor, at ?? name);
+        }
+
+        static bool IsExpandButton(Button button) => ShownWords.Of(button, ContentControl.ContentProperty)?.English == "Show Full Documentation";
+
+        // The exception's type written as C# writes it, its own name a link to it, with nothing of its namespace (#2973).
+        static void AssertThrown(Border card, string where)
+        {
+            MarkdownText thrown = Assert.Single(card.GetVisualDescendants().OfType<MarkdownText>(), b => b.Shown.Contains("The factor is below zero", StringComparison.Ordinal));
+            Assert.True(thrown.Shown.Replace('\u00A0', ' ') == "ArgumentOutOfRangeException – The factor is below zero." && thrown.Links.Any(l => l.Words == "ArgumentOutOfRangeException"),
+                $"{where} writes Scale's exception otherwise than C# writes its type, a link to it: {thrown.Shown}");
+        }
     }
 
     private static T Await<T>(Task<T> task, string what) => Ui.Await(task, what, TimeSpan.FromSeconds(30));
@@ -4481,6 +4544,258 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
         AnswersOutOfTurn();
 
         static string? TipOf(Control row) => row.GetVisualDescendants().Prepend(row).OfType<Control>().Select(c => ToolTip.GetTip(c)).OfType<string>().FirstOrDefault();
+    }
+
+    /// <summary>Show in Class Diagram at Figure lists its methods with their types; Add Derived Types adds Disc by inheritance,
+    /// Add Held Types the Point Disc holds an array of, which Undo takes back before it is saved; the .cd saved, closed and
+    /// opened from the Explorer shows the diagram as it was, its XML a bar's button away. Visual Studio's .cd shows its types
+    /// where it places them, the one gone said, its compartments in the language in force, a drag or Alt and an arrow
+    /// moving a place alone; an agent reads it; Rename renames a member at its declaration, its uses and the diagram too.</summary>
+    private void A_class_diagram_lists_its_types_members_and_lines_adds_related_types_saves_as_a_cd_and_keeps_a_visual_studio_cd_whole_but_for_a_move_and_renames_a_member_through_rename()
+    {
+        MainWindow window = project.Open("Figures.cs");
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        // Disc made to hold Points, which the diagram shows as a collection's line.
+        const string corners = " public Point[] Corners = new Point[0];";
+        Ui.PlaceAfter(editor, "public double Radius { get; set; }");
+        window.KeyTextInput(corners);
+        Ui.Settle();
+        Ui.PlaceAfter(editor, "class Fig");
+        Hearing heard = ActionWork.Hear();
+        Assert.Null(window.Actions.Run(AppActions.ShowInClassDiagram)?.Shown);
+        heard.Ran();
+        Ui.Await(heard.DoneAsync(default), "Show in Class Diagram's work to end");
+        Assert.Equal((false, "Figure is shown in the class diagram"), (heard.Outcome?.Failed, heard.Outcome?.Said.English));
+        DependencyMapView map = window.DependencyMapWindow;
+        Ui.WaitFor(() => map.Diagram is { Read: true } && !map.IsReading, () => $"the class diagram read, not {map.Said}");
+        Assert.Equal(["Figure class", "  Methods compartment", "    Perimeter() method · double · public", "    Describe(string) method · string · public"], Rows());
+        Assert.Equal("Figure", map.Chosen?.Name);
+        Assert.True(map.Picture.Boxes.ContainsKey(map.Graph.Roots[0].Children![0].Children![0]), "Perimeter's row stands in the picture");
+
+        // Its derived types, then what Disc holds, each added by one action and joined to what it was added beside.
+        Run(AppActions.DiagramAddDerived, "1 type added to the class diagram");
+        map.Choose(map.Graph.Roots.Single(r => r.Name == "Disc"), fromPicture: false);
+        Run(AppActions.DiagramAddHeld, "1 type added to the class diagram");
+        Assert.Equal(["Figure", "Disc", "Point"], map.Graph.Roots.Select(r => r.Name));
+        Assert.Equal(["Disc -> Figure: inherits", "Corners -> Point: fieldType many"], Lines());
+        Assert.Contains("    Corners field · Point[] · public", Rows());
+        Assert.Null(map.MissingSaid);
+
+        // Not yet saved, the diagram's add is one command Undo in the diagram takes back and Redo makes again.
+        Assert.Equal("Change New class diagram", window.EditorArea.Commands.ToUndo(null)?.Name.English);
+        Func<string, string, string, Task<bool>> asks = window.Confirm;
+        window.Confirm = (_, _, _) => Task.FromResult(true);
+        try
+        {
+            Rect figure = map.Picture.Shown(map.Graph.Roots.Single(r => r.Name == "Figure"))!.Value;
+            Ui.Click(map.Picture, new Point(figure.X + (figure.Width / 2), figure.Y + (10 * map.Picture.Zoom)));
+            Ui.Run(window, EditorActions.Undo);
+            Ui.WaitFor(() => map.Graph.Roots.Select(r => r.Name).SequenceEqual(["Figure", "Disc"]) && !map.IsReading,
+                () => $"Undo to take Point out of the new diagram, not [{string.Join(", ", map.Graph.Roots.Select(r => r.Name))}]: {window.Status}");
+            Ui.Run(window, EditorActions.Redo);
+            Ui.WaitFor(() => map.Graph.Roots.Select(r => r.Name).SequenceEqual(["Figure", "Disc", "Point"]) && map.Diagram is { Read: true } && !map.IsReading,
+                () => $"Redo to put Point back, not [{string.Join(", ", map.Graph.Roots.Select(r => r.Name))}]: {window.Status}");
+        }
+        finally
+        {
+            window.Confirm = asks;
+        }
+        Ui.Settle();
+        Assert.Equal(["Disc -> Figure: inherits", "Corners -> Point: fieldType many"], Lines());
+
+        // Saved as a .cd in the project's folder, where an agent's tools reach, put away, and opened again as it was.
+        string folder = Directory.CreateDirectory(project.PathOf("Diagrams")).FullName;
+        string saved = Path.Combine(folder, "Figures.cd");
+        window.PickDiagramSave = () => Task.FromResult<string?>(saved);
+        window.Actions.Run(AppActions.DiagramSaveAs);
+        Ui.WaitFor(() => map.Diagram?.Path is { } at && PathNames.Same(at, saved) && File.Exists(saved), () => $"the diagram saved as {saved}");
+        Dictionary<string, Rect> placed = Placed();
+        string[] rows = Rows();
+        window.Actions.Run(AppActions.DiagramClose);
+        Ui.WaitFor(() => map.Diagram is null, "the diagram closed");
+        // A double click on it in the Explorer shows its diagram, never its XML, which the diagram's bar opens.
+        window.ExplorerView.Reveal(saved);
+        Ui.Settle();
+        Ui.DoubleClick(Ui.Row(window.ExplorerView, window.ExplorerView.Tree.Rows.First(r => r.Path is { } path && PathNames.Same(path, saved))));
+        Ui.WaitFor(() => map.Diagram is { Read: true, Path: { } opened } && PathNames.Same(opened, saved) && !map.IsReading, () => $"Figures.cd opened as its diagram: {window.Status}");
+        Ui.Settle();
+        Assert.DoesNotContain(window.EditorArea.Documents, d => PathNames.Same(d.Path, saved));
+        Assert.Equal(rows, Rows());
+        Assert.Equal(placed, Placed());
+        window.Actions.Run(AppActions.DiagramText);
+        Ui.WaitFor(() => window.EditorArea.Active?.Path is { } shown && PathNames.Same(shown, saved), () => $"Figures.cd's XML in the editor: {window.Status}");
+        Assert.StartsWith("<?xml", window.EditorArea.Active!.Text.Snapshot.ToString(), StringComparison.Ordinal);
+
+        // A .cd as Visual Studio writes it: its types where it places them, the one no longer in the code said.
+        string designed = "﻿<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<ClassDiagram MajorVersion=\"1\" MinorVersion=\"1\">\r\n"
+            + "  <Comment CommentText=\"Shapes &amp; more\">\r\n    <Position X=\"6.5\" Y=\"0.5\" Height=\"0.75\" Width=\"1.7\" />\r\n  </Comment>\r\n"
+            + "  <Class Name=\"Square\">\r\n    <Position X=\"2.5\" Y=\"0.5\" Width=\"1.5\" />\r\n    <TypeIdentifier>\r\n"
+            + "      <HashCode>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</HashCode>\r\n      <FileName>Shapes.cs</FileName>\r\n    </TypeIdentifier>\r\n  </Class>\r\n"
+            + "  <Class Name=\"Hexagon\">\r\n    <Position X=\"4.5\" Y=\"0.5\" Width=\"1.5\" />\r\n    <TypeIdentifier>\r\n"
+            + "      <HashCode>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</HashCode>\r\n      <FileName>Hexagon.cs</FileName>\r\n    </TypeIdentifier>\r\n  </Class>\r\n"
+            + "  <Interface Name=\"IShape\">\r\n    <Position X=\"0.5\" Y=\"0.5\" Width=\"1.5\" />\r\n    <TypeIdentifier>\r\n"
+            + "      <HashCode>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</HashCode>\r\n      <FileName>Shapes.cs</FileName>\r\n    </TypeIdentifier>\r\n  </Interface>\r\n"
+            + "  <Font Name=\"Segoe UI\" Size=\"9\" />\r\n</ClassDiagram>";
+        string shapes = Path.Combine(folder, "Shapes.cd");
+        File.WriteAllBytes(shapes, Encoding.UTF8.GetBytes(designed));
+        Ui.Await(window.OpenDiagramAsync(shapes), "Shapes.cd opened");
+        Ui.WaitFor(() => map.Diagram is { Read: true } && !map.IsReading, "Shapes.cd read");
+        Ui.Settle();
+        MapNode square = map.Graph.Roots.Single(r => r.Name == "Square");
+        MapNode shape = map.Graph.Roots.Single(r => r.Name == "IShape");
+        Assert.Equal((ClassDiagramLayout.Margin + 240, ClassDiagramLayout.Margin + 48, 144.0), (map.Picture.Boxes[square].X, map.Picture.Boxes[square].Y, map.Picture.Boxes[square].Width));
+        Assert.Equal((ClassDiagramLayout.Margin + 48, ClassDiagramLayout.Margin + 48), (map.Picture.Boxes[shape].X, map.Picture.Boxes[shape].Y));
+        Assert.Equal(["Hexagon"], map.Diagram!.Missing);
+        Assert.Equal("No longer in the code: Hexagon. The diagram keeps it until removed", map.MissingSaid);
+        Assert.Contains("Hexagon class · not in the code", Rows());
+        Assert.Equal(["Square -> IShape: implements"], Lines());
+
+        // The picture's compartments are named in the language put in force, as the rows beside them are (#2996).
+        MapNode properties = shape.Children!.Single(c => c.Name == MapDiagram.Properties);
+        UiLanguage.Put(UiLanguage.Of("de", LanguageSetting.Carried)!);
+        try
+        {
+            Ui.Settle();
+            string german = MapWords.NameOf(properties).Shown;
+            Assert.True(german != MapDiagram.Properties && map.Picture.NameDrawn(properties) == german,
+                $"The diagram drew IShape's Properties compartment as \"{map.Picture.NameDrawn(properties)}\" once German was put in force, where its row says \"{german}\"");
+        }
+        finally
+        {
+            UiLanguage.Put(UiLanguage.English);
+        }
+        Ui.Settle();
+
+        // Square dragged half an inch to the right: its place in the file changes, and nothing else.
+        Rect box = map.Picture.Shown(square)!.Value;
+        Point from = map.Picture.TranslatePoint(new Point(box.X + (box.Width / 2), box.Y + (10 * map.Picture.Zoom)), window)!.Value;
+        Ui.Drag(window, from, from + new Vector(48 * map.Picture.Zoom, 0));
+        string moved = designed.Replace("<Position X=\"2.5\" Y=\"0.5\" Width=\"1.5\" />", "<Position X=\"3\" Y=\"0.5\" Width=\"1.5\" />", StringComparison.Ordinal);
+        // Its mark of UTF-8 kept too, which ReadAllText leaves out.
+        byte[] expected = Encoding.UTF8.GetBytes(moved);
+        Ui.WaitFor(() => File.ReadAllBytes(shapes).AsSpan().SequenceEqual(expected), () => $"Shapes.cd with Square moved half an inch and nothing else changed, not:\n{File.ReadAllText(shapes)}");
+        Ui.WaitFor(() => map.Diagram?.File.Shapes.Single(s => s.Name == "Square").Place?.X == 3, "the diagram following its file");
+
+        // Dropped under an eighth of an inch from where it stood, it stands there again and writes nothing.
+        CommandHistory.Command dragged = window.EditorArea.Commands.ToUndo(null) ?? throw new Xunit.Sdk.XunitException("The drag left no command for Undo to take back");
+        Assert.Equal("Change Shapes.cd", dragged.Name.English);
+        square = map.Graph.Roots.Single(r => r.Name == "Square");
+        MapBox stood = map.Picture.Boxes[square];
+        map.Picture.ActualSize();
+        map.Picture.Reveal(square);
+        box = map.Picture.Shown(square)!.Value;
+        from = map.Picture.TranslatePoint(new Point(box.X + (box.Width / 2), box.Y + 10), window)!.Value;
+        Ui.Drag(window, from, from + new Vector(10, 0));
+        Ui.Settle();
+        MapBox back = map.Picture.Boxes[map.Graph.Roots.Single(r => r.Name == "Square")];
+        Assert.Equal((stood.X, stood.Y), (back.X, back.Y));
+        Assert.Same(dragged, window.EditorArea.Commands.ToUndo(null));
+        Assert.True(File.ReadAllBytes(shapes).AsSpan().SequenceEqual(expected), "Shapes.cd left as it was by a type dropped where it stood");
+        // Alt with an arrow moves it a quarter inch, whatever the keymap gives the keys elsewhere, which Undo there takes back.
+        Ui.Click(map.Picture, new Point(box.X + (box.Width / 2), box.Y + 10));
+        Ui.Press(window, "alt RIGHT");
+        byte[] stepped = Encoding.UTF8.GetBytes(moved.Replace("<Position X=\"3\" Y=\"0.5\" Width=\"1.5\" />", "<Position X=\"3.25\" Y=\"0.5\" Width=\"1.5\" />", StringComparison.Ordinal));
+        Ui.WaitFor(() => File.ReadAllBytes(shapes).AsSpan().SequenceEqual(stepped), () => $"Shapes.cd with Square a quarter inch to the right, not:\n{File.ReadAllText(shapes)}");
+        Assert.NotSame(dragged, window.EditorArea.Commands.ToUndo(null));
+        asks = window.Confirm;
+        window.Confirm = (_, _, _) => Task.FromResult(true);
+        try
+        {
+            Ui.Run(window, EditorActions.Undo);
+            Ui.WaitFor(() => File.ReadAllBytes(shapes).AsSpan().SequenceEqual(expected), () => $"Undo in the diagram to put Square back, not:\n{File.ReadAllText(shapes)}");
+            Ui.WaitFor(() => map.Diagram?.File.Shapes.Single(s => s.Name == "Square").Place?.X == 3, "the diagram following its file put back");
+        }
+        finally
+        {
+            window.Confirm = asks;
+        }
+
+        // An agent reads the diagram's types, members and lines.
+        Passenger.App.Mcp.DependencyLevel level = Ui.Await(new Passenger.App.Mcp.PassengerTools(window).Dependencies(shapes), "an agent's read of Shapes.cd");
+        Assert.Equal(["Square class", "Sides property public int", "Hexagon class missing", "IShape interface", "Sides property public int"],
+            level.Nodes.Select(n => $"{n.Name} {n.Kind}{(n.Detail is { } detail ? $" {detail}" : string.Empty)}{(n.Missing == true ? " missing" : string.Empty)}"));
+        Assert.Equal([$"{MapDiagram.IdOf("Square")} -> {MapDiagram.IdOf("IShape")}: implements"], level.Edges.Select(e => $"{e.From} -> {e.To}: {string.Join(", ", e.Kinds.Keys)}"));
+
+        // Sides renamed by Rename's keys in the diagram, as the editor renames it at its declaration; a field's refactoring greys.
+        string shapesCode = File.ReadAllText(project.PathOf("Shapes.cs"));
+        MapNode sides = map.Graph.Roots.Single(r => r.Name == "IShape").Children!.Single().Children!.Single();
+        Ui.Click(Ui.Row(map.Tree, map.Rows.Single(r => r.Node == sides)));
+        Assert.Equal("Encapsulate Field acts on a field", window.Actions.WhyNot(AppActions.EncapsulateField, window.Actions.Context())?.English);
+        Ui.Run(window, AppActions.Rename);
+        Ui.WaitFor(() => window.Assist.Renaming == "Sides", () => $"the rename box at IShape's Sides, not {window.Assist.Renaming ?? "none"}: {window.Status}");
+        Assert.True(window.EditorArea.Active?.Path is { } declared && PathNames.Same(declared, project.PathOf("Shapes.cs")), "Rename asked in the diagram opens Sides' declaration");
+        window.KeyTextInput("Edges");
+        Ui.Press(window, "ENTER");
+        string renamed = shapesCode.Replace("Sides", "Edges", StringComparison.Ordinal);
+        Ui.WaitFor(() => ShapesCode() == renamed, () => $"Shapes.cs with both Sides renamed Edges, not:\n{ShapesCode()}");
+        window.ShowToolWindow(ToolWindowIds.DependencyMap);
+        Ui.WaitFor(() => Rows().Count(r => r == "    Edges property · int · public") == 2 && !Rows().Any(r => r.Contains("Sides", StringComparison.Ordinal)) && !map.IsReading,
+            () => $"the diagram following the rename, its rows [{string.Join("; ", Rows())}]");
+        window.OpenFile(project.PathOf("Shapes.cs"));
+        asks = window.Confirm;
+        window.Confirm = (_, _, _) => Task.FromResult(true);
+        try
+        {
+            Ui.Run(window, EditorActions.Undo);
+            Ui.WaitFor(() => ShapesCode() == shapesCode, () => $"Undo in Shapes.cs to put Sides back, not:\n{ShapesCode()}");
+        }
+        finally
+        {
+            window.Confirm = asks;
+        }
+        window.ShowToolWindow(ToolWindowIds.DependencyMap);
+        Ui.WaitFor(() => Rows().Count(r => r == "    Sides property · int · public") == 2 && !map.IsReading, () => $"the diagram following Undo, its rows [{string.Join("; ", Rows())}]");
+        // The row's menu greys a field's refactoring as the keys do, and runs the same Rename, which Escape leaves undone.
+        MapRow again = map.Rows.First(r => r.Node.Name == "Sides" && MapDiagram.TypeOf(r.Node).Name == "IShape");
+        Ui.RightClick(Ui.Row(map.Tree, again));
+        MenuItem encapsulate = map.Tree.ContextMenu!.Items.OfType<MenuItem>().Single(m => m.Header as string == ActionTitles.EncapsulateField.English);
+        Assert.True(!encapsulate.IsEnabled && ToolTip.GetTip(encapsulate) as string == "Encapsulate Field acts on a field",
+            $"The row's menu left Encapsulate Field of a property {(encapsulate.IsEnabled ? "enabled" : $"greyed saying {ToolTip.GetTip(encapsulate)}")}");
+        Ui.Choose(map.Tree.ContextMenu, ActionTitles.Rename.English);
+        Ui.WaitFor(() => window.Assist.Renaming == "Sides", () => $"the rename box from the row's menu, not {window.Assist.Renaming ?? "none"}: {window.Status}");
+        Ui.Press(window, "ESCAPE");
+        Ui.Settle();
+        Assert.Equal(shapesCode, ShapesCode());
+
+        // A type of the project holding the .cd, added to it, names its file from the project's folder, as Class Designer's does.
+        window.OpenFile(project.PathOf("Figures.cs"));
+        Ui.PlaceAfter(editor, "class Fig");
+        Assert.Null(window.Actions.Run(AppActions.ShowInClassDiagram)?.Shown);
+        Ui.WaitFor(() => File.ReadAllText(shapes).Contains("<FileName>Figures.cs</FileName>", StringComparison.Ordinal),
+            () => $"Figure added to Shapes.cd naming Figures.cs, not:\n{File.ReadAllText(shapes)}");
+
+        window.Actions.Run(AppActions.DiagramClose);
+        Directory.Delete(folder, recursive: true);
+        window.OpenFile(project.PathOf("Figures.cs"));
+        int at = editor.Document.Snapshot.ToString().IndexOf(corners, StringComparison.Ordinal);
+        editor.Select(new TextRange(at, corners.Length));
+        Ui.Press(window, "BACK");
+        Ui.Settle();
+        window.Close();
+
+        void Run(string action, string told)
+        {
+            Hearing work = ActionWork.Hear();
+            Assert.Equal((string?)null, window.Actions.Run(action)?.Shown);
+            work.Ran();
+            Ui.Await(work.DoneAsync(default), $"{action}'s work to end");
+            Assert.Equal((false, told), (work.Outcome?.Failed, work.Outcome?.Said.English));
+            Ui.WaitFor(() => map.Diagram is { Read: true } && !map.IsReading, () => $"the class diagram read after {action}");
+            Ui.Settle();
+        }
+
+        string[] Rows() => [.. map.Rows.Select(r => $"{new string(' ', r.Depth * 2)}{MapWords.NameOf(r.Node).Shown} {r.Node.Kind}{RowDetail(r.Node)}")];
+
+        string RowDetail(MapNode node) => map.Diagram?.MemberOf(node) is { } member ? $" · {member.Type} · {member.Access}"
+            : map.Diagram?.IsMissing(node) == true ? " · not in the code" : string.Empty;
+
+        string[] Lines() => [.. map.Diagram!.Lines.Select(l => $"{Name(l.From)} -> {Name(l.To)}: {l.Kind}{(l.Many ? " many" : string.Empty)}")];
+
+        string Name(string id) => map.Graph[id]?.Name ?? id;
+
+        string? ShapesCode() => window.EditorArea.Documents.FirstOrDefault(d => d.Path is { } open && PathNames.Same(open, project.PathOf("Shapes.cs")))?.Text.Snapshot.ToString();
+
+        Dictionary<string, Rect> Placed() => map.Graph.Roots.ToDictionary(r => r.Name, r => map.Picture.Boxes[r] is var b ? new Rect(b.X, b.Y, b.Width, b.Height) : default);
     }
 
     /// <summary>A map's answers taken as they stand when they come: an older read of the projects after a newer one passed
@@ -5281,6 +5596,10 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
                     /// <example><code>int twice = Scale&lt;int&gt;(2, 2);</code></example>
                     /// <seealso cref="Related"/>
                     public static int Scale<TUnit>(int value, int factor) => value * factor;
+
+                    /// <summary>Doubles a value.</summary>
+                    /// <returns>Twice the value.</returns>
+                    public static int Doubled(int value) => value * 2;
                 }
 
                 static class Reader

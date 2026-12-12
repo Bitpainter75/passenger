@@ -1554,11 +1554,11 @@ public sealed partial class CSharpService : IAsyncDisposable
         TimeSpan? held = null;
         foreach ((OpenDocument open, CSharpDocument features) in documents)
         {
-            if (features.Lsp is null && Xaml.LibrarySources.EntryOf(open.Path) is { } entry)
+            if (features.Lsp is null && LibraryHoldOf(open.Path) is { } hold)
             {
                 if (started.IsLoaded && libraryHolds.Add(open))
                 {
-                    IdeErrors.Observe(HoldLibraryAsync(started, open, features, entry));
+                    IdeErrors.Observe(HoldLibraryAsync(started, open, features, hold));
                 }
                 continue;
             }
@@ -1581,8 +1581,15 @@ public sealed partial class CSharpService : IAsyncDisposable
         }
     }
 
-    /// <summary>The open files of Passenger's own copies of a library's code the server is being asked to hold.</summary>
+    /// <summary>The open files of a library's code the server is being asked to hold.</summary>
     private readonly HashSet<OpenDocument> libraryHolds = [];
+
+    /// <summary>How the server is asked to hold an open file of a library's code before it is opened there: a file of
+    /// Passenger's own copy of the library's code (<see cref="RoslynSession.HoldLibraryAsync"/>), or a package's source
+    /// Unity fetched, read where it lies (<see cref="RoslynSession.HoldLibrarySourceAsync"/>); null for any other file.</summary>
+    private static Func<RoslynSession, Task<bool>>? LibraryHoldOf(string path) =>
+        Xaml.LibrarySources.EntryOf(path) is { } entry ? started => started.HoldLibraryAsync(path, entry.Folder, entry.Name)
+        : Unity.UnityPackageCache.Holds(path) ? started => started.HoldLibrarySourceAsync(path) : null;
 
     /// <summary>Where Go to Declaration in C# finds a library's type or member a file names (a XAML file, a C# file's compiled
     /// code), asked of the project holding it (<see cref="Roslyn.Extension.LibraryAsked"/>): its source, else the code the server
@@ -1612,16 +1619,16 @@ public sealed partial class CSharpService : IAsyncDisposable
         }
     }
 
-    /// <summary>Opens in the server a file of Passenger's own copy of a library's code once the server holds it as it holds
-    /// its own copies, with the solution's projects loaded to read it for (<see cref="RoslynSession.HoldLibraryAsync"/>), so
-    /// it is never one of its Miscellaneous Files; as one where the server can't hold it.</summary>
-    private async Task HoldLibraryAsync(RoslynSession started, OpenDocument open, CSharpDocument features, (string Folder, string Name) entry)
+    /// <summary>Opens in the server a file of a library's code once the server holds it as it holds its own copies, with the
+    /// solution's projects loaded to read it for (<see cref="LibraryHoldOf"/>), so it is never one of its Miscellaneous Files;
+    /// as one where the server can't hold it.</summary>
+    private async Task HoldLibraryAsync(RoslynSession started, OpenDocument open, CSharpDocument features, Func<RoslynSession, Task<bool>> hold)
     {
         using (BackgroundWork.Scope())
         {
             try
             {
-                await started.HoldLibraryAsync(open.Path, entry.Folder, entry.Name);
+                await hold(started);
             }
             catch (LanguageServerFailed)
             {
@@ -1897,7 +1904,10 @@ public sealed partial class CSharpService : IAsyncDisposable
             EventHandler onLoaded = (_, _) => loaded.TrySetResult();
             EventHandler onColours = (_, _) => UiThread.Post(() =>
             {
-                Each(document => document.ColoursMoved());
+                foreach ((OpenDocument open, CSharpDocument features) in documents)
+                {
+                    ColourAgain(open, features);
+                }
                 Generated.Changed();
             });
             EventHandler onDiagnostics = (_, _) => UiThread.Post(() => Refreshed(started));
@@ -2194,15 +2204,7 @@ public sealed partial class CSharpService : IAsyncDisposable
         }
         foreach ((OpenDocument open, CSharpDocument features) in documents)
         {
-            // A file no tab shows (one an agent's calls keep open) is pulled once shown or asked, not at each refresh.
-            if (PullsWhenShown(open))
-            {
-                features.Stale = true;
-            }
-            else
-            {
-                features.RefreshDiagnostics();
-            }
+            PullAgain(open, features);
         }
         Generated.Changed();
     }
@@ -2811,30 +2813,107 @@ public sealed partial class CSharpService : IAsyncDisposable
         }
         foreach ((OpenDocument open, CSharpDocument features) in documents)
         {
-            if (open == typedIn)
+            if (open != typedIn)
             {
-                continue;
-            }
-            if (PullsWhenShown(open))
-            {
-                features.Stale = true;
-            }
-            else
-            {
-                features.RefreshDiagnostics();
+                PullAgain(open, features);
             }
         }
         typedIn = null;
         return Task.CompletedTask;
     }
 
-    /// <summary>A file shown: one a refresh passed over while unseen is pulled now.</summary>
+    /// <summary>Whether an editor shows an open file now, its tab the one chosen in its group.</summary>
+    public Func<OpenDocument, bool> OnScreen { get; init; } = _ => true;
+
+    /// <summary>An open file pulled again as its diagnostics may have moved: one no tab shows once shown or asked (<see
+    /// cref="PullsWhenShown"/>), one on screen now, one in a tab behind in turn with the rest behind (<see
+    /// cref="PullBehindAsync"/>). An attached agent leaves each file it changes in a tab; pulled all at once at every refresh
+    /// and edit, they ran the server so far behind that it held each pull's solution, growing by gigabytes (#2975).</summary>
+    private void PullAgain(OpenDocument open, CSharpDocument features)
+    {
+        if (PullsWhenShown(open))
+        {
+            features.Stale = true;
+        }
+        else if (OnScreen(open))
+        {
+            features.RefreshDiagnostics();
+        }
+        else
+        {
+            features.Stale = true;
+            if (behindLeft.Add(features))
+            {
+                behind.Enqueue(features);
+            }
+            if (!pullingBehind)
+            {
+                pullingBehind = true;
+                IdeErrors.Observe(PullBehindAsync());
+            }
+        }
+    }
+
+    /// <summary>An open file's colours asked for again as the server says they moved: at once on screen (<see cref="OnScreen"/>),
+    /// else once shown (<see cref="Shown"/>). The server says so about every second edit, and an attached agent leaves each
+    /// file it changes in a tab: every tab asking for its whole file's colours at once at each word grew with the tabs (#2975).</summary>
+    private void ColourAgain(OpenDocument open, CSharpDocument features)
+    {
+        if (OnScreen(open))
+        {
+            features.ColoursMoved();
+        }
+        else
+        {
+            features.ColoursStale = true;
+        }
+    }
+
+    /// <summary>The open files behind the screen left to pull, one at a time, in the order they were left, each once.</summary>
+    private readonly Queue<CSharpDocument> behind = [];
+    private readonly HashSet<CSharpDocument> behindLeft = [];
+    private bool pullingBehind;
+
+    /// <summary>Pulls the files behind the screen one after another, as one file's pull to the solution's analysis, which
+    /// waits for them all; a file shown or let go meanwhile is passed over.</summary>
+    private async Task PullBehindAsync()
+    {
+        using IDisposable pulling = FilePulling();
+        BackgroundWork.Begin();
+        try
+        {
+            while (!disposed && behind.TryDequeue(out CSharpDocument? next))
+            {
+                behindLeft.Remove(next);
+                if (next.Stale && documents.ContainsValue(next))
+                {
+                    await next.RefreshDiagnosticsAsync();
+                }
+            }
+        }
+        finally
+        {
+            pullingBehind = false;
+            BackgroundWork.End();
+        }
+    }
+
+    /// <summary>A file shown: one a refresh passed over while unseen is pulled now, its colours asked for if the server's word
+    /// that they moved passed it over (<see cref="ColourAgain"/>).</summary>
     public void Shown(OpenDocument? document)
     {
         UiThread.Check();
-        if (document is not null && documents.TryGetValue(document, out CSharpDocument? features) && features.Stale)
+        if (document is null || !documents.TryGetValue(document, out CSharpDocument? features))
+        {
+            return;
+        }
+        if (features.Stale)
         {
             features.RefreshDiagnostics();
+        }
+        if (features.ColoursStale)
+        {
+            features.ColoursMoved();
         }
     }
 
@@ -2963,7 +3042,10 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// files it changes, or why it changes none; a server failing throws <see cref="LanguageServerFailed"/>.</summary>
     internal Task<Roslyn.Extension.Refactored> GodotFixAsync(Roslyn.Extension.GodotFixRequest asked, CancellationToken cancel) =>
         session is { } roslyn ? roslyn.ExtensionAsync<Roslyn.Extension.Refactored>(Roslyn.Extension.Handlers.GodotFix, asked, cancel)
-            : Task.FromResult(new Roslyn.Extension.Refactored(Roslyn.Extension.Wording.Of(Refusals.CSharpNotRunningSentence), []));
+            : Task.FromResult(new Roslyn.Extension.Refactored(Roslyn.Extension.Wording.Of(NotRunning), []));
+
+    /// <summary>Why it answers nothing while its server is not running, in what it is doing.</summary>
+    internal Words NotRunning => AssistWords.CSharpNotReady(State).Capitalized();
 
     /// <summary>A Godot scene or resource came, went or was written: each open file of a Godot project pulls again.</summary>
     internal void GodotScenesChanged() => Each(document => document.GodotChanged());

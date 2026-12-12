@@ -100,7 +100,7 @@
             <SolidColorBrush x:Key="Passenger.Hover" Color="#14A6C2FF" />
             <SolidColorBrush x:Key="Passenger.Selected" Color="#24A6C2FF" />
             <SolidColorBrush x:Key="Passenger.RowSelected" Color="#1B3366" />
-            <SolidColorBrush x:Key="Passenger.ChosenMark" Color="#5B8DFF" read:Mark="Panel Frame Popup List Hover RowSelected Selected Selected/Frame Selected/Popup Tab.Active Stripe.Selected" />
+            <SolidColorBrush x:Key="Passenger.ChosenMark" Color="#5B8DFF" read:Mark="Panel Frame Popup List Hover RowSelected Selected Selected/Frame Selected/Popup Tab.Active Stripe.Selected Editor.Background" />
             <SolidColorBrush x:Key="Passenger.Accent" Color="#2F6BF2" read:Mark="Panel" />
             <SolidColorBrush x:Key="Passenger.AccentHover" Color="#2A5FD9" />
             <SolidColorBrush x:Key="Passenger.AccentPressed" Color="#1D51CA" />
@@ -202,7 +202,7 @@
             <SolidColorBrush x:Key="Passenger.Picker.Checker" Color="#CCCCCC" read:None="drawn on the colour being chosen, the same in every theme" />
 
             <!-- The terminal: its words, ground, cursor and selection, and the sixteen ANSI colours. -->
-            <SolidColorBrush x:Key="Passenger.Terminal.Foreground" Color="#D3DAE6" read:Text="Terminal.Background Terminal.Selection Editor.SearchMatch" />
+            <SolidColorBrush x:Key="Passenger.Terminal.Foreground" Color="#D3DAE6" read:Text="Terminal.Background Terminal.Selection Editor.SearchMatch Editor.SearchCurrent" />
             <SolidColorBrush x:Key="Passenger.Terminal.Background" Color="#0F131C" />
             <SolidColorBrush x:Key="Passenger.Terminal.Cursor" Color="#FFB547" read:Mark="Terminal.Background" />
             <SolidColorBrush x:Key="Passenger.Terminal.Selection" Color="#22407F" />

@@ -5,9 +5,9 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.DocumentationComments;
 using Microsoft.CodeAnalysis.LanguageServer;
 using Microsoft.CodeAnalysis.MetadataAsSource;
-using Microsoft.CodeAnalysis.QuickInfo;
 using Microsoft.CodeAnalysis.Shared.Extensions;
 using Microsoft.CodeAnalysis.Shared.Utilities;
+using Passenger.Core;
 
 namespace Passenger.Roslyn.Extension;
 
@@ -20,11 +20,9 @@ internal static class WholeDocumentations
     /// <summary>What separates a name the documentation gives words to from its words.</summary>
     private const string Dash = " – ";
 
-    /// <summary>The documentation of the symbol a quick info is of; null where it has none.</summary>
-    public static async Task<WholeDocumentation?> OfAsync(Document document, QuickInfoItem info, CancellationToken cancel)
+    /// <summary>The symbol and its XML documentation, including library documentation where available.</summary>
+    public static (ISymbol Symbol, DocumentationComment Comment)? Of(Document document, SemanticModel model, ISymbol? documented, CancellationToken cancel)
     {
-        int position = info.Span.Start;
-        (SemanticModel model, ISymbol? documented) = await HoverLinks.DocumentedAsync(document, position, cancel).ConfigureAwait(false);
         // A parameter's, a local's: what a hover says of it is all there is.
         if (documented is null or IParameterSymbol or ITypeParameterSymbol or ILocalSymbol or IRangeVariableSymbol or ILabelSymbol or IDiscardSymbol)
         {
@@ -37,12 +35,36 @@ internal static class WholeDocumentations
             documented = declared;
             comment = declared.GetAppropriateDocumentationComment(model.Compilation, cancel);
         }
-        if (comment.FullXmlFragment is not { Length: > 0 } || comment.HadXmlParseError)
+        return comment.FullXmlFragment is { Length: > 0 } && !comment.HadXmlParseError ? (documented, comment) : null;
+    }
+
+    /// <summary>Whether the whole documentation says more than a hover, which says the summary, the remarks, what it
+    /// returns, its value and the types it throws: a type parameter's, a parameter's or an exception's words, an example,
+    /// or what to see also.</summary>
+    public static bool CanExpand(DocumentationComment comment) =>
+        comment.TypeParameterNames.Any(name => Says(comment.GetTypeParameterText(name)))
+        || comment.ParameterNames.Any(name => Says(comment.GetParameterText(name)))
+        || comment.ExceptionTypes.Any(type => comment.GetExceptionTexts(type).Any(Says))
+        || HasExamplesOrSeeAlso(comment.FullXmlFragment!);
+
+    private static bool Says(string? words) => !string.IsNullOrWhiteSpace(words);
+
+    private static bool HasExamplesOrSeeAlso(string fragment)
+    {
+        if (!fragment.Contains("<example", StringComparison.Ordinal) && !fragment.Contains("<seealso", StringComparison.Ordinal))
         {
-            return null;
+            return false;
         }
+        (IReadOnlyList<string> examples, IReadOnlyList<string> seen) = ExamplesAndSeen(fragment);
+        return examples.Count > 0 || seen.Count > 0;
+    }
+
+    /// <summary>The documentation as it appears in Quick Documentation.</summary>
+    public static WholeDocumentation Format(Document document, SemanticModel model, int position, ISymbol documented,
+        DocumentationComment comment, CancellationToken cancel)
+    {
         IDocumentationCommentFormattingService formatter = document.GetRequiredLanguageService<IDocumentationCommentFormattingService>();
-        (IReadOnlyList<string> examples, IReadOnlyList<string> seen) = ExamplesAndSeen(comment.FullXmlFragment);
+        (IReadOnlyList<string> examples, IReadOnlyList<string> seen) = ExamplesAndSeen(comment.FullXmlFragment!);
         return new WholeDocumentation(
             [.. comment.TypeParameterNames.Select(name => Markdown([Named(TextTags.TypeParameter, name), .. Said(comment.GetTypeParameterText(name), Dash)]))],
             [.. comment.ParameterNames.Select(name => Markdown([Named(TextTags.Parameter, name), .. Said(comment.GetParameterText(name), Dash)]))],
@@ -66,11 +88,11 @@ internal static class WholeDocumentations
             return words.Any(part => part.Text.Trim().Length > 0) ? [new TaggedText(TextTags.Text, before), .. words] : [];
         }
 
-        // A thrown type as its cref names it, each name in it a link; as written where it names none.
+        // A thrown type as C# writes it, its own name in code, a link to it where its cref names one.
         ImmutableArray<TaggedText> Thrown(string cref) =>
             DocumentationCommentId.GetFirstSymbolForDeclarationId(cref, model.Compilation) is { } type
-                ? [.. type.ToMinimalDisplayParts(model, position, CodeCards.Cref).ToTaggedText(TaggedTextStyle.Code)]
-                : [new TaggedText(TextTags.Text, cref.Length > 2 && cref[1] == ':' ? cref[2..] : cref, TaggedTextStyle.Code, null, null)];
+                ? [new TaggedText(TextTags.Class, TypeNames.Short(type.ToDisplayString()), TaggedTextStyle.Code, SymbolKey.CreateString(type), null)]
+                : [new TaggedText(TextTags.Text, TypeNames.Short(cref.Length > 2 && cref[1] == ':' ? cref[2..] : cref), TaggedTextStyle.Code, null, null)];
 
         string? Whole(string? xml) => Said(xml, string.Empty) is { IsEmpty: false } words ? Markdown(words) : null;
 

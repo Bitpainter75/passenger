@@ -2719,6 +2719,11 @@ Fai clic per confrontare {branch} con {upstream} nella finestra Git</target>
         <target state="translated" state-qualifier="leveraged-mt">Nessun worktree corrispondente</target>
         <note>Open Worktree's list when nothing matches its search.</note>
       </trans-unit>
+      <trans-unit id="OpenInAnotherWindow">
+        <source>open in another window</source>
+        <target state="translated" state-qualifier="leveraged-mt">aperto in un’altra finestra</target>
+        <note>After a worktree's name and a comma, in Open Worktree's list where another window of Passenger has that worktree open: its row's tip, and what a screen reader says of it, as a window's mark only shows it.</note>
+      </trans-unit>
       <trans-unit id="RemoveWorktreeTitle">
         <source>Remove Worktree</source>
         <target state="translated" state-qualifier="leveraged-mt">Rimuovi worktree</target>

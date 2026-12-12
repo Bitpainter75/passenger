@@ -144,6 +144,7 @@ public sealed partial class VcsTests : IDisposable
         Flow.StepApart<VcsTests>("a worktree chosen in Open Worktree or the branches panel opens showing what this window shows of the repository (false)", t => t.A_worktree_chosen_in_Open_Worktree_or_the_branches_panel_opens_showing_what_this_window_shows_of_the_repository(false));
         Flow.StepApart<VcsTests>("a worktree chosen in Open Worktree or the branches panel opens showing what this window shows of the repository (true)", t => t.A_worktree_chosen_in_Open_Worktree_or_the_branches_panel_opens_showing_what_this_window_shows_of_the_repository(true));
         Flow.StepApart<VcsTests>("delete in Open Worktree removes the worktree chosen once asked and keeps the rest listed", t => t.Delete_in_Open_Worktree_removes_the_worktree_chosen_once_asked_and_keeps_the_rest_listed());
+        Flow.StepApart<VcsTests>("Open Worktree lists the worktrees last used first and marks one another window has open which Delete leaves", t => t.Open_Worktree_lists_the_worktrees_last_used_first_and_marks_one_another_window_has_open_which_Delete_leaves());
         Flow.StepApart<VcsTests>("a submodules move is told in the commit window and the log its folder marked and update submodules checks out the recorded commit", t => t.A_submodules_move_is_told_in_the_commit_window_and_the_log_its_folder_marked_and_Update_Submodules_checks_out_the_recorded_commit());
     }
 
@@ -196,11 +197,11 @@ public sealed partial class VcsTests : IDisposable
         Flow.StepApart<VcsTests>("the explorer adds to gitignore and goes to the ignoring line and a gitignore says what each line ignores as git answers", t => t.The_explorer_adds_to_gitignore_and_goes_to_the_ignoring_line_and_a_gitignore_says_what_each_line_ignores_as_git_answers());
     }
 
-    /// <summary>A diff's window as one flow, each step the check one test made in an instance of its own: the IDE's
-    /// keys working on the side that has them with Escape still closing it, F4 opening the file at the caret's line
-    /// from either side, the next and previous difference by the keymap, a closed diff let go by the open file it
-    /// showed, and an edit in the diff's window after the file's tab closed saved with the others and as the window
-    /// closes.</summary>
+    /// <summary>A diff's window as one flow, each step the check one test made in an instance of its own: the IDE's keys
+    /// on the side that has them, Escape closing it, F4 opening the file at the caret's line from either side, the next
+    /// and previous difference by the keymap, a closed diff let go by the open file it showed, an edit after the file's tab
+    /// closed saved, the sides at the editor's font size, spacing and wheel zoom, and a diff of a file no tab shows taking
+    /// Go to Declaration and typing, saved as the file's own edit.</summary>
     [AvaloniaFact]
     public void A_diff_window_takes_the_IDEs_keys_opens_its_file_walks_its_changes_and_loses_no_edit()
     {
@@ -209,6 +210,9 @@ public sealed partial class VcsTests : IDisposable
         Flow.StepApart<VcsTests>("a diffs next and previous difference are F7 and F8 off the Mac and F7 alone on it", t => t.A_diffs_next_and_previous_difference_are_F7_and_F8_off_the_Mac_and_F7_alone_on_it());
         Flow.StepApart<VcsTests>("a closed diff is let go by the open file it showed", t => t.A_closed_diff_is_let_go_by_the_open_file_it_showed());
         Flow.StepApart<VcsTests>("an edit in a diffs window after the files tab closed is saved with the others and as the window closes", t => t.An_edit_in_a_diffs_window_after_the_files_tab_closed_is_saved_with_the_others_and_as_the_window_closes());
+        Flow.StepApart<VcsTests>("a diffs sides take the editors font size and spacing follow a change and zoom with the wheel", t => t.A_diffs_sides_take_the_editors_font_size_and_spacing_follow_a_change_and_zoom_with_the_wheel());
+        Flow.StepApart<VcsTests>("go to declaration on a diffs side of a file no tab shows goes to the declaration", t => t.Go_to_Declaration_on_a_diffs_side_of_a_file_no_tab_shows_goes_to_the_declaration());
+        Flow.StepApart<VcsTests>("a diffs side of a file no tab shows takes typing saved as the files own edit", t => t.A_diffs_side_of_a_file_no_tab_shows_takes_typing_saved_as_the_files_own_edit());
     }
 
     /// <summary>Changes made outside the IDE as one flow, each step the check one test made in an instance of its own:
@@ -916,6 +920,96 @@ public sealed partial class VcsTests : IDisposable
         Assert.DoesNotContain("int total;", file.Text.Snapshot.ToString(), StringComparison.Ordinal);
         Assert.Equal([new DiffHunk(2, 1, 2, 1)], view.Hunks);
         Assert.True(file.IsModified, "A change put back from the diff left the file it edits unchanged");
+        diff.Close();
+        window.Close();
+    }
+
+    /// <summary>A diff reads as the editor does: both sides open at the editor's font size and line spacing, follow a change
+    /// to them while the diff is open, and with Settings' wheel zoom on, a turn of the wheel with the command key over a
+    /// side makes the text bigger, in every editor, as over a file's tab.</summary>
+    private void A_diffs_sides_take_the_editors_font_size_and_spacing_follow_a_change_and_zoom_with_the_wheel()
+    {
+        MainWindow window = Open();
+        window.ApplySettings(window.Settings with { EditorFontSize = 18, EditorLineSpacing = 1.5 });
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        editor.GoTo(new TextPosition(2, 4));
+        window.KeyTextInput("long ");
+        window.Perform(AppActions.Save);
+        IDiffHost diff = Ui.Landed(window.ShowDiffAsync(window.EditorArea.Active!.Path), "the diff open")!;
+        DiffView view = OpenDiffs.ViewOf(diff);
+        Ui.Settle();
+        string Sides() => $"left {view.Left.FontSize} pt × {view.Left.LineSpacing}, right {view.Right.FontSize} pt × {view.Right.LineSpacing}";
+        Assert.True(view.Left.FontSize == 18 && view.Right.FontSize == 18 && view.Left.LineSpacing == 1.5 && view.Right.LineSpacing == 1.5,
+            $"The diff opened at {Sides()} where the editor's text is 18 pt × 1.5");
+
+        window.ApplySettings(window.Settings with { EditorFontSize = 20, EditorLineSpacing = 1.2 });
+        Ui.Settle();
+        Assert.True(view.Left.FontSize == 20 && view.Right.FontSize == 20 && view.Left.LineSpacing == 1.2 && view.Right.LineSpacing == 1.2,
+            $"The open diff stayed at {Sides()} as the editor's text went to 20 pt × 1.2");
+
+        window.ApplySettings(window.Settings with { WheelZoom = true });
+        Ui.Settle();
+        Window shown = (Window)TopLevel.GetTopLevel(view.Left)!;
+        Point over = view.Left.TranslatePoint(new Point(view.Left.Bounds.Width / 2, view.Left.Bounds.Height / 2), shown)!.Value;
+        shown.MouseWheel(over, new Vector(0, 1), OperatingSystem.IsMacOS() ? Avalonia.Input.RawInputModifiers.Meta : Avalonia.Input.RawInputModifiers.Control);
+        Ui.Settle();
+        Assert.True(view.Left.FontSize == 21 && view.Right.FontSize == 21 && editor.FontSize == 21,
+            $"A zooming turn of the wheel over the diff left it at {Sides()} and the file's editor at {editor.FontSize} pt, where both go to 21 pt");
+        diff.Close();
+        window.Close();
+    }
+
+    /// <summary>Go to Declaration on a diff's side of a file no tab shows goes where it goes from the file's own editor: the
+    /// file is opened at the diff's caret and the caret goes on to the declaration of the name it was on.</summary>
+    private void Go_to_Declaration_on_a_diffs_side_of_a_file_no_tab_shows_goes_to_the_declaration()
+    {
+        string shop = PathNames.Canonical(Path.Combine(folder, "Shop.cs"));
+        File.WriteAllText(shop, Original.Replace("count++", "count += 2", StringComparison.Ordinal));
+        // A project of its own, so the C# language server reads Shop.cs.
+        File.WriteAllText(Path.Combine(folder, "Shop.csproj"), TestProjects.Library());
+        MainWindow window = Ui.OpenFolder(folder);
+        Ui.Settle();
+        IDiffHost diff = Ui.Landed(window.ShowDiffAsync(shop), "the diff of Shop.cs, which no tab shows")!;
+        DiffView view = OpenDiffs.ViewOf(diff);
+        int use = view.Right.Document.Snapshot.ToString().IndexOf("count +=", StringComparison.Ordinal);
+        view.Right.Focus();
+        view.Right.GoTo(view.Right.Document.Snapshot.GetPosition(use + 2));
+        Ui.Landed(() => view.Right.IsKeyboardFocusWithin, "the diff's side of the file to have the keys");
+        Ui.Press(OpenDiffs.KeysOf(diff), Ui.Shortcut(AppActions.GoToDeclaration));
+        Ui.WaitFor(() => window.EditorArea.Active is { Diff: null } file && PathNames.Same(file.Path, shop) && window.EditorArea.CodeEditor.CaretPosition.Line == 2,
+            () => $"Go to Declaration on count in the diff to land at its declaration on Shop.cs's line 3, where {window.EditorArea.Active?.Title} is shown, "
+                + $"its caret on line {window.EditorArea.CodeEditor.CaretPosition.Line + 1}, the status bar saying {window.Status}");
+        window.Close();
+    }
+
+    /// <summary>A diff's side of a file no tab shows is the file's own text: what is typed there reaches the disk as the diff
+    /// closes, as an edit in the file's own editor is saved; and a diff made before the file is opened shows the very text
+    /// the file's tab then edits.</summary>
+    private void A_diffs_side_of_a_file_no_tab_shows_takes_typing_saved_as_the_files_own_edit()
+    {
+        string shop = PathNames.Canonical(Path.Combine(folder, "Shop.cs"));
+        string changed = Original.Replace("count++", "count += 2", StringComparison.Ordinal);
+        File.WriteAllText(shop, changed);
+        MainWindow window = Ui.OpenFolder(folder, languageServer: false);
+        Ui.Settle();
+        IDiffHost diff = Ui.Landed(window.ShowDiffAsync(shop), "the diff of Shop.cs, which no tab shows")!;
+        DiffView view = OpenDiffs.ViewOf(diff);
+        Assert.True(view.IsEditable && !view.Right.IsReadOnly, "The diff's side of Shop.cs, which no tab shows, is read-only");
+        view.Right.Focus();
+        view.Right.GoTo(new TextPosition(4, 4));
+        Ui.Landed(() => view.Right.IsKeyboardFocusWithin, "the diff's side of the file to have the keys");
+        OpenDiffs.KeysOf(diff).KeyTextInput("public ");
+        Ui.Settle();
+        string typed = changed.Replace("    void Add()", "    public void Add()", StringComparison.Ordinal);
+        Assert.Equal(typed, view.Right.Document.Snapshot.ToString());
+        diff.Close();
+        Ui.WaitFor(() => File.ReadAllText(shop) == typed, () => $"what was typed in the diff on disk once it closed, where Shop.cs reads [{File.ReadAllText(shop)}]");
+
+        diff = Ui.Landed(window.ShowDiffAsync(shop), "the diff of Shop.cs again, which no tab shows")!;
+        TextDocument side = OpenDiffs.ViewOf(diff).Right.Document;
+        window.OpenFile(shop);
+        Ui.Settle();
+        Assert.True(ReferenceEquals(side, window.EditorArea.Active?.Text), "The diff made before Shop.cs was opened shows a text other than the one its tab edits");
         diff.Close();
         window.Close();
     }
@@ -2850,15 +2944,15 @@ public sealed partial class VcsTests : IDisposable
             Git("worktree", "add", "-q", "-b", "feature", tree);
             Assert.Null(window.Actions.WhyNot(AppActions.Worktrees, window.Actions.Context())?.Shown);
             string? shown = window.Folder;
-            WorktreesPopup Listed()
+            WorktreesPopup Listed(bool elsewhere = false)
             {
                 Assert.True(window.Perform(AppActions.Worktrees), window.Status);
                 Ui.WaitFor(() => window.Popup is WorktreesPopup, () => $"Open Worktree's list: the status bar says \"{window.Status}\"");
                 WorktreesPopup listed = (WorktreesPopup)window.Popup!;
                 Assert.Equal([$"main {Path.GetFileName(PathNames.Canonical(folder))} here", "feature feature"], listed.Rows.Select(r => $"{r.Label} {r.Detail}{(r.Here ? " here" : "")}"));
-                Assert.Equal(["main, this window"], Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(listed).OfType<ShrinkingRow>()
+                Assert.Equal(elsewhere ? ["main, this window", "feature, open in another window"] : ["main, this window"], Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(listed).OfType<ShrinkingRow>()
                     .Select(Avalonia.Automation.AutomationProperties.GetName).Where(name => name is not null));
-                Assert.Equal([IconKeys.Check, null], Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(listed).OfType<ShrinkingRow>()
+                Assert.Equal([IconKeys.Check, elsewhere ? IconKeys.OtherWindow : null], Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(listed).OfType<ShrinkingRow>()
                     .Where(row => row.Children is [RowIcon, RowIcon, ..]).Select(row => ((RowIcon)row.Children[0]).DataKey));
                 Assert.True(listed.Selected is { Here: false, Label.Shown: "feature" }, $"The list opens with {listed.Selected?.Label.Shown} chosen, so Enter would not open the next worktree");
                 return listed;
@@ -2874,7 +2968,7 @@ public sealed partial class VcsTests : IDisposable
                 if (chosenAgain)
                 {
                     PassengerApp.BringForward(window);
-                    Listed();
+                    Listed(elsewhere: true);
                     Ui.Press(window, "ENTER");
                     Ui.WaitFor(() => PassengerApp.Front == other, () => $"the worktree's own window brought forward: {PassengerApp.Front?.Folder ?? "none"} is in front");
                     Assert.Equal(2, PassengerApp.Windows.Count);
@@ -2956,9 +3050,12 @@ public sealed partial class VcsTests : IDisposable
         {
             string here = Path.GetFileName(PathNames.Canonical(folder));
             string one = PathNames.Canonical(Path.Combine(worktrees, "one"));
-            foreach (string name in (string[])["one", "two", "three"])
+            // Each made an hour before the one listed above it, so the list's order is one, three, two whatever the clock's grain.
+            foreach ((string name, int hours) in ((string, int)[])[("one", 0), ("two", 2), ("three", 1)])
             {
                 Git("worktree", "add", "-q", "-b", name, Path.Combine(worktrees, name));
+                string made = Path.Combine(folder, ".git", "worktrees", name, "gitdir");
+                File.SetLastWriteTimeUtc(made, File.GetLastWriteTimeUtc(made).AddHours(-hours));
             }
             MainWindow window = Ui.OpenFolder(folder, languageServer: false);
             Ui.Landed(() => window.Vcs.Branch == "main", "the window's repository read");
@@ -3122,6 +3219,137 @@ public sealed partial class VcsTests : IDisposable
         finally
         {
             TestFolders.Delete(worktrees);
+        }
+    }
+
+    /// <summary>Open Worktree… lists, after this window's, the worktrees last used first: one never opened by when git made
+    /// it, which a status, a commit and a checkout there leave alone on every system, and one opened by when it last was;
+    /// a worktree another window has open is marked down the left edge, said in its row's name and tip, chosen brings that
+    /// window forward and is never removed, whatever each window shows of its worktree: a solution below its top, or its top.</summary>
+    private void Open_Worktree_lists_the_worktrees_last_used_first_and_marks_one_another_window_has_open_which_Delete_leaves()
+    {
+        const string Below = "src/backend/App.slnx";
+        TestFolders.Write(folder, Below, "<Solution />\n");
+        Git("add", "-A");
+        Git("commit", "-q", "--allow-empty", "-m", "Solution");
+        string worktrees = TestFolders.Create("git-worktree-");
+        string settings = TestFolders.Create("git-worktree-state-");
+        try
+        {
+            string main = PathNames.Canonical(folder);
+            string Tree(string name) => PathNames.Canonical(Path.Combine(worktrees, name));
+            string MadeFile(string name) => Path.Combine(folder, ".git", "worktrees", name, "gitdir");
+            // Two made long ago, the one git lists first the later, so they are listed as git lists them too.
+            Git("worktree", "add", "-q", "-b", "one", Path.Combine(worktrees, "one"));
+            Git("worktree", "add", "-q", "-b", "two", Path.Combine(worktrees, "two"));
+            File.SetLastWriteTimeUtc(MadeFile("one"), File.GetLastWriteTimeUtc(MadeFile("one")).AddHours(-1));
+            File.SetLastWriteTimeUtc(MadeFile("two"), File.GetLastWriteTimeUtc(MadeFile("two")).AddHours(-2));
+            MainWindow window = Ui.Keeping(folder, settings);
+            window.ApplySettings(window.Settings with { OpenProjectIn = Passenger.App.Settings.OpenProjectIn.CurrentWindow });
+            Ui.Landed(() => window.Vcs.Branch == "main", "the window's repository read");
+            WorktreesPopup Listed()
+            {
+                Assert.True(window.Perform(AppActions.Worktrees), window.Status);
+                Ui.WaitFor(() => window.Popup is WorktreesPopup, () => $"Open Worktree's list: the status bar says \"{window.Status}\"");
+                return (WorktreesPopup)window.Popup!;
+            }
+            string Rows(WorktreesPopup listed) => string.Join(", ", listed.Rows.Select(r => r.Label.Shown));
+            void Opens(string tree)
+            {
+                Ui.Press(window, "ENTER");
+                Ui.WaitFor(() => window.Folder is { } shown && PathNames.Same(shown, tree) && window.Vcs.Repository is { } read && PathNames.Same(read.Root, tree),
+                    () => $"this window on {tree}: it shows {window.Folder ?? "nothing"}");
+                Ui.Settle();
+            }
+
+            WorktreesPopup popup = Listed();
+            Assert.Equal("main, one, two", Rows(popup));
+
+            // One opened in a window of its own, then one made a moment ago and never opened: the new one is second.
+            Ui.Press(window, Ui.Command("ENTER"));
+            Ui.WaitFor(() => PassengerApp.Windows.Any(w => w != window && w.Folder is { } shown && PathNames.Same(shown, Tree("one"))), "the worktree one in a window of its own");
+            MainWindow other = PassengerApp.Windows.Single(w => w != window);
+            Git("worktree", "add", "-q", "-b", "three", Path.Combine(worktrees, "three"));
+            DateTime made = File.GetLastWriteTimeUtc(MadeFile("three"));
+            TestGit.Run(Tree("three"), "status");
+            File.WriteAllText(Path.Combine(Tree("three"), "Notes.txt"), "notes\n");
+            TestGit.Run(Tree("three"), "add", "-A");
+            TestGit.Run(Tree("three"), "commit", "-q", "-m", "Notes");
+            TestGit.Run(Tree("three"), "checkout", "-q", "-b", "four");
+            TestGit.Run(Tree("three"), "checkout", "-q", "three");
+            Assert.True(made == File.GetLastWriteTimeUtc(MadeFile("three")),
+                $"A status, a commit and a checkout in a worktree moved its gitdir file's time from {made:O} to {File.GetLastWriteTimeUtc(MadeFile("three")):O}, so worktrees worked in would be listed as just made");
+            PassengerApp.BringForward(window);
+            popup = Listed();
+            Assert.Equal("main, three, one, two", Rows(popup));
+            Assert.Equal(["one"], popup.Rows.Where(r => r.Elsewhere).Select(r => r.Label.Shown));
+            // Read down the left edge: this window's tick, then a window's mark on the one open elsewhere, said in its name and tip.
+            ShrinkingRow[] marked = [.. Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(popup).OfType<ShrinkingRow>().Where(row => row.Children is [RowIcon, RowIcon, ..])];
+            Assert.Equal([IconKeys.Check, null, IconKeys.OtherWindow, null], marked.Select(row => ((RowIcon)row.Children[0]).DataKey));
+            Assert.Equal(["main, this window", "one, open in another window"], marked.Select(Avalonia.Automation.AutomationProperties.GetName).Where(name => name is not null));
+            Assert.Equal(["main, this window", "one, open in another window"], marked.Select(ToolTip.GetTip).OfType<string>());
+            Assert.DoesNotContain(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(popup).OfType<TextBlock>(), text => text.Text?.Contains("another window", StringComparison.Ordinal) == true);
+            Ui.Press(window, "ESCAPE");
+            other.Close();
+            Ui.Settle();
+
+            // The oldest opened in this window comes after it by when each was opened or made; left again, it is second.
+            popup = Listed();
+            window.KeyTextInput("two");
+            Ui.Settle();
+            Assert.Equal("two", Rows(popup));
+            Opens(Tree("two"));
+            popup = Listed();
+            Assert.Equal("two, three, one, main", Rows(popup));
+            window.KeyTextInput("main");
+            Ui.Settle();
+            Assert.Equal("main", Rows(popup));
+            Opens(main);
+            popup = Listed();
+            Assert.Equal("main, two, three, one", Rows(popup));
+            Assert.DoesNotContain(popup.Rows, r => r.Elsewhere);
+            Ui.Press(window, "ESCAPE");
+
+            // This window on the solution below the top, another on a worktree's top: the row marked leads to that window.
+            other = PassengerApp.OpenProject(Tree("one"), OpenTarget.NewWindow, window);
+            Ui.WaitFor(() => other != window && other.Vcs.Repository is { } read && PathNames.Same(read.Root, Tree("one")), () => $"a window of its own on {Tree("one")}: it shows {other.Folder ?? "nothing"}");
+            string solution = PathNames.Canonical(Path.Combine(folder, Below));
+            PassengerApp.OpenProject(solution, OpenTarget.ThisWindow, window);
+            Ui.WaitFor(() => window.WorkspaceModel is { } open && PathNames.Same(open.OpenedAs, solution) && window.Vcs.Repository is { } read && PathNames.Same(read.Root, main),
+                () => $"this window on {solution}: it has {window.WorkspaceModel?.OpenedAs ?? window.Folder ?? "nothing"} open");
+            Ui.Settle();
+            PassengerApp.BringForward(window);
+            popup = Listed();
+            window.KeyTextInput("one");
+            Ui.Settle();
+            Assert.Equal(["one"], popup.Rows.Where(r => r.Elsewhere).Select(r => r.Label.Shown));
+            Ui.Press(window, "ENTER");
+            Ui.WaitFor(() => PassengerApp.Front == other, () => $"the window on the worktree brought forward: {PassengerApp.Front?.WorkspaceModel?.OpenedAs ?? PassengerApp.Front?.Folder ?? "none"} is in front");
+            Ui.Settle();
+            Assert.True(PassengerApp.Windows.Count == 2 && PathNames.Same(window.WorkspaceModel!.OpenedAs, solution) && PathNames.Same(other.Folder!, Tree("one")),
+                $"Enter on the row marked open in another window opened the worktree again: the windows have {string.Join(", ", PassengerApp.Windows.Select(w => w.WorkspaceModel?.OpenedAs ?? w.Folder ?? "nothing"))} open");
+
+            // That window on the worktree's solution below its top: still marked, and Delete on its row refused, as at its top.
+            string itsSolution = PathNames.Canonical(Path.Combine(Tree("one"), Below));
+            PassengerApp.OpenProject(itsSolution, OpenTarget.ThisWindow, other);
+            Ui.WaitFor(() => other.WorkspaceModel is { } open && PathNames.Same(open.OpenedAs, itsSolution) && other.Vcs.Repository is { } read && PathNames.Same(read.Root, Tree("one")),
+                () => $"the other window on {itsSolution}: it has {other.WorkspaceModel?.OpenedAs ?? other.Folder ?? "nothing"} open");
+            Ui.Settle();
+            PassengerApp.BringForward(window);
+            popup = Listed();
+            Assert.True(popup.Selected is { Label.Shown: "one", Elsewhere: true }, $"Open Worktree chose {popup.Selected?.Label.Shown} (elsewhere: {popup.Selected?.Elsewhere}), not one, marked as the other window's");
+            Ui.Press(window, AppActions.Keymap().ShortcutsFor(EditorActions.Delete)[0].First.Notation());
+            Ui.Settle();
+            Assert.True(window.Status == "A window shows one: close it there first" && Directory.Exists(Tree("one")) && !window.OwnedWindows.OfType<ConfirmDialog>().Any(d => d.IsVisible),
+                $"Delete on the row of a worktree another window has a solution of open was to be refused as at its top; the status bar says \"{window.Status}\" and its folder {(Directory.Exists(Tree("one")) ? "stands" : "is gone")}");
+            Ui.Press(window, "ESCAPE");
+            other.Close();
+            window.Close();
+        }
+        finally
+        {
+            TestFolders.Delete(worktrees);
+            TestFolders.Delete(settings);
         }
     }
 

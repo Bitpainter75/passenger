@@ -320,10 +320,6 @@
     <value>Trust Folder</value>
     <comment>The title of the action app.trustFolder, as the menus, Find Action and its tips show it.</comment>
   </data>
-  <data name="InstallDotnetSdk" xml:space="preserve">
-    <value>Install .NET SDK…</value>
-    <comment>The title of the action app.dotnet.install, as the menus, Find Action and its tips show it.</comment>
-  </data>
   <data name="AddDotnetToPath" xml:space="preserve">
     <value>Add .NET to the Shell's PATH…</value>
     <comment>The title of the action app.dotnet.addToPath, as the menus, Find Action and its tips show it.</comment>
@@ -1448,6 +1444,10 @@
     <value>Mute Breakpoints</value>
     <comment>The title of the action app.debug.muteBreakpoints, as the menus, Find Action and its tips show it.</comment>
   </data>
+  <data name="ProfileAsyncOperations" xml:space="preserve">
+    <value>Profile Async Operations</value>
+    <comment>The title of the action app.profiler.asyncOperations, as Find Action, the Profiler's Async page and its tips show it; checked while Profile and Attach Profiler record each async operation, the setting of that name, from the next run on.</comment>
+  </data>
   <data name="JustMyCode" xml:space="preserve">
     <value>Just My Code</value>
     <comment>The title of the action app.debug.justMyCode, as the menus, Find Action and its tips show it; checked while steps and stops keep to the user's own code. Just My Code is the feature's name.</comment>
@@ -2291,5 +2291,37 @@
   <data name="UnityConsole" xml:space="preserve">
     <value>Show Unity Editor Console</value>
     <comment>The title of the action app.unity.console, as the menus, Find Action and its tips show it.</comment>
+  </data>
+  <data name="ShowInClassDiagram" xml:space="preserve">
+    <value>Show in Class Diagram</value>
+    <comment>The title of the action app.showInClassDiagram, as the menus, Find Action and its tips show it.</comment>
+  </data>
+  <data name="DiagramAddBases" xml:space="preserve">
+    <value>Add Base Types to Diagram</value>
+    <comment>The title of the action app.dependencyMap.diagramAddBases, as the menus, Find Action and its tips show it.</comment>
+  </data>
+  <data name="DiagramAddDerived" xml:space="preserve">
+    <value>Add Derived Types to Diagram</value>
+    <comment>The title of the action app.dependencyMap.diagramAddDerived, as the menus, Find Action and its tips show it.</comment>
+  </data>
+  <data name="DiagramAddHeld" xml:space="preserve">
+    <value>Add Held Types to Diagram</value>
+    <comment>The title of the action app.dependencyMap.diagramAddHeld: the types the chosen type's fields and properties hold.</comment>
+  </data>
+  <data name="DiagramRemove" xml:space="preserve">
+    <value>Remove from Diagram</value>
+    <comment>The title of the action app.dependencyMap.diagramRemove, as the menus, Find Action and its tips show it.</comment>
+  </data>
+  <data name="DiagramSaveAs" xml:space="preserve">
+    <value>Save Diagram As…</value>
+    <comment>The title of the action app.dependencyMap.diagramSaveAs, which asks where to write a .cd file.</comment>
+  </data>
+  <data name="DiagramClose" xml:space="preserve">
+    <value>Close Diagram</value>
+    <comment>The title of the action app.dependencyMap.diagramClose: the Dependency Map shows the whole map again.</comment>
+  </data>
+  <data name="DiagramText" xml:space="preserve">
+    <value>Open Diagram as Text</value>
+    <comment>The title of the action app.dependencyMap.diagramText: the class diagram's .cd file opened in the editor as its XML.</comment>
   </data>
 </root>

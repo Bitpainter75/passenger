@@ -283,7 +283,7 @@ takes it off by that character); never …… or ...
 | trusted folder | 受信任的文件夹 |  |  |
 | trust | 信任 |  | Trust Folder |
 | untrusted | 不受信任 |  |  |
-| agent | 代理 |  | a coding agent connected over MCP |
+| agent | 智能体 |  | a coding agent connected over MCP: AI 智能体 where the word stands alone (a heading, Settings' page) or prose says what connects, else bare (智能体 Shell, 智能体：{work}); an SSH agent (SSH 代理), a message broker (消息代理) and a proxy keep 代理 (decisions.md #14) |
 | MCP server | MCP 服务器 |  |  |
 | tool | 工具 |  | an agent's MCP tool |
 | allow, deny | 允许, 拒绝 |  | an agent's question |
@@ -592,3 +592,5 @@ takes it off by that character); never …… or ...
 | past stop | 过去的停止点 |  | DebuggingWords GoingOnFromLiveStop |
 | plot (a column across calls) | 绘制 |  | ToolWindowWords PlotColumn |
 | display (X's, which a window opens on); desktop session; X forwarding | X 显示; 桌面会话; X 转发 |  | CommandLineWords, NoDisplaySet |
+| class diagram (a .cd file, shown in the Dependency Map) | 类图 |  | MapWords, DiagramHeading |
+| compartment (a type's box's group of fields, properties, methods or events) | 分区 |  | MapWords, KindCompartment |

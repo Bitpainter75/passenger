@@ -393,8 +393,6 @@ public sealed class ProjectSession : IAsyncDisposable
         // A folder without a solution has no projects until the walk for them lands: none to load, run or build meanwhile.
         session.reads++;
         session.Models.Open(folder, kept?.ProjectModels, ahead?.Evaluations);
-        // Its projects' design-time builds as kept, or as begun ahead, which its language server loads them from.
-        session.DesignTimeBuilds.Open(folder, kept?.ProjectBuilds, ahead?.Builds);
         session.openedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         // The folder as read ahead, its projects walked for already, when that read has landed.
         WorkspaceModel opening = ahead?.Read is { IsCompletedSuccessfully: true } walked ? walked.Result
@@ -403,6 +401,8 @@ public sealed class ProjectSession : IAsyncDisposable
         // A Unity project's as Unity compiled it, else the one chosen ahead where none was kept, which its first evaluations and design-time builds are made in.
         session.BuildChoices.Opens(opening, ahead?.Choice is { IsCompletedSuccessfully: true } chosen ? chosen.Result : null);
         session.Workspace = session.Models.Apply(opening);
+        // Its projects' design-time builds as kept, or as begun ahead, which its language server loads: once it has the configuration they stand for.
+        session.DesignTimeBuilds.Open(folder, kept?.ProjectBuilds, ahead?.Builds);
         session.TakeFilter(session.Workspace);
         session.TimeSolutionView();
         session.Configurations.Configure(session.Projects);
@@ -526,6 +526,11 @@ public sealed class ProjectSession : IAsyncDisposable
 
     /// <summary>Why the folder has no C# language server: it is not trusted, or it has none.</summary>
     public Words WhyNoCSharp => Trusted ? Refusals.NoCSharp : Refusals.Untrusted;
+
+    /// <summary>Why the folder's C# language server can't answer <paramref name="what"/> now: none runs for it (<see
+    /// cref="WhyNoCSharp"/>), it was left stopped, it could not start, else what it is doing as it loads.</summary>
+    public Words WhyCSharpCannot(Words what) => CSharp is not { } csharp ? WhyNoCSharp : csharp.IsStopped ? Refusals.CSharpStopped
+        : csharp.Unavailable is { } down ? Refusals.CSharpUnavailable(down) : csharp.Unready(what);
 
     /// <summary>The folder came to be trusted: what the session held back begins as an open begins it, Git's status read
     /// with the repository's configuration, the language server, the projects' evaluations (and so their design-time
@@ -1457,6 +1462,17 @@ public sealed class ProjectSession : IAsyncDisposable
         }
         // Unheld: the folder has ended, and the process may wait for nothing more.
         IdeErrors.Observe(BackgroundWork.Unheld(() => AppleSimulators.ShutDownAsync(simctl, udid)));
+    }
+
+    /// <summary>A simulator a start of the folder's booted shut down again at once, as that start ended before its install,
+    /// and no longer the folder's to shut down at its end. Any thread; done once it is down.</summary>
+    public Task ShutDownBootedAsync(string simctl, string udid)
+    {
+        lock (bootedGate)
+        {
+            booted.Remove((simctl, udid));
+        }
+        return AppleSimulators.ShutDownAsync(simctl, udid);
     }
 
     /// <summary>What every start on a device still holds there taken out at once, then the simulators the folder's starts
@@ -2456,6 +2472,7 @@ public sealed class ProjectSession : IAsyncDisposable
                 ConfiguredCodeOf = ConfiguredCodeOf,
                 Texts = setup.Editors.Texts,
                 Unseen = document => !setup.Editors.HasTab(document),
+                OnScreen = setup.Editors.OnScreen,
                 GodotOf = BuiltGodotOf,
                 GodotProjects = folder => WorkspaceModel.BuildingGodot(Projects, folder),
                 GodotScenes = GodotScenes,

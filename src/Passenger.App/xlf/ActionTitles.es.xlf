@@ -387,11 +387,6 @@
         <target state="translated" state-qualifier="leveraged-mt">Confiar en la carpeta</target>
         <note>The title of the action app.trustFolder, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
-      <trans-unit id="InstallDotnetSdk">
-        <source>Install .NET SDK…</source>
-        <target state="translated" state-qualifier="leveraged-mt">Instalar SDK de .NET…</target>
-        <note>The title of the action app.dotnet.install, as the menus, Find Action and its tips show it.</note>
-      </trans-unit>
       <trans-unit id="AddDotnetToPath">
         <source>Add .NET to the Shell's PATH…</source>
         <target state="translated" state-qualifier="leveraged-mt">Agregar .NET al PATH del shell…</target>
@@ -1797,6 +1792,11 @@
         <target state="translated" state-qualifier="leveraged-mt">Silenciar puntos de interrupción</target>
         <note>The title of the action app.debug.muteBreakpoints, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
+      <trans-unit id="ProfileAsyncOperations">
+        <source>Profile Async Operations</source>
+        <target state="translated" state-qualifier="leveraged-mt">Generar perfiles de operaciones asincrónicas</target>
+        <note>The title of the action app.profiler.asyncOperations, as Find Action, the Profiler's Async page and its tips show it; checked while Profile and Attach Profiler record each async operation, the setting of that name, from the next run on.</note>
+      </trans-unit>
       <trans-unit id="JustMyCode">
         <source>Just My Code</source>
         <target state="translated" state-qualifier="leveraged-mt">Solo mi código</target>
@@ -2851,6 +2851,46 @@
         <source>Show Unity Editor Console</source>
         <target state="translated" state-qualifier="leveraged-mt">Mostrar consola del editor de Unity</target>
         <note>The title of the action app.unity.console, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="ShowInClassDiagram">
+        <source>Show in Class Diagram</source>
+        <target state="translated" state-qualifier="leveraged-mt">Mostrar en diagrama de clases</target>
+        <note>The title of the action app.showInClassDiagram, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="DiagramAddBases">
+        <source>Add Base Types to Diagram</source>
+        <target state="translated" state-qualifier="leveraged-mt">Agregar tipos base al diagrama</target>
+        <note>The title of the action app.dependencyMap.diagramAddBases, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="DiagramAddDerived">
+        <source>Add Derived Types to Diagram</source>
+        <target state="translated" state-qualifier="leveraged-mt">Agregar tipos derivados al diagrama</target>
+        <note>The title of the action app.dependencyMap.diagramAddDerived, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="DiagramAddHeld">
+        <source>Add Held Types to Diagram</source>
+        <target state="translated" state-qualifier="leveraged-mt">Agregar tipos contenidos al diagrama</target>
+        <note>The title of the action app.dependencyMap.diagramAddHeld: the types the chosen type's fields and properties hold.</note>
+      </trans-unit>
+      <trans-unit id="DiagramRemove">
+        <source>Remove from Diagram</source>
+        <target state="translated" state-qualifier="leveraged-mt">Quitar del diagrama</target>
+        <note>The title of the action app.dependencyMap.diagramRemove, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="DiagramSaveAs">
+        <source>Save Diagram As…</source>
+        <target state="translated" state-qualifier="leveraged-mt">Guardar diagrama como…</target>
+        <note>The title of the action app.dependencyMap.diagramSaveAs, which asks where to write a .cd file.</note>
+      </trans-unit>
+      <trans-unit id="DiagramClose">
+        <source>Close Diagram</source>
+        <target state="translated" state-qualifier="leveraged-mt">Cerrar diagrama</target>
+        <note>The title of the action app.dependencyMap.diagramClose: the Dependency Map shows the whole map again.</note>
+      </trans-unit>
+      <trans-unit id="DiagramText">
+        <source>Open Diagram as Text</source>
+        <target state="translated" state-qualifier="leveraged-mt">Abrir diagrama como texto</target>
+        <note>The title of the action app.dependencyMap.diagramText: the class diagram's .cd file opened in the editor as its XML.</note>
       </trans-unit>
     </body>
   </file>

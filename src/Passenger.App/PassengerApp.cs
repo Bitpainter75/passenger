@@ -112,9 +112,9 @@ public static class PassengerApp
     /// <summary>Opens a folder, solution (.sln, .slnx), solution filter (.slnf) or C# project (.csproj), a path checked
     /// already (<see cref="MainWindow.Open"/> says why one cannot be), in the window it is opened from or one of its own; a
     /// window with nothing open takes it either way. One another window has open (its folder) is brought forward there
-    /// instead, taking the solution named. The window it opened in; <paramref name="then"/> is told that window once
-    /// the solution's session has begun there, never when it was not opened.</summary>
-    public static MainWindow OpenProject(string path, OpenTarget target, MainWindow from, Action<MainWindow>? then = null)
+    /// instead, taking the solution named. The window it opened in; <paramref name="then"/> is told that window once the
+    /// session has begun there, never when not opened; a launch's worktree (<paramref name="worktreeOf"/>) begins trusted as its repository is.</summary>
+    public static MainWindow OpenProject(string path, OpenTarget target, MainWindow from, Action<MainWindow>? then = null, (string Worktree, string Repository)? worktreeOf = null)
     {
         UiThread.Check();
         string full = PathNames.Canonical(path);
@@ -134,6 +134,10 @@ public static class PassengerApp
             return already;
         }
         MainWindow into = target == OpenTarget.NewWindow && from.FolderHeld is { } open && !PathNames.Same(open, folder) ? NewWindow(from) : from;
+        if (worktreeOf is { } launched)
+        {
+            into.OpensWorktree(launched.Worktree, launched.Repository);
+        }
         IdeErrors.Observe(into.OpenFolder(full, opened: then is null ? null : () => then(into)));
         if (into != from)
         {
@@ -322,11 +326,11 @@ public static class PassengerApp
         }
     }
 
-    /// <summary>A person's launch another Passenger process handed over (<see cref="LaunchHandOff"/>): its files and caret
-    /// go, once its folder is open, to the innermost window whose folder holds what it names, else its folder or workspace
-    /// opens as Open Solution opens one in a window of its own (the one in front when that has nothing open), a launch naming
-    /// nothing going to the window in front, one asking for a new window making one with nothing open; that window comes
-    /// forward, the person's own act. The answer the launch is told.</summary>
+    /// <summary>A person's launch another Passenger process handed over (<see cref="LaunchHandOff"/>): its files and caret go,
+    /// once its folder is open, to the innermost window holding what it names (one for --worktree to a window on it,
+    /// <see cref="MainWindow.IsOn"/>, else one of its repository's opens it, <see cref="WorktreeLaunch.WindowOn"/>), else it
+    /// opens as Open Solution opens one, in a window of its own unless the front one has nothing open; one naming nothing goes
+    /// to the window in front, a new window's makes one. That window comes forward, the person's own act; the answer said.</summary>
     internal static string TakeLaunch(HandedLaunch launch)
     {
         UiThread.Check();
@@ -335,7 +339,11 @@ public static class PassengerApp
             return HandedLaunch.Answer(null, "Passenger has no window ready to take it");
         }
         string? place = launch.Folder ?? (launch.Files.Count > 0 ? Path.GetDirectoryName(launch.Files[0]) : null);
-        MainWindow? holding = place is null ? from : Open
+        // A window on the worktree as Open Worktree… marks one, never one on a worktree inside its folder.
+        MainWindow? holding = launch.Worktrees is not null ? Open
+            .Where(w => w.TakesLaunches && MainWindow.IsOn(w, place!))
+            .MinBy(w => w.FolderHeld?.Length ?? 0)
+            : place is null ? from : Open
             .Where(w => w.TakesLaunches && w.FolderHeld is { } held && PathNames.Within(place, held))
             .MaxBy(w => w.FolderHeld!.Length);
         MainWindow into;
@@ -343,9 +351,15 @@ public static class PassengerApp
         {
             into = NewWindow(from);
         }
-        else if (holding is not null && (launch.Workspace is null || holding.WorkspaceModel?.OpenedAs is { } opened && PathNames.Same(opened, launch.Workspace)))
+        else if (holding is not null && (launch.Worktrees is not null || launch.Workspace is null || holding.WorkspaceModel?.OpenedAs is { } opened && PathNames.Same(opened, launch.Workspace)))
         {
             into = holding;
+        }
+        else if (launch.Worktrees is { } worktrees)
+        {
+            into = WorktreeLaunch.WindowOn(worktrees, Enumerable.Reverse(Fronts)) is { } beside
+                ? beside.OpenWorktreeApart(launch.Folder!)
+                : OpenProject(launch.Workspace ?? launch.Folder!, OpenTarget.NewWindow, from, worktreeOf: (launch.Folder!, launch.Repository!));
         }
         else if ((launch.Workspace ?? launch.Folder) is { } project)
         {

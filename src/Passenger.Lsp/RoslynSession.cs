@@ -14,6 +14,31 @@ public sealed partial class RoslynSession : IAsyncDisposable, IDocumentHost
     private readonly Dictionary<string, LspDocument> documents = new(StringComparer.Ordinal);
     private readonly TaskCompletionSource coloured = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>Each project's turn at its whole analysis, by the id the server gives the project (<see cref="ProjectWideTurnAsync"/>).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> projectWideTurns = new(StringComparer.Ordinal);
+    private int projectWideWaiting;
+
+    /// <summary>How many documents' project-wide pulls wait now for another of their project's to answer.</summary>
+    public int ProjectWideWaiting => Volatile.Read(ref projectWideWaiting);
+
+    /// <summary>The project's turn at a pull answered from its whole analysis (<see cref="LspDocument.ProjectWideSource"/>),
+    /// taken once no other is under way, to give back once answered. Roslyn runs the analysis again for each such pull under
+    /// way at once, each on a copy of the compilation; one after another, the later ones are answered from the first's.</summary>
+    internal async Task<SemaphoreSlim> ProjectWideTurnAsync(string project, CancellationToken cancel)
+    {
+        SemaphoreSlim turn = projectWideTurns.GetOrAdd(project, _ => new SemaphoreSlim(1, 1));
+        Interlocked.Increment(ref projectWideWaiting);
+        try
+        {
+            await turn.WaitAsync(cancel).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref projectWideWaiting);
+        }
+        return turn;
+    }
+
     private RoslynSession(LanguageServer server, string folder, string? solution, IReadOnlyList<string> projects)
     {
         Server = server;
@@ -352,6 +377,13 @@ public sealed partial class RoslynSession : IAsyncDisposable, IDocumentHost
         Server.ExtensionProblem is null && (await ExtensionAsync<Roslyn.Extension.LibraryFileHeld>(Roslyn.Extension.Handlers.LibraryHold,
             new Roslyn.Extension.LibraryFileGiven(DocumentUris.FromPath(path), entry, assembly), cancel).ConfigureAwait(false)).Held;
 
+    /// <summary>Has the server hold a library's source it reads where it lies (<see cref="MetadataAsSource.ReadInPlace"/>) as
+    /// Go to Declaration would, before the file is opened in it (<see cref="Roslyn.Extension.Handlers.LibrarySourceHold"/>).
+    /// False where the server holds it nowhere: it has no extension to ask, or no build it loaded names the file.</summary>
+    public async Task<bool> HoldLibrarySourceAsync(string path, CancellationToken cancel = default) =>
+        Server.ExtensionProblem is null && (await ExtensionAsync<Roslyn.Extension.LibraryFileHeld>(Roslyn.Extension.Handlers.LibrarySourceHold,
+            new Roslyn.Extension.LibrarySourceGiven(DocumentUris.FromPath(path)), cancel).ConfigureAwait(false)).Held;
+
     /// <summary>The server's own wording, in the language it speaks, of each title asked by its English
     /// (<see cref="Roslyn.Extension.Handlers.ServerWordings"/>).</summary>
     public Task<Roslyn.Extension.WordingsFound> WordingsAsync(IReadOnlyList<Roslyn.Extension.WordingAsked> asked, CancellationToken cancel = default) =>
@@ -464,6 +496,13 @@ public sealed partial class RoslynSession : IAsyncDisposable, IDocumentHost
     public Task<Roslyn.Extension.DependenciesFound> DependenciesAsync(string? of, IReadOnlyDictionary<string, string> frameworks, Roslyn.Extension.LayerRules? rules,
         CancellationToken cancel = default) =>
         ExtensionAsync<Roslyn.Extension.DependenciesFound>(Roslyn.Extension.Handlers.Dependencies, new Roslyn.Extension.DependenciesAsked(of, frameworks, rules), cancel);
+
+    /// <summary>A class diagram's types as the code stands (Passenger's extension's <see cref="Roslyn.Extension.DiagramAsked"/>),
+    /// each multi-targeted project read in the framework <paramref name="frameworks"/> chooses for its file, and the types
+    /// deriving from the one <paramref name="derivedOf"/> names.</summary>
+    public Task<Roslyn.Extension.DiagramFound> DiagramAsync(IReadOnlyList<Roslyn.Extension.DiagramTypeAsked> types, IReadOnlyDictionary<string, string> frameworks,
+        string? derivedOf, CancellationToken cancel = default) =>
+        ExtensionAsync<Roslyn.Extension.DiagramFound>(Roslyn.Extension.Handlers.ClassDiagram, new Roslyn.Extension.DiagramAsked(types, frameworks, derivedOf), cancel);
 
     /// <summary>Code metrics for the projects requested, in the framework chosen for each.</summary>
     public Task<Roslyn.Extension.CodeMetricsReport> CodeMetricsAsync(IReadOnlyList<string> projects, IReadOnlyDictionary<string, string> frameworks, CancellationToken cancel) =>
@@ -1246,9 +1285,36 @@ public sealed class LspDocument : IDisposable
 
     /// <summary>The projects the server compiles the document in, a target framework of a multi-targeted project each,
     /// and the one it answers for; null when it has the document in none.</summary>
-    public Task<ProjectContextList?> ProjectContextsAsync(CancellationToken cancel = default) =>
-        Server.RequestAsync<ProjectContextList>(LspMethods.GetProjectContexts,
-            new GetProjectContextsParams(new TextDocumentItem(Uri, LanguageId, Text.Version, string.Empty)), cancel);
+    public async Task<ProjectContextList?> ProjectContextsAsync(CancellationToken cancel = default)
+    {
+        ProjectContextList? found = await Server.RequestAsync<ProjectContextList>(LspMethods.GetProjectContexts,
+            new GetProjectContextsParams(new TextDocumentItem(Uri, LanguageId, Text.Version, string.Empty)), cancel).ConfigureAwait(false);
+        Volatile.Write(ref answeredIn, found?.Default);
+        return found;
+    }
+
+    /// <summary>The project the server last said it answers for the document in by default.</summary>
+    private ProjectContext? answeredIn;
+
+    /// <summary>The project the server answers for the document in, by its id: the one chosen (<see cref="Context"/>), else
+    /// the one the server said it chooses, asked where it has not said; null for Miscellaneous Files, or where it can't say yet.</summary>
+    private async Task<string?> ProjectAsync(CancellationToken cancel)
+    {
+        ProjectContext? answering = Context ?? Volatile.Read(ref answeredIn);
+        if (answering is null)
+        {
+            try
+            {
+                answering = (await ProjectContextsAsync(cancel).ConfigureAwait(false))?.Default;
+            }
+            catch (LanguageServerFailed)
+            {
+                // Its projects still loading: the pull goes as it would have, in no project's turn.
+                return null;
+            }
+        }
+        return answering is { IsMiscellaneous: false } ? answering.Id : null;
+    }
 
     /// <summary>The document's outline: its types, and their members under them. A server that answers with a flat list
     /// (the Dockerfile server's instructions, as <see cref="SymbolInformation"/>) gives each as a symbol with no children.</summary>
@@ -1405,10 +1471,11 @@ public sealed class LspDocument : IDisposable
         return (Shapes.FoldingRanges(result), version);
     }
 
-    /// <summary>What the server says of a hint it gave (a type's description, a parameter's), as markdown; empty when it
-    /// says nothing. A hint given before the server read the document again (an .editorconfig, or what a build writes,
-    /// changed its options) it refuses, so the hint it gives now at that place with those words is asked instead.</summary>
-    public async Task<string> InlayHintTooltipAsync(LspInlayHint hint, CancellationToken cancel = default)
+    /// <summary>What the server says of a hint it gave (a type's description, a parameter's), its text or its markup content
+    /// as given; null when it says nothing. A hint given before the server read the document again (an .editorconfig, or
+    /// what a build writes, changed its options) it refuses, so the hint it gives now at that place with those words is
+    /// asked instead.</summary>
+    public async Task<JsonElement?> InlayHintTooltipAsync(LspInlayHint hint, CancellationToken cancel = default)
     {
         try
         {
@@ -1425,21 +1492,31 @@ public sealed class LspDocument : IDisposable
         }
     }
 
-    private async Task<string> TooltipAsync(LspInlayHint hint, CancellationToken cancel)
+    private async Task<JsonElement?> TooltipAsync(LspInlayHint hint, CancellationToken cancel)
     {
         JsonElement result = await Read(Server.RequestAsync<JsonElement>(LspMethods.InlayHintResolve,
             new { position = hint.Position, label = hint.Label, kind = hint.Kind, data = hint.Data }, cancel));
-        return JsonMembers.Value(result, "tooltip") is { } tooltip ? Shapes.Text(tooltip) : string.Empty;
+        return JsonMembers.Value(result, "tooltip")?.Clone();
     }
 
-    /// <summary>Roslyn's source of what analyzers report in a document from analysing its whole project, which it has with
-    /// solution-wide analysis on: in a large project it answers a change long after the document's own sources.</summary>
+    /// <summary>The source of what analyzers report in a document from analysing its whole project, which the server has
+    /// with solution-wide analysis on: Passenger's extension's, which runs only the analyzers that can report outside the
+    /// document they analyse; in a large project it answers a change long after the document's own sources.</summary>
+    public const string ProjectWideSource = Roslyn.Extension.ExtensionMethods.ProjectWideSource;
+
+    /// <summary>Roslyn's own source of <see cref="ProjectWideSource"/>'s diagnostics, which runs every analyzer over every file
+    /// of the project: pulled only from a server without the extension's.</summary>
     [IdentifierHome]
-    public const string ProjectWideSource = "NonLocal";
+    public const string ServerProjectWideSource = "NonLocal";
+
+    /// <summary>The source the server answers the project-wide part from (<see cref="DiagnosticPull.ProjectWide"/>): the
+    /// extension's, else Roslyn's own; null where it has neither.</summary>
+    private string? ProjectWideOf => Server.DiagnosticSources.Contains(ProjectWideSource) ? ProjectWideSource
+        : Server.DiagnosticSources.Contains(ServerProjectWideSource) ? ServerProjectWideSource : null;
 
     /// <summary>Whether the server has a source of the document's diagnostics that answers from its whole project's
     /// analysis (<see cref="DiagnosticPull.ProjectWide"/>).</summary>
-    public bool PullsProjectWide => !IsRazor && session is RoslynSession && Server.DiagnosticSources.Contains(ProjectWideSource);
+    public bool PullsProjectWide => !IsRazor && session is RoslynSession && ProjectWideOf is not null;
 
     /// <summary>Every diagnostic the server has for the document, pulled from each source it
     /// registered (a Razor file's from Razor's one, with its HTML's from the HTML server), and the version they are for;
@@ -1486,15 +1563,28 @@ public sealed class LspDocument : IDisposable
         // Counted before the pull is sent, so a change sent while it runs leaves the answer stale.
         long changes = Server.Changes;
         List<Diagnostic> all = [];
+        string? wide = ProjectWideOf;
         IReadOnlyList<string?> sources = IsRazor || session is not RoslynSession ? (part == DiagnosticPull.ProjectWide ? [] : [null])
-            : [.. Server.DiagnosticSources.Where(s => part == DiagnosticPull.All || (s == ProjectWideSource) == (part == DiagnosticPull.ProjectWide))];
+            : [.. Server.DiagnosticSources.Where(s => (s is not (ProjectWideSource or ServerProjectWideSource) || s == wide)
+                && (part == DiagnosticPull.All || (s == wide) == (part == DiagnosticPull.ProjectWide)))];
         // Gathered on the thread pool, so a file's thousands of warnings reach the caller as one list.
         foreach (string? source in sources)
         {
-            // Named by its source, so a long wait says which: the project-wide one is a whole project's analysis.
-            DocumentDiagnosticReport? report = await Read(Server.RequestAsync<DocumentDiagnosticReport>(LspMethods.DocumentDiagnostic,
-                new DocumentDiagnosticParams(identifier, source), cancel, about: source));
-            all.AddRange(report?.Items ?? []);
+            // In its project's turn, the project-wide one: another under way would be the same whole analysis made twice.
+            SemaphoreSlim? turn = source == wide && session is RoslynSession roslyn && await ProjectAsync(cancel) is { } project
+                ? await roslyn.ProjectWideTurnAsync(project, cancel)
+                : null;
+            try
+            {
+                // Named by its source, so a long wait says which: the project-wide one is a whole project's analysis.
+                DocumentDiagnosticReport? report = await Read(Server.RequestAsync<DocumentDiagnosticReport>(LspMethods.DocumentDiagnostic,
+                    new DocumentDiagnosticParams(identifier, source), cancel, about: source));
+                all.AddRange(report?.Items ?? []);
+            }
+            finally
+            {
+                turn?.Release();
+            }
         }
         if (IsRazor && Server.HtmlServer is not null && part != DiagnosticPull.ProjectWide)
         {

@@ -243,6 +243,9 @@ public static class Declared
         new(D.AnalysisPage, SettingsWords.SolutionWideAnalysisLabel, SettingsWords.SolutionWideAnalysisWords,
             SettingsWords.SolutionWideAnalysisNote));
 
+    public static readonly ToggleSetting FullDocumentationOnHover = new(s => s.FullDocumentationOnHover, (s, v) => s with { FullDocumentationOnHover = v },
+        new(D.AnalysisPage, SettingsWords.FullDocumentationOnHoverLabel, SettingsWords.FullDocumentationOnHoverWords));
+
     public static readonly ToggleSetting ParameterHints = new(s => s.ParameterHints, (s, v) => s with { ParameterHints = v },
         new(D.AnalysisPage, SettingsWords.ParameterHintsLabel, SettingsWords.ParameterHintsWords));
 
@@ -564,6 +567,11 @@ public static class Declared
         new(D.RunPage, SettingsWords.AskBeforeRerunLabel,
             SettingsWords.AskBeforeRerunWords,
             SettingsWords.AskBeforeRerunNote));
+
+    public static readonly ToggleSetting ProfileAsyncOperations = new(s => s.ProfileAsyncOperations, (s, v) => s with { ProfileAsyncOperations = v },
+        new(D.RunPage, SettingsWords.ProfileAsyncOperationsLabel,
+            SettingsWords.ProfileAsyncOperationsWords,
+            SettingsWords.ProfileAsyncOperationsNote));
 
     public static readonly ProgramSetting Browser = new(s => s.Browser, (s, v) => s with { Browser = v },
         () => Run.PageBrowsers.SystemDefault,

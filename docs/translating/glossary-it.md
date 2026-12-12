@@ -531,7 +531,6 @@ uses for branch.
 | seam (a fake's) | punto di innesto | | Refusals FakeNeedsSeam; plain Italian |
 | instrumentation (Android tests) | strumentazione | | Refusals NoInstrumentation; Android's Italian docs (strumentazione) |
 | SSH host key | chiave host SSH | | Refusals SshHostKeyUnknown; OpenSSH's Italian writing |
-| Install .NET SDK… (title, in prose too) | Installa .NET SDK… | | Refusals AgentInstalls; the action's title |
 | Replace Them (the container replace question's button) | Sostituiscili | | ContainerWords, ReplaceThem; plain Italian |
 | a menu path in a sentence | each step's title, " \| " between (Esegui \| Modifica configurazioni; a title's … kept or left as the English writes it) | | LaunchWords, ConfigurationPlace |
 | moment (step back debugging) | momento |  | DebuggingWords, MomentOf; plain Italian |
@@ -539,3 +538,5 @@ uses for branch.
 | past stop | arresto passato |  | DebuggingWords, GoingOnFromLiveStop; a stop is an *arresto* (above) |
 | plot (a column across calls) | tracciare; tracciato |  | ToolWindowWords, PlotColumn; plain Italian (tracciare un grafico) |
 | display (X's, which a window opens on); desktop session; X forwarding | schermo; sessione desktop; inoltro X |  | CommandLineWords, NoDisplaySet |
+| class diagram (a .cd file, shown in the Dependency Map) | diagramma delle classi |  | MapWords, DiagramHeading |
+| compartment (a type's box's group of fields, properties, methods or events) | compartimento |  | MapWords, KindCompartment |

@@ -1,3 +1,4 @@
+using Passenger.Core;
 using Passenger.Vcs;
 
 namespace Passenger.UnitTests.Vcs;
@@ -19,6 +20,8 @@ public class GitTests
         ("a read of gits output that failed is a failure in the systems words never git missing nor unstarted", A_read_of_gits_output_that_failed_is_a_failure_in_the_systems_words_never_git_missing_nor_unstarted),
         ("a tags name is refused where git refuses it and a tag and a push its remote refused are read as git writes them", A_tags_name_is_refused_where_git_refuses_it_and_a_tag_and_a_push_its_remote_refused_are_read_as_git_writes_them),
         ("worktrees are read as git lists them and a new ones folder goes beside the main one named for its branch", Worktrees_are_read_as_git_lists_them_and_a_new_ones_folder_goes_beside_the_main_one_named_for_its_branch),
+        ("a linked worktree is dated by its gitdir file and one whose file is damaged or missing alone has no date", A_linked_worktree_is_dated_by_its_gitdir_file_and_one_whose_file_is_damaged_or_missing_alone_has_no_date),
+        ("a bare repositorys own folder is read as bare and its worktrees as checkouts", A_bare_repositorys_own_folder_is_read_as_bare_and_its_worktrees_as_checkouts),
         ("remotes are read with their urls as gits config writes them and a name or url git takes no remote by is refused", Remotes_are_read_with_their_urls_as_gits_config_writes_them_and_a_name_or_url_git_takes_no_remote_by_is_refused),
         ("a stretchs authors are its committers from a blame carried through edits that marks the lines they touched not committed", A_stretchs_authors_are_its_committers_from_a_blame_carried_through_edits_that_marks_the_lines_they_touched_not_committed),
         ("a blame carried through random changes reads as one copied line by line and a change costs the lines it reached", A_blame_carried_through_random_changes_reads_as_one_copied_line_by_line_and_a_change_costs_the_lines_it_reached),
@@ -318,6 +321,35 @@ public class GitTests
         Assert.False(TagNames.RemoteHasAnother(other), "A branch's push refused for another reason was told as the remote having its own tag");
     }
 
+    /// <summary>What git keeps of three linked worktrees, in a folder made for it: the first's gitdir file holds a NUL, which
+    /// no path has, the second has none, and the third's names its folder's .git; the third alone is dated, by its file's
+    /// time, and a common folder with no worktrees dates none.</summary>
+    private void A_linked_worktree_is_dated_by_its_gitdir_file_and_one_whose_file_is_damaged_or_missing_alone_has_no_date()
+    {
+        string common = PathNames.Canonical(Directory.CreateTempSubdirectory("passenger-unit-").FullName);
+        try
+        {
+            Assert.Empty(Worktrees.Made(common));
+            string kept = Path.Combine(common, "worktrees");
+            string tree = Path.Combine(common, "trees", "feature");
+            Directory.CreateDirectory(Path.Combine(kept, "a-damaged"));
+            Directory.CreateDirectory(Path.Combine(kept, "b-bare"));
+            Directory.CreateDirectory(Path.Combine(kept, "c-feature"));
+            File.WriteAllText(Path.Combine(kept, "a-damaged", "gitdir"), "/src/shop\0-damaged/.git\n");
+            File.WriteAllText(Path.Combine(kept, "c-feature", "gitdir"), Path.Combine(tree, ".git") + "\n");
+            DateTime made = new(2026, 12, 11, 12, 0, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(Path.Combine(kept, "c-feature", "gitdir"), made);
+            IReadOnlyDictionary<string, DateTimeOffset> dated = Worktrees.Made(common);
+            KeyValuePair<string, DateTimeOffset> one = Assert.Single(dated);
+            Assert.True(PathNames.Same(tree, one.Key), $"The worktree dated is {one.Key}, not {tree}");
+            Assert.Equal(new DateTimeOffset(made), one.Value);
+        }
+        finally
+        {
+            Directory.Delete(common, recursive: true);
+        }
+    }
+
     /// <summary>`git worktree list --porcelain` as git 2.54 writes it: the main worktree first, a detached and locked one,
     /// one on a branch, and one whose folder is gone; and the folder New Worktree… offers, beside the main one.</summary>
     private void Worktrees_are_read_as_git_lists_them_and_a_new_ones_folder_goes_beside_the_main_one_named_for_its_branch()
@@ -336,6 +368,15 @@ public class GitTests
         Assert.Equal(Path.Combine(Path.GetTempPath(), "shop-feature-login"), Worktrees.Beside(main, "feature/login"));
         Assert.Equal("A branch cannot be named HEAD", RefNames.WhyNot("HEAD", "branch")?.English);
         Assert.Null(RefNames.WhyNot("HEAD", "tag"));
+    }
+
+    /// <summary>`git worktree list --porcelain` run in a worktree of a bare repository, as git 2.54 writes it: the
+    /// repository's own folder first, marked bare with no HEAD, then its worktrees, none of them bare.</summary>
+    private void A_bare_repositorys_own_folder_is_read_as_bare_and_its_worktrees_as_checkouts()
+    {
+        IReadOnlyList<WorktreeInfo> read = Worktrees.Read("worktree /src/shop.git\nbare\n\nworktree /src/shop-main\nHEAD 0285f32\nbranch refs/heads/main\n\n");
+        Assert.True(read is [{ Folder: "/src/shop.git", IsMain: true, Bare: true, Head: null }, { Folder: "/src/shop-main", IsMain: false, Bare: false }],
+            $"A bare repository's folder was to read as bare and its worktree as a checkout, or Open Worktree… and the launch would offer a folder with nothing checked out: {string.Join(", ", read)}");
     }
 
     /// <summary>`git config -z --get-regexp` of remote.*.url and remote.*.pushurl as git 2.54 writes it: a key and its value

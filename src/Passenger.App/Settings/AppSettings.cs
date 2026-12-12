@@ -141,6 +141,10 @@ public sealed record AppSettings : IStateDocument<AppSettings>
     /// place in its code, it shows its code either way.</summary>
     public bool OpenFormsInDesigner { get; init; } = true;
 
+    /// <summary>Whether the card the pointer brings over C# says the symbol's whole documentation at once, as Quick
+    /// Documentation does, rather than offering it.</summary>
+    public bool FullDocumentationOnHover { get; init; }
+
     /// <summary>Parameter name hints: an argument's parameter shown before it where the call does not say it.</summary>
     public bool ParameterHints { get; init; } = true;
 
@@ -308,6 +312,10 @@ public sealed record AppSettings : IStateDocument<AppSettings>
     /// and starting it again at once: Stop and Rerun, Stop alone, or Cancel. On at first; an agent's start, and one in a
     /// window nobody sees, never asks.</summary>
     public bool AskBeforeRerun { get; init; } = true;
+
+    /// <summary>"Profile async operations": whether Profile and Attach Profiler record the runtime's task events beside the
+    /// samples, which the Profiler's Async page reads. Off at first, as they slow a busy program and show on the other pages.</summary>
+    public bool ProfileAsyncOperations { get; init; }
 
     /// <summary>"Open the Build window as a build starts": the Build menu's builds, rebuilds and cleans open the Build
     /// window as they start.</summary>

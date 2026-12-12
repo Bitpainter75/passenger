@@ -119,22 +119,22 @@
       </trans-unit>
       <trans-unit id="McpNoScreenshot">
         <source>--mcp does not take --screenshot; its agent takes one with the screenshot tool</source>
-        <target state="translated" state-qualifier="leveraged-mt">--mcp 不接受 --screenshot；其代理使用截图工具截图</target>
+        <target state="translated" state-qualifier="leveraged-mt">--mcp 不接受 --screenshot；其智能体使用截图工具截图</target>
         <note>Why Passenger refused its command line, said on the terminal after "passenger: " as it ends without starting. Flags (--size), SOURCE::NAME, PATH, LINE:COLUMN and the like are typed as written in every language. </note>
       </trans-unit>
       <trans-unit id="McpNoStart">
         <source>--mcp does not take {flag}; its agent starts a configuration with its {run} and {debug} tools</source>
-        <target state="translated" state-qualifier="leveraged-mt">--mcp 不接受 {flag}；其代理使用 {run} 和 {debug} 工具启动配置</target>
+        <target state="translated" state-qualifier="leveraged-mt">--mcp 不接受 {flag}；其智能体使用 {run} 和 {debug} 工具启动配置</target>
         <note>Why Passenger refused its command line, said on the terminal after "passenger: " as it ends without starting. Flags (--size), SOURCE::NAME, PATH, LINE:COLUMN and the like are typed as written in every language. {flag} --run or --debug; {run} and {debug} the agent's tools' names, as written.</note>
       </trans-unit>
       <trans-unit id="NoMcpScreenshot">
         <source>--no-mcp stops a window listening for agents, and --screenshot's lets in only its own --agent</source>
-        <target state="translated" state-qualifier="leveraged-mt">--no-mcp 让窗口不再监听代理，而 --screenshot 的窗口只允许其自己的 --agent 进入</target>
+        <target state="translated" state-qualifier="leveraged-mt">--no-mcp 让窗口不再监听智能体，而 --screenshot 的窗口只允许其自己的 --agent 进入</target>
         <note>Why Passenger refused its command line, said on the terminal after "passenger: " as it ends without starting. Flags (--size), SOURCE::NAME, PATH, LINE:COLUMN and the like are typed as written in every language. </note>
       </trans-unit>
       <trans-unit id="NoMcpMcp">
         <source>--no-mcp stops a window listening for agents, and --mcp's never does</source>
-        <target state="translated" state-qualifier="leveraged-mt">--no-mcp 让窗口不再监听代理，而 --mcp 的窗口从不监听</target>
+        <target state="translated" state-qualifier="leveraged-mt">--no-mcp 让窗口不再监听智能体，而 --mcp 的窗口从不监听</target>
         <note>Why Passenger refused its command line, said on the terminal after "passenger: " as it ends without starting. Flags (--size), SOURCE::NAME, PATH, LINE:COLUMN and the like are typed as written in every language. </note>
       </trans-unit>
       <trans-unit id="ScreenshotOnly">
@@ -184,7 +184,7 @@
       </trans-unit>
       <trans-unit id="AgentTakes">
         <source>--agent takes the agent's command line, not ''{text}''</source>
-        <target state="translated" state-qualifier="leveraged-mt">--agent 接受代理的命令行，而不是“{text}”</target>
+        <target state="translated" state-qualifier="leveraged-mt">--agent 接受智能体的命令行，而不是“{text}”</target>
         <note>Why Passenger refused its command line, said on the terminal after "passenger: " as it ends without starting. Flags (--size), SOURCE::NAME, PATH, LINE:COLUMN and the like are typed as written in every language. {text} the value given.</note>
       </trans-unit>
       <trans-unit id="AgentProgram">
@@ -291,6 +291,26 @@
         <source>Passenger draws its window through X11, whose library libX11.so.6 is not installed: install your distribution's package of it and start Passenger again</source>
         <target state="translated" state-qualifier="leveraged-mt">Passenger 通过 X11 绘制窗口，而它的库 libX11.so.6 尚未安装：请安装发行版中提供该库的软件包，然后重新启动 Passenger</target>
         <note>Why Passenger did not start, said on the terminal after "passenger: " as it ends with no window: on a Linux without the X11 client library. X11 and libX11.so.6 are typed as written in every language.</note>
+      </trans-unit>
+      <trans-unit id="WorktreeTakesNoPath">
+        <source>--worktree opens a worktree of the repository Passenger is started in, and takes no folder or file, not ''{path}''</source>
+        <target state="translated" state-qualifier="leveraged-mt">--worktree 打开启动 Passenger 时所在存储库的工作树，不接受文件夹或文件，而不是“{path}”</target>
+        <note>Why Passenger refused its command line, said on the terminal after "passenger: " as it ends without starting. Flags (--size), SOURCE::NAME, PATH, LINE:COLUMN and the like are typed as written in every language. A worktree is git's: another checkout of a repository in a folder of its own. {path} the folder or file given.</note>
+      </trans-unit>
+      <trans-unit id="WorktreeNoRepository">
+        <source>--worktree opens a worktree of the repository Passenger is started in, and ''{folder}'' is in none</source>
+        <target state="translated" state-qualifier="leveraged-mt">--worktree 打开启动 Passenger 时所在存储库的工作树，而“{folder}”不在任何存储库中</target>
+        <note>Why Passenger refused its command line, said on the terminal after "passenger: " as it ends without starting. Flags (--size), SOURCE::NAME, PATH, LINE:COLUMN and the like are typed as written in every language. A worktree is git's: another checkout of a repository in a folder of its own. {folder} the folder Passenger was started in.</note>
+      </trans-unit>
+      <trans-unit id="WorktreeUnread">
+        <source>--worktree could not read the repository ''{folder}'' is in: {why}</source>
+        <target state="translated" state-qualifier="leveraged-mt">--worktree 无法读取“{folder}”所在的存储库：{why}</target>
+        <note>Why Passenger refused its command line, said on the terminal after "passenger: " as it ends without starting. Flags (--size), SOURCE::NAME, PATH, LINE:COLUMN and the like are typed as written in every language. A worktree is git's: another checkout of a repository in a folder of its own. {folder} the folder Passenger was started in; {why} why git could not read it, a sentence of its own (git is not installed, or refused the repository).</note>
+      </trans-unit>
+      <trans-unit id="NoWorktreeNamed">
+        <source>no worktree of the repository has the branch or folder ''{name}''; its worktrees are {worktrees}</source>
+        <target state="translated" state-qualifier="leveraged-mt">该存储库没有分支或文件夹为“{name}”的工作树；其工作树为 {worktrees}</target>
+        <note>Why Passenger refused its command line, said on the terminal after "passenger: " as it ends without starting. Flags (--size), SOURCE::NAME, PATH, LINE:COLUMN and the like are typed as written in every language. A worktree is git's: another checkout of a repository in a folder of its own. {name} the name --worktree was given; {worktrees} the worktrees as the language lists names (main (shop), feature-x (shop-feature-x) and other (feature-x)), each what it has checked out with its folder's name in brackets.</note>
       </trans-unit>
       <trans-unit id="Quoted">
         <source>''{name}''</source>

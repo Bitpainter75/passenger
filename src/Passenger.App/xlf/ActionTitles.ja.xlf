@@ -387,11 +387,6 @@
         <target state="translated" state-qualifier="leveraged-mt">フォルダーを信頼</target>
         <note>The title of the action app.trustFolder, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
-      <trans-unit id="InstallDotnetSdk">
-        <source>Install .NET SDK…</source>
-        <target state="translated" state-qualifier="leveraged-mt">.NET SDK のインストール…</target>
-        <note>The title of the action app.dotnet.install, as the menus, Find Action and its tips show it.</note>
-      </trans-unit>
       <trans-unit id="AddDotnetToPath">
         <source>Add .NET to the Shell's PATH…</source>
         <target state="translated" state-qualifier="leveraged-mt">シェルの PATH に .NET を追加…</target>
@@ -1797,6 +1792,11 @@
         <target state="translated" state-qualifier="leveraged-mt">ブレークポイントのミュート</target>
         <note>The title of the action app.debug.muteBreakpoints, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
+      <trans-unit id="ProfileAsyncOperations">
+        <source>Profile Async Operations</source>
+        <target state="translated" state-qualifier="leveraged-mt">非同期操作のプロファイル</target>
+        <note>The title of the action app.profiler.asyncOperations, as Find Action, the Profiler's Async page and its tips show it; checked while Profile and Attach Profiler record each async operation, the setting of that name, from the next run on.</note>
+      </trans-unit>
       <trans-unit id="JustMyCode">
         <source>Just My Code</source>
         <target state="translated" state-qualifier="leveraged-mt">マイ コードのみ</target>
@@ -2851,6 +2851,46 @@
         <source>Show Unity Editor Console</source>
         <target state="translated" state-qualifier="leveraged-mt">Unity エディター コンソールの表示</target>
         <note>The title of the action app.unity.console, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="ShowInClassDiagram">
+        <source>Show in Class Diagram</source>
+        <target state="translated" state-qualifier="leveraged-mt">クラス図に表示</target>
+        <note>The title of the action app.showInClassDiagram, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="DiagramAddBases">
+        <source>Add Base Types to Diagram</source>
+        <target state="translated" state-qualifier="leveraged-mt">基本型を図に追加</target>
+        <note>The title of the action app.dependencyMap.diagramAddBases, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="DiagramAddDerived">
+        <source>Add Derived Types to Diagram</source>
+        <target state="translated" state-qualifier="leveraged-mt">派生型を図に追加</target>
+        <note>The title of the action app.dependencyMap.diagramAddDerived, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="DiagramAddHeld">
+        <source>Add Held Types to Diagram</source>
+        <target state="translated" state-qualifier="leveraged-mt">保持している型を図に追加</target>
+        <note>The title of the action app.dependencyMap.diagramAddHeld: the types the chosen type's fields and properties hold.</note>
+      </trans-unit>
+      <trans-unit id="DiagramRemove">
+        <source>Remove from Diagram</source>
+        <target state="translated" state-qualifier="leveraged-mt">図から削除</target>
+        <note>The title of the action app.dependencyMap.diagramRemove, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="DiagramSaveAs">
+        <source>Save Diagram As…</source>
+        <target state="translated" state-qualifier="leveraged-mt">名前を付けて図を保存…</target>
+        <note>The title of the action app.dependencyMap.diagramSaveAs, which asks where to write a .cd file.</note>
+      </trans-unit>
+      <trans-unit id="DiagramClose">
+        <source>Close Diagram</source>
+        <target state="translated" state-qualifier="leveraged-mt">図を閉じる</target>
+        <note>The title of the action app.dependencyMap.diagramClose: the Dependency Map shows the whole map again.</note>
+      </trans-unit>
+      <trans-unit id="DiagramText">
+        <source>Open Diagram as Text</source>
+        <target state="translated" state-qualifier="leveraged-mt">図をテキストとして開く</target>
+        <note>The title of the action app.dependencyMap.diagramText: the class diagram's .cd file opened in the editor as its XML.</note>
       </trans-unit>
     </body>
   </file>
