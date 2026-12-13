@@ -3,8 +3,8 @@ using Passenger.Sql;
 namespace Passenger.UnitTests.Sql;
 
 /// <summary>The T-SQL Passenger writes, as text: names in brackets whatever is in them, a table made and changed from its
-/// design in the order SQL Server takes the statements, a design it has no statement for refused in words, a row's
-/// change told by its key's parameters, a script cut at its GO lines, and values shown as they can be typed again.</summary>
+/// design in the order SQL Server takes the statements, a design it has no statement for refused in words, and
+/// a database backed up and restored.</summary>
 public class SqlScriptsTests
 {
     private static readonly SqlTableDesign Customer = new("dbo", "Customer",
@@ -27,8 +27,6 @@ public class SqlScriptsTests
         Assert.Equal("[dbo].[Order Details]", SqlScripts.Name("dbo", "Order Details"));
         Assert.Equal("[a]]; DROP TABLE x --]", SqlScripts.Name("a]; DROP TABLE x --"));
         Assert.Equal("N'O''Brien'", SqlScripts.Literal("O'Brien"));
-        Assert.Equal("SELECT TOP (1000) * FROM [dbo].[Customer]", SqlScripts.SelectTop(new SqlObject(SqlObjectKind.Table, "dbo", "Customer"), 1000));
-        Assert.Equal("DROP VIEW [sales].[Rich]", SqlScripts.Drop(new SqlObject(SqlObjectKind.View, "sales", "Rich")));
     }
 
     [Fact]
@@ -97,46 +95,18 @@ public class SqlScriptsTests
     }
 
     [Fact]
-    public void A_rows_change_names_its_key_by_parameters_never_by_values()
-    {
-        SqlTableDesign two = new("dbo", "Line", [new("Order", "int", false, PrimaryKey: true), new("No", "int", false, PrimaryKey: true), new("Qty", "int")]);
-        Assert.Equal("UPDATE [dbo].[Line] SET [Qty] = @v WHERE [Order] = @k0 AND [No] = @k1", SqlScripts.UpdateRow(two, "Qty"));
-        Assert.Equal("DELETE FROM [dbo].[Line] WHERE [Order] = @k0 AND [No] = @k1", SqlScripts.DeleteRow(two));
-        Assert.Equal("INSERT INTO [dbo].[Line] ([Order], [Qty]) VALUES (@v0, @v1)", SqlScripts.InsertRow(two, ["Order", "Qty"]));
-        Assert.Equal("INSERT INTO [dbo].[Line] DEFAULT VALUES", SqlScripts.InsertRow(two, []));
-    }
-
-    [Fact]
-    public void A_script_is_cut_at_its_GO_lines_each_batch_with_its_line_but_not_inside_a_comment_or_a_string()
-    {
-        IReadOnlyList<SqlBatch> batches = SqlScripts.Batches("SELECT 1\ngo\n\nSELECT 'a\nGO\nb'\n/* \nGO\n*/ -- GO\nGO;\n  GO  \nSELECT 3\n");
-        Assert.Equal([new SqlBatch("SELECT 1", 1), new SqlBatch("\nSELECT 'a\nGO\nb'\n/* \nGO\n*/ -- GO", 3), new SqlBatch("SELECT 3", 12)], batches);
-        Assert.Empty(SqlScripts.Batches("  \nGO\n"));
-    }
-
-    [Fact]
     public void A_backup_and_a_restore_name_the_servers_files_and_let_everyone_in_again()
     {
         Assert.Equal("BACKUP DATABASE [Shop] TO DISK = N'/var/opt/mssql/data/Shop''s.bak' WITH INIT, COPY_ONLY, STATS = 10", SqlScripts.Backup("Shop", "/var/opt/mssql/data/Shop's.bak"));
-        string restore = SqlScripts.Restore("Copy", @"C:\b\Shop.bak", [("Shop", false), ("Shop_log", true), ("More", false)], @"C:\data", @"C:\log\");
-        Assert.Equal("""
-            IF DB_ID(N'Copy') IS NOT NULL ALTER DATABASE [Copy] SET SINGLE_USER WITH ROLLBACK IMMEDIATE
-            GO
-            RESTORE DATABASE [Copy] FROM DISK = N'C:\b\Shop.bak' WITH REPLACE, STATS = 10, MOVE N'Shop' TO N'C:\data\Copy.mdf', MOVE N'Shop_log' TO N'C:\log\Copy_log.ldf', MOVE N'More' TO N'C:\data\Copy_1.ndf'
-            GO
-            IF DB_ID(N'Copy') IS NOT NULL ALTER DATABASE [Copy] SET MULTI_USER
-
-            """.ReplaceLineEndings("\n"), restore);
-        Assert.Equal(3, SqlScripts.Batches(restore).Count);
+        SqlRestore restore = SqlScripts.Restore("Copy", @"C:\b\Shop.bak", [("Shop", false), ("Shop_log", true), ("More", false)], @"C:\data", @"C:\log\");
+        Assert.Equal(new SqlRestore("IF DB_ID(N'Copy') IS NOT NULL ALTER DATABASE [Copy] SET SINGLE_USER WITH ROLLBACK IMMEDIATE",
+            @"RESTORE DATABASE [Copy] FROM DISK = N'C:\b\Shop.bak' WITH REPLACE, STATS = 10, MOVE N'Shop' TO N'C:\data\Copy.mdf', MOVE N'Shop_log' TO N'C:\log\Copy_log.ldf', MOVE N'More' TO N'C:\data\Copy_1.ndf'",
+            "IF DB_ID(N'Copy') IS NOT NULL ALTER DATABASE [Copy] SET MULTI_USER"), restore);
         Assert.Equal("/var/opt/mssql/data/", SqlScripts.In("/var/opt/mssql/data"));
     }
 
     [Fact]
-    public void A_views_script_is_turned_to_one_that_changes_it() =>
-        Assert.Equal("-- mine\nALTER VIEW dbo.Rich AS SELECT 1 AS [create]", SqlScripts.AlterView("-- mine\ncreate VIEW dbo.Rich AS SELECT 1 AS [create]"));
-
-    [Fact]
-    public void A_type_is_written_with_the_length_its_kind_takes_and_a_value_as_it_can_be_typed_again()
+    public void A_type_is_written_with_the_length_its_kind_takes()
     {
         Assert.Equal("nvarchar(50)", SqlTypes.Written("nvarchar", 100, 0, 0));
         Assert.Equal("varchar(max)", SqlTypes.Written("varchar", -1, 0, 0));
@@ -144,13 +114,5 @@ public class SqlScriptsTests
         Assert.Equal("datetime2", SqlTypes.Written("datetime2", 8, 27, 7));
         Assert.Equal("datetime2(3)", SqlTypes.Written("datetime2", 7, 23, 3));
         Assert.Equal("int", SqlTypes.Written("int", 4, 10, 0));
-        Assert.Equal("NULL", SqlValues.Shown(null));
-        Assert.Equal("12.50", SqlValues.Shown(12.50m));
-        Assert.Equal("1", SqlValues.Shown(true));
-        Assert.Equal("1815-12-10", SqlValues.Shown(new DateTime(1815, 12, 10)));
-        Assert.Equal("2026-01-02 03:04:05", SqlValues.Shown(new DateTime(2026, 1, 2, 3, 4, 5)));
-        Assert.Equal("0x0AFF", SqlValues.Shown(new byte[] { 10, 255 }));
-        Assert.Equal(DBNull.Value, SqlValues.Written("NULL"));
-        Assert.Equal("null", SqlValues.Written("null"));
     }
 }

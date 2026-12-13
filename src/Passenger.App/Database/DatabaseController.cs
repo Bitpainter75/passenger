@@ -570,6 +570,48 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         return done ? null : said;
     }
 
+    /// <summary>Does an action's long work on a connection's server (a backup, a restore, a table's design run) beside the
+    /// explorer's reads, under a <see cref="Working"/> that says each step it tells and that Stop ends; what it came to is
+    /// said, and completion reads anew what the connection holds. Null once done, else why not.</summary>
+    public async Task<Words?> WorkAsync(string action, DatabaseSource source, Words stage, Func<Action<string>, CancellationToken, Task> run, Words done)
+    {
+        UiThread.Check();
+        if (work.Begin(action, stage) is not { } started)
+        {
+            return work.Busy(action);
+        }
+        using Working working = started;
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(working.Stopping, lifetime.Token);
+        Opening(source);
+        Words? refused = null;
+        try
+        {
+            await BackgroundWork.Run(() => run(step => UiThread.Post(() =>
+            {
+                if (!working.HasEnded)
+                {
+                    working.Say(Sql.SqlServerWords.AtStep(stage, Words.Verbatim(ContainerSecrets.InSaid(step, known: [source.ConnectionString]))));
+                }
+            }), stop.Token), stop.Token);
+            connected.Add(source.Id);
+        }
+        catch (Exception stopped) when (stopped is OperationCanceledException || stopped is DbException && stop.IsCancellationRequested)
+        {
+            refused = DatabaseWords.OperationStopped;
+        }
+        catch (Exception error) when (error is DbException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException
+            or NotSupportedException or TimeoutException or System.Net.Sockets.SocketException)
+        {
+            refused = Failure(error, source);
+            IdeErrors.Write($"Database work failed: {refused.English}");
+        }
+        catalogs.Remove(source.Id);
+        working.Tell(refused is null, refused ?? done);
+        say(refused ?? done);
+        Changed?.Invoke(this, EventArgs.Empty);
+        return refused;
+    }
+
     /// <summary>The connections kept for the folder, written as they change; a window keeping no state keeps them for its
     /// session alone, so a found connection's settings stand through a refresh there too.</summary>
     private void Keep()

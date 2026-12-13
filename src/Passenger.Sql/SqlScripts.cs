@@ -4,8 +4,9 @@ using Passenger.Core;
 
 namespace Passenger.Sql;
 
-/// <summary>A batch of a script: its text, and the line of the script its first line is, counting from 1.</summary>
-public readonly record struct SqlBatch(string Text, int Line);
+/// <summary>A restore's statements, in turn on one connection: the database to be replaced held alone, the restore, and
+/// everyone let in again, which runs whatever became of the restore.</summary>
+public sealed record SqlRestore(string Alone, string Restored, string Everyone);
 
 /// <summary>Why a table's design cannot be scripted: said to the person in the designer, nothing run.</summary>
 public sealed class SqlDesignException(Words why) : Exception(why.English), IWordedFailure
@@ -13,10 +14,9 @@ public sealed class SqlDesignException(Words why) : Exception(why.English), IWor
     public Words Why { get; } = why;
 }
 
-/// <summary>The T-SQL Passenger writes, as text alone: a table made, changed and dropped from its design, a view's
-/// scripts, the rows a table opens with, a row's change by its key, and a script cut into its batches. Every name goes
-/// in brackets, a "]" in it doubled, and every value a person typed travels as a parameter, never in the text, but a
-/// backup's file, which BACKUP and RESTORE take as a literal alone.</summary>
+/// <summary>The T-SQL Passenger writes, as text alone: a table made and changed from its design, and a
+/// database backed up and restored. Every name goes in brackets, a "]" in it doubled, and a backup's file is a literal,
+/// which BACKUP and RESTORE take alone.</summary>
 public static class SqlScripts
 {
     /// <summary>A name in brackets.</summary>
@@ -28,22 +28,6 @@ public static class SqlScripts
     /// <summary>A text as an N'…' literal, for the system procedures that take a name as text.</summary>
     public static string Literal(string text) => $"N'{text.Replace("'", "''", StringComparison.Ordinal)}'";
 
-    /// <summary>The first rows of a table or view.</summary>
-    public static string SelectTop(SqlObject from, int rows) =>
-        $"SELECT TOP ({rows.ToString(CultureInfo.InvariantCulture)}) * FROM {from.Quoted}";
-
-    public static string Drop(SqlObject dropped) => $"DROP {(dropped.Kind == SqlObjectKind.View ? "VIEW" : "TABLE")} {dropped.Quoted}";
-
-    /// <summary>A new view's script for the person to finish.</summary>
-    public static string NewView(string schema) => $"CREATE VIEW {Name(schema, "NewView")}\nAS\nSELECT 1 AS [Value]\n";
-
-    /// <summary>A view's own script, as the server keeps it, turned to one that changes it: its first CREATE to ALTER.</summary>
-    public static string AlterView(string definition)
-    {
-        int create = definition.IndexOf("CREATE", StringComparison.OrdinalIgnoreCase);
-        return create < 0 ? definition : string.Concat(definition.AsSpan(0, create), "ALTER", definition.AsSpan(create + "CREATE".Length));
-    }
-
     /// <summary>A database backed up whole to a file on the server's own disk, written over what is there, as a copy that
     /// leaves the server's chain of backups as it was.</summary>
     public static string Backup(string database, string file) =>
@@ -52,12 +36,11 @@ public static class SqlScripts
     /// <summary>A database restored from a backup on the server's disk, over the one of its name where there is one,
     /// whose connections are ended first: each of the backup's files (its logical name, and whether it is the log)
     /// moved to a file named for the database in the server's own folders, so a backup of another name or server
-    /// restores. A last batch lets everyone in again whatever became of the restore.</summary>
-    public static string Restore(string database, string file, IReadOnlyList<(string Logical, bool IsLog)> files, string dataFolder, string logFolder)
+    /// restores.</summary>
+    public static SqlRestore Restore(string database, string file, IReadOnlyList<(string Logical, bool IsLog)> files, string dataFolder, string logFolder)
     {
         string named = Literal(database);
         StringBuilder script = new();
-        script.Append(CultureInfo.InvariantCulture, $"IF DB_ID({named}) IS NOT NULL ALTER DATABASE {Name(database)} SET SINGLE_USER WITH ROLLBACK IMMEDIATE\nGO\n");
         script.Append(CultureInfo.InvariantCulture, $"RESTORE DATABASE {Name(database)} FROM DISK = {Literal(file)} WITH REPLACE, STATS = 10");
         int data = 0;
         int logs = 0;
@@ -68,8 +51,8 @@ public static class SqlScripts
             string to = isLog ? $"{In(logFolder)}{database}_log{count}.ldf" : $"{In(dataFolder)}{database}{count}.{(at == 0 ? "mdf" : "ndf")}";
             script.Append(CultureInfo.InvariantCulture, $", MOVE {Literal(logical)} TO {Literal(to)}");
         }
-        script.Append(CultureInfo.InvariantCulture, $"\nGO\nIF DB_ID({named}) IS NOT NULL ALTER DATABASE {Name(database)} SET MULTI_USER\n");
-        return script.ToString();
+        return new SqlRestore($"IF DB_ID({named}) IS NOT NULL ALTER DATABASE {Name(database)} SET SINGLE_USER WITH ROLLBACK IMMEDIATE", script.ToString(),
+            $"IF DB_ID({named}) IS NOT NULL ALTER DATABASE {Name(database)} SET MULTI_USER");
     }
 
     /// <summary>A folder ending in its separator, the server's own kind: a Linux server's "/", a Windows one's "\".</summary>
@@ -258,78 +241,4 @@ public static class SqlScripts
     /// <summary>Whether two types are one, however they are spaced or cased ("nvarchar(50)" and "NVARCHAR (50)").</summary>
     private static bool Same(string type, string other) =>
         string.Equals(type.Replace(" ", string.Empty, StringComparison.Ordinal), other.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>A row's change, the row told by its key's columns: <c>@v</c> the value written, <c>@k0</c>… the key's.</summary>
-    public static string UpdateRow(SqlTableDesign table, string column) =>
-        $"UPDATE {table.Quoted} SET {Name(column)} = @v WHERE {Where(table)}";
-
-    /// <summary>A row's removal, told by its key: <c>@k0</c>… the key's values.</summary>
-    public static string DeleteRow(SqlTableDesign table) => $"DELETE FROM {table.Quoted} WHERE {Where(table)}";
-
-    /// <summary>A new row of the columns given, <c>@v0</c>… their values; of defaults alone where none is given.</summary>
-    public static string InsertRow(SqlTableDesign table, IReadOnlyList<string> columns) => columns.Count == 0
-        ? $"INSERT INTO {table.Quoted} DEFAULT VALUES"
-        : $"INSERT INTO {table.Quoted} ({string.Join(", ", columns.Select(Name))}) VALUES ({string.Join(", ", columns.Select((_, i) => $"@v{i.ToString(CultureInfo.InvariantCulture)}"))})";
-
-    private static string Where(SqlTableDesign table) =>
-        string.Join(" AND ", table.Key.Select((c, i) => $"{Name(c.Name)} = @k{i.ToString(CultureInfo.InvariantCulture)}"));
-
-    /// <summary>A script's batches: cut at each line that says only GO, as SQL Server's tools cut one, a batch of no
-    /// statement left out. A GO inside a comment or a string of several lines is a line of its batch.</summary>
-    public static IReadOnlyList<SqlBatch> Batches(string script)
-    {
-        List<SqlBatch> batches = [];
-        StringBuilder batch = new();
-        int first = 1;
-        int number = 0;
-        bool comment = false;
-        bool text = false;
-        foreach (string line in script.Split('\n'))
-        {
-            number++;
-            if (!comment && !text && line.Trim().TrimEnd(';').Equals("GO", StringComparison.OrdinalIgnoreCase))
-            {
-                End(number + 1);
-                continue;
-            }
-            batch.Append(line).Append('\n');
-            for (int i = 0; i < line.Length; i++)
-            {
-                if (comment)
-                {
-                    comment = !(line[i] == '*' && i + 1 < line.Length && line[i + 1] == '/');
-                    i += comment ? 0 : 1;
-                }
-                else if (text)
-                {
-                    text = line[i] != '\'';
-                }
-                else if (line[i] == '\'')
-                {
-                    text = true;
-                }
-                else if (line[i] == '-' && i + 1 < line.Length && line[i + 1] == '-')
-                {
-                    break;
-                }
-                else if (line[i] == '/' && i + 1 < line.Length && line[i + 1] == '*')
-                {
-                    comment = true;
-                    i++;
-                }
-            }
-        }
-        End(number + 1);
-        return batches;
-
-        void End(int next)
-        {
-            if (batch.ToString().Trim().Length > 0)
-            {
-                batches.Add(new SqlBatch(batch.ToString().TrimEnd(), first));
-            }
-            batch.Clear();
-            first = next;
-        }
-    }
 }

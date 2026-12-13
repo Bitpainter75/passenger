@@ -1027,6 +1027,16 @@ Die Datenbanken, die seine Dateien nennen</target>
         <target state="translated" state-qualifier="leveraged-mt">{connection} wurde in einer Datei gefunden, die ein Agent geschrieben hat, und kann daher mit deinen Anmeldedaten einen vom Agenten gewählten Server erreichen: Ein Agent verbindet sie erst, nachdem du sie selbst im DB-Deck verbunden hast</target>
         <note>An AI agent's connection to a database in DB Deck, the databases' tool window, refused because the connection string was found in a file (appsettings.json, a launch profile, a compose file) an agent's edit wrote, until the person connects it themselves. {connection} the connection's name.</note>
       </trans-unit>
+      <trans-unit id="NotSqlServer">
+        <source>Choose a SQL Server connection, or what it holds, in DB Deck first</source>
+        <target state="translated" state-qualifier="leveraged-mt">Wählen Sie in DB Deck zuerst eine SQL-Server-Verbindung oder etwas darin aus</target>
+        <note>Why one of DB Deck's SQL Server tools (Design SQL Table, Back Up SQL Database, Import from BACPAC) cannot run: the row chosen is of no SQL Server.</note>
+      </trans-unit>
+      <trans-unit id="NoSqlDatabase">
+        <source>Choose a database of the server in DB Deck first</source>
+        <target state="translated" state-qualifier="leveraged-mt">Wählen Sie in DB Deck zuerst eine Datenbank des Servers aus</target>
+        <note>Why New SQL Table, Back Up SQL Database or Export to BACPAC cannot run: the connection chosen names no database of its own.</note>
+      </trans-unit>
       <trans-unit id="NotSql">
         <source>{kind} is read in its own queries, in a console of it, not as SQL's tables</source>
         <target state="translated" state-qualifier="leveraged-mt">{kind} wird in seinen eigenen Abfragen gelesen, in einer eigenen Konsole, nicht als SQL-Tabellen</target>

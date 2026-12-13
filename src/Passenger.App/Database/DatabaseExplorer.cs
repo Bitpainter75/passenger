@@ -492,6 +492,10 @@ public sealed class DatabaseExplorer : DockPanel
             items.Add(item(AppActions.DatabaseDiagram));
             items.Add(item(AppActions.DatabaseCompare));
         }
+        if (node.Source.Kind == DatabaseKind.SqlServer)
+        {
+            items.AddRange(SqlServerTools(node));
+        }
         if (node.Target is not null)
         {
             items.Add(item(AppActions.DatabaseShowDdl));
@@ -518,6 +522,29 @@ public sealed class DatabaseExplorer : DockPanel
             items.Add(ListMenus.Item(DatabaseWords.CopyName, () => IdeErrors.Observe(ClipboardText.CopyAsync(list, node.Title))));
         }
         return items;
+    }
+
+    /// <summary>A SQL Server row's own tools: a table designed or made, a database backed up, restored and packaged.</summary>
+    private IEnumerable<Control> SqlServerTools(DatabaseNode node)
+    {
+        if (node.Kind == DatabaseNodeKind.Table)
+        {
+            yield return item(AppActions.SqlDesign);
+        }
+        if (node.Kind is DatabaseNodeKind.Database or DatabaseNodeKind.Schema || node.Kind == DatabaseNodeKind.Group && node.Said == DatabaseWords.TablesGroup)
+        {
+            yield return item(AppActions.SqlNewTable);
+        }
+        if (node.Kind == DatabaseNodeKind.Database)
+        {
+            yield return item(AppActions.SqlBackup);
+            yield return item(AppActions.SqlExport);
+        }
+        if (node.Kind is DatabaseNodeKind.Connection or DatabaseNodeKind.Database)
+        {
+            yield return item(AppActions.SqlRestore);
+            yield return item(AppActions.SqlImport);
+        }
     }
 
     private void Show()

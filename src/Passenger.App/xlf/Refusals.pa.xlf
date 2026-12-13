@@ -1027,6 +1027,16 @@ Godot ਦਾ ਹੈੱਡਲੈੱਸ ਐਡੀਟਰ
         <target state="translated" state-qualifier="leveraged-mt">{connection} ਇੱਕ ਅਜਿਹੀ ਫ਼ਾਈਲ ਵਿੱਚ ਮਿਲਿਆ ਜਿਸ ਨੂੰ ਕਿਸੇ ਏਜੰਟ ਨੇ ਲਿਖਿਆ ਹੈ, ਇਸ ਲਈ ਉਹ ਤੁਹਾਡੇ ਕ੍ਰੈਡੈਂਸ਼ੀਅਲ ਨਾਲ ਏਜੰਟ ਵੱਲੋਂ ਚੁਣੇ ਸਰਵਰ ਤੱਕ ਪਹੁੰਚ ਸਕਦਾ ਹੈ: ਕੋਈ ਏਜੰਟ ਇਸ ਨੂੰ ਤਾਂ ਹੀ ਜੋੜਦਾ ਹੈ ਜਦੋਂ ਤੁਸੀਂ ਇਸ ਨੂੰ ਆਪ DB Deck ਵਿੱਚ ਜੋੜ ਚੁੱਕੇ ਹੋਵੋ</target>
         <note>An AI agent's connection to a database in DB Deck, the databases' tool window, refused because the connection string was found in a file (appsettings.json, a launch profile, a compose file) an agent's edit wrote, until the person connects it themselves. {connection} the connection's name.</note>
       </trans-unit>
+      <trans-unit id="NotSqlServer">
+        <source>Choose a SQL Server connection, or what it holds, in DB Deck first</source>
+        <target state="new">Choose a SQL Server connection, or what it holds, in DB Deck first</target>
+        <note>Why one of DB Deck's SQL Server tools (Design SQL Table, Back Up SQL Database, Import from BACPAC) cannot run: the row chosen is of no SQL Server.</note>
+      </trans-unit>
+      <trans-unit id="NoSqlDatabase">
+        <source>Choose a database of the server in DB Deck first</source>
+        <target state="new">Choose a database of the server in DB Deck first</target>
+        <note>Why New SQL Table, Back Up SQL Database or Export to BACPAC cannot run: the connection chosen names no database of its own.</note>
+      </trans-unit>
       <trans-unit id="NotSql">
         <source>{kind} is read in its own queries, in a console of it, not as SQL's tables</source>
         <target state="translated" state-qualifier="leveraged-mt">{kind} ਆਪਣੀਆਂ ਹੀ ਕਵੇਰੀਆਂ ਵਿੱਚ, ਆਪਣੇ ਕੰਸੋਲ ਵਿੱਚ ਪੜ੍ਹਿਆ ਜਾਂਦਾ ਹੈ, SQL ਦੇ ਟੇਬਲਾਂ ਵਜੋਂ ਨਹੀਂ</target>

@@ -197,7 +197,7 @@ public partial class MainWindow
         ToolButtons.Waits(ToolButtons.Give(HotReloadButton, IconKeys.HotReload, ActionTitles.ApplyHotReloadChanges, keys: true, mark: StyleClasses.ToolbarHotReload));
         ToolButtons.Give(StopButton, IconKeys.Stop, ActionTitles.Stop, keys: true, mark: StyleClasses.ToolbarStop);
         ToolButtons.Give(AgentToolButton, IconKeys.Agent, WindowWords.AgentToolbarTip, keys: true);
-        ToolButtons.Give(SqlServerToolButton, IconKeys.SqlServer, WindowWords.SqlServerToolbarTip, keys: true);
+        ToolButtons.Give(DatabaseToolButton, IconKeys.Database, ToolWindowTitles.Database, keys: true);
         ToolButtons.Give(SearchButton, IconKeys.Search, ActionTitles.GoToEverything, keys: true);
         ToolButtons.Give(SettingsButton, IconKeys.Settings, ActionTitles.ShowSettings.TrimmedEnd('…'), keys: true);
         ToolButtons.Give(BackButton, IconKeys.Back, ActionTitles.Back, keys: true);
@@ -228,7 +228,7 @@ public partial class MainWindow
         Dock.Request = Request;
         foreach ((Button button, string id) in (ReadOnlySpan<(Button, string)>)[(BuildButton, A.Build), (RunButton, A.RunProgram), (DebugButton, A.Debug),
             (ProfileButton, A.Profile), (HotReloadButton, A.ApplyHotReloadChanges), (StopButton, A.Stop), (AgentToolButton, A.ShowAgent),
-            (SqlServerToolButton, A.ShowSqlServer), (SearchButton, A.GoToEverything), (SettingsButton, A.ShowSettings),
+            (DatabaseToolButton, A.ShowDatabase), (SearchButton, A.GoToEverything), (SettingsButton, A.ShowSettings),
             (BackButton, A.Back), (ForwardButton, A.Forward)])
         {
             ActionButtons.Bind(button, id, actions, action => Request(action));

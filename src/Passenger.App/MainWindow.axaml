@@ -92,10 +92,10 @@
                     <Button Name="HotReloadButton" IsVisible="False" />
                     <Button Name="StopButton" />
                     <Border Classes="toolbarRule" />
-                    <!-- The Agent and SQL Server windows, a click away: each shows its window, as its stripe button does,
+                    <!-- The Agent window and DB Deck, a click away: each shows its window, as its stripe button does,
                          and goes first as the window narrows (ShrinkingRow.GoesWhole), the stripe button still showing it. -->
                     <Button Name="AgentToolButton" app:ShrinkingRow.GoesWhole="True" />
-                    <Button Name="SqlServerToolButton" app:ShrinkingRow.GoesWhole="True" />
+                    <Button Name="DatabaseToolButton" app:ShrinkingRow.GoesWhole="True" />
                     <Border Name="WindowButtonsRule" Classes="toolbarRule" app:ShrinkingRow.GoesWhole="True" />
                     <Button Name="SearchButton" />
                     <Button Name="SettingsButton" />

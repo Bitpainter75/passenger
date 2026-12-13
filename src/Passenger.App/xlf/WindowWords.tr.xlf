@@ -1072,11 +1072,6 @@ Yazılabilir yapılsınlar mı?</target>
         <target state="new">Agent: Claude Code and Codex</target>
         <note>The toolbar button that shows the Agent window, where the person talks to Claude Code or Codex (product names).</note>
       </trans-unit>
-      <trans-unit id="SqlServerToolbarTip">
-        <source>SQL Server</source>
-        <target state="new">SQL Server</target>
-        <note>The toolbar button that shows the SQL Server window (a product name).</note>
-      </trans-unit>
       <trans-unit id="NoRecentFile">
         <source>{file, select, shown {No other file opened yet} other {No file opened yet}}</source>
         <target state="translated" state-qualifier="leveraged-mt">{file, select, shown {Henüz başka dosya açılmadı} other {Henüz dosya açılmadı}}</target>

@@ -157,9 +157,6 @@ ICONS = [
     # The Agent window, where the person talks to a coding agent, and its box's Send.
     ("Agent", "Bot", "20_regular"),
     ("Send", "Send", "20_regular"),
-    # The SQL Server window's stripe button: a server, whose databases it lists.
-    ("SqlServer", "Server", "20_regular"),
-    ("Table", "Table", "20_regular"),
     ("Migrations", "Database Arrow Right", "20_regular"),
     # The database explorer's rows: a schema, a table, a view, a column, a key, an index, a routine and a SQL console.
     ("DatabaseSchema", "Organization", "20_regular"),

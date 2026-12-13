@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="NewTable" xml:space="preserve">
+    <value>New SQL Table…</value>
+    <comment>The action designing a new table in the chosen database.</comment>
+  </data>
+  <data name="Design" xml:space="preserve">
+    <value>Design SQL Table…</value>
+    <comment>The action designing the chosen table, or writing the chosen view's script in the box.</comment>
+  </data>
+  <data name="Backup" xml:space="preserve">
+    <value>Back Up SQL Database…</value>
+    <comment>The action backing the chosen database up to a file on the server's disk.</comment>
+  </data>
+  <data name="Restore" xml:space="preserve">
+    <value>Restore SQL Database…</value>
+    <comment>The action restoring a database from a backup on the server's disk.</comment>
+  </data>
+  <data name="Export" xml:space="preserve">
+    <value>Export SQL Database to BACPAC…</value>
+    <comment>The action writing the chosen database to a .bacpac (a file format's name) on this machine.</comment>
+  </data>
+  <data name="Import" xml:space="preserve">
+    <value>Import SQL Database from BACPAC…</value>
+    <comment>The action making a database of a .bacpac (a file format's name) on this machine.</comment>
+  </data>
+  <data name="BackUpTitle" xml:space="preserve">
+    <value>Back Up {database}</value>
+    <comment>The backup dialog's title; {database} is the database's name.</comment>
+  </data>
+  <data name="BackUpAbout" xml:space="preserve">
+    <value>The backup is written by the server, to its own disk: the path is one of the server's machine, and a file there of that name is written over.</value>
+    <comment>What the backup dialog says of where the file goes.</comment>
+  </data>
+  <data name="BackUpButton" xml:space="preserve">
+    <value>Back Up</value>
+    <comment>The backup dialog's button.</comment>
+  </data>
+  <data name="ReadingBackupFolder" xml:space="preserve">
+    <value>Reading the server's backup folder…</value>
+    <comment>Status bar: the stage before the Back Up or Restore dialog opens.</comment>
+  </data>
+  <data name="BackingUp" xml:space="preserve">
+    <value>Backing up…</value>
+    <comment>DB Deck's status while a backup runs.</comment>
+  </data>
+  <data name="RestoreTitle" xml:space="preserve">
+    <value>Restore Database</value>
+    <comment>The restore dialog's title.</comment>
+  </data>
+  <data name="RestoreAbout" xml:space="preserve">
+    <value>The backup is read by the server, from its own disk. A database of this name is replaced by the backup, everyone connected to it disconnected first; a new name makes a new database. This cannot be undone.</value>
+    <comment>What the restore dialog says of what restoring does.</comment>
+  </data>
+  <data name="RestoreButton" xml:space="preserve">
+    <value>Restore</value>
+    <comment>The restore dialog's button.</comment>
+  </data>
+  <data name="Restoring" xml:space="preserve">
+    <value>Restoring…</value>
+    <comment>DB Deck's status while a restore runs.</comment>
+  </data>
+  <data name="ExportTitle" xml:space="preserve">
+    <value>Export {database}</value>
+    <comment>The export dialog's title; {database} is the database's name.</comment>
+  </data>
+  <data name="ExportAbout" xml:space="preserve">
+    <value>The database's schema and rows are written to a .bacpac on this machine, which Import BACPAC, SQL Server Management Studio and Azure SQL read.</value>
+    <comment>What the export dialog says of the file it writes.</comment>
+  </data>
+  <data name="ExportButton" xml:space="preserve">
+    <value>Export</value>
+    <comment>The export dialog's button.</comment>
+  </data>
+  <data name="Exporting" xml:space="preserve">
+    <value>Exporting…</value>
+    <comment>DB Deck's status while an export runs.</comment>
+  </data>
+  <data name="ImportTitle" xml:space="preserve">
+    <value>Import BACPAC</value>
+    <comment>The import dialog's title; BACPAC is the file format's name.</comment>
+  </data>
+  <data name="ImportAbout" xml:space="preserve">
+    <value>A new database is made of a .bacpac on this machine: its schema, then its rows. The name must be one no database with tables of its own has.</value>
+    <comment>What the import dialog says of what importing does.</comment>
+  </data>
+  <data name="ImportButton" xml:space="preserve">
+    <value>Import</value>
+    <comment>The import dialog's button.</comment>
+  </data>
+  <data name="Importing" xml:space="preserve">
+    <value>Importing…</value>
+    <comment>DB Deck's status while an import runs.</comment>
+  </data>
+  <data name="Database" xml:space="preserve">
+    <value>Database</value>
+    <comment>The file dialog's label of the database.</comment>
+  </data>
+  <data name="FileOnServer" xml:space="preserve">
+    <value>File on the server</value>
+    <comment>The file dialog's label of a backup's path on the server's own disk.</comment>
+  </data>
+  <data name="File" xml:space="preserve">
+    <value>File</value>
+    <comment>The file dialog's label of a .bacpac on this machine.</comment>
+  </data>
+  <data name="Packages" xml:space="preserve">
+    <value>Data-tier application packages</value>
+    <comment>The file picker's filter of .bacpac files.</comment>
+  </data>
+  <data name="NewTableTitle" xml:space="preserve">
+    <value>New Table</value>
+    <comment>The table designer's title for a new table.</comment>
+  </data>
+  <data name="DesignTitle" xml:space="preserve">
+    <value>Design {table}</value>
+    <comment>The table designer's title for a table that is; {table} is its name.</comment>
+  </data>
+  <data name="Create" xml:space="preserve">
+    <value>Create</value>
+    <comment>The table designer's button for a new table.</comment>
+  </data>
+  <data name="Apply" xml:space="preserve">
+    <value>Apply</value>
+    <comment>The table designer's button for a table that is.</comment>
+  </data>
+  <data name="AddColumn" xml:space="preserve">
+    <value>Add Column</value>
+    <comment>The table designer's button adding a column.</comment>
+  </data>
+  <data name="ColumnTitle" xml:space="preserve">
+    <value>Column</value>
+    <comment>The table designer's heading of the columns' names.</comment>
+  </data>
+  <data name="TypeTitle" xml:space="preserve">
+    <value>Type</value>
+    <comment>The table designer's heading of the columns' types.</comment>
+  </data>
+  <data name="NullTitle" xml:space="preserve">
+    <value>Null</value>
+    <comment>The table designer's heading of whether a column takes NULL.</comment>
+  </data>
+  <data name="KeyTitle" xml:space="preserve">
+    <value>Key</value>
+    <comment>The table designer's heading of whether a column is of the primary key.</comment>
+  </data>
+  <data name="IdentityTitle" xml:space="preserve">
+    <value>Identity</value>
+    <comment>The table designer's heading of whether a column is the identity (SQL Server's word).</comment>
+  </data>
+  <data name="DefaultTitle" xml:space="preserve">
+    <value>Default</value>
+    <comment>The table designer's heading of the columns' defaults.</comment>
+  </data>
+  <data name="Table" xml:space="preserve">
+    <value>Table</value>
+    <comment>The table designer's label of the table's name.</comment>
+  </data>
+  <data name="TypePlaceholder" xml:space="preserve">
+    <value>int, nvarchar(50), date…</value>
+    <comment>A column's type box, empty: SQL types.</comment>
+  </data>
+  <data name="TypeTip" xml:space="preserve">
+    <value>A SQL Server type, as a script writes it: {types}</value>
+    <comment>A column's type box's tip; {types} lists common SQL types.</comment>
+  </data>
+  <data name="RemoveColumn" xml:space="preserve">
+    <value>Remove Column</value>
+    <comment>The table designer's button removing a column.</comment>
+  </data>
+  <data name="Applying" xml:space="preserve">
+    <value>Applying…</value>
+    <comment>Why the table designer's button is greyed: its script runs.</comment>
+  </data>
+  <data name="DesignUnchanged" xml:space="preserve">
+    <value>The design is as the table is</value>
+    <comment>Why the table designer's button is greyed: nothing changed.</comment>
+  </data>
+  <data name="NoDatabaseNamed" xml:space="preserve">
+    <value>No database is named</value>
+    <comment>Why the file dialog's button is greyed: the database's box is empty.</comment>
+  </data>
+  <data name="NoFileNamed" xml:space="preserve">
+    <value>No file is named</value>
+    <comment>Why the file dialog's button is greyed: the file's box is empty.</comment>
+  </data>
+  <data name="TableMade" xml:space="preserve">
+    <value>Made the table {table}</value>
+    <comment>What New SQL Table came to: the table, with its schema.</comment>
+  </data>
+  <data name="TableChanged" xml:space="preserve">
+    <value>Changed the table {table}</value>
+    <comment>What Design SQL Table came to: the table, with its schema.</comment>
+  </data>
+  <data name="BackedUp" xml:space="preserve">
+    <value>Backed up {database} to {file} on the server</value>
+    <comment>What Back Up SQL Database came to: the file is a path on the server's own disk.</comment>
+  </data>
+  <data name="Restored" xml:space="preserve">
+    <value>Restored {database}</value>
+    <comment>What Restore SQL Database came to.</comment>
+  </data>
+  <data name="Exported" xml:space="preserve">
+    <value>Exported {database} to {file}</value>
+    <comment>What Export SQL Database to BACPAC came to.</comment>
+  </data>
+  <data name="Imported" xml:space="preserve">
+    <value>Imported {file} as {database}</value>
+    <comment>What Import SQL Database from BACPAC came to: the new database's name.</comment>
+  </data>
+  <data name="AtStep" xml:space="preserve">
+    <value>{stage} {step}</value>
+    <comment>A long work's stage (Backing up…) and the step the server says it is at, in its own words.</comment>
+  </data>
+  <data name="ReadingTable" xml:space="preserve">
+    <value>Reading {table}…</value>
+    <comment>The stage while a table's columns are read for its designer.</comment>
+  </data>
+  <data name="Changing" xml:space="preserve">
+    <value>Changing {table}…</value>
+    <comment>The stage while a table's design is run on the server.</comment>
+  </data>
+  <data name="OnProduction" xml:space="preserve">
+    <value>Change a Production Server?</value>
+    <comment>Title of the question before a SQL Server tool changes a connection marked production.</comment>
+  </data>
+  <data name="DesignOnProduction" xml:space="preserve">
+    <value>{connection} is marked production. {table} will be changed there.</value>
+    <comment>Asked before a table is made or changed.</comment>
+  </data>
+  <data name="RestoreOnProduction" xml:space="preserve">
+    <value>{connection} is marked production. {database} will be made there from the file, replacing a database of that name.</value>
+    <comment>Asked before a restore or a .bacpac's import.</comment>
+  </data>
+</root>

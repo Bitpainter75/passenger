@@ -306,10 +306,10 @@ Projects in `src/`; `find_symbol` finds the rest from the names here. A pointer'
   one carried: its protocol read as text (`AgentWire`, no process or clock, so a recorded conversation is a unit test),
   the program (`AgentSession`) and what a window shows (`AgentTranscript`). Claude Code's interrupted turn ends as a
   failed `result` naming no interrupt, and a control request left unanswered holds its turn for good: refuse it.
-- `Passenger.Sql`: the SQL Server window's servers (Microsoft.Data.SqlClient, whose types never leave the project: a
-  failure is a `SqlFailure`), the T-SQL Passenger writes as text alone (`SqlScripts`: a name in brackets, a typed value
-  a parameter), a .bak by BACKUP and RESTORE on the server's own disk, a .bacpac by DacFx, which works on the calling
-  thread, speaks the machine's language unless told and sends telemetry unless `DACFX_TELEMETRY_OPTOUT` is set.
+- `Passenger.Sql`: DB Deck's SQL Server tools (`SqlServerTools`) on a connection DB Deck opened, never one of its own: a
+  table's design, a .bak by BACKUP and RESTORE on the server's own disk, a .bacpac by DacFx, which opens its own
+  connection (`DatabaseClient.SqlServerReachedAsync`), works on the calling thread, speaks the machine's language unless
+  told and sends telemetry unless `DACFX_TELEMETRY_OPTOUT` is set; their T-SQL is text alone (`SqlScripts`).
 - `Passenger.Dap`, `Passenger.Debugger`, `Passenger.DebugAdapter`: Passenger's own debugger behind its own DAP. On a
   device it runs through `Passenger.DebugRelay` (Rust, core and alloc over the C library), loaded by the Debug app as its profiler, which knows only the
   callbacks' argument kinds: `Passenger.Debugger/Relay` plans each interface from the interop declarations, keeps answers
@@ -485,9 +485,9 @@ Projects in `src/`; `find_symbol` finds the rest from the names here. A pointer'
 - **Agent window.** `AgentChat` (a window's conversation with one agent, ended as the window leaves its folder),
   `AgentView`; the agent is given the window as its MCP server (`--mcp-attach` its process id) and joins it as any agent
   does, asked as any is. A question of the agent's is answered in the transcript, never by a dialog or a default button.
-- **SQL Server window.** `SqlServerView` (its tree read as a row opens, a script and its results, a table's rows written
-  by their key, one row a change or none), `SqlTableDialog`, `SqlServersState` (never a password: asked at each connect,
-  kept in the connection alone). A change no Undo takes back (a drop, a restore, deleted rows) asks first.
+- **DB Deck's SQL Server tools** (the fork's, `MainWindow.DatabaseSqlServer.cs`, words `SqlServerWords`): each on the
+  explorer's chosen row, the person's alone, its long work beside the explorer's reads only through
+  `DatabaseController.WorkAsync`; a change on a connection marked production asks first, one marked read-only refuses it.
 - **MCP.** `PassengerTools` (every tool on the UI thread; an `.editorconfig`, `.gitattributes` or `.gitignore` served as `ConfigServed`, by `CodeAssist.IsConfigFile`), `McpHost`, `McpProxy`, `AgentConnection`. An agent's call after a quiet spell looks again for what the system dropped, as a window coming in front does (`MainWindow.AgentCalling`, the server's watchers too, `ServerWatches.LookAgainAsync`); a test makes a change no watcher hears through `PASSENGER_UNHEARD` (`WatchedTree.UnheardVariable`). An agent's input into a debugged program waits for its answer or the breakpoint it met through `PausedByAsync`. A launching tool picks its configuration through `Choosing`, which puts the window's choice back where the launch is refused. A tool that changes files answers once its saves landed and its moves are in Git's index (`SaveLandedAsync`, `VcsController.MovesIndexed`); a theme an agent names is taken as the picker takes one (`ThemeListing.TakeAsync`). An agent's rename, refactor and code action name their Local History change set (`MainWindow.NameAgentsChange`). A relay follows an
   update or, on Windows, ends, signalling the relay alone, never its agent's process group; `godot_editor` makes each
   change one `EditorUndoRedoManager` action. An agent's setup is an `AgentSetup` member and a `Setup(…)` line in Settings › Agents with its own search words (never an agent's name in the page's shared words, so a search for one keeps its setups alone), the site's agents page in the same order, its name in UiRulesTests' `ShownAsWritten` and the site's `reading.json`; each is written from the agent's own documentation, with the time a long build needs where its limit would cut one off. Where each agent keeps its servers, in what shape, and its own add command are `AgentSurface.All` alone (one entry a surface; surfaces share one only where the maker says so), found and read only through `AgentStates` over an `AgentMachine` (`PASSENGER_AGENTS_HOME` stands in for the home: the test run's own, a screenshot's), changed only through `AgentPlans` and `AgentConnector`, which shows what it changes, asks first and is the person's alone (`Refusals.ConnectingIsThePersons`); the code is `src/Passenger.App/Agents` (words `AgentWords`, the words rules on), a path shown through `AgentMachine.Shown` (`PathNames.FromHome`), an agent's own version asked only at the person's click (`AgentConnector.SettledAsync`, `AgentPlan.Asks`), listing running no program; a file that doesn't read is left alone, saying why (#2858).

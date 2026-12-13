@@ -101,7 +101,7 @@ public partial class MainWindow : IdeWindow
             AddRunHere, AddPlaces, AddSwitcher, AddHierarchy, AddSyntaxTree, AddClones, AddCodeMetrics, AddDependencyMap, AddIlViewer, AddTestDoubles,
             AddFileOperations, () => AcceptDrops(this), AddFileProperties, AddTargetFramework, AddRunTargets, AddRunAnything, AddCodeMoves,
             AddBuildConfigurations, AddMobile, AddNodePackages, AddAutosave, AddReadOnly, AddConflicts, AddLookingAgain, AddConventions, AddErrors, AddProjectHostEnds, AddAbout, AddContextHelp,
-            AddUpdates, AddWhatsNew, AddAgents, AddAgentWindow, AddSqlServer, AddDiscord, AddShutdown, AddOwnWindows, AddPreview, AddXamlWorkspace, AddMarkdownPreview,
+            AddUpdates, AddWhatsNew, AddAgents, AddAgentWindow, AddDatabaseSqlServer, AddDiscord, AddShutdown, AddOwnWindows, AddPreview, AddXamlWorkspace, AddMarkdownPreview,
             AddFormDesigner, AddPropertiesWindow, AddStaleAnalyzers, AddExceptionCard
         ])
         {

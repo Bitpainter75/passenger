@@ -862,10 +862,6 @@ Make them writable?</value>
     <value>Agent: Claude Code and Codex</value>
     <comment>The toolbar button that shows the Agent window, where the person talks to Claude Code or Codex (product names).</comment>
   </data>
-  <data name="SqlServerToolbarTip" xml:space="preserve">
-    <value>SQL Server</value>
-    <comment>The toolbar button that shows the SQL Server window (a product name).</comment>
-  </data>
   <data name="NoRecentFile" xml:space="preserve">
     <value>{file, select, shown {No other file opened yet} other {No file opened yet}}</value>
     <comment>Recent Files before anything is typed, where no file but the one shown (shown), or none at all (other), has been opened in the folder.</comment>

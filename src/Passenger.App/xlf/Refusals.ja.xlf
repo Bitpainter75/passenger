@@ -1027,6 +1027,16 @@ Git 構成が指定するプログラム
         <target state="translated" state-qualifier="leveraged-mt">{connection} はエージェントが書き込んだファイル内で見つかったため、エージェントが選んだサーバーにユーザーの資格情報でアクセスする可能性があります: エージェントが接続するのは、ユーザー自身が DB デッキで一度接続した後のみです</target>
         <note>An AI agent's connection to a database in DB Deck, the databases' tool window, refused because the connection string was found in a file (appsettings.json, a launch profile, a compose file) an agent's edit wrote, until the person connects it themselves. {connection} the connection's name.</note>
       </trans-unit>
+      <trans-unit id="NotSqlServer">
+        <source>Choose a SQL Server connection, or what it holds, in DB Deck first</source>
+        <target state="new">Choose a SQL Server connection, or what it holds, in DB Deck first</target>
+        <note>Why one of DB Deck's SQL Server tools (Design SQL Table, Back Up SQL Database, Import from BACPAC) cannot run: the row chosen is of no SQL Server.</note>
+      </trans-unit>
+      <trans-unit id="NoSqlDatabase">
+        <source>Choose a database of the server in DB Deck first</source>
+        <target state="new">Choose a database of the server in DB Deck first</target>
+        <note>Why New SQL Table, Back Up SQL Database or Export to BACPAC cannot run: the connection chosen names no database of its own.</note>
+      </trans-unit>
       <trans-unit id="NotSql">
         <source>{kind} is read in its own queries, in a console of it, not as SQL's tables</source>
         <target state="translated" state-qualifier="leveraged-mt">{kind} は SQL のテーブルとしてではなく、そのコンソールで独自のクエリによって読み込みます</target>

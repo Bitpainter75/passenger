@@ -1,0 +1,297 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.2" xsi:schemaLocation="urn:oasis:names:tc:xliff:document:1.2 xliff-core-1.2-transitional.xsd">
+  <file datatype="xml" source-language="en" target-language="tr" original="../SqlServerWords.resx">
+    <body>
+      <trans-unit id="NewTable">
+        <source>New SQL Table…</source>
+        <target state="new">New SQL Table…</target>
+        <note>The action designing a new table in the chosen database.</note>
+      </trans-unit>
+      <trans-unit id="Design">
+        <source>Design SQL Table…</source>
+        <target state="new">Design SQL Table…</target>
+        <note>The action designing the chosen table, or writing the chosen view's script in the box.</note>
+      </trans-unit>
+      <trans-unit id="Backup">
+        <source>Back Up SQL Database…</source>
+        <target state="new">Back Up SQL Database…</target>
+        <note>The action backing the chosen database up to a file on the server's disk.</note>
+      </trans-unit>
+      <trans-unit id="Restore">
+        <source>Restore SQL Database…</source>
+        <target state="new">Restore SQL Database…</target>
+        <note>The action restoring a database from a backup on the server's disk.</note>
+      </trans-unit>
+      <trans-unit id="Export">
+        <source>Export SQL Database to BACPAC…</source>
+        <target state="new">Export SQL Database to BACPAC…</target>
+        <note>The action writing the chosen database to a .bacpac (a file format's name) on this machine.</note>
+      </trans-unit>
+      <trans-unit id="Import">
+        <source>Import SQL Database from BACPAC…</source>
+        <target state="new">Import SQL Database from BACPAC…</target>
+        <note>The action making a database of a .bacpac (a file format's name) on this machine.</note>
+      </trans-unit>
+      <trans-unit id="BackUpTitle">
+        <source>Back Up {database}</source>
+        <target state="new">Back Up {database}</target>
+        <note>The backup dialog's title; {database} is the database's name.</note>
+      </trans-unit>
+      <trans-unit id="BackUpAbout">
+        <source>The backup is written by the server, to its own disk: the path is one of the server's machine, and a file there of that name is written over.</source>
+        <target state="new">The backup is written by the server, to its own disk: the path is one of the server's machine, and a file there of that name is written over.</target>
+        <note>What the backup dialog says of where the file goes.</note>
+      </trans-unit>
+      <trans-unit id="BackUpButton">
+        <source>Back Up</source>
+        <target state="new">Back Up</target>
+        <note>The backup dialog's button.</note>
+      </trans-unit>
+      <trans-unit id="ReadingBackupFolder">
+        <source>Reading the server's backup folder…</source>
+        <target state="new">Reading the server's backup folder…</target>
+        <note>Status bar: the stage before the Back Up or Restore dialog opens.</note>
+      </trans-unit>
+      <trans-unit id="BackingUp">
+        <source>Backing up…</source>
+        <target state="new">Backing up…</target>
+        <note>DB Deck's status while a backup runs.</note>
+      </trans-unit>
+      <trans-unit id="RestoreTitle">
+        <source>Restore Database</source>
+        <target state="new">Restore Database</target>
+        <note>The restore dialog's title.</note>
+      </trans-unit>
+      <trans-unit id="RestoreAbout">
+        <source>The backup is read by the server, from its own disk. A database of this name is replaced by the backup, everyone connected to it disconnected first; a new name makes a new database. This cannot be undone.</source>
+        <target state="new">The backup is read by the server, from its own disk. A database of this name is replaced by the backup, everyone connected to it disconnected first; a new name makes a new database. This cannot be undone.</target>
+        <note>What the restore dialog says of what restoring does.</note>
+      </trans-unit>
+      <trans-unit id="RestoreButton">
+        <source>Restore</source>
+        <target state="new">Restore</target>
+        <note>The restore dialog's button.</note>
+      </trans-unit>
+      <trans-unit id="Restoring">
+        <source>Restoring…</source>
+        <target state="new">Restoring…</target>
+        <note>DB Deck's status while a restore runs.</note>
+      </trans-unit>
+      <trans-unit id="ExportTitle">
+        <source>Export {database}</source>
+        <target state="new">Export {database}</target>
+        <note>The export dialog's title; {database} is the database's name.</note>
+      </trans-unit>
+      <trans-unit id="ExportAbout">
+        <source>The database's schema and rows are written to a .bacpac on this machine, which Import BACPAC, SQL Server Management Studio and Azure SQL read.</source>
+        <target state="new">The database's schema and rows are written to a .bacpac on this machine, which Import BACPAC, SQL Server Management Studio and Azure SQL read.</target>
+        <note>What the export dialog says of the file it writes.</note>
+      </trans-unit>
+      <trans-unit id="ExportButton">
+        <source>Export</source>
+        <target state="new">Export</target>
+        <note>The export dialog's button.</note>
+      </trans-unit>
+      <trans-unit id="Exporting">
+        <source>Exporting…</source>
+        <target state="new">Exporting…</target>
+        <note>DB Deck's status while an export runs.</note>
+      </trans-unit>
+      <trans-unit id="ImportTitle">
+        <source>Import BACPAC</source>
+        <target state="new">Import BACPAC</target>
+        <note>The import dialog's title; BACPAC is the file format's name.</note>
+      </trans-unit>
+      <trans-unit id="ImportAbout">
+        <source>A new database is made of a .bacpac on this machine: its schema, then its rows. The name must be one no database with tables of its own has.</source>
+        <target state="new">A new database is made of a .bacpac on this machine: its schema, then its rows. The name must be one no database with tables of its own has.</target>
+        <note>What the import dialog says of what importing does.</note>
+      </trans-unit>
+      <trans-unit id="ImportButton">
+        <source>Import</source>
+        <target state="new">Import</target>
+        <note>The import dialog's button.</note>
+      </trans-unit>
+      <trans-unit id="Importing">
+        <source>Importing…</source>
+        <target state="new">Importing…</target>
+        <note>DB Deck's status while an import runs.</note>
+      </trans-unit>
+      <trans-unit id="Database">
+        <source>Database</source>
+        <target state="new">Database</target>
+        <note>The file dialog's label of the database.</note>
+      </trans-unit>
+      <trans-unit id="FileOnServer">
+        <source>File on the server</source>
+        <target state="new">File on the server</target>
+        <note>The file dialog's label of a backup's path on the server's own disk.</note>
+      </trans-unit>
+      <trans-unit id="File">
+        <source>File</source>
+        <target state="new">File</target>
+        <note>The file dialog's label of a .bacpac on this machine.</note>
+      </trans-unit>
+      <trans-unit id="Packages">
+        <source>Data-tier application packages</source>
+        <target state="new">Data-tier application packages</target>
+        <note>The file picker's filter of .bacpac files.</note>
+      </trans-unit>
+      <trans-unit id="NewTableTitle">
+        <source>New Table</source>
+        <target state="new">New Table</target>
+        <note>The table designer's title for a new table.</note>
+      </trans-unit>
+      <trans-unit id="DesignTitle">
+        <source>Design {table}</source>
+        <target state="new">Design {table}</target>
+        <note>The table designer's title for a table that is; {table} is its name.</note>
+      </trans-unit>
+      <trans-unit id="Create">
+        <source>Create</source>
+        <target state="new">Create</target>
+        <note>The table designer's button for a new table.</note>
+      </trans-unit>
+      <trans-unit id="Apply">
+        <source>Apply</source>
+        <target state="new">Apply</target>
+        <note>The table designer's button for a table that is.</note>
+      </trans-unit>
+      <trans-unit id="AddColumn">
+        <source>Add Column</source>
+        <target state="new">Add Column</target>
+        <note>The table designer's button adding a column.</note>
+      </trans-unit>
+      <trans-unit id="ColumnTitle">
+        <source>Column</source>
+        <target state="new">Column</target>
+        <note>The table designer's heading of the columns' names.</note>
+      </trans-unit>
+      <trans-unit id="TypeTitle">
+        <source>Type</source>
+        <target state="new">Type</target>
+        <note>The table designer's heading of the columns' types.</note>
+      </trans-unit>
+      <trans-unit id="NullTitle">
+        <source>Null</source>
+        <target state="new">Null</target>
+        <note>The table designer's heading of whether a column takes NULL.</note>
+      </trans-unit>
+      <trans-unit id="KeyTitle">
+        <source>Key</source>
+        <target state="new">Key</target>
+        <note>The table designer's heading of whether a column is of the primary key.</note>
+      </trans-unit>
+      <trans-unit id="IdentityTitle">
+        <source>Identity</source>
+        <target state="new">Identity</target>
+        <note>The table designer's heading of whether a column is the identity (SQL Server's word).</note>
+      </trans-unit>
+      <trans-unit id="DefaultTitle">
+        <source>Default</source>
+        <target state="new">Default</target>
+        <note>The table designer's heading of the columns' defaults.</note>
+      </trans-unit>
+      <trans-unit id="Table">
+        <source>Table</source>
+        <target state="new">Table</target>
+        <note>The table designer's label of the table's name.</note>
+      </trans-unit>
+      <trans-unit id="TypePlaceholder">
+        <source>int, nvarchar(50), date…</source>
+        <target state="new">int, nvarchar(50), date…</target>
+        <note>A column's type box, empty: SQL types.</note>
+      </trans-unit>
+      <trans-unit id="TypeTip">
+        <source>A SQL Server type, as a script writes it: {types}</source>
+        <target state="new">A SQL Server type, as a script writes it: {types}</target>
+        <note>A column's type box's tip; {types} lists common SQL types.</note>
+      </trans-unit>
+      <trans-unit id="RemoveColumn">
+        <source>Remove Column</source>
+        <target state="new">Remove Column</target>
+        <note>The table designer's button removing a column.</note>
+      </trans-unit>
+      <trans-unit id="Applying">
+        <source>Applying…</source>
+        <target state="new">Applying…</target>
+        <note>Why the table designer's button is greyed: its script runs.</note>
+      </trans-unit>
+      <trans-unit id="DesignUnchanged">
+        <source>The design is as the table is</source>
+        <target state="new">The design is as the table is</target>
+        <note>Why the table designer's button is greyed: nothing changed.</note>
+      </trans-unit>
+      <trans-unit id="NoDatabaseNamed">
+        <source>No database is named</source>
+        <target state="new">No database is named</target>
+        <note>Why the file dialog's button is greyed: the database's box is empty.</note>
+      </trans-unit>
+      <trans-unit id="NoFileNamed">
+        <source>No file is named</source>
+        <target state="new">No file is named</target>
+        <note>Why the file dialog's button is greyed: the file's box is empty.</note>
+      </trans-unit>
+      <trans-unit id="TableMade">
+        <source>Made the table {table}</source>
+        <target state="new">Made the table {table}</target>
+        <note>What New SQL Table came to: the table, with its schema.</note>
+      </trans-unit>
+      <trans-unit id="TableChanged">
+        <source>Changed the table {table}</source>
+        <target state="new">Changed the table {table}</target>
+        <note>What Design SQL Table came to: the table, with its schema.</note>
+      </trans-unit>
+      <trans-unit id="BackedUp">
+        <source>Backed up {database} to {file} on the server</source>
+        <target state="new">Backed up {database} to {file} on the server</target>
+        <note>What Back Up SQL Database came to: the file is a path on the server's own disk.</note>
+      </trans-unit>
+      <trans-unit id="Restored">
+        <source>Restored {database}</source>
+        <target state="new">Restored {database}</target>
+        <note>What Restore SQL Database came to.</note>
+      </trans-unit>
+      <trans-unit id="Exported">
+        <source>Exported {database} to {file}</source>
+        <target state="new">Exported {database} to {file}</target>
+        <note>What Export SQL Database to BACPAC came to.</note>
+      </trans-unit>
+      <trans-unit id="Imported">
+        <source>Imported {file} as {database}</source>
+        <target state="new">Imported {file} as {database}</target>
+        <note>What Import SQL Database from BACPAC came to: the new database's name.</note>
+      </trans-unit>
+      <trans-unit id="AtStep">
+        <source>{stage} {step}</source>
+        <target state="new">{stage} {step}</target>
+        <note>A long work's stage (Backing up…) and the step the server says it is at, in its own words.</note>
+      </trans-unit>
+      <trans-unit id="ReadingTable">
+        <source>Reading {table}…</source>
+        <target state="new">Reading {table}…</target>
+        <note>The stage while a table's columns are read for its designer.</note>
+      </trans-unit>
+      <trans-unit id="Changing">
+        <source>Changing {table}…</source>
+        <target state="new">Changing {table}…</target>
+        <note>The stage while a table's design is run on the server.</note>
+      </trans-unit>
+      <trans-unit id="OnProduction">
+        <source>Change a Production Server?</source>
+        <target state="new">Change a Production Server?</target>
+        <note>Title of the question before a SQL Server tool changes a connection marked production.</note>
+      </trans-unit>
+      <trans-unit id="DesignOnProduction">
+        <source>{connection} is marked production. {table} will be changed there.</source>
+        <target state="new">{connection} is marked production. {table} will be changed there.</target>
+        <note>Asked before a table is made or changed.</note>
+      </trans-unit>
+      <trans-unit id="RestoreOnProduction">
+        <source>{connection} is marked production. {database} will be made there from the file, replacing a database of that name.</source>
+        <target state="new">{connection} is marked production. {database} will be made there from the file, replacing a database of that name.</target>
+        <note>Asked before a restore or a .bacpac's import.</note>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

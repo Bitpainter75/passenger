@@ -1027,6 +1027,16 @@ Godot 的无界面编辑器
         <target state="translated" state-qualifier="leveraged-mt">{connection} 是在智能体写入的文件中找到的，因此可能会用你的凭据连接到智能体所选的服务器：只有在你亲自于“数据库工作台”中连接过它之后，智能体才会连接它</target>
         <note>An AI agent's connection to a database in DB Deck, the databases' tool window, refused because the connection string was found in a file (appsettings.json, a launch profile, a compose file) an agent's edit wrote, until the person connects it themselves. {connection} the connection's name.</note>
       </trans-unit>
+      <trans-unit id="NotSqlServer">
+        <source>Choose a SQL Server connection, or what it holds, in DB Deck first</source>
+        <target state="new">Choose a SQL Server connection, or what it holds, in DB Deck first</target>
+        <note>Why one of DB Deck's SQL Server tools (Design SQL Table, Back Up SQL Database, Import from BACPAC) cannot run: the row chosen is of no SQL Server.</note>
+      </trans-unit>
+      <trans-unit id="NoSqlDatabase">
+        <source>Choose a database of the server in DB Deck first</source>
+        <target state="new">Choose a database of the server in DB Deck first</target>
+        <note>Why New SQL Table, Back Up SQL Database or Export to BACPAC cannot run: the connection chosen names no database of its own.</note>
+      </trans-unit>
       <trans-unit id="NotSql">
         <source>{kind} is read in its own queries, in a console of it, not as SQL's tables</source>
         <target state="translated" state-qualifier="leveraged-mt">{kind} 需在其自己的控制台中用其自己的查询读取，而不是作为 SQL 表读取</target>

@@ -1504,7 +1504,7 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         Ui.Settle();
         StripeButtonsFit(window);
         ToggleButton more = window.DockHost.GetVisualDescendants().OfType<ToggleButton>().First(b => ToolTip.GetTip(b) as string == "More Tool Windows" && b.IsEffectivelyVisible);
-        // The fork's Agent and SQL Server windows put buttons behind More on a second stripe too, so count those of this one.
+        // The fork's Agent window puts buttons behind More on a second stripe too, so count those of this one.
         Visual stripe = more.GetVisualAncestors().First(v => v.GetType().Name == "Stripe");
         string[] hidden = [.. stripe.GetVisualDescendants().OfType<ToggleButton>().Where(b => b.Tag is string && !b.IsVisible).Select(b => (string)b.Tag!)];
         Assert.NotEmpty(hidden);

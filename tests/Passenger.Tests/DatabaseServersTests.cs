@@ -1171,7 +1171,7 @@ public sealed class DatabaseServersTests
     }
 
     /// <summary>A connection made by hand in New Database Connection from its connection string whole, connected.</summary>
-    private static void MadeByHand(MainWindow window, DatabaseKind kind, string name, string connection)
+    internal static void MadeByHand(MainWindow window, DatabaseKind kind, string name, string connection)
     {
         Assert.True(window.Perform(AppActions.DatabaseAdd), "New Database Connection did not run");
         Ui.WaitFor(() => window.OwnedWindows.OfType<DatabaseConnectionDialog>().Any(d => d.IsVisible), "the connection dialog");

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The SQL Server window's servers: connections, what a database holds, scripts run and rows changed, and the T-SQL
-       Passenger writes for a table's design. No UI. -->
+  <!-- DB Deck's SQL Server tools: a table designed, a database backed up, restored and packaged, and the T-SQL Passenger
+       writes for them. No UI. -->
   <PropertyGroup>
     <RootNamespace>Passenger.Sql</RootNamespace>
   </PropertyGroup>
@@ -11,7 +11,7 @@
     <PackageReference Include="Microsoft.Data.SqlClient" />
     <!-- SqlClient asks for 10.0.15, which CVE-2026-128145 names: the release that fixes it, as the App references. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
-    <!-- BACPAC export and import (SqlServer.ExportAsync, ImportAsync): the owner's exception to the open-source rule. -->
+    <!-- BACPAC export and import (SqlServerTools.Export, Import): the owner's exception to the open-source rule. -->
     <PackageReference Include="Microsoft.SqlServer.DacFx" />
     <!-- DacFx names MSBuild 15.9 for its build tasks, which a .bacpac never runs: named here at the host's version and
          left out whole, so no MSBuild is carried with the IDE. -->

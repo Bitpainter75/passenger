@@ -25,7 +25,4 @@ public static class SqlTypes
             _ => type,
         };
     }
-
-    /// <summary>Whether the server keeps a type's values itself, so no row writes one.</summary>
-    public static bool ServerWritten(string type) => type.ToLowerInvariant() is "timestamp" or "rowversion";
 }

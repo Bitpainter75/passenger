@@ -59,7 +59,6 @@ public sealed class StateStore
         Previews = documents.Of<PreviewsState>("previews.json");
         LiveTree = documents.Of<Passenger.App.LiveTree.LiveTreeState>("liveTree.json");
         Banners = documents.Of<BannersState>("banners.json", formerly: Path.Combine(root, "dotnet.json"));
-        SqlServers = documents.Of<Passenger.App.Sql.SqlServersState>("sqlServers.json");
         Trust = documents.Of<TrustState>("trust.json");
         Templates = documents.Of<Passenger.App.Templates.RecentTemplatesState>(TemplatesFile);
         NewSolution = documents.Of<Passenger.App.Templates.RepositoryChoices>(NewSolutionFile);
@@ -217,9 +216,6 @@ public sealed class StateStore
 
     /// <summary>What the person hid of the banners over the window's middle, each by what it said.</summary>
     public StateDocument<BannersState> Banners { get; }
-
-    /// <summary>The SQL Servers the person connected to, to connect to again: never a password.</summary>
-    public StateDocument<Passenger.App.Sql.SqlServersState> SqlServers { get; }
 
     /// <summary>The folders the person trusted, and those they opened without trusting.</summary>
     public StateDocument<TrustState> Trust { get; }

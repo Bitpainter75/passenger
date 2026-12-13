@@ -51,19 +51,7 @@ internal static partial class DatabaseClient
                 throw new DatabaseClientException(Refusals.NoDuckDbEngine(failed.Why), failed);
             }
         }
-        string whole = Whole(source);
-        string? accessToken = null;
-        if (source.SignIn is { } signIn)
-        {
-            (whole, accessToken) = await CloudSignIns.SignedInAsync(source.Kind, whole, signIn, cancel);
-        }
-        string? through = null;
-        if (source.Tunnel is { } tunnel && !DatabaseKinds.IsFile(source.Kind) && source.Kind != DatabaseKind.Snowflake)
-        {
-            (string host, int port) = DatabaseKinds.Endpoint(source.Kind, whole);
-            whole = DatabaseKinds.AtLoopback(source.Kind, whole, await SshTunnels.PortAsync(source, tunnel, host, port, cancel), host);
-            through = host;
-        }
+        (string whole, string? accessToken, string? through) = await ReachedAsync(source, cancel);
         bool readOnly = source.Mark == DatabaseMark.ReadOnly;
         // An array holding a NULL reads as one of a nullable type, as one holding none still reads.
         NpgsqlConnectionStringBuilder? postgres = DatabaseKinds.SpeaksPostgres(source.Kind)
@@ -128,6 +116,32 @@ internal static partial class DatabaseClient
             await connection.DisposeAsync();
             throw;
         }
+    }
+
+    /// <summary>A connection's string whole (<see cref="Whole"/>), signed in and through its SSH tunnel: with the access token
+    /// its cloud sign-in gave it, and the server's own host where the tunnel stands in its place, each null for none.</summary>
+    private static async Task<(string Whole, string? AccessToken, string? Through)> ReachedAsync(DatabaseSource source, CancellationToken cancel)
+    {
+        string whole = Whole(source);
+        string? accessToken = null;
+        if (source.SignIn is { } signIn)
+        {
+            (whole, accessToken) = await CloudSignIns.SignedInAsync(source.Kind, whole, signIn, cancel);
+        }
+        if (source.Tunnel is not { } tunnel || DatabaseKinds.IsFile(source.Kind) || source.Kind == DatabaseKind.Snowflake)
+        {
+            return (whole, accessToken, null);
+        }
+        (string host, int port) = DatabaseKinds.Endpoint(source.Kind, whole);
+        return (DatabaseKinds.AtLoopback(source.Kind, whole, await SshTunnels.PortAsync(source, tunnel, host, port, cancel), host), accessToken, host);
+    }
+
+    /// <summary>A SQL Server connection's string and access token as <see cref="OpenAsync"/> opens it, for the framework of
+    /// .bacpac packages, which opens its own connections.</summary>
+    internal static async Task<(string Connection, string? AccessToken)> SqlServerReachedAsync(DatabaseSource source, CancellationToken cancel)
+    {
+        (string whole, string? accessToken, _) = await ReachedAsync(source, cancel);
+        return (SqlServer(whole, source.Mark == DatabaseMark.ReadOnly), accessToken);
     }
 
     /// <summary>What a read held to the first <paramref name="read"/> of <paramref name="whole"/> things (a count where it is

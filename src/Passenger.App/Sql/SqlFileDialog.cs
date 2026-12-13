@@ -36,7 +36,7 @@ public sealed class SqlFileDialog : IdeWindow
         {
             field = BrowseRow.Of(file, () => BrowseAsync(reads));
         }
-        StackPanel fields = new() { Spacing = Gaps.Wide, Children = { FormRows.Of(SqlWindowWords.Database, database), FormRows.Of(local is null ? SqlWindowWords.FileOnServer : SqlWindowWords.File, field) } };
+        StackPanel fields = new() { Spacing = Gaps.Wide, Children = { FormRows.Of(SqlServerWords.Database, database), FormRows.Of(local is null ? SqlServerWords.FileOnServer : SqlServerWords.File, field) } };
         Content = DialogFooter.Headed(title, new WrappingWords { Classes = { StyleClasses.Muted, StyleClasses.Caption }, [ShownWords.TextProperty] = about }, fields,
             DialogFooter.OkCancel(ok, () => Close(false)));
         Opened += (_, _) => (names ? database : file).Focus();
@@ -57,12 +57,12 @@ public sealed class SqlFileDialog : IdeWindow
         set => file.Text = value;
     }
 
-    private void Paint() => ToolButtons.Grey(ok, Database.Length == 0 ? SqlWindowWords.NoDatabaseNamed : File.Length == 0 ? SqlWindowWords.NoFileNamed : null);
+    private void Paint() => ToolButtons.Grey(ok, Database.Length == 0 ? SqlServerWords.NoDatabaseNamed : File.Length == 0 ? SqlServerWords.NoFileNamed : null);
 
     private async Task BrowseAsync(bool reads)
     {
-        FilePickerFileType packages = Pickers.Type(SqlWindowWords.Packages, ["*.bacpac"]);
-        Words title = ShownWords.Of(this, TitleProperty) ?? SqlWindowWords.File;
+        FilePickerFileType packages = Pickers.Type(SqlServerWords.Packages, ["*.bacpac"]);
+        Words title = ShownWords.Of(this, TitleProperty) ?? SqlServerWords.File;
         string? picked = reads ? await Pickers.FileAsync(this, title, types: [packages, FilePickerFileTypes.All]) : await Pickers.SaveAsync(this, title, Database, "bacpac", packages);
         if (picked is not null)
         {
