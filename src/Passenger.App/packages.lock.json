@@ -1199,7 +1199,7 @@
       "passenger.agents": {
         "type": "Project",
         "dependencies": {
-          "Passenger.Core": "[0.5.4, )"
+          "Passenger.Core": "[0.5.5, )"
         }
       },
       "passenger.core": {
@@ -1211,33 +1211,33 @@
       "passenger.dap": {
         "type": "Project",
         "dependencies": {
-          "Passenger.Core": "[0.5.4, )"
+          "Passenger.Core": "[0.5.5, )"
         }
       },
       "passenger.editor": {
         "type": "Project",
         "dependencies": {
           "Avalonia": "[12.2.1, )",
-          "Passenger.Core": "[0.5.4, )",
-          "Passenger.Text": "[0.5.4, )"
+          "Passenger.Core": "[0.5.5, )",
+          "Passenger.Text": "[0.5.5, )"
         }
       },
       "passenger.languages": {
         "type": "Project",
         "dependencies": {
           "Microsoft.CodeAnalysis.CSharp": "[5.12.0, )",
-          "Passenger.Editor": "[0.5.4, )",
-          "Passenger.Lsp": "[0.5.4, )",
-          "Passenger.Text": "[0.5.4, )",
-          "Passenger.Workspace": "[0.5.4, )",
+          "Passenger.Editor": "[0.5.5, )",
+          "Passenger.Lsp": "[0.5.5, )",
+          "Passenger.Text": "[0.5.5, )",
+          "Passenger.Workspace": "[0.5.5, )",
           "Tint": "[0.3.0, )"
         }
       },
       "passenger.lsp": {
         "type": "Project",
         "dependencies": {
-          "Passenger.Core": "[0.5.4, )",
-          "Passenger.Text": "[0.5.4, )",
+          "Passenger.Core": "[0.5.5, )",
+          "Passenger.Text": "[0.5.5, )",
           "StreamJsonRpc": "[2.26.154, )"
         }
       },
@@ -1245,9 +1245,9 @@
         "type": "Project",
         "dependencies": {
           "NuGet.Configuration": "[8.0.1, )",
-          "Passenger.Core": "[0.5.4, )",
-          "Passenger.Text": "[0.5.4, )",
-          "Passenger.Workspace": "[0.5.4, )"
+          "Passenger.Core": "[0.5.5, )",
+          "Passenger.Text": "[0.5.5, )",
+          "Passenger.Workspace": "[0.5.5, )"
         }
       },
       "passenger.profiler": {
@@ -1256,7 +1256,7 @@
           "Microsoft.Diagnostics.NETCore.Client": "[0.2.750501, )",
           "Microsoft.Diagnostics.Runtime": "[4.2.751201, )",
           "Microsoft.Diagnostics.Tracing.TraceEvent": "[4.0.2, )",
-          "Passenger.Core": "[0.5.4, )"
+          "Passenger.Core": "[0.5.5, )"
         }
       },
       "passenger.sql": {
@@ -1265,28 +1265,28 @@
           "Microsoft.Bcl.Cryptography": "[11.0.1, )",
           "Microsoft.Data.SqlClient": "[8.0.0, )",
           "Microsoft.SqlServer.DacFx": "[170.5.96, )",
-          "Passenger.Core": "[0.5.4, )"
+          "Passenger.Core": "[0.5.5, )"
         }
       },
       "passenger.terminal": {
         "type": "Project",
         "dependencies": {
           "Avalonia": "[12.2.1, )",
-          "Passenger.Editor": "[0.5.4, )",
+          "Passenger.Editor": "[0.5.5, )",
           "Porta.Pty": "[2.2.5, )"
         }
       },
       "passenger.text": {
         "type": "Project",
         "dependencies": {
-          "Passenger.Core": "[0.5.4, )"
+          "Passenger.Core": "[0.5.5, )"
         }
       },
       "passenger.vcs": {
         "type": "Project",
         "dependencies": {
-          "Passenger.Core": "[0.5.4, )",
-          "Passenger.Text": "[0.5.4, )"
+          "Passenger.Core": "[0.5.5, )",
+          "Passenger.Text": "[0.5.5, )"
         }
       },
       "passenger.workspace": {
@@ -1294,8 +1294,8 @@
         "dependencies": {
           "Cucumber.CucumberExpressions": "[17.1.0, )",
           "Gherkin": "[35.0.0, )",
-          "Passenger.Core": "[0.5.4, )",
-          "Passenger.Text": "[0.5.4, )"
+          "Passenger.Core": "[0.5.5, )",
+          "Passenger.Text": "[0.5.5, )"
         }
       },
       "passenger.xaml": {
@@ -1303,9 +1303,9 @@
         "dependencies": {
           "Microsoft.CodeAnalysis.CSharp": "[5.12.0, )",
           "Microsoft.CodeAnalysis.VisualBasic": "[5.12.0, )",
-          "Passenger.Core": "[0.5.4, )",
-          "Passenger.Packages": "[0.5.4, )",
-          "Passenger.Text": "[0.5.4, )"
+          "Passenger.Core": "[0.5.5, )",
+          "Passenger.Packages": "[0.5.5, )",
+          "Passenger.Text": "[0.5.5, )"
         }
       },
       "Cucumber.CucumberExpressions": {
