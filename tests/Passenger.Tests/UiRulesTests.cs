@@ -1690,7 +1690,11 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         try
         {
             Assert.True(window.Perform(AppActions.ShowGit), "Git did not show");
-            Ui.WaitFor(() => window.DockHost.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.EndsWith("v1.0", StringComparison.Ordinal) == true && t.IsEffectivelyVisible), "the Git log's v1.0 tag");
+            Ui.WaitFor(
+                () => window.GitLog.GetVisualDescendants()
+                    .OfType<Border>()
+                    .Any(b => b.IsEffectivelyVisible && b.Classes.Contains(StyleClasses.Tag) && Tags.WordsOf(b).Text == "+2"),
+                "the Git log's badge for the other branch and the v1.0 tag");
             UnderEachLook(window, () =>
             {
                 Radii(window, "the window with the Git log");
@@ -5909,6 +5913,8 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                 bool Trims(Syntax.ExpressionSyntax part) => part switch
                 {
                     Syntax.IdentifierNameSyntax name => trimmed.Contains(name.Identifier.ValueText),
+                    // A card's link, whose words trim by its style.
+                    Syntax.InvocationExpressionSyntax { Expression: Syntax.MemberAccessExpressionSyntax { Expression: Syntax.IdentifierNameSyntax { Identifier.ValueText: nameof(PopupFrame) }, Name.Identifier.ValueText: nameof(PopupFrame.Action) } } => true,
                     Syntax.ObjectCreationExpressionSyntax made => TypeName(made.Type) == nameof(TextBlock) && Sets(made, nameof(TextBlock.TextTrimming), v => v is not Syntax.MemberAccessExpressionSyntax { Name.Identifier.ValueText: "None" }),
                     _ => false,
                 };

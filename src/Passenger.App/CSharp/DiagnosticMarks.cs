@@ -15,26 +15,28 @@ public interface IServerDocument
     LspDocument? Lsp { get; }
 
     IReadOnlyList<Diagnostic> Diagnostics { get; }
+
+    /// <summary>Those of the diagnostics touching a range of the text as it stands (a line of it), the rest not placed for it.</summary>
+    IReadOnlyList<Diagnostic> DiagnosticsIn(TextRange range);
 }
 
 /// <summary>How a server's diagnostics become the editor's markers, and are carried with the text between reports.</summary>
 internal static class DiagnosticMarks
 {
-    /// <summary>What a diagnostic draws as: errors, warnings and information squiggled; code the
-    /// compiler calls unnecessary faded, and a local it warns is never used faded beside its line; the server's quieter
-    /// hints left off the page.</summary>
+    /// <summary>What a diagnostic draws as: errors, warnings and information squiggled at their severity, as Problems lists
+    /// them (<see cref="Kind"/>), a warning or information on code the compiler calls unnecessary faded too, as is a local it
+    /// warns is never used; a hint on such code faded alone; the server's other hints left off the page.</summary>
     public static Marker? Marker(Diagnostic diagnostic, TextRange range)
     {
         bool unnecessary = diagnostic.Tags?.Contains(DiagnosticTag.Unnecessary) == true;
-        MarkerKind? kind = Kind(diagnostic.Severity) is MarkerKind.Error || !unnecessary ? Kind(diagnostic.Severity) : MarkerKind.Unnecessary;
+        MarkerKind? kind = Kind(diagnostic.Severity) ?? (unnecessary ? MarkerKind.Unnecessary : null);
         if (kind is not { } k)
         {
             return null;
         }
         Marker marker = Editor.Marker.Coded(range, k, diagnostic.Code, diagnostic.Message) with { Worded = diagnostic.Worded };
-        return k is not MarkerKind.Unnecessary && !diagnostic.CodeIsNumber && diagnostic.Code is { } code && RoslynNames.UnusedLocals.Contains(code)
-            ? marker with { Faded = true }
-            : marker;
+        bool unusedLocal = !diagnostic.CodeIsNumber && diagnostic.Code is { } code && RoslynNames.UnusedLocals.Contains(code);
+        return (unnecessary && k is MarkerKind.Warning or MarkerKind.Info) || (unusedLocal && k is not MarkerKind.Unnecessary) ? marker with { Faded = true } : marker;
     }
 
     /// <summary>What a severity draws as: errors, warnings and information squiggled, the server's quieter hints left off
@@ -153,8 +155,26 @@ internal sealed class ServerDiagnostics(OpenDocument document, string? checker)
     /// <summary>What the last project-wide pull reported, placed so: carried with the file's own until the next one answers.</summary>
     public IReadOnlyList<Diagnostic> Late => late == 0 ? [] : [.. Placed.Skip(found.Length - late)];
 
-    /// <summary>The diagnostics placed so, each with its range in the text as it stands.</summary>
-    public IEnumerable<(Diagnostic Diagnostic, TextRange Range)> PlacedRanges => Placed.Zip(ranges.Select(r => r.Range));
+    /// <summary>Some of the diagnostics placed so, each with its range in the text as it stands, the rest read where they lie
+    /// alone: what a caret's rest asks of costs no more among thousands than among a few.</summary>
+    public IReadOnlyList<(Diagnostic Diagnostic, TextRange Range)> Chosen(Func<Diagnostic, TextRange, bool> chosen)
+    {
+        List<Diagnostic> some = [];
+        List<TextRange> at = [];
+        for (int i = 0; i < found.Length; i++)
+        {
+            TextRange range = ranges[i].Range;
+            if (chosen(found[i], range))
+            {
+                some.Add(found[i]);
+                at.Add(range);
+            }
+        }
+        return some.Count == 0 ? [] : [.. DiagnosticMarks.Placed(document.Text.Snapshot, some, at).Zip(at)];
+    }
+
+    /// <summary>The diagnostics touching a range of the text as it stands, placed so.</summary>
+    public IReadOnlyList<Diagnostic> In(TextRange range) => [.. Chosen((_, at) => at.Start <= range.End && range.Start <= at.End).Select(d => d.Diagnostic)];
 
     /// <summary>The markers last given, where the text has carried them since: read to show them with another source's.</summary>
     public IReadOnlyList<Marker> Markers

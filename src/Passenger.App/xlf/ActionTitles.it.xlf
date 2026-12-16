@@ -1463,8 +1463,8 @@
         <note>The title of the action app.code.complete, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="QuickFix">
-        <source>Show Context Actions</source>
-        <target state="translated" state-qualifier="leveraged-mt">Mostra azioni contestuali</target>
+        <source>Show Fixes and Refactorings</source>
+        <target state="translated" state-qualifier="leveraged-mt">Mostra correzioni e refactoring</target>
         <note>The title of the action app.code.quickFix, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="Rename">
@@ -2541,6 +2541,11 @@
         <source>Refresh Git Log</source>
         <target state="translated" state-qualifier="leveraged-mt">Aggiorna log di Git</target>
         <note>The title of the action app.vcs.refreshLog, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="GitLogOtherEnd">
+        <source>Go to the Line's Other End</source>
+        <target state="translated" state-qualifier="leveraged-mt">Vai all’altra estremità della linea</target>
+        <note>The title of the action app.vcs.logOtherEnd, as the menus, Find Action and its tips show it: in the Git log, where the graph cuts a line too long to follow into two arrows, the commit at the line's other end chosen.</note>
       </trans-unit>
       <trans-unit id="StashesRefresh">
         <source>Refresh Stashes</source>

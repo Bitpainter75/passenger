@@ -1181,7 +1181,7 @@
     <comment>The title of the action app.code.complete, as the menus, Find Action and its tips show it.</comment>
   </data>
   <data name="QuickFix" xml:space="preserve">
-    <value>Show Context Actions</value>
+    <value>Show Fixes and Refactorings</value>
     <comment>The title of the action app.code.quickFix, as the menus, Find Action and its tips show it.</comment>
   </data>
   <data name="Rename" xml:space="preserve">
@@ -2043,6 +2043,10 @@
   <data name="GitLogRefresh" xml:space="preserve">
     <value>Refresh Git Log</value>
     <comment>The title of the action app.vcs.refreshLog, as the menus, Find Action and its tips show it.</comment>
+  </data>
+  <data name="GitLogOtherEnd" xml:space="preserve">
+    <value>Go to the Line's Other End</value>
+    <comment>The title of the action app.vcs.logOtherEnd, as the menus, Find Action and its tips show it: in the Git log, where the graph cuts a line too long to follow into two arrows, the commit at the line's other end chosen.</comment>
   </data>
   <data name="StashesRefresh" xml:space="preserve">
     <value>Refresh Stashes</value>

@@ -317,6 +317,11 @@ Godot 的无界面编辑器
         <target state="translated" state-qualifier="leveraged-mt">此存储库中尚未从“提交”窗口提交过任何消息</target>
         <note>Commit Message History in a repository the Commit window has committed nothing in yet.</note>
       </trans-unit>
+      <trans-unit id="NoLineCutShort">
+        <source>Choose a commit beside an arrow of a line the graph cuts short</source>
+        <target state="translated" state-qualifier="leveraged-mt">请选择图中被截断的线的箭头旁的提交</target>
+        <note>Go to the Line's Other End greyed in the Git log, where the commit chosen (or none) has no line the graph cuts into two arrows.</note>
+      </trans-unit>
       <trans-unit id="NoRefChosen">
         <source>No branch or tag is chosen</source>
         <target state="translated" state-qualifier="leveraged-mt">未选择分支或标记</target>
@@ -1815,7 +1820,7 @@ Godot 的无界面编辑器
       <trans-unit id="ProblemNamesNoFile">
         <source>The problem names no file</source>
         <target state="translated" state-qualifier="leveraged-mt">该问题未指明文件</target>
-        <note>A problem's Go to Source or Show Context Actions where it is said of no file (a build's, the toolset's).</note>
+        <note>A problem's Go to Source or Show Fixes and Refactorings where it is said of no file (a build's, the toolset's).</note>
       </trans-unit>
       <trans-unit id="ProblemHasNoLink">
         <source>The problem gives no link</source>
@@ -1823,14 +1828,14 @@ Godot 的无界面编辑器
         <note>A problem's Open Link where it gives none.</note>
       </trans-unit>
       <trans-unit id="ToolsetUnfixed">
-        <source>No context action fixes a problem of the toolset or the environment</source>
-        <target state="translated" state-qualifier="leveraged-mt">没有上下文操作可修复工具集或环境的问题</target>
-        <note>Show Context Actions on a problem of the toolset or the environment, which no code action fixes.</note>
+        <source>No fix is offered for a problem of the toolset or the environment</source>
+        <target state="translated" state-qualifier="leveraged-mt">没有可用于工具集或环境问题的修复</target>
+        <note>Show Fixes and Refactorings on a problem of the toolset or the environment, which no code action fixes.</note>
       </trans-unit>
       <trans-unit id="BindingUnfixed">
         <source>No member of the binding's source is near enough its path to offer</source>
         <target state="translated" state-qualifier="leveraged-mt">绑定源中没有与其路径足够接近、可供建议的成员</target>
-        <note>Show Context Actions on a failed binding whose source's type has no member near its path.</note>
+        <note>Show Fixes and Refactorings on a failed binding whose source's type has no member near its path.</note>
       </trans-unit>
       <trans-unit id="TestUnplaced">
         <source>The test's runner gives no file for it</source>

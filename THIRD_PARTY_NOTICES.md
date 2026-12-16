@@ -57,6 +57,7 @@ dbgshim's musl Linux natives are the container tools' (below), which the app nev
 | `AWSSDK.Extensions.Numerics` | the AWS SDK's numbers carried whole | Apache-2.0 | Amazon Web Services |
 | `CassandraCSharpDriver` | DB Deck's Cassandra provider | Apache-2.0 (the package's LICENSE.md) | Copyright © by DataStax |
 | `K4os.Compression.LZ4` | the Cassandra provider's compression | MIT | Milosz Krajewski |
+| `JustyBase.NetezzaDriver` | DB Deck's IBM Netezza provider | Apache-2.0; what it adapts from SmartWire, MIT | Copyright (c) 2025-2026 Krzysztof Duśko; (c) 2020 IBM; (c) 2007-2009 Mathieu Fenniak (its LICENSE); SmartWire's, Copyright (c) 2026 Smart Associates Limited (its THIRD-PARTY-NOTICES) |
 | `Mono.Unix`, `System.Management`, `System.CodeDom`, `System.IO.Hashing` | the Snowflake and Google Cloud providers' file modes, machine details and hashes | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Data.SqlClient`, `Microsoft.Data.SqlClient.Extensions.Abstractions`, `Microsoft.Data.SqlClient.Internal.Logging`, `Microsoft.Data.SqlClient.SNI.runtime` | DB Deck's SQL Server provider and its native transport | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Bcl.Cryptography`, `Microsoft.SqlServer.Server`, `System.Threading.RateLimiting`, `System.Security.Cryptography.Pkcs` | SQL Server's cryptography and protocol dependencies | MIT | © Microsoft Corporation. All rights reserved. |
@@ -469,7 +470,7 @@ named here.
 | `acorn` | Astro's and Svelte's parser | MIT | Copyright (C) 2012-2022 by various contributors (see AUTHORS) |
 | `@babel/parser`, `@babel/types`, `@babel/helper-string-parser`, `@babel/helper-validator-identifier` | Astro's code edits | MIT | Copyright (c) 2014-present Sebastian McKenzie and other contributors (@babel/parser: Copyright (C) 2012-2014 by various contributors (see AUTHORS)) |
 | `@jridgewell/gen-mapping`, `@jridgewell/remapping`, `@jridgewell/resolve-uri`, `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping` | source maps | MIT | Copyright 2024 Justin Ridgewell <justin@ridgewell.name> (@jridgewell/resolve-uri: Copyright 2019 Justin Ridgewell <jridgewell@google.com>) |
-| `magicast`, `defu`, `destr`, `h3`, `node-fetch-native`, `ofetch`, `radix3`, `scule`, `std-env`, `ufo`, `uncrypto`, `unstorage` | Astro's configuration, server and storage | MIT | Copyright (c) Pooya Parsa <pooya@pi0.io> (magicast: and Anthony Fu) |
+| `magicast`, `defu`, `destr`, `h3`, `node-fetch-native`, `ofetch`, `radix3`, `scule`, `ufo`, `uncrypto`, `unstorage` | Astro's configuration, server and storage | MIT | Copyright (c) Pooya Parsa <pooya@pi0.io> (magicast: and Anthony Fu) |
 | `cookie-es`, `crossws`, `iron-webcrypto`, `node-mock-http` | h3's | MIT | Copyright (c) 2012-2014 Roman Shtylman <shtylman@gmail.com> (cookie-es); Copyright (c) Pooya Parsa <pooya@pi0.io> (crossws); Copyright (c) 2021 Divyansh Singh (iron-webcrypto); no copyright holder named, its repository unjs/node-mock-http (node-mock-http) |
 | `cookie` | Astro's cookies | MIT | Copyright (c) 2012-2014 Roman Shtylman <shtylman@gmail.com>; Copyright (c) 2015 Douglas Christopher Wilson |
 | `undici` | Astro's requests | MIT | Copyright (c) Matteo Collina and Undici contributors |
@@ -1754,3 +1755,14 @@ downloaded. MIT, Copyright (c) 2004-23 probonopd. Its build (`src/runtime/Makefi
 libfuse 3.15.0 with the runtime's own patch (LGPL-2.1), zstd (BSD-3-Clause), zlib (Zlib), mimalloc (MIT) and musl
 (MIT); the sources of each, libfuse's patch among them, are those its repository names at that release. Only the
 AppImage carries it, no other package of Passenger.
+
+## JustyBase's Netezza catalog SQL
+
+The catalog queries DB Deck reads IBM Netezza through — its columns from `_v_relation_column`, its distribution keys
+from `_v_table_dist_map`, its organize keys from `_v_table_organize_column`, its constraints from
+`_v_relation_keydata` and a view's definition from `_v_view`, in `src/Passenger.App/Database/DatabaseClient.cs` and
+`DatabaseDdl.cs` — are adapted from `JustyBase.NetezzaCatalogSql/NetezzaCatalogSql.cs` in
+https://github.com/justybase/JustyBase.NetezzaSql, under the Apache License 2.0 (its text above, under Licence texts).
+Passenger's own changes: the queries take the connection's database, schema and table as parameters rather than
+written into their text, and read each table's keys, distribution and organization as the explorer and Show DDL
+show them.

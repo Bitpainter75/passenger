@@ -1009,7 +1009,10 @@ public sealed partial class VcsTests : IDisposable
         Assert.False(view.SoftWrap, "The Commit window's diff opened wrapped with Soft-Wrap off in Settings");
         Ui.ChooseFromMenu(view.SettingsButton, "Soft-Wrap");
         Ui.DoubleClick(Ui.Row(changes, window.CommitView.Rows.OfType<CommitRow>().First(r => r.Change.Name == "Notes.txt")));
-        Ui.Landed(() => diff.Shown.Path == notes && diff.View is { Hunks.Count: > 0 }, "Notes.txt's diff taken by the tab that follows the Commit window");
+        Ui.Settle();
+        Assert.True(diff.Shown.Path == PathNames.Canonical(notes) && diff.View is { Hunks.Count: > 0 },
+            $"The tab that follows the Commit window shows {diff.Shown.Path} ({(diff.View is { } taken ? $"{taken.Hunks.Count} changes" : "no view")}) after a double click on {notes}, "
+            + $"{(changes.SelectedItem as CommitRow)?.Change.Name ?? "nothing"} chosen, the status bar saying '{window.Status}'");
         Wrapped(OpenDiffs.ViewOf(diff), "the wrapped tab taking Notes.txt");
 
         // Split, both groups' views of the tab wrap, and Soft-Wrap turned in one turns the other.
@@ -1425,13 +1428,13 @@ public sealed partial class VcsTests : IDisposable
         GitLogView log = window.GitLog;
         window.Perform(AppActions.ShowGit);
         Ui.Landed(() => log.Rows.Count == 4, "the four commits");
-        Assert.Equal(Git("log", "--all", "--topo-order", "--format=%H").Split('\n', StringSplitOptions.RemoveEmptyEntries), log.Rows.Select(r => r.Commit.Hash));
+        Assert.Equal(Git("log", "--all", "--date-order", "--format=%H").Split('\n', StringSplitOptions.RemoveEmptyEntries), log.Rows.Select(r => r.Commit.Hash));
         GraphRow merge = log.Rows[0];
         Assert.Equal("Merge side", merge.Commit.Subject);
         Assert.Contains("main", merge.Commit.Refs);
         Assert.Equal(2, merge.Below.Count(l => l is not null));
         GraphRow first = log.Rows[^1];
-        Assert.Equal(2, first.Above.Count(l => l == first.Commit.Hash));
+        Assert.Equal(2, first.Above.Count(l => l?.Hash == first.Commit.Hash));
         Assert.Empty(first.Below);
 
         CommitInfo twice = log.Rows.Select(r => r.Commit).First(c => c.Subject == "Twice");
