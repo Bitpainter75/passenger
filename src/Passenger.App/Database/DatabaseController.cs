@@ -82,13 +82,79 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
     /// go of it leaves this window's work its tunnel and cluster.</summary>
     public void Hold(DatabaseSource source) => HeldConnections.Hold(this, source.Id);
 
-    /// <summary>Holds a connection the work in this flow opens, and takes it as the person's own where it is no agent's.</summary>
-    private void Opening(DatabaseSource source)
+    /// <summary>Asks the person whether a connection's cloud sign-in goes to the server it names, given the one it was chosen
+    /// for (null for none); answers no by default.</summary>
+    public Func<DatabaseSource, SignInServer?, Task<bool>> AskServer { get; init; } = (_, _) => Task.FromResult(false);
+
+    /// <summary>Holds a connection the work in this flow opens, once the person agreed to where its sign-in goes, and takes it
+    /// as the person's own where it is no agent's.</summary>
+    private async Task OpeningAsync(DatabaseSource source)
     {
-        Hold(source);
-        if (!ByAgent() && !PersonConnected(source))
+        if (await HoldAsync(source) && !ByAgent() && !PersonConnected(source))
         {
             persons.Add(source);
+        }
+    }
+
+    /// <summary>Holds a connection the work in this flow opens (<see cref="Hold"/>); where its cloud sign-in belongs to another
+    /// server the person is asked first, never in an agent's flow. False where it stays that server's, as opening it then
+    /// says (<see cref="SignInServers.Check"/>).</summary>
+    public async Task<bool> HoldAsync(DatabaseSource source)
+    {
+        UiThread.Check();
+        Hold(source);
+        TakeServers();
+        if (!SignInServers.Belongs(source) && !ByAgent() && await AskServer(source, SignInServers.ChosenFor(source)))
+        {
+            KeepServer(source, SignInServers.Of(source));
+        }
+        return SignInServers.Belongs(source);
+    }
+
+    /// <summary>Keeps the server a connection's sign-in belongs to for the folder, null forgetting it.</summary>
+    private void KeepServer(DatabaseSource source, SignInServer? server)
+    {
+        SignInServers.Keep(source.SettingsAccount, server);
+        Dictionary<string, SignInServer> all = new(State.SignInServers);
+        all.Remove(source.SettingsAccount);
+        if (server is not null)
+        {
+            all[source.SettingsAccount] = server;
+        }
+        SetState((State with { SignInServers = all }).Clamped());
+    }
+
+    /// <summary>Takes each sign-in kept with no server, as one kept before Passenger kept them, as its connection's server's
+    /// where that is the cloud's own; any other waits for the person to agree. An agent's flow takes none.</summary>
+    private void TakeServers()
+    {
+        if (ByAgent())
+        {
+            return;
+        }
+        foreach (DatabaseSource source in Sources.Where(s => s.SignIn is not null && !State.SignInServers.ContainsKey(s.SettingsAccount)).ToList())
+        {
+            KeepServer(source, SignInServers.IsClouds(source) ? SignInServers.Of(source) : SignInServer.Nobodys);
+        }
+    }
+
+    /// <summary>Takes where a connection's sign-in goes as it is kept anew, where the person changed it or its server: to a server
+    /// they typed, the cloud's own, or the one they agreed to for a sign-in of that cloud before. One a file names waits for
+    /// them to agree, as one an agent gave does.</summary>
+    private void ChooseServer(DatabaseSource? original, DatabaseSource given)
+    {
+        if (given.SignIn is null)
+        {
+            KeepServer(given, null);
+        }
+        else if (!ByAgent() && SignInServers.Chooses(original, given))
+        {
+            bool agreed = original?.SignIn is { } had && SignInServers.CloudOf(had) == SignInServers.CloudOf(given.SignIn) && SignInServers.Belongs(given);
+            KeepServer(given, given.Found is null || SignInServers.IsClouds(given) || agreed ? SignInServers.Of(given) : SignInServer.Nobodys);
+        }
+        else if (original?.SignIn != given.SignIn)
+        {
+            KeepServer(given, SignInServer.Nobodys);
         }
     }
 
@@ -196,6 +262,11 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
             console.Manual = true;
         }
         found = [.. found.Select(Marked)];
+        foreach ((string account, SignInServer server) in state.Value.SignInServers)
+        {
+            SignInServers.Keep(account, server);
+        }
+        TakeServers();
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -405,12 +476,12 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         using Working working = started;
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(working.Stopping, lifetime.Token);
         console.Run(working);
-        Opening(source);
         Words said;
         try
         {
+            await OpeningAsync(source);
             (bool succeeded, said) = await run(stop.Token);
-            connected.Add(source.Id);
+            said = connected.Add(source.Id) && CloudSignIns.Unverified(source) ? SharedWords.Sentences(said, DatabaseWords.ServerUnverified) : said;
             working.Tell(succeeded, said);
         }
         catch (Exception stopped) when (stopped is OperationCanceledException || stopped is DbException && stop.IsCancellationRequested)
@@ -456,7 +527,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         }
         using Working working = started;
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(working.Stopping, lifetime.Token);
-        Hold(source.Connection);
+        await HoldAsync(source.Connection);
         string file = Path.GetFileName(choice.Path);
         bool ended = false;
         (long At, Func<RowExport, Task> Hold)? hold = null;
@@ -531,7 +602,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         }
         using Working working = started;
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(working.Stopping, lifetime.Token);
-        Hold(source);
+        await HoldAsync(source);
         bool ended = false;
         Words said;
         bool done = false;
@@ -582,10 +653,10 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         }
         using Working working = started;
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(working.Stopping, lifetime.Token);
-        Opening(source);
         Words? refused = null;
         try
         {
+            await OpeningAsync(source);
             await BackgroundWork.Run(() => run(step => UiThread.Post(() =>
             {
                 if (!working.HasEnded)
@@ -751,6 +822,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         made.Add(kept);
         found = GiveWay(found);
         Keep();
+        ChooseServer(null, kept);
         TellWhereSecretsLast(kept, lasting);
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -780,6 +852,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
             connected.Remove(original.Id);
             LetGoOf([original.Id]);
             Keep();
+            ChooseServer(original, given);
             TellWhereSecretsLast(given, overLasting);
             Changed?.Invoke(this, EventArgs.Empty);
             return;
@@ -802,6 +875,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
             LetGoOf([original.Id]);
         }
         Keep();
+        ChooseServer(original, changed);
         TellWhereSecretsLast(changed, lasting);
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -818,6 +892,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         {
             SystemCredentials.Forget(CredentialService, source.Account);
             SystemCredentials.Forget(CredentialService, source.TunnelAccount);
+            KeepServer(source, null);
         }
         LetGoOf([source.Id]);
         Keep();
@@ -1028,6 +1103,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         // A database file of the folder found again gives way to the connection asked for it, never the other way.
         found = GiveWay([.. taken.Concat(asked.Where(a => !made.Concat(taken.Where(t => !t.IsFolderFile)).Any(s => s.Kind == a.Kind && s.ConnectionString == a.ConnectionString)))
             .Select(Marked)]);
+        TakeServers();
         connected.RemoveWhere(id => moved.Contains(id) || Find(id) is null);
         LetGoOf([.. moved, .. listed.Select(old => old.Id).Where(id => Find(id) is null)]);
         if (quiet)
@@ -1116,11 +1192,11 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         T? result = null;
         await (RunAsync(AppActions.DatabaseConnect, stage, async cancel =>
         {
-            Opening(source);
+            await OpeningAsync(source);
             result = await BackgroundWork.Run(() => read(cancel), cancel);
             cancel.ThrowIfCancellationRequested();
-            connected.Add(source.Id);
-            Said = DatabaseWords.ConnectionRead(source.Named);
+            Said = connected.Add(source.Id) && CloudSignIns.Unverified(source) ? Words.Joined(" ", DatabaseWords.ConnectionRead(source.Named), DatabaseWords.ServerUnverified)
+                : DatabaseWords.ConnectionRead(source.Named);
             return true;
         }, source) ?? Task.CompletedTask);
         return result;
@@ -1156,8 +1232,8 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         IReadOnlyList<SchemaDifference>? found = null;
         await (RunAsync(AppActions.DatabaseCompare, DatabaseWords.Comparing(source.Named, target.Named), async cancel =>
         {
-            Opening(source);
-            Opening(target);
+            await OpeningAsync(source);
+            await OpeningAsync(target);
             SchemaShape from = await BackgroundWork.Run(() => SchemaReads.ReadAsync(source, sourceSchema, cancel), cancel);
             SchemaShape to = await BackgroundWork.Run(() => SchemaReads.ReadAsync(target, targetSchema, cancel), cancel);
             cancel.ThrowIfCancellationRequested();

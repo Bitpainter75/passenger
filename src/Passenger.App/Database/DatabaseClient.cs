@@ -30,11 +30,11 @@ internal static partial class DatabaseClient
 {
     internal const int PageSize = 100;
 
-    /// <summary>Opens a connection, whole (<see cref="Whole"/>), through its SSH tunnel where it has one (its certificate still
-    /// checked against its server's own name), an in-process database's held to what it reaches (<see cref="DatabaseReach"/>).
-    /// A read-only connection is one the server holds read-only too where it can: SQLite's file opened read-only, PostgreSQL's
-    /// and MySQL's sessions' transactions read-only, SQL Server's asked for a read-only session, DuckDB's opened in its
-    /// read-only transaction (<see cref="BeginReadOnlyAsync"/>) unless <paramref name="transacted"/> is false.</summary>
+    /// <summary>Opens a connection, whole (<see cref="Whole"/>), through its SSH tunnel where it has one (its certificate still checked
+    /// against its server's own name), held to what it reaches of this machine (<see cref="DatabaseReach"/>, <see cref="NetezzaTransfers"/>).
+    /// A read-only connection is one the server holds read-only too where it can: SQLite's file opened read-only, PostgreSQL's and
+    /// MySQL's sessions' transactions read-only, SQL Server's asked for a read-only session, DuckDB's opened in its read-only
+    /// transaction (<see cref="BeginReadOnlyAsync"/>) unless <paramref name="transacted"/> is false.</summary>
     internal static async Task<DbConnection> OpenAsync(DatabaseSource source, CancellationToken cancel, bool transacted = true)
     {
         if (!DatabaseKinds.SpeaksSql(source.Kind))
@@ -52,7 +52,7 @@ internal static partial class DatabaseClient
                 throw new DatabaseClientException(Refusals.NoDuckDbEngine(failed.Why), failed);
             }
         }
-        (string whole, string? accessToken, string? through) = await ReachedAsync(source, cancel);
+        (string whole, string? accessToken, string? through, bool held) = await ReachedAsync(source, cancel);
         bool readOnly = source.Mark == DatabaseMark.ReadOnly;
         // An array holding a NULL reads as one of a nullable type, as one holding none still reads.
         NpgsqlConnectionStringBuilder? postgres = DatabaseKinds.SpeaksPostgres(source.Kind)
@@ -61,17 +61,18 @@ internal static partial class DatabaseClient
         {
             postgres.Options = $"{postgres.Options} -c default_transaction_read_only=on".Trim();
         }
+        NetezzaTransfers? transfers = source.Kind == DatabaseKind.Netezza ? new() : null;
         DbConnection connection = source.Kind switch
         {
             DatabaseKind.Sqlite => new SqliteConnection(new SqliteConnectionStringBuilder(whole) { Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite, Pooling = false }.ConnectionString),
             DatabaseKind.Postgres => new NpgsqlConnection(postgres!.ConnectionString),
             DatabaseKind.Redshift => RedshiftConnection(postgres!.ConnectionString),
             DatabaseKind.SqlServer => new SqlConnection(SqlServer(whole, readOnly)),
-            DatabaseKind.MySql => MySql(whole, through),
+            DatabaseKind.MySql => MySql(whole, through, held),
             DatabaseKind.DuckDb => DuckDb(whole),
             DatabaseKind.ClickHouse => new ClickHouse.Driver.ADO.ClickHouseConnection(whole),
             DatabaseKind.Snowflake => new Snowflake.Data.Client.SnowflakeDbConnection { ConnectionString = whole },
-            DatabaseKind.Netezza => new NzConnection(NetezzaConnections.Of(whole, through)),
+            DatabaseKind.Netezza => transfers!.Connection(whole, through),
             _ => throw new UnreachableException($"Unknown database provider {source.Kind}"),
         };
         if (accessToken is not null && connection is SqlConnection sql)
@@ -100,12 +101,17 @@ internal static partial class DatabaseClient
                 connection = apart;
                 await connection.OpenAsync(cancel);
             }
+            catch (DbException failed) when (held && DatabaseSsl.WhyNotSent(failed, through ?? DatabaseKinds.Endpoint(source.Kind, whole).Host) is { } why)
+            {
+                throw new DatabaseClientException(why, failed);
+            }
             if (readOnly && source.Kind == DatabaseKind.MySql)
             {
                 await using DbCommand command = connection.CreateCommand();
                 command.CommandText = "SET SESSION TRANSACTION READ ONLY";
                 await command.ExecuteNonQueryAsync(cancel);
             }
+            transfers?.Check();
             await DatabaseReach.HoldAsync(connection, source, cancel);
             if (readOnly && transacted && source.Kind == DatabaseKind.DuckDb)
             {
@@ -121,28 +127,31 @@ internal static partial class DatabaseClient
     }
 
     /// <summary>A connection's string whole (<see cref="Whole"/>), signed in and through its SSH tunnel: with the access token
-    /// its cloud sign-in gave it, and the server's own host where the tunnel stands in its place, each null for none.</summary>
-    private static async Task<(string Whole, string? AccessToken, string? Through)> ReachedAsync(DatabaseSource source, CancellationToken cancel)
+    /// its cloud sign-in gave it, and the server's own host where the tunnel stands in its place, each null for none, and
+    /// whether that sign-in holds it to SSL (<see cref="DatabaseSsl.Holds(DatabaseKind, string, CloudSignInKind)"/>).</summary>
+    private static async Task<(string Whole, string? AccessToken, string? Through, bool Held)> ReachedAsync(DatabaseSource source, CancellationToken cancel)
     {
         string whole = Whole(source);
         string? accessToken = null;
+        bool held = false;
         if (source.SignIn is { } signIn)
         {
-            (whole, accessToken) = await CloudSignIns.SignedInAsync(source.Kind, whole, signIn, cancel);
+            held = DatabaseSsl.Holds(source.Kind, whole, signIn.Kind);
+            (whole, accessToken) = await CloudSignIns.SignedInAsync(source, whole, signIn, cancel);
         }
         if (source.Tunnel is not { } tunnel || DatabaseKinds.IsFile(source.Kind) || source.Kind == DatabaseKind.Snowflake)
         {
-            return (whole, accessToken, null);
+            return (whole, accessToken, null, held);
         }
         (string host, int port) = DatabaseKinds.Endpoint(source.Kind, whole);
-        return (DatabaseKinds.AtLoopback(source.Kind, whole, await SshTunnels.PortAsync(source, tunnel, host, port, cancel), host), accessToken, host);
+        return (DatabaseKinds.AtLoopback(source.Kind, whole, await SshTunnels.PortAsync(source, tunnel, host, port, cancel), host), accessToken, host, held);
     }
 
     /// <summary>A SQL Server connection's string and access token as <see cref="OpenAsync"/> opens it, for the framework of
     /// .bacpac packages, which opens its own connections.</summary>
     internal static async Task<(string Connection, string? AccessToken)> SqlServerReachedAsync(DatabaseSource source, CancellationToken cancel)
     {
-        (string whole, string? accessToken, _) = await ReachedAsync(source, cancel);
+        (string whole, string? accessToken, _, _) = await ReachedAsync(source, cancel);
         return (SqlServer(whole, source.Mark == DatabaseMark.ReadOnly), accessToken);
     }
 
@@ -188,11 +197,13 @@ internal static partial class DatabaseClient
     }
 
     /// <summary>A MySQL connection, its console's SET @a and SELECT @a the session's own variables, its parameters bound by
-    /// name over them; through a tunnel, its certificate verified here against its authority and its server's own name,
-    /// as the driver would check the tunnel's address.</summary>
-    private static MySqlConnection MySql(string whole, string? through)
+    /// name over them, its server given no file of this machine's whatever the string says (LOAD DATA LOCAL); its certificate
+    /// verified here, against its authority's file, else the system's, and its server's own name, through a tunnel, whose
+    /// address the driver would check, and for a cloud's sign-in (<paramref name="held"/>), which waits for no later check of
+    /// the driver's.</summary>
+    private static MySqlConnection MySql(string whole, string? through, bool held)
     {
-        MySqlConnectionStringBuilder my = new(whole) { Pooling = false, AllowUserVariables = true };
+        MySqlConnectionStringBuilder my = new(whole) { Pooling = false, AllowUserVariables = true, AllowLoadLocalInfile = false };
         X509Certificate2? client = null;
         if (my is { SslCert.Length: > 0, SslKey.Length: > 0, CertificatePassword.Length: > 0, CertificateFile.Length: 0 })
         {
@@ -208,19 +219,18 @@ internal static partial class DatabaseClient
             my.SslKey = string.Empty;
             my.CertificatePassword = string.Empty;
         }
-        string? authority = null;
-        string? named = null;
-        if (through is not null && my.SslMode is MySqlSslMode.VerifyCA or MySqlSslMode.VerifyFull)
+        bool verified = (held || through is not null) && my.SslMode is MySqlSslMode.VerifyCA or MySqlSslMode.VerifyFull;
+        string? authority = my.SslCa;
+        bool named = my.SslMode == MySqlSslMode.VerifyFull;
+        if (verified)
         {
-            authority = my.SslCa;
-            named = my.SslMode == MySqlSslMode.VerifyFull ? through : null;
             my.SslMode = MySqlSslMode.Required;
             my.SslCa = string.Empty;
         }
         MySqlConnection connection = new(my.ConnectionString);
-        if (authority is not null)
+        if (verified)
         {
-            connection.RemoteCertificateValidationCallback = (_, certificate, _, _) => DatabaseSsl.Verified(certificate, authority, named);
+            connection.RemoteCertificateValidationCallback = (_, certificate, chain, errors) => DatabaseSsl.Verified(certificate, chain, errors, authority, named, through);
         }
         if (client is not null)
         {
@@ -734,9 +744,10 @@ internal static partial class DatabaseClient
     }
 
     /// <summary>Runs each of <paramref name="runs"/> in turn on a connection held open, in its <paramref name="transaction"/>
-    /// where it has one, as <see cref="RunAsync"/> does; false where one failed.</summary>
+    /// where it has one, as <see cref="RunAsync"/> does; false where one failed. Where a run goes <paramref name="alone"/>, its
+    /// text is sent as one statement, which no driver parts and whose server refuses a second in it.</summary>
     internal static async Task<bool> RunOnAsync(DatabaseSource source, DbConnection connection, DbTransaction? transaction, IReadOnlyList<string> runs, int limit,
-        Action<SqlResult> told, CancellationToken cancel, IReadOnlyDictionary<string, string>? values = null)
+        Action<SqlResult> told, CancellationToken cancel, IReadOnlyDictionary<string, string>? values = null, bool alone = false)
     {
         List<List<SqlParameter>> parameters = SqlParameters.Of(runs, source.Kind);
         for (int at = 0; at < runs.Count; at++)
@@ -750,10 +761,18 @@ internal static partial class DatabaseClient
                 command.CommandText = InFolder(source, values is null ? run : Bind(command, run, parameters[at], values, source.Kind));
                 command.Transaction = transaction;
                 command.CommandTimeout = 0;
+                await using DbBatch? single = alone && connection is NpgsqlConnection ? connection.CreateBatch() : null;
+                if (single is not null)
+                {
+                    DbBatchCommand only = single.CreateBatchCommand();
+                    only.CommandText = command.CommandText;
+                    single.BatchCommands.Add(only);
+                    single.Timeout = 0;
+                }
                 using CancellationTokenRegistration interrupt = Interrupt(connection, cancel);
                 int affected;
                 bool cut = false;
-                DbDataReader reader = await command.ExecuteReaderAsync(cancel);
+                DbDataReader reader = single is null ? await command.ExecuteReaderAsync(cancel) : await single.ExecuteReaderAsync(cancel);
                 try
                 {
                     do
@@ -766,7 +785,11 @@ internal static partial class DatabaseClient
                             {
                                 // The rest of a long result is cancelled unread, but passed over in PostgreSQL's transaction, which a cancel ends.
                                 cut = true;
-                                if (transaction is null || !DatabaseKinds.SpeaksPostgres(source.Kind))
+                                if (single is not null)
+                                {
+                                    single.Cancel();
+                                }
+                                else if (transaction is null || !DatabaseKinds.SpeaksPostgres(source.Kind))
                                 {
                                     command.Cancel();
                                 }
