@@ -39,10 +39,11 @@ public partial class MainWindow
             return open;
         }
         Navigation.FindChoices choices = new(on ?? KeptScope(), SearchedProjects, session.FindScope.RecentDirectories, ScopeNames(), findSettings.RecentFileMasks, ScopeWords, Folder);
-        Navigation.FindInFilesPopup popup = new((query, scope, cancellation) => SearchFiles(query, scope, cancellation, FileSearch.MostMatches), Editors.TextOf, path => Editors.ParseOptions(path), replace, navigator.SelectedWord(), choices, settings.Ligatures)
+        Navigation.FindInFilesPopup popup = new((query, scope, came, cancellation) => SearchFiles(query, scope, cancellation, FileSearch.MostMatches, came: came), Editors.TextOf, path => Editors.ParseOptions(path), replace, navigator.SelectedWord(), choices, settings.Ligatures)
         {
             ProjectNameOf = Editors.ProjectNameOf,
         };
+        TakeEditorSettings(popup.Preview, EditorSettingsTaken.Guides);
         popup.ScopeChanged += (_, scope) => KeepFindScope(scope, closing: false);
         // However it closes: a match chosen, Escape, a click outside.
         popup.DetachedFromVisualTree += (_, _) => KeepFindScope(popup.Scope, closing: true);
@@ -276,7 +277,7 @@ public partial class MainWindow
         }
         Words what = FilesReplaced.Said(replacing);
         Words question = left is null ? WindowWords.ReplaceAsked(what, asked.Replacement) : WindowWords.ReplaceAskedLeaving(what, asked.Replacement, left);
-        if (await ConfirmAsync(ActionTitles.ReplaceInFiles.TrimmedEnd('…'), question, Navigation.NavigationWords.ReplaceAll, null))
+        if (await ConfirmAsync(ActionTitles.ReplaceInFiles.TrimmedEnd('…'), question, Navigation.NavigationWords.ReplaceAll, null, lasting: false))
         {
             FilesReplaced done = await ReplaceInFilesAsync(asked.Query, asked.Replacement, found);
             IReadOnlyList<SearchMatch> replaced = done.Replaced(found.Matches);
@@ -477,8 +478,9 @@ public partial class MainWindow
         return reached.Task;
     }
 
-    private Task<FilesFound> SearchFiles(SearchQuery query, SearchScope scope, CancellationToken cancellation, int most, bool lines = true)
+    private Task<FilesFound> SearchFiles(SearchQuery query, SearchScope scope, CancellationToken cancellation, int most, bool lines = true,
+        Action<IReadOnlyList<SearchMatch>>? came = null)
     {
-        return FileSearch.FindAsync(session.Index.Root ?? Folder!, session.Index.Files, Place(scope), query, Editors.Texts(), cancellation, most, lines);
+        return FileSearch.FindAsync(session.Index.Root ?? Folder!, session.Index.Files, Place(scope), query, Editors.Texts(), cancellation, most, lines, came);
     }
 }

@@ -74,9 +74,12 @@
   <ItemGroup>
     <!-- Which tabs of a row short of room stand whole, as every overflowing row of tabs lays them. -->
     <Compile Include="../../src/Passenger.App/TabsInSight.cs" Link="App/TabsInSight.cs" />
+    <Compile Include="../../src/Passenger.App/CSharp/ImportableNames.cs" Link="App/ImportableNames.cs" />
     <!-- How a Linux install for everyone is put in place as root, from what an update's readying found. -->
     <Compile Include="../../src/Passenger.App/Updates/RootInstalls.cs" Link="App/RootInstalls.cs" />
     <Compile Include="../../src/Passenger.App/Database/DatabaseKind.cs" Link="App/DatabaseKind.cs" />
+    <!-- MSAL cache persistence and credential-store cleanup, held to in-memory operations on every platform. -->
+    <Compile Include="../../src/Passenger.App/Database/AzureTokenCache.cs" Link="App/AzureTokenCache.cs" />
     <Compile Include="../../src/Passenger.App/Database/CloudHosts.cs" Link="App/CloudHosts.cs" />
     <Compile Include="../../src/Passenger.App/Database/SqlText.cs" Link="App/SqlText.cs" />
     <Compile Include="../../src/Passenger.App/Database/CassandraFaults.cs" Link="App/CassandraFaults.cs" />
@@ -196,12 +199,6 @@
     <Compile Include="../../src/Passenger.App/Theme/VsCodeScopes.cs" Link="App/VsCodeScopes.cs" />
     <Compile Include="../../src/Passenger.App/Theme/VsCodeColours.cs" Link="App/VsCodeColours.cs" />
     <Compile Include="../../src/Passenger.App/Theme/OpenVsx.cs" Link="App/OpenVsx.cs" />
-  </ItemGroup>
-
-  <!-- How many colours rainbow braces cycle through, and which a depth takes, from numbers alone, compiled in since its
-       project is the languages'. -->
-  <ItemGroup>
-    <Compile Include="../../src/Passenger.Languages/CSharp/BraceLevels.cs" Link="Languages/BraceLevels.cs" />
   </ItemGroup>
 
   <!-- Which typeface a setting of the window's font names, read as words alone, compiled in since its project is the
@@ -476,6 +473,7 @@
     <Compile Include="../../src/Passenger.Lsp/Registrations.cs" Link="Lsp/Registrations.cs" />
     <Compile Include="../../src/Passenger.Roslyn.Extension/CompletionPriorities.cs" Link="Lsp/CompletionPriorities.cs" />
     <Compile Include="../../src/Passenger.Roslyn.Extension/CompletionKinds.cs" Link="Lsp/CompletionKinds.cs" />
+    <Compile Include="../../src/Passenger.Roslyn.Extension/CompletionItemNames.cs" Link="Roslyn/CompletionItemNames.cs" />
     <Compile Include="../../src/Passenger.Roslyn.Extension/CompletionOrder.cs" Link="Lsp/CompletionOrder.cs" />
   </ItemGroup>
 
@@ -496,11 +494,12 @@
   </ItemGroup>
 
   <!-- What the extension keeps by a solution's documents and projects, each workspace's apart, and each document's read
-       while what it was read from stands, over Roslyn's own workspaces, compiled in since its project is built against
-       Roslyn's server. -->
+       while what it was read from stands, once the person's questions under way have been answered, over Roslyn's own workspaces,
+       compiled in since its project is built against Roslyn's server. -->
   <ItemGroup>
     <Compile Include="../../src/Passenger.Roslyn.Extension/SolutionKept.cs" Link="Roslyn/SolutionKept.cs" />
     <Compile Include="../../src/Passenger.Roslyn.Extension/DocumentReadsKept.cs" Link="Roslyn/DocumentReadsKept.cs" />
+    <Compile Include="../../src/Passenger.Roslyn.Extension/AskedFirst.cs" Link="Roslyn/AskedFirst.cs" />
   </ItemGroup>
 
   <!-- The dependency map: what the extension reads of each use by the compiler's binding, over Roslyn's own workspaces,

@@ -712,10 +712,20 @@
         <target state="translated" state-qualifier="leveraged-mt">修复和重构</target>
         <note>The title of the list of fixes and refactorings at the caret, where an action names none of its own.</note>
       </trans-unit>
+      <trans-unit id="ComingOnceCompiled">
+        <source>More join once the project compiles</source>
+        <target state="translated" state-qualifier="leveraged-mt">项目编译后会加入更多</target>
+        <note>Said under the list of fixes and refactorings opened as a project loads, before the C# language server has compiled the file's project: what the list shows needs no compilation, and the fixes and refactorings that need it are added below as they come. Not an error: a note of what is still coming.</note>
+      </trans-unit>
       <trans-unit id="NoLongerFits">
         <source>{what} was not applied: the file changed, so it no longer fits</source>
         <target state="translated" state-qualifier="leveraged-mt">未应用“{what}”：文件已更改，它已不再适用</target>
         <note>Why a fix was not made: {what} is its title; the file changed since it was offered.</note>
+      </trans-unit>
+      <trans-unit id="NotOfferedOnceCompiled">
+        <source>{what} was not made: the language server offered no such fix once it had compiled the project</source>
+        <target state="translated" state-qualifier="leveraged-mt">未应用“{what}”：语言服务器编译项目后未提供此类修复</target>
+        <note>Why a using chosen from the list opened before the C# language server had compiled the file's project was not added: {what} is the using (using System.Text;); the server's own fixes, once they came, did not include it.</note>
       </trans-unit>
       <trans-unit id="NoFixesHere">
         <source>No fixes or refactorings here</source>
@@ -1274,6 +1284,54 @@ Rename it to {name} anyway, leaving {count, plural, one {it as it is} other {the
 
 仍要重命名为 {name}，并保持其原样吗？</target>
         <note>The question asked before a GDScript rename that cannot see some uses: {old} is the name, {name} the new one, {places} the places (a line each), {count} how many.</note>
+      </trans-unit>
+      <trans-unit id="RenameLeaves">
+        <source>{count, plural, one {This place may use {old} too, and stays as it is} other {These places may use {old} too, and stay as they are}}:
+
+{places}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{count, plural, other {以下位置}}也可能使用了 {old}，将保持原样：
+
+{places}</target>
+        <note>A paragraph of the question asked before a CSS class or id is renamed where some places are left: {old} is the name with its . or #, {places} the places (a line each: a file's name and line, and the code there), {count} how many.</note>
+      </trans-unit>
+      <trans-unit id="RenameMerges">
+        <source>{count, plural, one {This place uses {name} already} other {These places use {name} already}}, so {old} would merge into it:
+
+{places}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{count, plural, other {以下位置}}已在使用 {name}，因此 {old} 将与之合并：
+
+{places}</target>
+        <note>A paragraph of the question asked before a CSS class or id is renamed to a name the same pages use already, the two then one: {old} is the name with its . or #, {name} the new one with its . or #, {places} the places (a line each: a file's name and line, and the code there), {count} how many.</note>
+      </trans-unit>
+      <trans-unit id="RenameItAnyway">
+        <source>Rename it to {name} anyway?</source>
+        <target state="translated" state-qualifier="leveraged-mt">仍要重命名为 {name} 吗？</target>
+        <note>The last line of the question asked before a CSS class or id is renamed where some places are left or the new name is used already: {name} is the new name.</note>
+      </trans-unit>
+      <trans-unit id="UsedAlready">
+        <source>{name} is used already: {places}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} 已在使用：{places}</target>
+        <note>Why a CSS class or id was not renamed to a name the same pages use already, as a clause: {name} is the new name with its . or #, {places} each a file's name and line, and the code there.</note>
+      </trans-unit>
+      <trans-unit id="MayUseToo">
+        <source>{count, plural, one {# place} other {# places}} may use it too: {places}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{count, plural, other {另有 # 处位置}}可能也使用了它：{places}</target>
+        <note>A note under Find Usages' list of a CSS class or id, and why its Rename asks first: places that may name it, as one put together from parts; {places} each a file's name and line, and the code there.</note>
+      </trans-unit>
+      <trans-unit id="RenamedLeavingThese">
+        <source>{renamed}, leaving {places}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{renamed}，以下位置保持原样：{places}</target>
+        <note>Said once a CSS class or id is renamed: {renamed} is what was done (Renamed in 3 files), {places} the places left as they are, each a file's name and line, and the code there.</note>
+      </trans-unit>
+      <trans-unit id="CodeAtPlace">
+        <source>{place} {code}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{place} {code}</target>
+        <note>A place in a list, and the code there: {place} is the file's name and line (site.scss:4), {code} the code (&amp;-title).</note>
+      </trans-unit>
+      <trans-unit id="NotStyleName">
+        <source>''{name}'' can''t name a class or an id, so {old} keeps its name</source>
+        <target state="translated" state-qualifier="leveraged-mt">“{name}”不能用作类名或 ID，因此 {old} 保留原名</target>
+        <note>Why a CSS class or id was not renamed: {name} is the name given, {old} the one it has, with its . or #.</note>
       </trans-unit>
       <trans-unit id="RenameAnyway">
         <source>Rename Anyway</source>
@@ -3174,6 +3232,26 @@ Rename it to {name} anyway, leaving {count, plural, one {it as it is} other {the
         <target state="translated" state-qualifier="leveraged-mt">另请参阅</target>
         <note>A heading in Quick Documentation's card, over what a symbol's documentation says to see as well, each a link to it.</note>
       </trans-unit>
+      <trans-unit id="HoverHeading">
+        <source>{heading}:</source>
+        <target state="translated" state-qualifier="leveraged-mt">{heading}:</target>
+        <note>A heading in a C# hover card, over what stands indented under it: {heading} is Trimming, Native AOT or Single-file apps. It stands among the language server's own headings there (Returns:, Exceptions:), so it ends as those do in the language.</note>
+      </trans-unit>
+      <trans-unit id="RequiredTrimmed">
+        <source>Trimming</source>
+        <target state="translated" state-qualifier="leveraged-mt">剪裁</target>
+        <note>A heading in a hover card and Quick Documentation's card, after the documentation, over what a library's member says it needs that an app trimmed of the code it does not use may lack (its RequiresUnreferencedCode attribute's message, in the library's words).</note>
+      </trans-unit>
+      <trans-unit id="RequiredAheadOfTime">
+        <source>Native AOT</source>
+        <target state="translated" state-qualifier="leveraged-mt">本机 AOT</target>
+        <note>A heading in a hover card and Quick Documentation's card, after the documentation, over what a library's member says it needs that an app compiled ahead of time to native code (.NET's native AOT) may lack (its RequiresDynamicCode attribute's message, in the library's words).</note>
+      </trans-unit>
+      <trans-unit id="RequiredSingleFile">
+        <source>Single-file apps</source>
+        <target state="translated" state-qualifier="leveraged-mt">单文件应用</target>
+        <note>A heading in a hover card and Quick Documentation's card, after the documentation, over what a library's member says it needs that an app published as a single file may lack (its RequiresAssemblyFiles attribute's message, in the library's words).</note>
+      </trans-unit>
       <trans-unit id="OverloadOf">
         <source>Overload {at, number} of {count, number}</source>
         <target state="translated" state-qualifier="leveraged-mt">第 {at, number} 个重载，共 {count, number} 个</target>
@@ -3720,6 +3798,11 @@ Click to toggle the increments at the ends of lines</source>
         <source>Last restore failed: {said}</source>
         <target state="translated" state-qualifier="leveraged-mt">上次还原失败：{said}</target>
         <note>A project load problem: the project's last restore failed, and its load read the error again from what the restore wrote; {said} what NuGet said of it, in its words. A restore of the project as it stands may clear it.</note>
+      </trans-unit>
+      <trans-unit id="RestoringPackagesGone">
+        <source>Restoring the missing packages of {project}{more, plural, =0 {} one { and # more project} other { and # more projects}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">正在还原 {project}{more, plural, =0 {} other { 和另外 # 个项目}}缺少的包</target>
+        <note>The status bar as a folder opens whose projects' packages are gone from NuGet's package folder since they were last restored, while the C# language server restores them: {project} is the first such project, {more} how many others.</note>
       </trans-unit>
       <trans-unit id="RestoreEndedUnsaid">
         <source>dotnet restore ended with an error; the C# language server's log has what it said</source>

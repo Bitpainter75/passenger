@@ -101,13 +101,16 @@ public sealed class ExplorerFilesTests : IDisposable
     }
 
     /// <summary>On Linux what the Explorer deletes on another drive than home's goes to that drive's own Trash, and Undo and
-    /// Redo find it there, as a file, a folder and several chosen together do in the home one (#3120).</summary>
+    /// Redo find it there, as a file, a folder and several chosen together do in the home one (#3120); where that drive
+    /// takes none, a folder is carried to the home one off the window's thread (#3125).</summary>
     [AvaloniaFact]
     public void On_Linux_a_file_a_folder_or_several_deleted_on_another_drive_go_to_its_own_Trash_and_back()
     {
         OtherDrive.Needed();
         Flow.StepApart("Delete of a file a folder or several on another drive is one command Undo brings back from its own Trash and Redo sends there again",
             () => new ExplorerFilesTests(OtherDrive.Create("files-")), t => t.Delete_of_a_file_a_folder_or_several_is_one_command_Undo_brings_back_from_the_Trash_and_Redo_sends_again());
+        Flow.StepApart("a folder carried to the home Trash goes off the windows thread, Stop leaving it whole, and Undo and Redo carry it the same way",
+            () => new ExplorerFilesTests(OtherDrive.Create("files-")), t => t.A_folder_carried_to_the_home_Trash_goes_off_the_windows_thread_Stop_leaving_it_whole_and_Undo_and_Redo_carry_it_the_same_way());
     }
 
     /// <summary>A folder moved, renamed or deleted waits for the design-time builds and the language server's watches
@@ -134,6 +137,7 @@ public sealed class ExplorerFilesTests : IDisposable
     {
         Flow.StepApart<ExplorerFilesTests>("Add Existing Item copies a file in links one where it is and adds one in place each one command of Undo", t => t.Add_Existing_Item_copies_a_file_in_links_one_where_it_is_and_adds_one_in_place_each_one_command_of_Undo());
         Flow.StepApart<ExplorerFilesTests>("Add Existing Item gives a project listing its files an item for its copy and greys on a read only or shared project", t => t.Add_Existing_Item_gives_a_project_listing_its_files_an_item_for_its_copy_and_greys_on_a_read_only_or_shared_project());
+        Flow.StepApart<ExplorerFilesTests>("a file made pasted or dropped in a project that names its files is given its item as one step of Undo", t => t.A_file_made_pasted_or_dropped_in_a_project_that_names_its_files_is_given_its_item_as_one_step_of_undo());
     }
 
     private void New_class_rename_and_delete_change_the_disk_the_tabs_and_the_explorer()
@@ -1391,6 +1395,95 @@ public sealed class ExplorerFilesTests : IDisposable
                 .Select(file => $"{Path.GetRelativePath(path, file)}={File.ReadAllText(file)}"));
     }
 
+    /// <summary>A folder of many files on a drive whose own Trash another user holds goes to the home Trash by a carry off
+    /// the window's thread: the status bar says so and a key typed meanwhile lands at once; Stop leaves the folder whole
+    /// where it was, with nothing for Undo and nothing in the Trash; let go, it goes, and Undo and Redo carry it back and
+    /// there again the same way (#3125).</summary>
+    private void A_folder_carried_to_the_home_Trash_goes_off_the_windows_thread_Stop_leaving_it_whole_and_Undo_and_Redo_carry_it_the_same_way()
+    {
+        Trash.Folder = null;
+        if (OperatingSystem.IsLinux())
+        {
+            FreedesktopTrash.Home = trash;
+        }
+        Directory.CreateDirectory(OtherDrive.Trash);
+        using IDisposable another = FoldersUp.HeldByAnother(OtherDrive.Trash);
+        string models = PathNames.Canonical(Path.Combine(folder, "Models"));
+        for (int i = 0; i < 2000; i++)
+        {
+            File.WriteAllText(Path.Combine(models, $"Part{i}.txt"), $"{i}\n");
+        }
+        string held = Contents(models);
+        File.WriteAllText(Path.Combine(folder, "Notes.txt"), "notes\n");
+        MainWindow window = Open();
+        Questions(window);
+        window.OpenFile(Path.Combine(folder, "Notes.txt"));
+        Ui.Settle();
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            // Stopped partway, the folder stays whole where it was and nothing is kept to undo.
+            Task holding = MadeFolders.HoldNextCarry(release.Task);
+            Ui.ClickRow(window, Row(window, "Models"));
+            Ui.Press(window, "DELETE", settle: false);
+            Carried(holding, "the delete", "Moving Models to the Trash: copying it to another disk…", "a");
+            Ui.Run(window, AppActions.Stop, settle: false);
+            release.SetResult();
+            Ui.WaitFor(() => window.Status == "Stopped moving Models to the Trash: it stays where it was", () => $"Stop of the delete's carry; the status says '{window.Status}'");
+            Assert.True(Contents(models) == held, "Stop of the delete's carry left the folder otherwise than it was");
+            Assert.True(window.EditorArea.Commands.ToUndo(null) is null, $"A delete stopped left '{window.EditorArea.Commands.ToUndo(null)?.Name.English}' to undo");
+            Assert.True(!Directory.Exists(Path.Combine(trash, "info")) || !Directory.EnumerateFileSystemEntries(Path.Combine(trash, "info")).Any(),
+                "A delete stopped left its record in the home Trash");
+
+            // Let go, it goes; Undo carries it back and Redo there again, each the window's work as it goes.
+            Ui.ClickRow(window, Row(window, "Models"));
+            Ui.Press(window, "DELETE");
+            Ui.WaitFor(() => !Directory.Exists(models) || window.Status?.Contains("could not", StringComparison.Ordinal) == true, "Models to go to the home Trash");
+            CommandHistory.Command done = window.EditorArea.Commands.ToUndo(null) ?? throw new Xunit.Sdk.XunitException($"The delete left nothing to undo: {window.Status}");
+            Assert.True(done.Deleted is [{ Went: { } went }] && PathNames.IsUnder(went.At, trash), $"Models went to {done.Deleted.FirstOrDefault()?.Went?.At}, not the home Trash");
+            foreach ((string action, string stage, string key) in new[] { (EditorActions.Undo, "Putting Models back from the Trash: copying it from another disk…", "b"), (EditorActions.Redo, "Moving Models to the Trash: copying it to another disk…", "c") })
+            {
+                release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                holding = MadeFolders.HoldNextCarry(release.Task);
+                Ui.ClickRow(window, Row(window, "Shop.csproj"));
+                Ui.Run(window, action, settle: false);
+                Carried(holding, action, stage, key);
+                release.SetResult();
+                bool back = action == EditorActions.Undo;
+                string said = back ? "Undone: Delete Models" : "Redone: Delete Models";
+                Ui.WaitFor(() => window.Status == said || window.Status?.StartsWith("Cannot", StringComparison.Ordinal) == true,
+                    () => $"{action} of the delete to carry Models {(back ? "back" : "to the Trash")}; the status says '{window.Status}'");
+                Assert.True(window.Status == said && Directory.Exists(models) == back, $"{action} of the delete left Models {(Directory.Exists(models) ? "there" : "gone")}: '{window.Status}'");
+                Assert.True(!back || Contents(models) == held, "Undo of the delete carried the folder back otherwise than it was");
+            }
+        }
+        finally
+        {
+            release.TrySetResult();
+            window.Close();
+        }
+
+        // A carry held on its way: the window says its stage and takes a key typed meanwhile at once.
+        void Carried(Task holding, string what, string stage, string key)
+        {
+            Ui.PumpUntil(() => holding.IsCompleted || window.Status?.Contains("could not", StringComparison.Ordinal) == true
+                || window.Status?.StartsWith("Cannot", StringComparison.Ordinal) == true, $"{what}'s carry of Models to be held");
+            Assert.True(holding.IsCompleted, $"{what} carried nothing: {window.Status}");
+            Assert.Equal(stage, window.Status);
+            CodeEditor editor = window.EditorArea.CodeEditor;
+            string before = editor.Document.Snapshot.ToString();
+            editor.Focus();
+            editor.Selections = SelectionSet.Single(0);
+            window.KeyTextInput(key);
+            Assert.True(editor.Document.Snapshot.ToString() == key + before,
+                $"A key typed while {what} carried the folder did not reach the editor, so the window was not answering: '{editor.Document.Snapshot}'");
+        }
+
+        // A folder's files and their texts, as one string to compare.
+        static string Contents(string path) => string.Join("|", Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+            .Select(file => $"{Path.GetRelativePath(path, file)}={File.ReadAllText(file)}"));
+    }
+
     /// <summary>A folder chosen with a file inside it goes to the Trash once, the file with it: the question is of the
     /// folder alone, and nothing is said to have failed for the file gone before its turn.</summary>
     private void Delete_on_a_folder_chosen_with_a_file_inside_it_moves_the_folder_once_with_the_file()
@@ -1615,6 +1708,51 @@ public sealed class ExplorerFilesTests : IDisposable
         {
             File.SetAttributes(locked, FileAttributes.Normal);
         }
+    }
+
+    /// <summary>A file made, pasted or dropped in a project that names its files one by one is given its item there, with the
+    /// file that goes with it under it, so the build compiles it and the Solution view shows it, the file and the item one
+    /// step of Undo; a project its SDK's wildcards fill is left as it is (#3154).</summary>
+    private void A_file_made_pasted_or_dropped_in_a_project_that_names_its_files_is_given_its_item_as_one_step_of_undo()
+    {
+        File.Delete(Path.Combine(folder, "Shop.csproj"));
+        string listing = TestProjects.Library("<EnableDefaultCompileItems>false</EnableDefaultCompileItems>").With("  <ItemGroup>\n    <Compile Include=\"Program.cs\" />\n  </ItemGroup>\n");
+        string old = TestFolders.Write(folder, "Old/Old.csproj", listing);
+        string program = PathNames.Canonical(TestFolders.Write(folder, "Old/Program.cs", "class Program { }\n"));
+        string wild = TestFolders.Write(folder, "Wild/Wild.csproj", TestProjects.Library());
+        string wildText = File.ReadAllText(wild);
+        string form = PathNames.Canonical(TestFolders.Write(folder, "Wild/Form.cs", "partial class Form { }\n"));
+        TestFolders.Write(folder, "Wild/Form.Designer.cs", "partial class Form { int x; }\n");
+        string loose = PathNames.Canonical(TestFolders.Write(folder, "Loose.cs", "class Loose { }\n"));
+        File.WriteAllText(Path.Combine(folder, "Shop.slnx"), "<Solution>\n  <Project Path=\"Old/Old.csproj\" />\n  <Project Path=\"Wild/Wild.csproj\" />\n</Solution>\n");
+        MainWindow window = Open();
+        Questions(window);
+        Ui.WaitFor(() => Holds(window, program) && Holds(window, form), "MSBuild to evaluate Old and Wild");
+        string into = PathNames.Canonical(Path.GetDirectoryName(old)!);
+
+        foreach ((string what, Action make, string[] came, string items) in (IEnumerable<(string, Action, string[], string)>)[
+            ("New Class", () => Assert.Null(window.CreateType(into, "Models/Order.cs", "Class")), ["Models/Order.cs"], "    <Compile Include=\"Models\\Order.cs\" />\n"),
+            ("a paste of a form with its designer's code", () => Ui.Await(window.PutAsync([form], into, copy: true), "the paste"), ["Form.cs", "Form.Designer.cs"],
+                "    <Compile Include=\"Form.cs\" />\n    <Compile Include=\"Form.Designer.cs\" DependentUpon=\"Form.cs\" />\n"),
+            ("a drop of a file from outside it", () => Ui.Await(window.PutAsync([loose], into, copy: false), "the drop"), ["Loose.cs"], "    <Compile Include=\"Loose.cs\" />\n")])
+        {
+            make();
+            string[] files = [.. came.Select(c => Path.Combine(into, c.Replace('/', Path.DirectorySeparatorChar)))];
+            Ui.WaitFor(() => files.All(f => Holds(window, f)), () => $"Old to compile what {what} put in it: {window.Status}\n{File.ReadAllText(old)}");
+            Assert.Equal(listing.Replace("    <Compile Include=\"Program.cs\" />\n", "    <Compile Include=\"Program.cs\" />\n" + items, StringComparison.Ordinal), File.ReadAllText(old));
+            foreach (string file in files)
+            {
+                window.ExplorerView.Reveal(file);
+                Ui.WaitFor(() => window.ExplorerView.Tree.Rows.Any(r => r.Path == file), $"the Solution view to show {Path.GetFileName(file)} after {what}");
+            }
+            Ui.ClickRow(window, Row(window, Path.Combine("Old", "Old.csproj")));
+            Ui.Run(window, EditorActions.Undo);
+            Ui.WaitFor(() => files.All(f => !File.Exists(f)) && File.ReadAllText(old) == listing, () => $"one Undo to take back {what} and its items: {window.Status}\n{File.ReadAllText(old)}");
+        }
+        Assert.Null(window.CreateType(Path.GetDirectoryName(form)!, "Order.cs", "Class"));
+        Ui.WaitFor(() => Holds(window, Path.Combine(Path.GetDirectoryName(form)!, "Order.cs")), "Wild to take the class its wildcard finds");
+        Assert.Equal(wildText, File.ReadAllText(wild));
+        window.Close();
     }
 
     /// <summary>Add Existing Item's one question for the files picked from outside the folder.</summary>

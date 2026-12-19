@@ -396,7 +396,13 @@ public sealed partial class RoslynSession : IAsyncDisposable, IDocumentHost
 
     /// <summary>The solution's documents written on disk at or after a time (UTC), or gone from it since, and those heard
     /// changed that no command has seen the server read since, which it may hold as they were.</summary>
-    public Task<WrittenLately> WrittenSinceAsync(DateTime since, CancellationToken cancel = default) => WrittenLately.AskAsync(Server, since, cancel);
+    public Task<WrittenLately> WrittenSinceAsync(DateTime since, CancellationToken cancel = default) => WrittenLately.AskAsync(Server, since, null, cancel);
+
+    /// <summary>The solution's documents written on disk at or after a time (UTC), or gone from it since, and of those heard
+    /// changed that no command has seen the server read since, those heard after the change numbered
+    /// <paramref name="heardAfter"/> (<see cref="WrittenLately.AsOf"/>): for a look that follows the files written, settling
+    /// none, which has seen the rest.</summary>
+    public Task<WrittenLately> WrittenSinceAsync(DateTime since, long heardAfter, CancellationToken cancel = default) => WrittenLately.AskAsync(Server, since, heardAfter, cancel);
 
     /// <summary>Has the server read now the assemblies its projects reference that a build wrote; done once it holds them,
     /// nothing pulled before then standing (<see cref="LanguageServer.Changes"/>), however few it read now: hearing of a file
@@ -1160,12 +1166,63 @@ public sealed class LspDocument : IDisposable
     /// from a statement's first word end in the next line's indentation, which Roslyn's Extract Method replaced with the
     /// call, joining the statement after it onto the call's line. Asked as a person asks whoever does: to a question the
     /// window marks as its own (Automatic) TypeScript's server leaves out most of the refactorings it gives a person.</summary>
-    public async Task<IReadOnlyList<CodeAction>> CodeActionsAsync(TextRange range, IReadOnlyList<Diagnostic> diagnostics, CancellationToken cancel = default)
+    public Task<IReadOnlyList<CodeAction>> CodeActionsAsync(TextRange range, IReadOnlyList<Diagnostic> diagnostics, CancellationToken cancel = default) =>
+        CodeActionsAsync(range, diagnostics, part: null, before: 0, cancel);
+
+    /// <summary>Whether the document's fixes and refactorings come in parts (<see cref="CodeActionParts"/>): a C# file's,
+    /// from Passenger's extension, so a list shows the parts that answer quickly while the rest is worked out.</summary>
+    public bool CodeActionsInParts => Server.ExtensionProblem is null && !IsRazor && session is RoslynSession;
+
+    /// <summary>One part of the actions for a range (<see cref="CodeActionParts"/>), asked as of a list that already holds
+    /// <paramref name="before"/> actions (<see cref="ClientCommands.Counted"/>), each naming its part and that count; with
+    /// <paramref name="part"/> null, a server's whole list.</summary>
+    public Task<IReadOnlyList<CodeAction>> CodeActionsAsync(TextRange range, IReadOnlyList<Diagnostic> diagnostics, int? part, int before,
+        CancellationToken cancel = default) => CodeActionsAsync(RangeOf(Trimmed(Text.Snapshot, range)), diagnostics, part, before, cancel);
+
+    private async Task<IReadOnlyList<CodeAction>> CodeActionsAsync(LspRange range, IReadOnlyList<Diagnostic> diagnostics, int? part, int before, CancellationToken cancel)
     {
         await LaidOutAsync(cancel);
-        JsonElement result = await Read(Server.RequestAsync<JsonElement>(LspMethods.CodeAction,
-            new CodeActionParams(Identifier, RangeOf(Trimmed(Text.Snapshot, range)), new CodeActionContext(diagnostics, TriggerKind: CodeActionTriggerKind.Invoked)), cancel));
-        return Shapes.CodeActions(result);
+        int? counted = part is null ? null : before;
+        JsonElement result = await Read(Server.RequestAsync<JsonElement>(part is null ? LspMethods.CodeAction : ExtensionMethods.CodeAction,
+            new CodeActionParams(Identifier, range, new CodeActionContext(diagnostics, TriggerKind: CodeActionTriggerKind.Invoked)) { Part = part, Before = counted }, cancel));
+        IReadOnlyList<CodeAction> actions = Shapes.CodeActions(result);
+        foreach (CodeAction action in actions)
+        {
+            (action.Part, action.Before) = (part, counted);
+        }
+        return actions;
+    }
+
+    /// <summary>Every <see cref="UnboundCodeActionsAsync"/> asks as though its project had yet to compile, until set again: a
+    /// test's way to the list a load's end opens, as a test's project has compiled by the time it asks.</summary>
+    public static bool AsIfUncompiled { get; set; }
+
+    /// <summary>The refactorings for a range that bind nothing (<see cref="CodeActionParts.Unbound"/>), each naming that part,
+    /// with the document's project file, where the project's compilation has yet to stand; null where it stands, or has, so
+    /// the parts that need it answer soon.</summary>
+    public async Task<UnboundActions?> UnboundCodeActionsAsync(TextRange range, IReadOnlyList<string> binding, CancellationToken cancel = default)
+    {
+        await LaidOutAsync(cancel);
+        JsonElement result = await Read(Server.RequestAsync<JsonElement>(ExtensionMethods.UnboundCodeAction,
+            new CodeActionParams(Identifier, RangeOf(Trimmed(Text.Snapshot, range)), new CodeActionContext([], TriggerKind: CodeActionTriggerKind.Invoked))
+            {
+                Part = CodeActionParts.Unbound,
+                Before = 0,
+                Uncompiled = AsIfUncompiled ? true : null,
+                Binding = binding,
+            }, cancel));
+        if (JsonMembers.Bool(result, CodeActionParts.Compiled) == true)
+        {
+            return null;
+        }
+        IReadOnlyList<CodeAction> actions = JsonMembers.Value(result, CodeActionParts.Actions) is { } listed ? Shapes.CodeActions(listed) : [];
+        foreach (CodeAction action in actions)
+        {
+            (action.Part, action.Before) = (CodeActionParts.Unbound, 0);
+        }
+        IReadOnlyList<string> bound = JsonMembers.Value(result, CodeActionParts.Binding) is { ValueKind: JsonValueKind.Array } names
+            ? [.. names.EnumerateArray().Select(n => n.GetString()).OfType<string>()] : [];
+        return new UnboundActions(actions, JsonMembers.Text(result, CodeActionParts.Project), bound);
     }
 
     /// <summary>A range without the white space at its ends; one of nothing else is left as it is.</summary>
@@ -1184,7 +1241,7 @@ public sealed class LspDocument : IDisposable
     public async Task<CodeAction?> ResolveAsync(CodeAction action, CancellationToken cancel = default)
     {
         await LaidOutAsync(cancel);
-        return await Server.RequestAsync<CodeAction>(LspMethods.CodeActionResolve, action, cancel);
+        return await Server.RequestAsync<CodeAction>(action.Part is null ? LspMethods.CodeActionResolve : ExtensionMethods.CodeActionResolve, action, cancel);
     }
 
     /// <summary>What tells the server how the document lays itself out before a request whose answer may write in it (a code
@@ -1209,7 +1266,8 @@ public sealed class LspDocument : IDisposable
         if (scope is not null)
         {
             await LaidOutAsync(cancel);
-            return await Server.RequestAsync<CodeAction>(LspMethods.CodeActionResolveFixAll, ClientCommands.FixAll(action, scope), cancel) ?? action;
+            return await Server.RequestAsync<CodeAction>(action.Part is null ? LspMethods.CodeActionResolveFixAll : ExtensionMethods.CodeActionResolveFixAll,
+                ClientCommands.FixAll(action, scope), cancel) ?? action;
         }
         return action.Edit is null && action.Data is not null ? await ResolveAsync(action, cancel) ?? action : action;
     }
@@ -1234,7 +1292,7 @@ public sealed class LspDocument : IDisposable
 
     /// <summary>The documents of the solution written on disk at or after a time (UTC), or gone from it since, and those
     /// heard changed that no command has seen the document's server read since, which it may hold as they were.</summary>
-    public Task<WrittenLately> WrittenSinceAsync(DateTime since, CancellationToken cancel = default) => WrittenLately.AskAsync(Server, since, cancel);
+    public Task<WrittenLately> WrittenSinceAsync(DateTime since, CancellationToken cancel = default) => WrittenLately.AskAsync(Server, since, null, cancel);
 
     /// <summary>The symbol at an offset, the one a name there refers to or a declaration there declares, with its
     /// documentation id; in a library's code the server wrote, the symbol as the project it was written for knows it

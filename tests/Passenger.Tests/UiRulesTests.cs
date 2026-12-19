@@ -20,6 +20,7 @@ using Avalonia.Themes.Fluent;
 using Avalonia.VisualTree;
 using Passenger.App;
 using Passenger.App.Settings;
+using Passenger.Core;
 using Passenger.Editor;
 using Syntax = Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -52,6 +53,116 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
     /// shapes are every other theme's (tools/themes.py gives each one or the other's), the rest's colours held by the rules
     /// of tokens alone (<see cref="EveryLook"/>) and their grounds' steps checked as tools/themes.py writes them.</summary>
     private static readonly SourcedTheme?[] Looks = [null, SourcedTheme.Repository("Harbour")];
+
+    /// <summary>#3104: a path too long for its label keeps as many of its last names as fit after an ellipsis, so two theme
+    /// folders differing only before their ends read apart, one of names in another script too, the whole in the tip; one
+    /// that fits is whole; a feed's address keeps its start, where its host is, and a Godot project's path its last names;
+    /// every path's label is cut this one way, none at its end; and a folder source that is gone is named once.</summary>
+    [AvaloniaFact]
+    public void A_path_too_long_keeps_its_last_names_that_fit_and_two_folders_differing_inside_read_apart()
+    {
+        string[] paths = ["/Users/someone/Projects/themes/first/kept/dark", "/Users/someone/Projects/themes/second/kept/dark", "/Users/誰か/プロジェクト/themes/third/kept/dark"];
+        const string Feed = "https://pkgs.example.com/someone/project/_packaging/feed/nuget/v3/index.json";
+        const string Godot = "res://scenes/levels/forest/clearing/";
+        TextBlock[] labels = [.. paths.Select(p => new TextBlock { Text = p, TextTrimming = PathTrimming.LastNames, Width = 150, HorizontalAlignment = HorizontalAlignment.Left })];
+        TextBlock whole = new() { Text = paths[0], TextTrimming = PathTrimming.LastNames, HorizontalAlignment = HorizontalAlignment.Left };
+        TextBlock address = new() { Text = Feed, TextTrimming = PathTrimming.LastNames, Width = 150, HorizontalAlignment = HorizontalAlignment.Left };
+        TextBlock resource = new() { Text = Godot, TextTrimming = PathTrimming.LastNames, Width = 150, HorizontalAlignment = HorizontalAlignment.Left };
+        Window window = new() { Width = 800, Height = 200, Content = new StackPanel { Children = { labels[0], labels[1], labels[2], whole, address, resource } } };
+        window.Show();
+        try
+        {
+            Ui.Settle();
+            string[] shown = [.. labels.Select(Shown)];
+            Assert.True(shown.All(s => s.StartsWith("…/", StringComparison.Ordinal)) && shown.Distinct().Count() == paths.Length
+                && shown.Zip(paths).All(p => p.Second.EndsWith(p.First[1..], StringComparison.Ordinal)) && labels.All(TrimmedTip.IsCutShort),
+                $"Folders differing inside were shown as [{string.Join(", ", shown)}], where each keeps its last names whole after an ellipsis");
+            Assert.True(!TrimmedTip.IsCutShort(whole) && Shown(whole) == paths[0], $"A path with room for it was shown as '{Shown(whole)}'");
+            Assert.True(Shown(address).StartsWith("https://pkgs.", StringComparison.Ordinal) && Shown(address).EndsWith('…') && TrimmedTip.IsCutShort(address),
+                $"A feed's address was shown as '{Shown(address)}', where its host, at its start, tells it from another feed's and its last names are every feed's");
+            Assert.True(Shown(resource).StartsWith("…/", StringComparison.Ordinal) && Shown(resource).Length > 3 && Godot.EndsWith(Shown(resource)[1..], StringComparison.Ordinal)
+                && TrimmedTip.IsCutShort(resource), $"A Godot project's path was shown as '{Shown(resource)}', where its last names tell it from another's");
+        }
+        finally
+        {
+            window.Close();
+        }
+        List<string> otherwise = SourceFiles.Lines(@"\bPathSegmentEllipsis\b");
+        Assert.True(otherwise.Count == 0, $"A path's label is cut by PathTrimming.LastNames, every path's one rule, not Avalonia's first and last names:\n{string.Join("\n", otherwise)}");
+        List<string> atTheirEnd = PathLabelsCutAtTheirEnd();
+        Assert.True(atTheirEnd.Count == 0, "A label showing a path is cut to its last names (ListRow.BesideText(path: true), DetailText(path: true), "
+            + $"PathTrimming.LastNames), not at its end, where paths alike at their start read the same:\n{string.Join("\n", atTheirEnd)}");
+        ThemeSource gone = new(ThemeSourceKind.Folder, paths[0]);
+        string said = ThemePicker.Unread(gone, Passenger.App.Theme.ThemeWords.NoFolderHere(gone.Name)).English;
+        Assert.True(said.Split(gone.Name).Length == 2, $"A folder source that is gone was said as '{said}', naming it more than once");
+
+        static string Shown(TextBlock label) => string.Concat(label.TextLayout.TextLines.SelectMany(l => l.TextRuns).Select(r => r.Text.ToString()));
+    }
+
+    /// <summary>The lines of src's C# giving a label cut at its end (ListRow's beside or detail words given no path, or one
+    /// cut by a character's or a word's ellipsis) words the line shows to be a path: what Passenger shows a path by, a
+    /// file's folder, or a value named a folder.</summary>
+    private static List<string> PathLabelsCutAtTheirEnd()
+    {
+        const string AtEnd = @"TextTrimming = TextTrimming\.(?:Character|Word)Ellipsis";
+        Regex cut = new($@"\b(\w+) = (?:ListRow\.(?:BesideText|DetailText)\(\)|new(?: TextBlock)?\(\)\s*\{{.*{AtEnd})|\b(\w+)\.{AtEnd}");
+        Regex path = new(@"RecentRow\.Home\(|PathNames\.(?:Shown|FromHome|Relative)\(|Path\.GetDirectoryName\(|AgentMachine\.Shown\(|\.Folder\b(?!\s*\()");
+        List<string> found = [];
+        foreach ((string relative, string file) in SourceFiles.CSharp())
+        {
+            string[] lines = File.ReadAllLines(file);
+            string labels = string.Join("|", lines.SelectMany(l => cut.Matches(l)).Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Distinct());
+            Regex? giving = labels.Length == 0 ? null
+                : new($@"\b(?:{labels})\.Text = (.*)|ShownWords\.Set\((?:{labels}), TextBlock\.TextProperty, (.*)|\b(?:{labels})\[ShownWords\.TextProperty\] = (.*)");
+            for (int at = 0; at < lines.Length; at++)
+            {
+                string line = lines[at];
+                bool given = giving?.Match(line) is { Success: true } words && path.IsMatch(string.Concat(words.Groups.Values.Skip(1).Select(g => g.Value)));
+                bool made = Regex.IsMatch(line, AtEnd) && Regex.Match(line, @"\bText = ([^,}]*)|\[ShownWords\.TextProperty\] = ([^,}]*)") is { Success: true } text && path.IsMatch(text.Value);
+                if (!line.TrimStart().StartsWith("//", StringComparison.Ordinal) && (given || made))
+                {
+                    found.Add($"{relative}:{at + 1}: {line.Trim()}");
+                }
+            }
+        }
+        return found;
+    }
+
+    /// <summary>#3104: a found line that fits its row shows whole at every length from 60 to 170 characters, at a scale of 1
+    /// as at 2, where a width a hair past a whole half pixel was rounded down to it and the line ended in an ellipsis.</summary>
+    [AvaloniaFact]
+    public void A_found_line_that_fits_its_row_ends_in_no_ellipsis_at_any_length_or_scale()
+    {
+        List<string> cut = [];
+        foreach (double scale in (double[])[1, 1.5, 2])
+        {
+            StackPanel rows = new();
+            List<(int Length, MarkedCode Code)> made = [];
+            for (int length = 60; length <= 170; length++)
+            {
+                MarkedCode code = new();
+                code.Show("marker " + string.Concat(Enumerable.Range(0, length - 7).Select(i => "abcdefghij klmnopqrstuvwxyz.()"[i % 30])), [new Passenger.Text.TextRange(0, 6)]);
+                TextBlock where = ListRow.DetailText();
+                where.Text = "Program.cs:12";
+                ShrinkingRow.SetKeepsWidth(where, true);
+                rows.Children.Add(new ShrinkingRow { Height = ListRow.Height, Margin = ListRow.Inset, HorizontalAlignment = HorizontalAlignment.Left, Children = { code.Words, where } });
+                made.Add((length, code));
+            }
+            Window window = new() { Width = 2400, Height = 800, Content = new ScrollViewer { Content = rows } };
+            window.SetRenderScaling(scale);
+            window.Show();
+            try
+            {
+                Ui.Settle();
+                cut.AddRange(made.Where(m => m.Code.Words.TextLayout.TextLines.Any(l => l.HasCollapsed)).Select(m => FormattableString.Invariant($"{m.Length} at {scale}")));
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+        Assert.True(cut.Count == 0, $"Lines that fit their rows ended in an ellipsis: {string.Join(", ", cut)}");
+    }
 
     [Gate]
     [AvaloniaFact]
@@ -1576,7 +1687,7 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         PixelRect area = screen.WorkingArea;
         Size room = area.Size.ToSize(screen.Scaling);
         LargeWindow large = new() { Width = room.Width * 2, Height = room.Height * 2, MinWidth = 320, MinHeight = 200 };
-        ConfirmDialog tall = new("A long question", string.Join("\n\n", Enumerable.Repeat("A paragraph that goes on long enough to wrap.", 120)), "Go On");
+        ConfirmDialog tall = new("A long question", string.Join("\n\n", Enumerable.Repeat("A paragraph that goes on long enough to wrap.", 120)), "Go On") { Lasting = false };
         try
         {
             large.Show(window);
@@ -3926,6 +4037,54 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         Ui.Settle();
     }
 
+    /// <summary>A field of one line is one height whatever it says: empty under its placeholder, with a letter typed and with
+    /// words of the language typed, in every language Passenger carries, a tool window's filter, a dialog's search, a
+    /// form's field and a table's cell alike, so nothing under one moves as a person types (#3110).</summary>
+    [AvaloniaFact]
+    public void A_field_of_one_line_is_as_high_empty_as_filled_in_every_language()
+    {
+        List<string> grown = [];
+        try
+        {
+            foreach (string tag in (string[])["en", .. LanguageSetting.Carried.Select(c => c.Name)])
+            {
+                UiLanguage.Put(UiLanguage.Of(tag, LanguageSetting.Carried)!);
+                Words filter = Passenger.App.ToolWindows.ToolWindowWords.FilterProblems;
+                string said = filter.Shown;
+                (string Kind, TextBox Field)[] fields =
+                [
+                    ("a tool window's filter", SearchBox.Finding(filter)),
+                    ("a dialog's search", SearchBox.Of(filter)),
+                    ("a popup's search", SearchBox.InPopup(filter, filter)),
+                    ("a form's field", new TextBox { PlaceholderText = said }),
+                    ("a table's cell", new TextBox { PlaceholderText = said, Classes = { StyleClasses.Cell } }),
+                ];
+                StackPanel page = new() { Width = 400 };
+                page.Children.AddRange(fields.Select(f => f.Field));
+                Window window = new() { Width = 500, Height = 400, Content = page };
+                window.Show();
+                Ui.Settle();
+                double[] empty = [.. fields.Select(f => f.Field.Bounds.Height)];
+                foreach (string typed in (string[])["a", said])
+                {
+                    foreach ((_, TextBox field) in fields)
+                    {
+                        field.Text = typed;
+                    }
+                    Ui.Settle();
+                    grown.AddRange(fields.Zip(empty).Where(f => Math.Abs(f.First.Field.Bounds.Height - f.Second) > 0.01 || Math.Abs(f.Second - 28) > 0.01)
+                        .Select(f => $"{tag}: {f.First.Kind} is {f.Second:0.##} high empty and {f.First.Field.Bounds.Height:0.##} with '{typed}' typed"));
+                }
+                window.Close();
+            }
+        }
+        finally
+        {
+            UiLanguage.Put(UiLanguage.English);
+        }
+        Assert.True(grown.Count == 0, $"{grown.Count} fields change height as a person types, moving what stands under them:\n{string.Join("\n", grown)}");
+    }
+
     /// <summary>Every control Tab reaches in Settings, on every page, shows it has the keys: the ring round it, or its edge
     /// in the accent as a field's (a text box, a drop-down, a number box), so a person moving by the keys sees where
     /// they are.</summary>
@@ -4182,6 +4341,31 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
     [AvaloniaFact]
     public void Text_icons_and_focus_rings_meet_WCAG_AA_on_what_they_are_drawn_on_dark_and_light() => Cases.Each(EveryLook, MeetsWcag);
 
+    /// <summary>Each level's indentation guide, its brackets' colour at <see cref="CodeEditor.QuietGuide"/>, stands apart
+    /// from the editor's ground in every look, dark and light, for every level the look gives: quieter than the brackets,
+    /// yet as plain as the whitespace shown is meant to be.</summary>
+    [AvaloniaFact]
+    public void Each_levels_guide_stands_apart_from_the_editors_ground_in_every_look_dark_and_light() => Cases.Each(EveryLook, look =>
+    {
+        const double Least = 12;
+        using IDisposable worn = CarriedThemes.Wearing(look);
+        List<string> faint = [];
+        foreach (ThemeVariant variant in (ThemeVariant[])[ThemeVariant.Dark, ThemeVariant.Light])
+        {
+            Color ground = Over(Colours(TokenKeys.Editor_Background, variant)[0], Colours(TokenKeys.Panel, variant)[0]);
+            for (int level = 0; level < BraceLevels.InForce; level++)
+            {
+                Color brace = Colours("Passenger.Syntax." + BraceLevels.Kinds[level], variant)[0];
+                double step = Step(Over(Color.FromArgb((byte)Math.Round(brace.A * CodeEditor.QuietGuide), brace.R, brace.G, brace.B), ground), ground);
+                if (step < Least)
+                {
+                    faint.Add($"{variant}: level {level + 1}'s guide is {step:0.0} apart in lightness");
+                }
+            }
+        }
+        Assert.True(faint.Count == 0, $"In {look}, guides by level fade into the editor's ground, under {Least} steps of lightness from it, so a block's line can hardly be seen:\n" + string.Join("\n", faint));
+    });
+
     /// <summary>The colour-blind safe palette laid over every look keeps what each state's colour is drawn on as readable as
     /// the look's own colours must be.</summary>
     [AvaloniaFact]
@@ -4258,15 +4442,17 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                 }
                 Color[] under = Colours(pair.Under, variant);
                 Color[] grounds = Colours(pair.Ground, variant);
-                double worst = (from f in Colours(pair.Fore, variant) from g in grounds from u in under select Ratio(f, Over(g, u))).Min();
+                double worst = pair.Apart
+                    ? (from f in Colours(pair.Fore, variant) from g in grounds from u in under select Step(Over(f, Over(g, u)), Over(g, u))).Min()
+                    : (from f in Colours(pair.Fore, variant) from g in grounds from u in under select Ratio(f, Over(g, u))).Min();
                 double least = pair.Least == 4.5 ? words : pair.Least;
                 if (worst < least)
                 {
-                    below.Add($"{variant}: {pair.Fore} on {pair.Ground} is {worst:0.00}:1, under {least}:1");
+                    below.Add(pair.Apart ? $"{variant}: {pair.Fore} on {pair.Ground} is {worst:0.0} apart in lightness, under {least}" : $"{variant}: {pair.Fore} on {pair.Ground} is {worst:0.00}:1, under {least}:1");
                 }
             }
         }
-        Assert.True(below.Count == 0, $"In {look}, {below.Count} pairs fall below WCAG {(words > 4.5 ? "AAA" : "AA")}, so what they draw is hard to read or to find (text {words}:1, icons, focus rings, the caret and a field's edge 3:1):\n" + string.Join("\n", below));
+        Assert.True(below.Count == 0, $"In {look}, {below.Count} pairs fall below WCAG {(words > 4.5 ? "AAA" : "AA")}, so what they draw is hard to read or to find (text {words}:1, icons, focus rings, the caret and a field's edge 3:1, a tag's ground {MinimumStep} steps of lightness from its row's):\n" + string.Join("\n", below));
     }
 
     /// <summary>Every colour Tokens.axaml gives says on Dark's what it is read on, is a ground another is read on, or says
@@ -4283,10 +4469,10 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         foreach ((string key, XElement colour) in dark)
         {
             XAttribute[] said = [.. colour.Attributes().Where(a => a.Name.Namespace == ReadNamespace)];
-            wrong.AddRange(said.Where(a => a.Name.LocalName is not ("Text" or "Mark" or "Edge" or "None")).Select(a => $"{key} says read:{a.Name.LocalName}, which no rule reads"));
+            wrong.AddRange(said.Where(a => a.Name.LocalName is not ("Text" or "Mark" or "Edge" or "Apart" or "None")).Select(a => $"{key} says read:{a.Name.LocalName}, which no rule reads"));
             if (said.Length == 0 && !grounds.Contains(key))
             {
-                wrong.Add($"{key} says neither what it is read on (read:Text, read:Mark, read:Edge) nor why it needs nothing (read:None), and nothing is read on it");
+                wrong.Add($"{key} says neither what it is read on (read:Text, read:Mark, read:Edge, read:Apart) nor why it needs nothing (read:None), and nothing is read on it");
             }
         }
         wrong.AddRange(grounds.Where(g => !keys.Contains(g)).Order(StringComparer.Ordinal).Select(g => $"{g} is named as a ground but is no colour Tokens.axaml gives"));
@@ -4294,17 +4480,21 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         Assert.True(wrong.Count == 0, $"{wrong.Count} colours are held to no contrast, or to one that cannot be read, so they may be unreadable unseen:\n" + string.Join("\n", wrong));
     }
 
-    /// <summary>Every colour a list's row draws its words or icons in is declared read on the chosen row's ground, so the WCAG
-    /// rule holds it there in every look: each a row's code names (its theme key, a key made of a prefix, a style class's
-    /// colour as Shell.axaml gives it) and the words' and icons' own (Text, Icon), but a colour it draws on a ground of its
-    /// own it names too (a tag's, a kind's badge) and that ground. One read on no chosen row fails here, naming the rows.</summary>
+    /// <summary>Every colour a list's row draws its words or icons in is declared read on the chosen row's ground and the
+    /// hovered one's, so the WCAG rule holds it there in every look: each a row's code names (its theme key, a key made of a
+    /// prefix, a style class's colour as Shell.axaml gives it) and the words' and icons' own (Text, Icon), but a colour it
+    /// draws on a ground of its own it names too (a tag's, a kind's badge); and that ground, where nothing is drawn on it
+    /// alone, is declared apart from both rows' grounds (read:Apart). One undeclared fails here, naming the rows.</summary>
     [Fact]
-    public void Every_colour_a_lists_row_draws_is_read_on_the_chosen_rows_ground_too()
+    public void Every_colour_a_lists_row_draws_is_read_on_the_chosen_and_hovered_rows_grounds_too()
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         List<(string Path, Microsoft.CodeAnalysis.SyntaxNode Root)> files = UiSyntax(token);
         Dictionary<Microsoft.CodeAnalysis.SyntaxTree, string> pathOf = files.ToDictionary(f => f.Root.SyntaxTree, f => f.Path);
-        Dictionary<string, string[]> readOn = ReadOnPairs.Where(p => !p.Edge).GroupBy(p => p.Fore).ToDictionary(g => g.Key, g => g.Select(p => p.Ground).Distinct().ToArray());
+        Dictionary<string, string[]> readOn = ReadOnPairs.Where(p => !p.Edge && !p.Apart).GroupBy(p => p.Fore).ToDictionary(g => g.Key, g => g.Select(p => p.Ground).Distinct().ToArray());
+        Dictionary<string, string[]> apart = ReadOnPairs.Where(p => p.Apart).GroupBy(p => p.Fore).ToDictionary(g => g.Key, g => g.Select(p => p.Ground).Distinct().ToArray());
+        string[] rowGrounds = [TokenKeys.RowSelected, TokenKeys.Hover];
+        string[] areas = readOn[TokenKeys.Text];
         string[] colours = [.. SourceColours(TokensSource(), "Dark").Select(c => c.Key)];
         // Each style class's colours, of a style naming the control's own classes alone.
         Dictionary<string, HashSet<string>> classColours = [];
@@ -4364,7 +4554,10 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             seen.UnionWith(drawn);
             // A ground of the row's own: a colour another it draws is read on.
             HashSet<string> grounds = [.. drawn.Where(g => drawn.Any(d => readOn.GetValueOrDefault(d)?.Contains(g) == true))];
-            foreach (string colour in drawn.Where(c => readOn.TryGetValue(c, out string[]? on) && !on.Contains(TokenKeys.RowSelected) && !grounds.Contains(c) && !on.Any(grounds.Contains)))
+            IEnumerable<string> unread = drawn.Where(c => readOn.TryGetValue(c, out string[]? on) && !rowGrounds.All(on.Contains) && !grounds.Contains(c) && !on.Any(grounds.Contains));
+            // A ground of the row's own read on nothing itself and no area's, the words' (a tag's), set apart from the chosen and hovered rows' grounds.
+            IEnumerable<string> unapart = grounds.Where(g => !readOn.ContainsKey(g) && !areas.Contains(g) && !rowGrounds.All(apart.GetValueOrDefault(g, []).Contains));
+            foreach (string colour in unread.Concat(unapart))
             {
                 if (!undeclared.TryGetValue(colour, out SortedSet<string>? drawing))
                 {
@@ -4373,8 +4566,8 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                 drawing.Add($"{pathOf[row.SyntaxTree]}:{row.GetLocation().GetLineSpan().StartLinePosition.Line + 1}");
             }
         }
-        Assert.True(undeclared.Count == 0, $"{undeclared.Count} colours a list's row draws are read on no chosen row, so a chosen row may draw them unreadably: declare "
-            + "each read on RowSelected in Tokens.axaml and work it out against the chosen row in tools/themes.py and ThemePalettes:\n"
+        Assert.True(undeclared.Count == 0, $"{undeclared.Count} colours a list's row draws are read on no chosen or hovered row, so such a row may draw them unreadably or lose a tag's ground: declare "
+            + "each read on RowSelected and Hover in Tokens.axaml (a tag's ground read:Apart) and work it out against those rows in tools/themes.py and ThemePalettes:\n"
             + string.Join("\n", undeclared.Select(u => $"{u.Key}, drawn by the rows at {string.Join(", ", u.Value.Take(3))}{(u.Value.Count > 3 ? $" and {u.Value.Count - 3} more" : "")}")));
         Assert.True(rows.Count > 80 && seen.IsSupersetOf([TokenKeys.Syntax_Constant, TokenKeys.Test_Failed, TokenKeys.FileIcon_Red, TokenKeys.Link]),
             $"Only {rows.Count} rows were read, drawing {string.Join(", ", seen.Order(StringComparer.Ordinal))}: the search no longer reads what a row draws");
@@ -7862,6 +8055,116 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             + $"and their labels drift from every other form's: make each row with FormRows.Of, its form marked by FormRows.Scope:\n{string.Join("\n", found)}");
     }
 
+    /// <summary>A label row of words to read, not a field (a question's servers, a migration's database), is FormRows.Read,
+    /// and a question's rows of them FormRows.Asked, so each wraps whole with its label at its first line, one spacing apart,
+    /// heard as the label then the words: FormRows.Of handed words (a TextBlock, SelectableWords, WrappingWords or a
+    /// paragraph made there), or FormRows.Read in a method that asks a question (one naming ConfirmDialog, ChoiceDialog or
+    /// the window's ConfirmAsync), fails here, naming its line (#3245).</summary>
+    [Fact]
+    public void Every_questions_rows_of_words_are_FormRows_Asked()
+    {
+        string[] words = ["TextBlock", "SelectableWords", "WrappingWords", "SelectableTextBlock"];
+        string[] questions = ["ConfirmDialog", "ChoiceDialog", "ConfirmAsync"];
+        List<string> found = [];
+        int rows = 0;
+        foreach ((string path, Microsoft.CodeAnalysis.SyntaxNode root) in UiSyntax(TestContext.Current.CancellationToken).Where(f => !f.Path.EndsWith("/FormRows.cs", StringComparison.Ordinal)))
+        {
+            foreach (Syntax.InvocationExpressionSyntax call in root.DescendantNodes().OfType<Syntax.InvocationExpressionSyntax>())
+            {
+                if (call.Expression is not Syntax.MemberAccessExpressionSyntax { Expression: Syntax.IdentifierNameSyntax { Identifier.ValueText: "FormRows" }, Name.Identifier.ValueText: var made })
+                {
+                    continue;
+                }
+                rows += made is "Read" or "Asked" ? 1 : 0;
+                Microsoft.CodeAnalysis.SyntaxNode? field = call.ArgumentList.Arguments.ElementAtOrDefault(1)?.Expression;
+                bool ofWords = made == "Of" && (field is Syntax.ObjectCreationExpressionSyntax { Type: var type } && words.Contains(type.ToString())
+                    || field is Syntax.InvocationExpressionSyntax { Expression: Syntax.MemberAccessExpressionSyntax { Expression: Syntax.IdentifierNameSyntax { Identifier.ValueText: "DialogFooter" }, Name.Identifier.ValueText: "Paragraph" } });
+                Microsoft.CodeAnalysis.SyntaxNode? method = call.Ancestors().FirstOrDefault(a => a is Syntax.BaseMethodDeclarationSyntax or Syntax.LocalFunctionStatementSyntax or Syntax.PropertyDeclarationSyntax);
+                bool inQuestion = made == "Read" && method is not null && method.DescendantNodes().OfType<Syntax.IdentifierNameSyntax>()
+                    .Any(n => questions.Contains(n.Identifier.ValueText));
+                if (ofWords || inQuestion)
+                {
+                    found.Add($"{path}:{call.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: {call.ToString().Split('\n')[0]}");
+                }
+            }
+        }
+        Assert.True(rows >= 2, $"Only {rows} rows of words to read were found: the search no longer reads them");
+        Assert.True(found.Count == 0, $"{found.Count} label rows of words to read are made otherwise than FormRows.Read, or a question's otherwise than FormRows.Asked, "
+            + $"so their words cut at the dialog's edge or their labels stand and space apart as no other question's do:\n{string.Join("\n", found)}");
+    }
+
+    /// <summary>Every question, however its constructor is written (a target-typed new() too, #3272), says whether what it
+    /// agrees to lasts past Undo (ConfirmDialog.Lasting, ConfirmAsync's lasting by name), so Enter never does what Undo can't
+    /// take back: one saying nothing fails here, naming its line, as does one of the actions that lasts (a remote's branch or
+    /// tag deleted or replaced, a force push, a hard reset, a remote removed, a merge or rebase aborted, a container pruned or
+    /// replaced, a volume or connection removed, a file replaced past Undo, Godot's unsaved scene written over) not saying so (#3234).</summary>
+    [Fact]
+    public void Every_question_says_whether_what_it_agrees_to_lasts_past_Undo()
+    {
+        string[] lastingWords = ["VcsWords.DeleteRemoteBranchTitle", "VcsWords.DeleteRemoteTagTitle", "VcsWords.ReplaceRemoteTagTitle", "VcsWords.ForcePushTitle",
+            "VcsWords.ResetToHereTitle", "VcsWords.RemoveRemoteTitle", "VcsWords.NotFullyMergedTitle", "VcsWords.AbortAnswer", "ContainerWords.PruneTitle",
+            "ContainerWords.RemoveVolumeTitle", "ContainerWords.NotMadeTitle", "DatabaseWords.RemoveConnectionTitle", "WindowWords.ReplacingForGoodAsked", "GodotWording.WriteOverAsked"];
+        List<string> found = [];
+        HashSet<string> seen = [];
+        int questions = 0;
+        foreach ((string path, Microsoft.CodeAnalysis.SyntaxNode root) in UiSyntax(TestContext.Current.CancellationToken))
+        {
+            foreach (Microsoft.CodeAnalysis.SyntaxNode node in root.DescendantNodes())
+            {
+                string? said = LastingSaid(node);
+                if (said == "-")
+                {
+                    continue;
+                }
+                questions++;
+                string at = $"{path}:{node.GetLocation().GetLineSpan().StartLinePosition.Line + 1}";
+                if (said is null)
+                {
+                    found.Add($"{at}: says nothing of whether Undo takes back what it agrees to");
+                }
+                else if (lastingWords.FirstOrDefault(w => node.ToString().Contains(w, StringComparison.Ordinal)) is { } lasts)
+                {
+                    seen.Add(lasts);
+                    if (said != "true")
+                    {
+                        found.Add($"{at}: {lasts} asks before what lasts past Undo, saying {said}");
+                    }
+                }
+            }
+        }
+        Assert.True(questions > 40, $"Only {questions} questions were found: the search no longer reads them");
+        Assert.True(seen.SetEquals(lastingWords), $"Questions before what lasts were not found: {string.Join(", ", lastingWords.Except(seen))}");
+        Microsoft.CodeAnalysis.SyntaxNode targetTyped = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("""
+            class Asks
+            {
+                ConfirmDialog Force() => new(VcsWords.ForcePushTitle, VcsWords.ForcePushAsks, VcsWords.ForcePush) { Lasting = false };
+                void Reset() { asked = new(VcsWords.ResetToHereTitle, VcsWords.ResetAsks, VcsWords.Reset) { Lasting = false, EnterAgrees = false }; }
+            }
+            """, cancellationToken: TestContext.Current.CancellationToken).GetRoot(TestContext.Current.CancellationToken);
+        string?[] read = [.. targetTyped.DescendantNodes().OfType<Syntax.ImplicitObjectCreationExpressionSyntax>().Select(LastingSaid)];
+        Assert.True(read is ["false", "false"], $"Target-typed questions, returned and assigned, were read as [{string.Join(", ", read)}], where the rule reads each one's Lasting as written");
+        // ConfirmDialog alone declares Lasting, so a target-typed new() setting it is a question whatever it is assigned to.
+        string[] declaring = [.. UiFiles().Where(f => f.Path.EndsWith(".cs", StringComparison.Ordinal) && !f.Path.EndsWith("/ConfirmDialog.cs", StringComparison.Ordinal)
+            && Regex.IsMatch(f.Text, @"\bbool\s+Lasting\s*\{")).Select(f => f.Path)];
+        Assert.True(declaring.Length == 0, $"A Lasting property other than ConfirmDialog's is declared, so the rule could take its target-typed new() for a question: {string.Join(", ", declaring)}");
+        Assert.True(found.Count == 0, $"{found.Count} questions would let Enter do what Undo cannot take back, or say nothing of it:\n{string.Join("\n", found)}");
+
+        // A question's lasting as written, null where it says none, "-" for no question (a target-typed one by the Lasting it sets).
+        static string? LastingSaid(Microsoft.CodeAnalysis.SyntaxNode node) => node switch
+        {
+            Syntax.InvocationExpressionSyntax { Expression: Syntax.IdentifierNameSyntax { Identifier.ValueText: "ConfirmAsync" }, ArgumentList.Arguments.Count: >= 4 } call =>
+                call.ArgumentList.Arguments.FirstOrDefault(a => a.NameColon?.Name.Identifier.ValueText == "lasting")?.Expression.ToString(),
+            Syntax.BaseObjectCreationExpressionSyntax created when (created is Syntax.ObjectCreationExpressionSyntax { Type: var type } ? type.ToString() == "ConfirmDialog"
+                : created.Parent is Syntax.EqualsValueClauseSyntax { Parent.Parent: Syntax.VariableDeclarationSyntax { Type: var declared } } && declared.ToString() == "ConfirmDialog"
+                    || SetsLasting(created) is not null) =>
+                SetsLasting(created)?.Right.ToString(),
+            _ => "-",
+        };
+
+        static Syntax.AssignmentExpressionSyntax? SetsLasting(Syntax.BaseObjectCreationExpressionSyntax created) =>
+            created.Initializer?.Expressions.OfType<Syntax.AssignmentExpressionSyntax>().FirstOrDefault(a => a.Left.ToString() == "Lasting");
+    }
+
     /// <summary>A form's label is its words alone, with no colon after them, as every Settings row's and run configuration's
     /// is: a label ending in a colon handed to a form's row (FormRows.Of, a dialog's Row) fails here, naming its line, as
     /// DialogButtonsTests.Check fails one a dialog shows.</summary>
@@ -8145,14 +8448,14 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
     private static readonly XNamespace XamlNamespace = "http://schemas.microsoft.com/winfx/2006/xaml";
 
     /// <summary>What each colour is read on, as Tokens.axaml declares it on its Dark dictionary's colours: read:Text at WCAG
-    /// AA's 4.5:1, read:Mark (an icon, a focus ring, the caret) and read:Edge (a control's edge) at 3:1, a ground laid over
-    /// another named <c>Ground/Under</c> and otherwise over Panel. The fourth to sixth braces, which a theme may give, are
-    /// read as the first is.</summary>
+    /// AA's 4.5:1, read:Mark (an icon, a focus ring, the caret) and read:Edge (a control's edge) at 3:1, read:Apart (a tag's
+    /// ground) <see cref="MinimumStep"/> apart in lightness, a ground laid over another named <c>Ground/Under</c> and
+    /// otherwise over Panel. The fourth to sixth braces, which a theme may give, are read as the first is.</summary>
     private static readonly ReadOn[] ReadOnPairs = DeclaredReadOn();
 
-    /// <summary>A colour, the ground it is read on and what that ground is laid over, the least contrast asked, and whether
-    /// it is a control's edge.</summary>
-    private sealed record ReadOn(string Fore, string Ground, string Under, double Least, bool Edge);
+    /// <summary>A colour, the ground it is read on and what that ground is laid over, the least contrast asked (or step of
+    /// lightness), and whether it is a control's edge or a ground of its own set apart.</summary>
+    private sealed record ReadOn(string Fore, string Ground, string Under, double Least, bool Edge, bool Apart = false);
 
     /// <summary>Tokens.axaml as written, its colours' declarations being attributes the compiler passes over.</summary>
     private static XDocument TokensSource() =>
@@ -8171,17 +8474,17 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         List<ReadOn> pairs = [];
         foreach ((string key, XElement colour) in SourceColours(TokensSource(), "Dark"))
         {
-            foreach ((string kind, double least) in (ReadOnlySpan<(string, double)>)[("Text", 4.5), ("Mark", 3), ("Edge", 3)])
+            foreach ((string kind, double least) in (ReadOnlySpan<(string, double)>)[("Text", 4.5), ("Mark", 3), ("Edge", 3), ("Apart", MinimumStep)])
             {
                 foreach (string ground in ((string?)colour.Attribute(ReadNamespace + kind) ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries))
                 {
                     string[] laid = ground.Split('/');
-                    pairs.Add(new ReadOn(key, "Passenger." + laid[0], "Passenger." + (laid.Length > 1 ? laid[1] : "Panel"), least, kind == "Edge"));
+                    pairs.Add(new ReadOn(key, "Passenger." + laid[0], "Passenger." + (laid.Length > 1 ? laid[1] : "Panel"), least, kind == "Edge", kind == "Apart"));
                 }
             }
         }
-        // The icons' tint is no colour drawn alone but a wash over each icon's own.
-        foreach (string optional in ThemeFiles.Optional.Where(o => o.Value == ThemeTokenKind.Colour && o.Key != IconLook.TintToken).Select(o => o.Key))
+        // The icons' tint is no colour drawn alone but a wash over each icon's own; a guide is a line behind the code.
+        foreach (string optional in ThemeFiles.Optional.Where(o => o.Value == ThemeTokenKind.Colour && o.Key != IconLook.TintToken && !ThemeFiles.Guides.Contains(o.Key)).Select(o => o.Key))
         {
             Assert.True(optional.StartsWith("Syntax.Brace", StringComparison.Ordinal), $"{optional} is a colour a theme may give that no rule says what it is read on");
             pairs.AddRange(pairs.Where(p => p.Fore == TokenKeys.Syntax_Brace1).ToArray().Select(p => p with { Fore = "Passenger." + optional }));

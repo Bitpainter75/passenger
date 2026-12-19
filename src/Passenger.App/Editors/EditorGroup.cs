@@ -657,9 +657,10 @@ public sealed class EditorGroup : DockPanel
             return;
         }
         (SelectionSet selections, Vector scroll) = views.TryGetValue(document, out (SelectionSet Selections, Vector Scroll) view) ? view : (document.Selections, document.Scroll);
+        Editor.SetGuideSource(document.Language.Blocks, document.Conventions["max_line_length"]);
         ThemeLanguages.Follow(Editor, document.Language.Id);
         Editor.LineCommentPrefix = document.Language.LineComment;
-        Editor.Blocks = document.Language.Blocks;
+        Editor.Blocks = document.Language.Opens;
         Editor.BlockComment = document.Language.BlockComment;
         Editor.Markup = document.Language.Markup;
         Editor.Indent = document.Indentation.Options;
@@ -939,12 +940,13 @@ public sealed class EditorGroup : DockPanel
                 ShowBanner(document);
                 break;
             case nameof(OpenDocument.Path):
+                Editor.SetGuideSource(document.Language.Blocks, document.Conventions["max_line_length"]);
                 ShowTable(document);
                 FollowReadOnly(document);
                 ShowBanner(document);
                 AttachFind();
                 Editor.LineCommentPrefix = document.Language.LineComment;
-                Editor.Blocks = document.Language.Blocks;
+                Editor.Blocks = document.Language.Opens;
                 Editor.BlockComment = document.Language.BlockComment;
                 Editor.Markup = document.Language.Markup;
                 Editor.ReindentsPaste = document.Language.ReindentsPaste;
@@ -953,6 +955,7 @@ public sealed class EditorGroup : DockPanel
             case nameof(OpenDocument.Indentation):
                 Editor.Indent = document.Indentation.Options;
                 Editor.LineLength = LineLengthOf(document);
+                Editor.SetGuideSource(document.Language.Blocks, document.Conventions["max_line_length"]);
                 break;
             case nameof(OpenDocument.SoftWrap):
                 Editor.SoftWrap = document.SoftWrap;

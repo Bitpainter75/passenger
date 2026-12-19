@@ -150,9 +150,10 @@ public sealed class SoundCuesTests : IDisposable
     }
 
     /// <summary>Each shell here, set up to mark its commands: a command that fails plays its cue once (where the shell tells a
-    /// command ran: not bash before 4.4, nor cmd), one that passes and an empty line none, and Read as Text reads the last
-    /// command and its output from its prompt's mark. zsh's and bash's startup files of the test's own turn nounset on, which
-    /// Passenger's hooks then run under.</summary>
+    /// command ran: not bash before 4.4, nor cmd), one that passes and an empty line none, Read as Text reads the last
+    /// command and its output from its prompt's mark, and each prompt carries the shell's own mark, which zsh's startup file
+    /// is never given and no program zsh or bash starts has in its environment. zsh's and bash's startup files of the test's
+    /// own turn nounset on, which Passenger's hooks then run under, bash's putting a PROMPT_COMMAND of its own before them.</summary>
     private void A_command_failing_in_a_shell_plays_its_cue_once_and_Read_as_Text_reads_the_last_command_by_its_marks(string kind)
     {
         (string? program, string[] arguments) = kind switch
@@ -171,6 +172,7 @@ public sealed class SoundCuesTests : IDisposable
         {
             window.ApplySettings(window.Settings with { SoundCues = SoundCuesPlayed.Always });
             Ui.WaitFor(() => shell.Screen.Command is not null, () => $"{kind}'s first prompt marked; the terminal shows:\n{shell.Screen.ScreenText()}");
+            Assert.True(shell.Screen.Command is { Own: true }, $"{kind}'s first prompt lacks its shell's own mark, so after ssh there a relative path stays no link");
             LineEditorReading(window, shell, answered);
             bool tells = kind is not "cmd";
             if (kind == "bash")
@@ -187,16 +189,20 @@ public sealed class SoundCuesTests : IDisposable
                 Run(window, shell, "echo \"saw $__seen\"; bash --norc --noprofile -i </dev/null", answered);
                 string[] said = ScreenLines(shell);
                 Assert.True(said.Contains("saw 1") && !said.Any(l => l.Contains("not found", StringComparison.Ordinal) || l.Contains("syntax error", StringComparison.Ordinal)),
-                    $"A startup file's PROMPT_COMMAND added after a separator of its own did not run reading the failure's status, or a bash started in the terminal could not run what it inherited:\n{string.Join('\n', said)}");
+                    $"A startup file's PROMPT_COMMAND put before Passenger's and after it did not run reading the failure's status, or a bash started in the terminal could not run what it inherited:\n{string.Join('\n', said)}");
             }
             if (kind is "zsh" or "bash")
             {
                 string[] stopped = [.. ScreenLines(shell).Where(l => l.Contains("__passenger", StringComparison.Ordinal) || l.Contains(".zshenv:", StringComparison.Ordinal) || l.Contains("unbound variable", StringComparison.Ordinal))];
                 Assert.True(stopped.Length == 0, $"Passenger's {kind} hooks stopped under nounset, which the startup files turned on, losing what follows them:\n{string.Join('\n', stopped)}");
+                Run(window, shell, $"echo \"given:${{__given-none}}:$(env | grep -c {shell.Screen.OwnMark})\"", answered);
+                Assert.True(ScreenLines(shell).Contains("given:none:0"), $"{kind}'s own mark was given to the person's startup file or is in the environment of the programs"
+                    + $" it starts, which ssh may send on to a server whose prompt then passes for this machine's:\n{string.Join('\n', ScreenLines(shell).Where(l => l.StartsWith("given:", StringComparison.Ordinal)))}");
             }
             Run(window, shell, string.Empty, answered);
             Run(window, shell, "echo second", answered);
             Assert.True(Failed(window) == (tells ? 1 : 0), $"An empty line and a command passing in {kind} played the failure's cue again");
+            Assert.True(shell.Screen.AtOwnPrompt, $"{kind}'s prompt after a command lacks its shell's own mark, so after ssh there a relative path stays no link");
 
             PlainTextView view = ReadAsTextTests.Opened(window, window, $"{kind}'s terminal");
             string[] lines = view.Text.Split('\n');
@@ -211,19 +217,19 @@ public sealed class SoundCuesTests : IDisposable
 
         static string? Found(string at, string name) => File.Exists(at) ? at : Programs.OnPath(name);
 
-        // A person's own PROMPT_COMMAND, added after a separator of its own as startup files add one, reading the status.
+        // A person's own PROMPT_COMMAND put first, reading the status, and another added after a separator of its own, as startup files add one.
         string BashStartup()
         {
             string file = Path.Combine(folder, "bashrc");
-            File.WriteAllText(file, "set -u\nPROMPT_COMMAND=\"${PROMPT_COMMAND:+$PROMPT_COMMAND; }__seen=\\$?\"\n");
+            File.WriteAllText(file, "set -u\nPROMPT_COMMAND=\"__seen=\\$?${PROMPT_COMMAND:+; $PROMPT_COMMAND}\"\nPROMPT_COMMAND=\"$PROMPT_COMMAND; __after=1\"\n");
             return file;
         }
 
-        // zsh whose ZDOTDIR's .zshenv turns nounset on before Passenger's hooks, the run's ZDOTDIR given back once it started.
+        // zsh whose ZDOTDIR's .zshenv turns nounset on before Passenger's hooks and keeps what own mark it is given, the run's ZDOTDIR given back once it started.
         (MainWindow, TerminalSession) OpenOwnZsh()
         {
             string own = Directory.CreateDirectory(Path.Combine(folder, "zsh")).FullName;
-            File.WriteAllText(Path.Combine(own, ".zshenv"), "setopt nounset\n");
+            File.WriteAllText(Path.Combine(own, ".zshenv"), $"setopt nounset\n__given=${{{ShellMarks.OwnVariable}-none}}\n");
             string? run = Environment.GetEnvironmentVariable("ZDOTDIR");
             OwnEnvironment.Set("ZDOTDIR", own);
             try

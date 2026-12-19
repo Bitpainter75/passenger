@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
 using Passenger.App;
 using Passenger.App.Database;
@@ -51,7 +52,7 @@ public sealed class CloudSignInServerTests
         MainWindow window = Keeping();
         try
         {
-            Ui.Await(Waiting.Apart(() => AzureSignIn.SignInAsync(page => IdeErrors.Observe(Waiting.Apart(() => StandInEntra.ApproveAsync(page, "ann"))), _ => { },
+            Ui.Await(Waiting.Apart(() => AzureSignIn.SignInAsync(null, null, AzureSignIn.AzureSql, page => IdeErrors.Observe(Waiting.Apart(() => StandInEntra.ApproveAsync(page, "ann"))), _ => { },
                 TestContext.Current.CancellationToken)), "ann signed in");
 
             Flow.Step("a sign-in given to a connection found in a file goes to a server that is not its cloud's own only once the person agrees, an agent's input giving none", () =>
@@ -59,15 +60,28 @@ public sealed class CloudSignInServerTests
                 DatabaseConnectionDialog dialog = Settings(window, "Shop");
                 Field<ComboBox>(dialog, "DatabaseSignIn").SelectedIndex = (int)CloudSignInKind.AzureEntra + 1;
                 Ui.Settle();
+                Assert.False(Field<ComboBox>(dialog, "DatabaseEntraServer").IsEffectivelyVisible, "A connection found in a file offers the host above, where it shows no host");
                 string named = At("127.0.0.1", first.Port);
                 Assert.Equal(DatabaseWords.SignInSentElsewhere(DatabaseWords.SignInSentEncrypted(Words.Verbatim(named)), "Azure").English, Ui.WordsOf(Field<TextBlock>(dialog, "DatabaseSignInSaid")));
                 Assert.Equal(Refusals.SignInServerByThePerson.Shown, AgentAsks.Input(() => Ui.ClickButton(dialog, "Save and Connect")));
                 Assert.True(dialog.IsVisible && !first.Given(token), "An agent's input chose the server the person's sign-in goes to");
                 int issued = entra.Issued.Count;
+                Ui.ClickButton(dialog, "Test Connection");
+                Ui.WaitFor(() => Field<Button>(dialog, "DatabaseConnectionTest").IsEnabled && Field<TextBlock>(dialog, "DatabaseConnectionError").IsVisible, "Test Connection's answer");
+                Assert.Equal(Refusals.SignInForNoServer(Words.Verbatim("Shop"), Words.Verbatim(named)).English, Ui.WordsOf(Field<TextBlock>(dialog, "DatabaseConnectionError")));
+                Assert.True(!first.Given(token) && entra.Issued.Count == issued, "Test Connection gave the sign-in to a server the person did not agree to");
                 Ui.ClickButton(dialog, "Save and Connect");
                 Assert.Equal([DatabaseWords.SignInServerTitleFirst.English, DatabaseWords.SignInServerNotClouds(DatabaseWords.SignInServerFirst(Words.Verbatim("Shop")), "Azure").English,
                     DatabaseWords.ServerLabel.English, named], Said(Asked(window, "Shop")));
-                Assert.Equal(DatabaseWords.SignsInTo(Words.Verbatim(named), Words.Verbatim("found in Shop")).English, Row(window, "Shop").Detail.English);
+                Assert.Equal(DatabaseWords.SignsInTo(where: Words.Verbatim("found in Shop"), server: Words.Verbatim(named)).English, Row(window, "Shop").Detail.English);
+                // Narrowed, the row's server gives way in its middle, keeping the end that tells it from a look-alike.
+                TextBlock detail = window.DatabaseExplorer.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == Row(window, "Shop").Detail.Shown);
+                detail.MaxWidth = detail.Bounds.Width / 2;
+                Ui.Settle();
+                string drawn = string.Concat(detail.TextLayout.TextLines.SelectMany(line => line.TextRuns).Select(run => run.Text.ToString()));
+                detail.ClearValue(Layoutable.MaxWidthProperty);
+                Assert.True(drawn.Split('…') is [{ Length: > 0 } start, { Length: > 0 } end] && "found in Shop".StartsWith(start, StringComparison.Ordinal) && named.EndsWith(end, StringComparison.Ordinal),
+                    $"The row's server, narrowed, reads '{drawn}', its end cut");
                 Ui.ClickButton(Asked(window, "Shop"), "Cancel");
                 Ui.WaitFor(() => !window.Database.Busy, () => window.Database.Said.English);
                 Assert.Equal(Refusals.SignInForNoServer(Words.Verbatim("Shop"), Words.Verbatim(named)).English, window.Database.Said.English);
@@ -114,9 +128,13 @@ public sealed class CloudSignInServerTests
                 string sentences = DatabaseWords.SignInServerNotClouds(DatabaseWords.SignInServerAsked(Words.Verbatim("Shop")), "Azure").English;
                 Assert.Equal([DatabaseWords.SignInServerTitle.English, sentences, DatabaseWords.SignInServerNew.English, now.English, DatabaseWords.SignInServerChosen.English, was.English], Said(question));
                 Assert.Equal($"{sentences} {DatabaseWords.SignInServerNew.English}: {now.English} {DatabaseWords.SignInServerChosen.English}: {was.English}", AutomationProperties.GetHelpText(question));
+                // The server's words may wrap at its dots, and copy whole without the breaks.
                 SelectableWords server = question.GetVisualDescendants().OfType<SelectableWords>().First();
+                Assert.Equal(TrimmedTip.Parted(now.English), server.Text);
                 server.SelectAll();
-                Assert.Equal(now.English, server.SelectedText);
+                server.Copy();
+                Ui.Settle();
+                Assert.Equal(now.English, Ui.Clipboard(question));
                 DialogButtonsTests.Check(question);
                 Assert.Equal(Refusals.SignInServerByThePerson.Shown, AgentAsks.Input(() => Ui.ClickButton(question, "Send Sign-In")));
                 Assert.True(question.IsVisible, "An agent's input answered where the person's sign-in goes");
@@ -144,18 +162,18 @@ public sealed class CloudSignInServerTests
                 ], row =>
                 {
                     Names("127.0.0.1", second.Port, row.Server);
-                    Ui.WaitFor(() => Row(window, "Sql").Detail.English.StartsWith($"{row.Now} ·", StringComparison.Ordinal), () => $"the folder's connections followed to {row.Now}: {Row(window, "Sql").Detail.English}");
+                    Ui.WaitFor(() => SignsInAt(window, "Sql", row.Now), () => $"the folder's connections followed to {row.Now}: {Row(window, "Sql").Detail.English}");
                     Assert.Equal(Refusals.SignInForAnotherServer(Words.Verbatim("Sql"), Words.Verbatim(row.Now), was).English, Agents(window, "Sql"));
                 });
                 Assert.Equal(secrets, aws.Read.Count);
                 Names("127.0.0.1", second.Port, $"tcp:LOCALHOST,{port}");
-                Ui.WaitFor(() => Row(window, "Sql").Detail.English.StartsWith($"localhost:{port} ·", StringComparison.Ordinal), "the folder's connections followed to the server chosen");
+                Ui.WaitFor(() => SignsInAt(window, "Sql", $"localhost:{port}"), () => $"the folder's connections followed to the server chosen: {Row(window, "Sql").Detail.English}");
                 Assert.DoesNotContain("sign-in", Agents(window, "Sql"), StringComparison.Ordinal);
                 Assert.True(aws.Read.Count > secrets, "The server the sign-in was chosen for, written in other letters, was taken for another");
                 // PostgreSQL's driver tries each host of a list, so a list is another server than the one among them.
                 Names("127.0.0.1,other.example", second.Port);
                 string each = $"{At("127.0.0.1", second.Port)}, {At("other.example", second.Port)}";
-                Ui.WaitFor(() => Row(window, "Shop").Detail.English.StartsWith($"{each} ·", StringComparison.Ordinal), () => $"the folder's connections followed to a list: {Row(window, "Shop").Detail.English}");
+                Ui.WaitFor(() => SignsInAt(window, "Shop", each), () => $"the folder's connections followed to a list: {Row(window, "Shop").Detail.English}");
                 Assert.Equal(Refusals.SignInForAnotherServer(Words.Verbatim("Shop"), Words.Verbatim(each), Words.Verbatim(At("127.0.0.1", second.Port))).English, Agents(window, "Shop"));
             });
 
@@ -238,6 +256,10 @@ public sealed class CloudSignInServerTests
     }
 
     private static DatabaseNode Row(MainWindow window, string name) => window.DatabaseExplorer.Rows.Single(r => r.Kind == DatabaseNodeKind.Connection && r.Title == name);
+
+    /// <summary>Whether a connection's row says its sign-in goes to <paramref name="server"/>, as the row words it.</summary>
+    private static bool SignsInAt(MainWindow window, string name, string server) =>
+        Row(window, name) is { Source.FoundWhere: { } where } row && row.Detail.English == DatabaseWords.SignsInTo(where: where, server: Words.Verbatim(server)).English;
 
     private static DatabaseConnectionDialog Settings(MainWindow window, string name)
     {

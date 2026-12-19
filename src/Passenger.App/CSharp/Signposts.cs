@@ -50,6 +50,10 @@ internal sealed class Signposts
     private readonly EditorArea editors;
     private readonly Func<CSharpService?> csharp;
     private readonly Debounce pause;
+
+    /// <summary>The rest after C# files no editor holds were written on disk, after which the server takes them in before
+    /// they are counted again (<see cref="Written"/>).</summary>
+    private readonly Debounce writes;
     private VcsController vcs;
     private readonly Dictionary<OpenDocument, Kept> kept = [];
     private AppSettings settings;
@@ -92,6 +96,7 @@ internal sealed class Signposts
         this.vcs = vcs;
         this.settings = settings;
         pause = new Debounce(TypingPauses.Signposts, ShowAsync);
+        writes = new Debounce(TypingPauses.Signposts, TakeInWrittenAsync);
         editors.Opened += (_, document) => Track(document);
         editors.Closed += (_, document) => Forget(document);
         editors.ActiveChanged += (_, _) => Soon();
@@ -120,9 +125,9 @@ internal sealed class Signposts
         }
     }
 
-    /// <summary>A XAML file open was typed in, whose bindings are counted among the usages of the C# they name: the counts on
-    /// screen are asked again at the next pause, and those of a file not in sight as it is shown.</summary>
-    private void OnXamlChanged(object? sender, DocumentChangedEventArgs change)
+    /// <summary>A XAML or Razor file open was typed in, whose bindings and markup are counted among the usages of the C# they
+    /// name: the counts on screen are asked again at the next pause, and those of a file not in sight as it is shown.</summary>
+    private void OnMarkupChanged(object? sender, DocumentChangedEventArgs change)
     {
         generation++;
         stale = 0;
@@ -195,6 +200,7 @@ internal sealed class Signposts
         }
         counting?.Cancel();
         pause.Stop();
+        writes.Stop();
     }
 
     /// <summary>Every file's signposts said again in the language put in force, as Settings previews or applies it.</summary>
@@ -218,6 +224,28 @@ internal sealed class Signposts
         generation++;
         stale = 0;
         Soon();
+    }
+
+    /// <summary>C# files no editor holds were written on disk (a pull, a branch switch, another program's edit), which the
+    /// server holds as they were until it takes them in: once the writes rest, every count is asked again each time the
+    /// server is found to have taken more in, those on screen at once, so a burst it takes in at once costs one recount.</summary>
+    public void Written()
+    {
+        if (IsOn && (settings.SignpostUsages || settings.SignpostInheriting) && kept.Count > 0)
+        {
+            writes.Restart();
+        }
+    }
+
+    /// <summary>Follows what was written on disk until the server has taken it in, counting again as it does
+    /// (<see cref="CSharpService.FollowWrittenAsync"/>): the rest's work holds the window's quiet for its first look alone.</summary>
+    private async Task TakeInWrittenAsync()
+    {
+        if (!IsOn || csharp() is not { IsReady: true } service)
+        {
+            return;
+        }
+        await service.FollowWrittenAsync(Recount);
     }
 
     /// <summary>The counts asked again soon: the text, the scroll or what is shown changed, or the server came to answer for a
@@ -300,10 +328,10 @@ internal sealed class Signposts
 
     private void Track(OpenDocument document)
     {
-        if (document.Language == Language.Xaml)
+        if (document.Language == Language.Xaml || document.Language == Language.Razor)
         {
-            document.Text.Changed -= OnXamlChanged;
-            document.Text.Changed += OnXamlChanged;
+            document.Text.Changed -= OnMarkupChanged;
+            document.Text.Changed += OnMarkupChanged;
             return;
         }
         if (document.Language != Language.CSharp || kept.ContainsKey(document))
@@ -323,7 +351,7 @@ internal sealed class Signposts
 
     private void Forget(OpenDocument document)
     {
-        document.Text.Changed -= OnXamlChanged;
+        document.Text.Changed -= OnMarkupChanged;
         if (kept.Remove(document, out Kept? known))
         {
             document.Text.Changed -= known.OnChanged;

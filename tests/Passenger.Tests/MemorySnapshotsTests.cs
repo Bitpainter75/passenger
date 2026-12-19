@@ -1,10 +1,16 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
 using Passenger.App;
+using Passenger.App.Docking;
 using Passenger.App.Profiling;
+using Passenger.App.ToolWindows;
 using Passenger.Core;
 using Passenger.Profiler;
 
@@ -102,6 +108,7 @@ public sealed class MemorySnapshotsTests : IDisposable
                 public static readonly List<Survivor> Survivors = [];
                 public static List<Doomed>? Doomed = [];
                 public static readonly List<Leak> Leaks = [];
+                public static readonly List<AnEntryWhoseTypeNameRunsLongerThanTheTypeColumnHasRoomForAtAnyWidth> Entries = [];
                 private static readonly List<byte[]> ballast = [];
 
                 [MethodImpl(MethodImplOptions.NoInlining)]
@@ -127,6 +134,10 @@ public sealed class MemorySnapshotsTests : IDisposable
                     {
                         Leaks.Add(new Leak(i));
                     }
+                    for (int i = 0; i < count / 2; i++)
+                    {
+                        Entries.Add(new AnEntryWhoseTypeNameRunsLongerThanTheTypeColumnHasRoomForAtAnyWidth(i));
+                    }
                     long garbage = 0;
                     for (int i = 0; i < 200_000; i++)
                     {
@@ -139,6 +150,7 @@ public sealed class MemorySnapshotsTests : IDisposable
             sealed class Survivor(int number) { public int Number { get; } = number; }
             sealed class Doomed { public long Value { get; } = 1; }
             sealed class Leak(int number) { public int Number { get; } = number; }
+            sealed class AnEntryWhoseTypeNameRunsLongerThanTheTypeColumnHasRoomForAtAnyWidth(int number) { public int Number { get; } = number; }
             """);
         ProfilerView view = window.ProfilerView;
         MemoryView memory = view.MemoryPage;
@@ -168,18 +180,140 @@ public sealed class MemorySnapshotsTests : IDisposable
         Assert.Equal((0, 0, 0, 500), (survivors.ObjectsDelta, survivors.NewObjects, survivors.DeadObjects, survivors.SurvivedObjects));
         Assert.Equal(survivors.SurvivedBytes, first.Types.Single(t => t.Name == "Survivor").Bytes);
 
+        // A name longer than the Type column's room stands in view under the first row, and widens the table at neither width.
+        Assert.Equal("AnEntryWhoseTypeNameRunsLongerThanTheTypeColumnHasRoomForAtAnyWidth", memory.DeltaRows[1].Name);
+
+        // At the smallest window a type's name keeps its room and the other columns are a scroll away; wider, all are in sight.
+        window.Width = MainWindow.SmallestWidth;
+        Ui.Settle();
+        Grid row = DeltaRow(memory, leaks);
+        ScrollViewer across = memory.DeltaList.FindAncestorOfType<ScrollViewer>()!;
+        ScrollBar upright = ((ScrollViewer)memory.DeltaList.Scroll!).GetTemplateDescendants().OfType<ScrollBar>().Single(b => b.Orientation == Orientation.Vertical);
+        Assert.True(row.ColumnDefinitions[0].ActualWidth >= MemoryView.NameLeast - 1,
+            $"At {MainWindow.SmallestWidth} wide the comparison's Type column has {row.ColumnDefinitions[0].ActualWidth:0.#} pixels, under its least {MemoryView.NameLeast}");
+        Assert.True(AsWideAsItsPlace(row, across),
+            $"At {MainWindow.SmallestWidth} wide the comparison is {across.Extent.Width:0.#} wide in {across.Viewport.Width:0.#} with its Type column at {row.ColumnDefinitions[0].ActualWidth:0.#}, past its least {MemoryView.NameLeast}: its columns move as the names in view change");
+        Assert.True(AtRightEdge(upright, across), $"At {MainWindow.SmallestWidth} wide the comparison's upright scroll bar is out of sight until the table is scrolled to its right end");
+        Control survived = row.Children.Single(c => Grid.GetColumn(c) == 7);
+        Control survivedTitle = across.GetVisualDescendants().OfType<ColumnTitles>().Single().Titles[7];
+        Focus(memory.DeltaList, leaks);
+        Point over = Ui.Centre(memory.DeltaList, window);
+        // A hair's scroll keeps every column: the names' edge reaches no column's words yet.
+        across.Offset = new Vector(3, 0);
+        Ui.Settle();
+        ColumnTitles deltaTitles = across.GetVisualDescendants().OfType<ColumnTitles>().Single();
+        Assert.All(row.Children.Concat(deltaTitles.Titles.Select(t => (Control?)(t.Parent as Button) ?? t)).Where(c => Grid.GetColumn(c) > 0),
+            cell => Assert.True(cell.Clip is null, $"Scrolled sideways 3 pixels, the comparison's column {Grid.GetColumn(cell)} went whole, its words still clear of the names"));
+        for (int turn = 0; turn < 40 && across.Offset.X < across.Extent.Width - across.Viewport.Width - 0.5; turn++)
+        {
+            window.MouseWheel(over, new Vector(-1, 0));
+            Ui.Settle();
+        }
+        Assert.True(InSight(survived, across) && InSight(survivedTitle, across),
+            $"Scrolled sideways to {across.Offset.X:0.#} of {across.Extent.Width:0.#} in {across.Viewport.Width:0.#} at {MainWindow.SmallestWidth} wide, the comparison's Survived objects column is not in sight, so no way reaches it");
+        Assert.True(AtRightEdge(upright, across), $"Scrolled sideways to {across.Offset.X:0.#}, the comparison's upright scroll bar left the place's right edge");
+        Assert.True(ClearOf(survived, upright, across) && ClearOf(survivedTitle, upright, across),
+            $"Scrolled to its end at {MainWindow.SmallestWidth} wide, the comparison's Survived objects column ends at {EndOf(survived, across):0.#} and its title at {EndOf(survivedTitle, across):0.#}, under its upright scroll bar at {upright.TranslatePoint(default, across)?.X:0.#}, which hides their last digits");
+        double scrolled = across.Offset.X;
+        Ui.Press(window, "down");
+        Assert.True(Math.Abs(across.Offset.X - scrolled) < 0.5, $"A key down the comparison's rows took it back from {scrolled:0.#} to {across.Offset.X:0.#} sideways");
+
+        // Scrolled sideways, the Type column and the chosen mark stay at the left edge, beside whole numbers, none drawn over them.
+        Grid named = DeltaRow(memory, leaks);
+        ColumnTitles titles = across.GetVisualDescendants().OfType<ColumnTitles>().Single();
+        foreach (Control frozen in new[] { named.Children.Single(c => Grid.GetColumn(c) == 0), (Control?)(titles.Titles[0].Parent as Button) ?? titles.Titles[0] })
+        {
+            Rect name = Shown(frozen, across);
+            Assert.True(name.Left >= 0 && name.Left <= ListRow.TextStart + Gaps.Wide && name.Width > 0,
+                $"Scrolled sideways to {across.Offset.X:0.#}, the comparison's Type column stands at {name.Left:0.#}, off the table's left edge, where it stays put");
+            foreach (Control cell in ((Grid)frozen.Parent!).Children.Where(c => Grid.GetColumn(c) > 0))
+            {
+                Rect number = Shown(cell, across);
+                double words = WordsFrom(cell, across);
+                Assert.True(number.Width <= 0 || (number.Width >= cell.Bounds.Width - 0.5 && words >= name.Right - 1),
+                    $"Scrolled sideways, column {Grid.GetColumn(cell)} draws {number.Width:0.#} of its {cell.Bounds.Width:0.#}, its words from {words:0.#}, beside the type's name that ends at {name.Right:0.#}: a number shown in part reads as another, and one over the name hides it");
+            }
+        }
+        ListBoxItem chosen = Assert.IsType<ListBoxItem>(memory.DeltaList.ContainerFromIndex(memory.DeltaList.SelectedIndex));
+        ChosenMark mark = chosen.GetTemplateDescendants().OfType<ChosenMark>().Single();
+        Rect chosenName = Shown(chosen.GetVisualDescendants().OfType<Grid>().First(g => g.ColumnDefinitions.Count == 8).Children.Single(c => Grid.GetColumn(c) == 0), across);
+        Assert.True(mark.Bar.Width > 0 && mark.TranslatePoint(mark.Bar.TopLeft, across) is { } marked && marked.X >= -0.5 && marked.X + mark.Bar.Width <= chosenName.Left + 0.5,
+            $"Scrolled sideways to {across.Offset.X:0.#}, the chosen row's mark stands at {mark.TranslatePoint(mark.Bar.TopLeft, across)?.X:0.#}, not beside its name at {chosenName.Left:0.#}: the row shows its ground alone");
+        window.Width = 1400;
+        Ui.Settle();
+        Grid wide = DeltaRow(memory, leaks);
+        Assert.All(wide.Children, c => Assert.True(InSight(c, across), $"At 1400 wide the comparison's cell in column {Grid.GetColumn(c)} is out of sight"));
+        Assert.True(AtRightEdge(upright, across), "At 1400 wide the comparison's upright scroll bar is out of sight");
+        Control widest = wide.Children.Single(c => Grid.GetColumn(c) == 7);
+        Assert.True(ClearOf(widest, upright, across) && ClearOf(survivedTitle, upright, across),
+            $"At 1400 wide the comparison's Survived objects column ends at {EndOf(widest, across):0.#} and its title at {EndOf(survivedTitle, across):0.#}, under its upright scroll bar at {upright.TranslatePoint(default, across)?.X:0.#}, which hides their last digits");
+
+        // Words typed on the types go to the filter, which narrows them; none left is said, and Escape gives them back.
+        Focus(memory.DeltaList, leaks);
+        foreach (char typed in "doom")
+        {
+            Ui.Type(window, char.ToUpperInvariant(typed).ToString(), typed.ToString());
+        }
+        Assert.Equal("doom", memory.Filter);
+        Assert.True(memory.FilterBox.IsKeyboardFocusWithin, "The filter did not take the keys typed on the types");
+        Assert.Equal(["System.Collections.Generic.List<Doomed>", "Doomed[]", "Doomed"], memory.DeltaRows.Select(t => t.Name));
+        Assert.Null(memory.NoneFits);
+        Ui.Type(window, "X", "x");
+        Assert.Empty(memory.DeltaRows);
+        Assert.Equal("No type fits the filter", memory.NoneFits);
+        Ui.Press(window, "escape");
+        Assert.Equal(string.Empty, memory.Filter);
+        Assert.Same(leaks, memory.DeltaRows[0]);
+        Assert.Contains(survivors, memory.DeltaRows);
+        Assert.Null(memory.NoneFits);
+
+        // The types' words are the types' own: an object set opens with a filter of its own, empty.
+        memory.Filter = "surviv";
+        Ui.Settle();
+        Assert.Contains(survivors, memory.DeltaRows);
+        Assert.DoesNotContain(leaks, memory.DeltaRows);
         memory.Choose(survivors);
         Ui.ClickButton(memory, "Open Survived Objects");
         Ui.WaitFor(() => memory.Set is not null, "the survived objects");
         Assert.Equal("Survived objects of the type Survivor", memory.Set!.Title);
+        Assert.Equal(string.Empty, memory.Filter);
         HashSet<ulong> before = [.. Ui.Await(Waiting.Apart(() => first.ObjectsOf(first.Types.Single(t => t.Name == "Survivor")).Objects.Select(o => o.Address).ToList()), "the first snapshot's survivors")];
         int moved = memory.ObjectRows.Count(o => !before.Contains(o.Address));
         Assert.Equal(500, memory.ObjectRows.Count);
+        // An object is found by its address as it is shown, and by its type, every word of the filter held.
+        HeapObject last = memory.ObjectRows[^1];
+        string found = $"SURVIV 0x{last.Address:x}";
+        memory.Filter = found;
+        Ui.Settle();
+        Assert.Equal([last], memory.ObjectRows);
+        // An address narrows the objects alone: the set's key retention paths are all there, and the objects stay narrowed.
+        Ui.ClickButton(memory, "Key Retention Paths");
+        Assert.Equal(string.Empty, memory.Filter);
+        Assert.NotEmpty(memory.KeyPathRows);
+        Assert.Null(memory.NoneFits);
+        Ui.ClickButton(memory, "Objects");
+        Assert.Equal(found, memory.Filter);
+        Assert.Equal([last], memory.ObjectRows);
+        memory.Filter = string.Empty;
+        Ui.Settle();
+        Assert.Equal(500, memory.ObjectRows.Count);
         Assert.True(moved > 250, $"Only {moved} of the 500 survivors moved: the compacting collection was to move them, so their being survived proves nothing");
 
+        // A pass still under way as the page leaves its set lands nothing, and the set opened next (below) lists its objects.
+        TaskCompletionSource left = new();
+        Task leaving = memory.HoldNextObjectsPass(left.Task);
+        memory.Filter = "surviv";
+        Ui.PumpUntil(() => leaving.IsCompleted, "the filter's pass over the survivors to be held on its worker");
         Button back = memory.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Comparison of Snapshot 1 to Snapshot 2");
-        Ui.Click(back);
+        Ui.Click(back, settle: false);
+        left.SetResult();
+        Ui.Settle();
         Assert.NotNull(memory.Comparison);
+        // Back on the comparison, the types are narrowed as they were left.
+        Assert.Equal("surviv", memory.Filter);
+        Assert.DoesNotContain(leaks, memory.DeltaRows);
+        memory.Filter = string.Empty;
+        Ui.Settle();
         memory.Choose(memory.DeltaRows[0]);
         Ui.ClickButton(memory, "Open New Objects");
         Ui.WaitFor(() => memory.Set is not null, "the new objects");
@@ -197,8 +331,41 @@ public sealed class MemorySnapshotsTests : IDisposable
         Assert.Equal("Dead objects of the type Doomed", memory.Set!.Title);
         Assert.Same(first, memory.Set.Snapshot);
         Assert.Equal(300, memory.ObjectRows.Count);
+
+        // Beside Build in the smallest window, the pages' tabs give way in one row and the Memory page keeps its room.
+        window.Width = MainWindow.SmallestWidth;
+        window.DockHost.Move(window.DockHost[ToolWindowIds.Profiler], ToolAnchor.BottomRight);
+        window.DockHost.Show(ToolWindowIds.Build);
+        Ui.Settle();
+        Assert.True(window.DockHost[ToolWindowIds.Build].IsShown && view.Bounds.Width <= window.Bounds.Width / 2,
+            $"The profiler is {view.Bounds.Width:0.#} wide in the {window.Bounds.Width:0.#} window, not in half the bottom beside Build");
+        PagesInOneRow(window, view);
+        double under = memory.TranslatePoint(default, view)?.Y ?? double.NaN;
+        Assert.True(under <= ToolBars.Height + 1 && memory.Bounds.Height >= view.Bounds.Height - ToolBars.Height - 1,
+            $"In half the bottom at {MainWindow.SmallestWidth} wide, the Memory page stands {under:0.#} down the profiler's {view.Bounds.Height:0.#}, {memory.Bounds.Height:0.#} high: the bar over it takes the page's room");
         window.Profiling.Kill();
         window.Close();
+    }
+
+    /// <summary>The profiler's page tabs as a header's tabs short of room stand: on one row, each standing whole, the open one
+    /// among them, those with no room gone behind Hidden Tabs (one of them cut at the row's end), none wrapped to a line of
+    /// its own.</summary>
+    private static void PagesInOneRow(MainWindow window, ProfilerView view)
+    {
+        ToggleButton[] tabs = [.. ((ToolTabs.Strip<ProfilerPage>)view.Pages).Toggles];
+        Assert.True(tabs[0].Parent is ShrinkingRow, $"The profiler's page tabs stand in a {tabs[0].Parent?.GetType().Name}, wrapping onto lines of their own where the place is narrow, not in a row of tabs that gives way");
+        ShrinkingRow row = (ShrinkingRow)tabs[0].Parent!;
+        ToggleButton[] standing = [.. tabs.Where(t => !row.GoneWhole.Contains(t))];
+        double top = standing[0].TranslatePoint(default, window)?.Y ?? double.NaN;
+        foreach (ToggleButton tab in standing)
+        {
+            Point at = tab.TranslatePoint(default, window) ?? throw new InvalidOperationException("A page's tab is out of the window");
+            Assert.True(Math.Abs(at.Y - top) < 0.5 && tab.Bounds.Width >= tab.DesiredSize.Width - 0.5 && tab.TranslatePoint(new Point(tab.Bounds.Width, 0), view)?.X <= view.Bounds.Width + 0.5,
+                $"The page tab {Array.IndexOf(tabs, tab)} stands at {at.Y:0.#} beside the first at {top:0.#}, {tab.Bounds.Width:0.#} of its {tab.DesiredSize.Width:0.#} wide: a tab shown is whole on the row");
+        }
+        Assert.True(standing.Contains(tabs[(int)ProfilerPage.Memory]), "The Memory page's tab went behind Hidden Tabs while its page is shown, so nothing says which page it is");
+        Assert.True(row.GoneWhole.Count == 0 || row.Lister is { IsEffectivelyVisible: true },
+            $"{row.GoneWhole.Count} of the profiler's page tabs have no room and Hidden Tabs, which lists them, is not shown");
     }
 
     private void A_types_objects_open_to_their_shortest_paths_from_the_roots_with_each_roots_kind_and_what_they_retain()
@@ -345,6 +512,35 @@ public sealed class MemorySnapshotsTests : IDisposable
         Assert.Equal(200_000, memory.ObjectRows.Count);
         Assert.Equal("Static reference: Heap.Nodes", memory.PathRows[^1].Node.Text);
         Assert.True(compared.IsCompletedSuccessfully);
+
+        // The filter's pass over 200,000 objects is a worker's: held there the rows stay, and a later key's lands, which the held one never lands over.
+        HeapObject last = memory.ObjectRows[^1];
+        TaskCompletionSource release = new();
+        Task held = memory.HoldNextObjectsPass(release.Task);
+        memory.Filter = "NoNodeIsCalledThis";
+        Ui.PumpUntil(() => held.IsCompleted, "the filter's pass over the nodes to be held on its worker");
+        Assert.Equal(200_000, memory.ObjectRows.Count);
+        Assert.Null(memory.NoneFits);
+        memory.Filter = $"node 0x{last.Address:x}";
+        Ui.PumpUntil(() => memory.ObjectRows.Count == 1, "the later key's node listed while the earlier key's pass is held");
+        release.SetResult();
+        Ui.Settle();
+        Assert.Equal([last], memory.ObjectRows);
+        Assert.Null(memory.NoneFits);
+        memory.Filter = string.Empty;
+        Ui.Settle();
+        Assert.Equal(200_000, memory.ObjectRows.Count);
+
+        // Enter in the filter while its pass is under way opens the node the filter names once it is listed, never a row listed before.
+        memory.FilterBox.Focus();
+        release = new();
+        held = memory.HoldNextObjectsPass(release.Task);
+        memory.Filter = $"0x{last.Address:x}";
+        Ui.PumpUntil(() => held.IsCompleted, "the pass for the node's address to be held on its worker");
+        Ui.Press(window, "enter", settle: false);
+        release.SetResult();
+        Ui.WaitFor(() => memory.Set?.Count == 1, "the node Enter opened from the filter");
+        Assert.Equal($"Node at 0x{last.Address:x}", memory.Set!.Title);
 
         TestContext.Current.TestOutputHelper?.WriteLine($"Snapshot 1, {first.Objects:N0} objects: {first.Phases.Words.English}; snapshot 2, {second.Objects:N0} objects: {second.Phases.Words.English}");
         window.Profiling.Kill();
@@ -676,6 +872,50 @@ public sealed class MemorySnapshotsTests : IDisposable
         }
         Ui.PumpUntil(() => Console(window).Contains("ready", StringComparison.Ordinal), "the program to be ready");
         return window;
+    }
+
+    /// <summary>Whether a table's part lies whole within what its sideways scroller shows.</summary>
+    private static bool InSight(Control part, ScrollViewer across) =>
+        part.TranslatePoint(default, across) is { } at && at.X >= -0.5 && at.X + part.Bounds.Width <= across.Viewport.Width + 0.5;
+
+    /// <summary>Whether a cell ends left of the rows' upright scroll bar, which lies over what reaches it.</summary>
+    private static bool ClearOf(Control cell, ScrollBar upright, ScrollViewer across) =>
+        upright.TranslatePoint(default, across) is { } bar && EndOf(cell, across) <= bar.X + 0.5;
+
+    /// <summary>Where a cell's words begin in the table's view, as its text is laid.</summary>
+    private static double WordsFrom(Control cell, Visual view)
+    {
+        TextBlock words = cell as TextBlock ?? cell.GetVisualDescendants().OfType<TextBlock>().First();
+        return words.TranslatePoint(new Point(words.TextLayout.HitTestTextPosition(0).X, 0), view)?.X ?? throw new InvalidOperationException("The cell is off the table");
+    }
+
+    /// <summary>Where a cell ends in the table's view.</summary>
+    private static double EndOf(Control cell, Visual view) =>
+        cell.TranslatePoint(new Point(cell.Bounds.Width, 0), view)?.X ?? throw new InvalidOperationException("The cell is off the table");
+
+    /// <summary>Where a cell draws in the table's view, past any part of it cut away.</summary>
+    private static Rect Shown(Control cell, Visual view)
+    {
+        Rect drawn = cell.Clip is { } clip ? clip.Bounds : new Rect(cell.Bounds.Size);
+        Point from = cell.TranslatePoint(drawn.TopLeft, view) ?? throw new InvalidOperationException("The cell is off the table");
+        return new Rect(from, drawn.Size);
+    }
+
+    /// <summary>Whether a table is as wide as its place, or wider only by its first column's least, whatever the names in view.</summary>
+    private static bool AsWideAsItsPlace(Grid row, ScrollViewer across) =>
+        across.Extent.Width <= across.Viewport.Width + 0.5 || Math.Abs(row.ColumnDefinitions[0].ActualWidth - MemoryView.NameLeast) < 1;
+
+    /// <summary>Whether a table's rows' upright scroll bar stands whole at the right edge of what its sideways scroller shows.</summary>
+    private static bool AtRightEdge(ScrollBar upright, ScrollViewer across) =>
+        upright.IsEffectivelyVisible && upright.TranslatePoint(default, across) is { } at && Math.Abs(at.X + upright.Bounds.Width - across.Viewport.Width) < 1;
+
+    /// <summary>The comparison's row for a type, as its list shows it.</summary>
+    private static Grid DeltaRow(MemoryView memory, TypeDelta type)
+    {
+        memory.DeltaList.ScrollIntoView(type);
+        Ui.Settle();
+        ListBoxItem item = memory.DeltaList.GetVisualDescendants().OfType<ListBoxItem>().Single(i => Equals(i.DataContext, type));
+        return item.GetVisualDescendants().OfType<Grid>().First(g => g.ColumnDefinitions.Count == 8);
     }
 
     /// <summary>Get Memory Snapshot pressed, and its snapshot listed.</summary>

@@ -1400,11 +1400,6 @@
         <target state="translated" state-qualifier="leveraged-mt">{changes}と{news}</target>
         <note>What a stash holds, as Pop names it: the changes to some files and the new files.</note>
       </trans-unit>
-      <trans-unit id="NamesAndMore">
-        <source>{first}, {second} and {more, plural, one {# more} other {# more}}</source>
-        <target state="translated" state-qualifier="leveraged-mt">{first}、{second} ほか {more, plural, other {# 個}}</target>
-        <note>Files named, the first two and how many more.</note>
-      </trans-unit>
       <trans-unit id="StashedOn">
         <source>on {branch}, {when}</source>
         <target state="translated" state-qualifier="leveraged-mt">{branch} 上、{when}</target>
@@ -1604,6 +1599,21 @@
         <source>Unversioned Files</source>
         <target state="translated" state-qualifier="leveraged-mt">バージョン管理外のファイル</target>
         <note>The Commit window's group of the files Git does not track yet.</note>
+      </trans-unit>
+      <trans-unit id="HeldBackGroup">
+        <source>Held Back</source>
+        <target state="translated" state-qualifier="leveraged-mt">保留中</target>
+        <note>The Commit window's group, at the foot of its list, of the changed files the person unticked, whole or some of their changes: kept out of commits until ticked again.</note>
+      </trans-unit>
+      <trans-unit id="HeldBackTip">
+        <source>Left out of every commit until ticked again</source>
+        <target state="translated" state-qualifier="leveraged-mt">再びチェックするまで、どのコミットにも含まれません</target>
+        <note>The tip of the Commit window's Held Back group: the files under it stay out of every commit, the person's and an agent's, until their boxes are ticked again.</note>
+      </trans-unit>
+      <trans-unit id="ChangesHeldBack">
+        <source>{held, number} of {all, plural, one {# change} other {# changes}} held back</source>
+        <target state="translated" state-qualifier="leveraged-mt">保留中の変更: {all, number} 件中 {held, number} 件</target>
+        <note>The tip of a box in the Commit window's Held Back group showing part ticked: how many of the file's changes are held back out of commits, of how many it has. {held} is at least 1 and fewer than {all}, which is at least 2.</note>
       </trans-unit>
       <trans-unit id="ConflictsGroup">
         <source>Merge Conflicts</source>
@@ -2269,6 +2279,11 @@ Hold {key} to select multiple filters</source>
         <target state="translated" state-qualifier="leveraged-mt">修正</target>
         <note>A project's button referencing a version of the package that fixes the vulnerable one others bring in.</note>
       </trans-unit>
+      <trans-unit id="FixDependency">
+        <source>Fix {dependency}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{dependency} を修正</target>
+        <note>A project's Fix when the package brings in more than one vulnerable dependency: which one this button references.</note>
+      </trans-unit>
       <trans-unit id="InstallPackage">
         <source>Install</source>
         <target state="translated" state-qualifier="leveraged-mt">インストール</target>
@@ -2344,6 +2359,16 @@ Hold {key} to select multiple filters</source>
         <target state="translated" state-qualifier="leveraged-mt">既知のセキュリティ脆弱性: 重要度 {severity} ({address})</target>
         <note>The tip of a package's warning: the gravest advisory's severity and address.</note>
       </trans-unit>
+      <trans-unit id="BringsVulnerableFixed">
+        <source>Brings in {dependency} {version}, which has a known vulnerability, fixed in {fix}</source>
+        <target state="translated" state-qualifier="leveraged-mt">既知の脆弱性がある {dependency} {version} を取り込みます。修正バージョンは {fix} です</target>
+        <note>The tip and the warning of a referenced package: the package it brings in, the vulnerable version resolved, and the version that fixes it.</note>
+      </trans-unit>
+      <trans-unit id="BringsVulnerable">
+        <source>Brings in {dependency} {version}, which has a known vulnerability</source>
+        <target state="translated" state-qualifier="leveraged-mt">既知の脆弱性がある {dependency} {version} を取り込みます</target>
+        <note>The tip and the warning of a referenced package where no version that fixes the package it brings in is named: its versions unread, or none offered.</note>
+      </trans-unit>
       <trans-unit id="FixReferences">
         <source>References {version}, in place of the vulnerable {versions} brought in by {by}</source>
         <target state="translated" state-qualifier="leveraged-mt">{by} が取り込む脆弱な {versions} の代わりに {version} を参照します</target>
@@ -2363,6 +2388,26 @@ Hold {key} to select multiple filters</source>
         <source>References its central version, {version} where that is lower, for {frameworks}, in place of the vulnerable {versions} brought in by {by}</source>
         <target state="translated" state-qualifier="leveraged-mt">{by} が取り込む脆弱な {versions} の代わりに、{frameworks} 用に中央バージョン (それより低い場合は {version}) を参照します</target>
         <note>The tip of a project's Fix under central package management, for some frameworks: the version referenced, in place of what, brought in by what.</note>
+      </trans-unit>
+      <trans-unit id="FixBrought">
+        <source>References {dependency} {version}, in place of the vulnerable {versions} brought in by {by}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{by} が取り込む脆弱な {versions} の代わりに {dependency} {version} を参照します</target>
+        <note>The tip of a project's Fix on the package that brings a vulnerable one in: the dependency and version it references, in place of what, brought in by what.</note>
+      </trans-unit>
+      <trans-unit id="FixBroughtFor">
+        <source>References {dependency} {version} for {frameworks}, in place of the vulnerable {versions} brought in by {by}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{by} が取り込む脆弱な {versions} の代わりに、{frameworks} 用に {dependency} {version} を参照します</target>
+        <note>The tip of a project's Fix on the package that brings a vulnerable one in, for some frameworks: the dependency and version referenced, in place of what, brought in by what.</note>
+      </trans-unit>
+      <trans-unit id="FixBroughtCentral">
+        <source>References the central version of {dependency}, {version} where that is lower, in place of the vulnerable {versions} brought in by {by}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{by} が取り込む脆弱な {versions} の代わりに、{dependency} の中央バージョン（それより低い場合は {version}）を参照します</target>
+        <note>The tip of a project's Fix on the package that brings a vulnerable one in, under central package management: the dependency and version referenced, in place of what, brought in by what.</note>
+      </trans-unit>
+      <trans-unit id="FixBroughtCentralFor">
+        <source>References the central version of {dependency}, {version} where that is lower, for {frameworks}, in place of the vulnerable {versions} brought in by {by}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{by} が取り込む脆弱な {versions} の代わりに、{frameworks} 用に {dependency} の中央バージョン（それより低い場合は {version}）を参照します</target>
+        <note>The tip of a project's Fix on the package that brings a vulnerable one in, under central package management, for some frameworks.</note>
       </trans-unit>
       <trans-unit id="FixLine">
         <source>{project}: references {version}, in place of the vulnerable {versions} brought in by {by}</source>
@@ -2818,6 +2863,16 @@ Hold {key} to select multiple filters</source>
         <source>Are you sure you want to delete feed {feed}?</source>
         <target state="translated" state-qualifier="leveraged-mt">フィード {feed} を削除しますか?</target>
         <note>The question asked before a feed is deleted.</note>
+      </trans-unit>
+      <trans-unit id="PackagesWithNoFeed">
+        <source>Packages left with no feed</source>
+        <target state="translated" state-qualifier="leveraged-mt">フィードがなくなるパッケージ</target>
+        <note>A row's label in the question asked before a feed is deleted: the package ID patterns left with no feed to restore from follow it.</note>
+      </trans-unit>
+      <trans-unit id="PackagesNowFrom">
+        <source>Packages now from {feeds}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{feeds} から復元されるパッケージ</target>
+        <note>A row's label in the question asked before a feed is deleted: the package ID patterns that restore from other feeds once it is gone follow it; {feeds} those feeds' names, as a list.</note>
       </trans-unit>
       <trans-unit id="ChangeNotWritten">
         <source>The change could not be written: {why}</source>

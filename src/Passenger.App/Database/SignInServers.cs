@@ -77,18 +77,29 @@ internal static class SignInServers
     public static bool Chooses(DatabaseSource? original, DatabaseSource given) =>
         given.SignIn is not null && (original is null || original.SignIn != given.SignIn || Of(original) != Of(given));
 
+    /// <summary>The server a sign-in is taken as chosen for where the person gave it or changed its server (<see cref="Chooses"/>),
+    /// to keep the connection or to try it: one they typed, the cloud's own, or the one they agreed to for a sign-in of that
+    /// cloud before. Any other a file names is nobody's until they agree.</summary>
+    public static SignInServer TakenFor(DatabaseSource? original, DatabaseSource given)
+    {
+        bool agreed = original?.SignIn is { } had && given.SignIn is { } now && CloudOf(had) == CloudOf(now) && Belongs(given);
+        return given.Found is null || IsClouds(given) || agreed ? Of(given) : SignInServer.Nobodys;
+    }
+
     /// <summary>Whether every server a connection names is its sign-in's cloud's own (<see cref="CloudHosts"/>).</summary>
     public static bool IsClouds(DatabaseSource source) => source.SignIn is { } signIn && Of(source).Server.Split(", ")
         .All(server => CloudHosts.Of(server) is var host && (signIn.Kind == CloudSignInKind.AzureEntra ? host == CloudHost.Azure : host is CloudHost.Aws or CloudHost.Rds));
 
-    /// <summary>Where a connection's sign-in goes and how, for the person choosing it, and what to mind of its server.</summary>
+    /// <summary>Where a connection's sign-in goes and how, for the person choosing it, and what to mind of its server: one
+    /// naming any server not the cloud's own is said encrypted at most, never verified beside the warning.</summary>
     public static Words Said(DatabaseSource source, CloudSignIn signIn)
     {
         string connection = DatabaseKinds.LaidOver(source.Kind, source.ConnectionString, source.Over);
         Words now = Of(source).Shown;
+        bool clouds = IsClouds(source);
         Words sent = DatabaseSsl.HeldTo(source.Kind, connection, signIn.Kind) is not { } held ? DatabaseWords.SignInSentTo(now)
-            : DatabaseSsl.Verifies(source.Kind, held) ? DatabaseWords.SignInSentVerified(now) : DatabaseWords.SignInSentEncrypted(now);
-        return !IsClouds(source) ? DatabaseWords.SignInSentElsewhere(sent, CloudOf(signIn))
+            : clouds && DatabaseSsl.Verifies(source.Kind, held) ? DatabaseWords.SignInSentVerified(now) : DatabaseWords.SignInSentEncrypted(now);
+        return !clouds ? DatabaseWords.SignInSentElsewhere(sent, CloudOf(signIn))
             : DatabaseSsl.Unverified(source.Kind, connection, signIn.Kind) ? DatabaseWords.SignInSentUnverified(sent) : sent;
     }
 

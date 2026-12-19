@@ -204,10 +204,9 @@ public partial class MainWindow
                 }
             }
         }
-        // Copies made in a shared project's folder go into its items file in the copy's command, Undo taking back both.
-        Words? unfollowed = !copy ? FollowMoved(moved, recording) ?? await FollowEnginesAsync(moved, recording, kept)
-            : put.Count > 0 && InShared(put) ? IntoShared([.. put.SelectMany(FilesAt)], recording)
-            : null;
+        // What comes into a project that names its files is given its items in the command that put it there, Undo taking back both.
+        Words? unfollowed = !copy ? FollowMoved(moved, recording) ?? await FollowEnginesAsync(moved, recording, kept) ?? IntoListing([.. put.SelectMany(FilesAt)], recording)
+            : IntoProjects([.. put.SelectMany(FilesAt)], recording);
         // A folder a project kept empty lets its item go once something came into it, as does one moved out of its project.
         unfollowed ??= put.Count > 0 ? KeepFolders([], put, [.. moved.Select(m => m.From)], recording) : null;
         if (unfollowed is not null)
@@ -249,7 +248,7 @@ public partial class MainWindow
         bool replaced = false;
         if (!PathNames.Same(target, source) && (File.Exists(target) || Directory.Exists(target)))
         {
-            if (!await ConfirmAsync(WindowWords.FilesAlreadyExistTitle, WindowWords.FileAlreadyExistsAsked(Path.GetFileName(target), Path.GetFileName(into)), WindowWords.ReplaceAnswer, null)
+            if (!await ConfirmAsync(WindowWords.FilesAlreadyExistTitle, WindowWords.FileAlreadyExistsAsked(Path.GetFileName(target), Path.GetFileName(into)), WindowWords.ReplaceAnswer, null, lasting: false)
                 || !await DeleteAsync(target, asked: true, within: recording))
             {
                 return Words.Verbatim(string.Empty);
@@ -293,7 +292,7 @@ public partial class MainWindow
                 }
             }
             came.Add(target);
-            if (replaced && recording.PutBack(target) is { } kept)
+            if (replaced && await recording.PutBackAsync(target) is { } kept)
             {
                 said.Add(kept);
             }
@@ -644,7 +643,7 @@ public partial class MainWindow
             [.. (redo ? command.Created.Select(c => c.Path) : command.Deleted.Select(d => d.Path))],
             [.. (redo ? command.Deleted.Select(d => d.Path) : command.Created.Select(c => c.Path))], [.. command.Parts.Select(p => p.Name)],
             [.. command.Copied.Select(c => c.Path)]);
-        if (asks && !await ConfirmAsync(verb, question, verb, null))
+        if (asks && !await ConfirmAsync(verb, question, verb, null, lasting: false))
         {
             if (left is not null)
             {

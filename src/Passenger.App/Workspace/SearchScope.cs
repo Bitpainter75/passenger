@@ -100,33 +100,67 @@ public sealed class FileMask
 /// <summary>The files a search reads, as the window resolves a scope: every file of the folder's index, or those under
 /// any of the folders (only a folder's own files unless recursive) but those under a folder left out, then the files
 /// named (a project's walked as the search reads them); each must pass the mask. A folder the index holds none of, outside
-/// the open folder or in one it passes over (node_modules, bin), is walked for its files.</summary>
+/// the open folder or in one it passes over (node_modules, bin), is walked for its files, the latter whole, the folders below
+/// it that the open folder's walk passes over entered too (a package's own node_modules).</summary>
 public sealed record SearchPlace(bool All, IReadOnlyList<string> Folders, bool Recursive, IReadOnlyList<string> LeftOut, IEnumerable<string> Files, FileMask? Mask)
 {
     /// <summary>Every file of the folder's index, and <paramref name="beside"/> (those its projects hold from elsewhere).</summary>
     public static SearchPlace Everything(FileMask? mask, IEnumerable<string> beside) => new(true, [], true, [], beside, mask);
 
-    /// <summary>The paths to read, canonical and each once: the index's first, in its order. Each says whether a link
-    /// listed inside the open folder (or inside a folder walked outside it) leads out of it, as a walk of the folders never
-    /// goes: such a file is searched, but no Replace writes it. A worker's, as what is walked is read from the disk.</summary>
-    internal IEnumerable<(string Path, bool Outside)> Paths(string root, IReadOnlyList<string> indexed)
+    /// <summary>The files to read, in order, the index's first, in its order: each by its folder's canonical path and its
+    /// own name, as a walk lists it, the folder a link in it may lead out of (the open folder, or a folder walked outside
+    /// it; null for a file named, read by the path given), and whether it lies in a folder the open folder's walk passes
+    /// over, searched whole. Made canonical by <see cref="Resolve"/>, as many at once as a search reads; a file listed
+    /// twice is found once, where first listed. A worker's, as what is walked is read from the disk.</summary>
+    internal List<(string Path, string? Within, bool PassedOver)> Listing(string root, IReadOnlyList<string> indexed, CancellationToken cancel)
     {
-        HashSet<string> seen = new(StringComparer.Ordinal);
-        IEnumerable<(string Full, string Within)> inIndex = indexed.Select(relative => (Path.Combine(root, relative), root)).Where(file => All || Holds(file.Item1));
-        IEnumerable<(string Full, string Within)> walked = Folders.Where(f => !PathNames.Within(f, root) || IgnoredFolders.AnyIn(root, PathNames.Below(f, root)))
-            .SelectMany(folder => FileIndex.Walk(folder).Select(relative => (Path.Combine(folder, relative), PathNames.Within(folder, root) ? root : folder)).Where(file => Holds(file.Item1)));
-        foreach ((string full, string within) in inIndex.Concat(walked).Where(file => Passes(file.Full)))
+        List<(string Path, string? Within, bool PassedOver)> listed = [];
+        string top = PathNames.Canonical(root);
+        foreach (string relative in indexed)
         {
-            string path = PathNames.Canonical(full);
-            if (seen.Add(path))
+            string full = Path.Combine(top, relative);
+            if ((All || Holds(full)) && Passes(full))
             {
-                yield return (path, !PathNames.Within(path, within));
+                listed.Add((full, top, false));
             }
         }
-        foreach (string file in Files.Where(f => Passes(f) && seen.Add(f)))
+        foreach (string folder in Folders.Where(f => !PathNames.Within(f, root) || IgnoredFolders.AnyIn(root, PathNames.Below(f, root))))
         {
-            yield return (file, PathNames.IsUnder(file, root) && !PathNames.IsUnder(PathNames.Canonical(file), root));
+            cancel.ThrowIfCancellationRequested();
+            string walked = PathNames.Canonical(folder);
+            string within = PathNames.Within(walked, top) ? top : walked;
+            foreach (string relative in FileIndex.Walk(walked, everything: within == top))
+            {
+                string full = Path.Combine(walked, relative);
+                if (Holds(full) && Passes(full))
+                {
+                    // No summary is kept of a file there: a package manager or a build writes it at times of its own choosing.
+                    listed.Add((full, within, within == top));
+                }
+            }
         }
+        foreach (string file in Files)
+        {
+            if (Passes(file))
+            {
+                listed.Add((file, null, false));
+            }
+        }
+        return listed;
+    }
+
+    /// <summary>A file listed (<see cref="Listing"/>) as it is read, canonical but for a file named, and whether a link
+    /// listed inside the open folder (or inside a folder walked outside it) leads out of it, as a walk of the folders never
+    /// goes: such a file is searched, but no Replace writes it. A walk lists a file by its folder's canonical path, so only
+    /// a link's own path is asked of the system where it leads.</summary>
+    internal static (string Path, bool Outside) Resolve((string Path, string? Within, bool PassedOver) listed, string root)
+    {
+        if (listed.Within is { } within)
+        {
+            string path = FileLinks.Is(new FileInfo(listed.Path)) ? PathNames.Canonical(listed.Path) : listed.Path;
+            return (path, !PathNames.Within(path, within));
+        }
+        return (listed.Path, PathNames.IsUnder(listed.Path, root) && !PathNames.IsUnder(PathNames.Canonical(listed.Path), root));
     }
 
     /// <summary>Whether a file lies in a build's output (obj, bin) below the folder searched: the directory chosen that holds

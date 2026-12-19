@@ -56,7 +56,7 @@ public partial class MainWindow
 
     /// <summary>Asks over a window before a change on a connection marked production, Cancel taking Enter; none to ask elsewhere.</summary>
     private static async Task<bool> MayChangeSqlAsync(Avalonia.Controls.Window over, DatabaseSource source, Words asked, Words yes) =>
-        source.Mark != DatabaseMark.Production || await new ConfirmDialog(SqlServerWords.OnProduction, asked, yes) { EnterAgrees = false }.ShowDialog<bool>(over);
+        source.Mark != DatabaseMark.Production || await new ConfirmDialog(SqlServerWords.OnProduction, asked, yes) { Lasting = true }.ShowDialog<bool>(over);
 
     /// <summary>New SQL Table… and Design SQL Table…: the chosen table as read in its designer, or a new one in the chosen
     /// schema, its script run as one change as the dialog's button is pressed; the tree and the table's tabs read it again.</summary>

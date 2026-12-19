@@ -1,12 +1,12 @@
 #!/bin/sh
 # Passenger for Linux: `just package-linux [linux-x64|linux-arm64]` makes artifacts/package/Passenger-linux-x64.tar.gz
 # (or -arm64) and Passenger-duckdb-linux-x64.tar.gz, DuckDB's engine, which it leaves out, names each release keeps. It
-# holds one passenger/ folder: the Release publish (self-contained,
-# ReadyToRun, the debugger and Roslyn's server beside it) in app/, the `passenger` launcher, install.sh, and the desktop
-# entry's template, its icon and the file types it opens (tools/linux). The archive is then unpacked again and checked:
-# its layout, every ELF file built for its processor, and the launcher running the app, as installed and as a portable
-# copy, a data folder beside the launcher. Made on Linux or macOS. It is also the portable build: unpacked anywhere it
-# runs, and a package manager installs it as it is.
+# holds one passenger/ folder: the Release publish (self-contained, ReadyToRun, the debugger and Roslyn's server beside
+# it) in app/, the `passenger` launcher, install.sh, the libraries it takes from the system, and the desktop entry's
+# template, its icon and the file types it opens (tools/linux). The archive is then unpacked again and checked: its
+# layout, every ELF file built for its processor and linking only the libraries listed, and the launcher running the
+# app, as installed and as a portable copy, a data folder beside the launcher. Made on Linux or macOS. It is also the
+# portable build: unpacked anywhere it runs, and a package manager installs it as it is.
 set -eu
 . "$(dirname "$0")/release-common.sh"
 rid=${1:-linux-x64}
@@ -35,6 +35,7 @@ mkdir -p "$work"
 publish_app "$root" "$rid" "$version" -o "$publish" -nologo -v quiet
 # The recorder a recorded program loads, which cargo builds for the package's processor (tools/recorder-rust.sh RID first).
 [ -f "$publish/debugger/recorder/libpassenger_recorder.so" ] || fail "the publish has no debugger/recorder/libpassenger_recorder.so: cargo builds it for $rid"
+check_processors "$root" "$publish"
 # DuckDB's engine is a release file of its own, downloaded the first time a DuckDB connection opens.
 duckdb_engine=$(duckdb_engine_of "$rid")
 take_duckdb "$publish" "$duckdb_engine" "$work/duckdb"
@@ -43,11 +44,11 @@ tar -C "$work/duckdb" -czf "$duckdb" "$duckdb_engine"
 linux="$root/tools/linux"
 mkdir -p "$folder"
 cp -R "$publish" "$folder/app"
-cp "$linux/passenger" "$linux/install.sh" "$linux/$app.desktop" "$linux/$app.xml" "$folder/"
+cp "$linux/passenger" "$linux/install.sh" "$linux/libraries" "$linux/$app.desktop" "$linux/$app.xml" "$folder/"
 cp "$root/src/Passenger.App/Assets/passenger.png" "$folder/$app.png"
 cp "$root/src/Passenger.App/Assets/passenger.svg" "$folder/$app.svg"
 chmod 755 "$folder/passenger" "$folder/install.sh"
-chmod 644 "$folder/$app.desktop" "$folder/$app.xml" "$folder/$app.png" "$folder/$app.svg"
+chmod 644 "$folder/libraries" "$folder/$app.desktop" "$folder/$app.xml" "$folder/$app.png" "$folder/$app.svg"
 
 # Root's and readable by all, as an install for everyone needs; bsdtar (macOS) without xattrs or AppleDouble files.
 chmod -R u+rwX,go+rX,go-w "$folder"
@@ -66,7 +67,7 @@ shipped="$check/passenger"
 for part in passenger install.sh app/Passenger app/passenger-helper app/createdump; do
     [ -x "$shipped/$part" ] || fail "the archive has no executable $part"
 done
-for part in "$app.desktop" "$app.xml" "$app.png" "$app.svg" app/Passenger.dll app/libSkiaSharp.so app/libHarfBuzzSharp.so \
+for part in libraries "$app.desktop" "$app.xml" "$app.png" "$app.svg" app/Passenger.dll app/libSkiaSharp.so app/libHarfBuzzSharp.so \
     app/libporta_pty.so app/LICENSE.txt app/THIRD-PARTY-NOTICES.txt app/roslyn/Microsoft.CodeAnalysis.LanguageServer.dll \
     app/roslyn-extension/Passenger.Roslyn.Extension.dll app/debugger/Passenger.DebugAdapter.dll app/debugger/libdbgshim.so \
     app/passenger-helper.dll app/passenger-helper.deps.json app/passenger-helper.runtimeconfig.json \
@@ -92,6 +93,8 @@ while IFS='|' read -r file kind; do
     case $kind in *"$want"*) ;; *) wrong="$wrong $part" ;; esac
 done < "$work/elf"
 [ -z "$wrong" ] || fail "built for another processor than the one it runs on:$wrong"
+# Every library a file links that the system gives is in the list install.sh reads on NixOS, DuckDB's engine's too.
+python3 -I "$root/tools/linux-libraries.py" "$shipped" "$work/duckdb"
 # On a Linux machine of the archive's processor, the launcher runs the app, which draws its window off-screen.
 if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = "$(echo "$machine" | tr - _)" ]; then
     PASSENGER_SETTINGS="$work/state" "$shipped/passenger" --screenshot "$work/welcome.png" --size 1000x700 > /dev/null \

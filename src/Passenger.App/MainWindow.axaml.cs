@@ -967,7 +967,7 @@ public partial class MainWindow : IdeWindow
             Action = AppActions.ShowBuild,
             ActionTitle = ActionTitles.ShowBuild,
         });
-        Dock.Add(new Docking.ToolWindow(ToolWindowIds.Problems, ToolWindowTitles.Problems, IconKeys.Problems, () => new ToolWindows.ProblemsView(Bottom.Problems), Docking.ToolAnchor.BottomLeft)
+        Dock.Add(new Docking.ToolWindow(ToolWindowIds.Problems, ToolWindowTitles.Problems, IconKeys.Problems, MakeProblemsView, Docking.ToolAnchor.BottomLeft)
         {
             Serves = ToolWindowServes.EveryFolder,
             Action = AppActions.ShowProblems,
@@ -977,6 +977,14 @@ public partial class MainWindow : IdeWindow
             ExpandAll = Bottom.Problems.ExpandAll,
             CollapseAll = Bottom.Problems.CollapseAll,
         });
+    }
+
+    /// <summary>The window a person uses opens on the settings and the layout they left, and keeps each: the settings first,
+    /// whose theme gives the default the layout was arranged over.</summary>
+    public void KeepState()
+    {
+        KeepSettings();
+        KeepLayout();
     }
 
     /// <summary>The window a person uses keeps its layout: it opens on the person's one layout, and makes each change of
@@ -1131,6 +1139,7 @@ public partial class MainWindow : IdeWindow
             Dock.Apply(store.Layout.Value);
         }
         laid = Dock.Capture();
+        UseThemeLayout();
     }
 
     /// <summary>The window's change of layout made the person's, which another window takes at its next folder's opening,
@@ -1166,11 +1175,16 @@ public partial class MainWindow : IdeWindow
     /// <summary>The open folder's state as the store kept it, once the window keeps state, on the person's one layout as
     /// changed last in any window: its breakpoints, bookmarks, the Unit Tests window's view and its tests' last results, the
     /// log's favourite branches, the session's own (<see cref="ProjectSession.Keep"/>), the Explorer's view, and its editors,
-    /// the one shown the latest recent file.</summary>
+    /// the one shown the latest recent file; a window keeping none takes only what the Commit window holds back there.</summary>
     private void RestoreWorkspace()
     {
         if (!keepsWorkspace || session.Folder is not { } folder)
         {
+            // Keeping none of it (an agent's own Passenger), the window leaves out of commits what the person holds back.
+            if (session.Folder is { } unkept)
+            {
+                session.HeldBack.ReadFrom(State.ProjectState.CommitOf(StateFolder, unkept));
+            }
             return;
         }
         State.ProjectState opening = Hold(folder);

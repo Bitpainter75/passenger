@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -33,6 +34,9 @@ public sealed class FindInFilesPopup : UserControl, IAnswers<SearchMatch?>
 {
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>How often, at most, the count of what a search under way has listed is said anew.</summary>
+    private static readonly TimeSpan CountEvery = TimeSpan.FromMilliseconds(250);
+
     /// <summary>The scopes for a solution, with the letter of each one's Alt key.</summary>
     private static readonly (SearchScopeKind Kind, Words Name, Key Key)[] Kinds =
     [
@@ -51,7 +55,7 @@ public sealed class FindInFilesPopup : UserControl, IAnswers<SearchMatch?>
     /// <summary>The key that keeps the matches in the Find window (<see cref="FindWindow"/>).</summary>
     private static readonly Keystroke FindWindowKey = new(Key.Enter, Keystroke.Command);
 
-    private readonly Func<SearchQuery, SearchScope, CancellationToken, Task<FilesFound>> search;
+    private readonly Func<SearchQuery, SearchScope, Action<IReadOnlyList<SearchMatch>>, CancellationToken, Task<FilesFound>> search;
     private readonly Func<string, TextSnapshot?> textOf;
     private readonly Func<string, CSharpParseOptions> parseOptions;
     private readonly TextBox query;
@@ -85,10 +89,12 @@ public sealed class FindInFilesPopup : UserControl, IAnswers<SearchMatch?>
     /// <summary>The preview's room, its height kept whether the editor shows a file or nothing.</summary>
     private readonly Panel previewPane;
     private readonly Debounce typing;
+    private readonly Debounce counting;
+    private long countedAt;
     private SearchScopeKind kind;
     private CancellationTokenSource? asking;
     private FilesFound found = FilesFound.None;
-    private IReadOnlyList<SearchLine> lines = [];
+    private AvaloniaList<SearchLine> lines = [];
 
     /// <summary>What tells each matched file apart from another of its name among them, by its path.</summary>
     private IReadOnlyDictionary<string, string> apart = new Dictionary<string, string>();
@@ -103,7 +109,7 @@ public sealed class FindInFilesPopup : UserControl, IAnswers<SearchMatch?>
 
     /// <param name="parseOptions">What a C# file's preview is parsed with: its project's symbols.</param>
     /// <param name="ligatures">Settings' Enable ligatures, which the matched lines and the preview follow.</param>
-    public FindInFilesPopup(Func<SearchQuery, SearchScope, CancellationToken, Task<FilesFound>> search, Func<string, TextSnapshot?> textOf,
+    public FindInFilesPopup(Func<SearchQuery, SearchScope, Action<IReadOnlyList<SearchMatch>>, CancellationToken, Task<FilesFound>> search, Func<string, TextSnapshot?> textOf,
         Func<string, CSharpParseOptions> parseOptions, bool replace, string? initial, FindChoices choices, bool ligatures)
     {
         this.search = search;
@@ -190,7 +196,7 @@ public sealed class FindInFilesPopup : UserControl, IAnswers<SearchMatch?>
         status = new TextBlock { Classes = { StyleClasses.Muted, StyleClasses.Caption }, VerticalAlignment = VerticalAlignment.Center };
         FindWindow = new Button { Classes = { StyleClasses.Link, StyleClasses.Caption }, [ShownWords.ContentProperty] = NavigationWords.OpenInFindWindow, [DockPanel.DockProperty] = Dock.Right };
         ToolTip.SetShowOnDisabled(FindWindow, true);
-        GreyFindWindow(false);
+        GreyFindWindow(SharedWords.NothingMatches);
         FindWindow.Click += (_, _) => KeepInFindWindow();
         top.Children.Add(new DockPanel { Margin = new Thickness(Gaps.Wide, 0, Gaps.Wide, Gaps.Small), Children = { FindWindow, status } });
         results = new ListBox
@@ -219,6 +225,11 @@ public sealed class FindInFilesPopup : UserControl, IAnswers<SearchMatch?>
             Child = new StackPanel { Children = { top, results, previewFrame } },
         };
         typing = new Debounce(Pause, () => searching = Refresh());
+        counting = new Debounce(CountEvery, () =>
+        {
+            ShowCount();
+            return Task.CompletedTask;
+        });
         TypedText.Hear(query, Retype);
         foreach (ToggleButton option in new[] { matchCase, words, regex })
         {
@@ -295,6 +306,9 @@ public sealed class FindInFilesPopup : UserControl, IAnswers<SearchMatch?>
 
     /// <summary>The rows: the lines the matches are on, each once.</summary>
     public IReadOnlyList<SearchLine> Lines => lines;
+
+    /// <summary>The row chosen, whose file the preview shows.</summary>
+    public SearchLine? Selected => results.SelectedItem as SearchLine;
 
     public string Status => status.Text ?? string.Empty;
 
@@ -455,6 +469,7 @@ public sealed class FindInFilesPopup : UserControl, IAnswers<SearchMatch?>
     {
         base.OnDetachedFromVisualTree(e);
         typing.Stop();
+        counting.Stop();
         asking?.Cancel();
     }
 
@@ -518,9 +533,12 @@ public sealed class FindInFilesPopup : UserControl, IAnswers<SearchMatch?>
             return;
         }
         Show(FilesFound.None, NavigationWords.Searching, null);
+        counting.Stop();
+        countedAt = 0;
+        Arrivals arrivals = new(this, cancel);
         try
         {
-            FilesFound searched = await search(asked, where, cancel.Token);
+            FilesFound searched = await search(asked, where, arrivals.Came, cancel.Token);
             if (cancel.IsCancellationRequested)
             {
                 return;
@@ -532,22 +550,133 @@ public sealed class FindInFilesPopup : UserControl, IAnswers<SearchMatch?>
         }
     }
 
+    /// <summary>The matches a search under way has found so far, the rows for their lines added in their order beneath
+    /// those shown, the first chosen as it comes; nothing once another search began or this one's end is shown.</summary>
+    private void TakeIn(Arrivals arrivals)
+    {
+        List<SearchMatch> come = arrivals.Take();
+        if (arrivals.Search != asking || arrivals.Search.IsCancellationRequested || shownFor is not null || come.Count == 0)
+        {
+            return;
+        }
+        Add(SearchLine.Of(come));
+        if (counting.IsWaiting)
+        {
+            return;
+        }
+        if (System.Diagnostics.Stopwatch.GetElapsedTime(countedAt) >= CountEvery)
+        {
+            ShowCount();
+        }
+        else
+        {
+            counting.Restart();
+        }
+    }
+
+    /// <summary>While a search goes on, how many matches in how many files it has listed, said as its end says them, a few
+    /// times a second at most; nothing once its end is shown.</summary>
+    private void ShowCount()
+    {
+        if (shownFor is not null || lines.Count == 0 || asking is not { IsCancellationRequested: false })
+        {
+            return;
+        }
+        countedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        Words listed = NavigationWords.FoundIn(NavigationWords.Matches(lines.Sum(line => line.Matches.Count)), lines.Select(line => line.Path).Distinct().Count());
+        ShownWords.Set(status, TextBlock.TextProperty, NavigationWords.SearchingFound(listed));
+    }
+
+    /// <summary>A search's end shown, or nothing found yet: the rows of the matches it came to, those of the matches shown as
+    /// they came kept with the row chosen among them, and what it found said.</summary>
     private void Show(FilesFound shown, Words said, (SearchQuery Query, SearchScope Scope)? of)
     {
         found = shown;
         shownFor = of;
-        lines = SearchLine.Of(shown.Matches);
-        apart = Workspace.NamesApart.OfEach(lines.Select(line => line.Path), ProjectNameOf);
-        results.ItemsSource = lines;
-        results.SelectedIndex = lines.Count > 0 ? 0 : -1;
+        IReadOnlyList<SearchLine> all = SearchLine.Of(shown.Matches);
+        if (lines.Count == 0 || lines.Count > all.Count || of is null)
+        {
+            lines = [];
+            results.ItemsSource = lines;
+        }
+        Add(all.Skip(lines.Count));
         ShownWords.Set(status, TextBlock.TextProperty, said);
-        GreyFindWindow(shown.Matches.Count > 0);
-        ShowPreview();
+        GreyFindWindow(shown.Matches.Count > 0 ? null : of is null && lines.Count > 0 ? NavigationWords.Searching : SharedWords.NothingMatches);
+        if (of is null || lines.Count == 0)
+        {
+            ShowPreview();
+        }
+    }
+
+    /// <summary>Rows added beneath those shown, the first chosen where none was, and what tells their files apart from
+    /// others of their names read again: a row shown before that it changes is made again, the one chosen kept.</summary>
+    private void Add(IEnumerable<SearchLine> more)
+    {
+        int before = lines.Count;
+        lines.AddRange(more);
+        if (lines.Count == before)
+        {
+            return;
+        }
+        IReadOnlyDictionary<string, string> told = Workspace.NamesApart.OfEach(lines.Select(line => line.Path), ProjectNameOf);
+        bool retold = lines.Take(before).Any(line => told.GetValueOrDefault(line.Path) != apart.GetValueOrDefault(line.Path));
+        apart = told;
+        if (retold)
+        {
+            int chosen = results.SelectedIndex;
+            results.ItemsSource = null;
+            results.ItemsSource = lines;
+            results.SelectedIndex = chosen;
+        }
+        if (before == 0)
+        {
+            results.SelectedIndex = 0;
+        }
+        GreyFindWindow(found.Matches.Count > 0 ? null : NavigationWords.Searching);
     }
 
     /// <summary>Open in Find Window greyed, saying why, while the search has found nothing to keep; its tip names its keys.</summary>
-    private void GreyFindWindow(bool found) =>
-        ToolButtons.Grey(FindWindow, found ? null : SharedWords.NothingMatches, ActionTips.Named(NavigationWords.OpenInFindWindow, KeyWords.Of(FindWindowKey)));
+    private void GreyFindWindow(Words? why) =>
+        ToolButtons.Grey(FindWindow, why, ActionTips.Named(NavigationWords.OpenInFindWindow, KeyWords.Of(FindWindowKey)));
+
+    /// <summary>The matches a search under way tells of, on its workers' threads in turn, which the window takes in a
+    /// batch at a time as it gets to them.</summary>
+    private sealed class Arrivals(FindInFilesPopup popup, CancellationTokenSource search)
+    {
+        private readonly Lock gate = new();
+        private List<SearchMatch> come = [];
+        private bool posted;
+
+        public CancellationTokenSource Search => search;
+
+        public void Came(IReadOnlyList<SearchMatch> matches)
+        {
+            lock (gate)
+            {
+                come.AddRange(matches);
+                if (posted)
+                {
+                    return;
+                }
+                posted = true;
+            }
+            UiThread.Post(() => popup.TakeIn(this));
+        }
+
+        public List<SearchMatch> Take()
+        {
+            lock (gate)
+            {
+                List<SearchMatch> taken = come;
+                come = [];
+                posted = false;
+                return taken;
+            }
+        }
+    }
+
+    /// <summary>The code under the rows: the chosen match's file, scrolled to it.</summary>
+    public CodeEditor Preview => preview;
 
     /// <summary>Shows the chosen match's file around it; with none chosen the pane stands empty, the editor hidden, never an
     /// empty page with a line number and its caret's line.</summary>
@@ -563,6 +692,7 @@ public sealed class FindInFilesPopup : UserControl, IAnswers<SearchMatch?>
         TextDocument shown = new(text.ToString());
         preview.Show(shown, SelectionSet.Single(0), default);
         (preview.Highlighter as IDisposable)?.Dispose();
+        preview.SetGuideSource(Languages.Language.ForPath(line.Path).Blocks, null);
         preview.Highlighter = Languages.Highlighters.For(Languages.Language.ForPath(line.Path), shown, parseOptions(line.Path));
         if (line.Line < shown.Snapshot.LineCount)
         {

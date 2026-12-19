@@ -328,8 +328,8 @@ public static class XamlDiagnostics
             case "Load" when XamlFile.NameAttribute(element) is not { Value.Length: > 0 }:
                 found.Add(new XamlDiagnostic(attribute.NameRange, XamlSeverity.Error, XamlDiagnosticWords.LoadNeedsName));
                 break;
-            case "Phase" when !int.TryParse(attribute.Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _):
-                found.Add(new XamlDiagnostic(attribute.ValueRange, XamlSeverity.Error, XamlDiagnosticWords.NotPhase(attribute.Value)));
+            case "Phase" when XamlValues.PhaseRefused(attribute.Value) is { } refused:
+                found.Add(new XamlDiagnostic(attribute.ValueRange, XamlSeverity.Error, NotRead(refused)));
                 break;
             case "Phase" when !InDataTemplate(element):
                 found.Add(new XamlDiagnostic(attribute.NameRange, XamlSeverity.Warning, XamlDiagnosticWords.PhaseInTemplate));
@@ -359,12 +359,13 @@ public static class XamlDiagnostics
         }
     }
 
-    /// <summary>A value as its property's type reads it: an enum's members (flags joined by commas), a boolean, a colour, a
-    /// compiled binding's path.</summary>
+    /// <summary>A value as its property's type reads it: an enum's members (flags joined by commas), a boolean, a number or
+    /// another value written as text, a colour, a compiled binding's path; read after a <c>{}</c> escape, as its framework
+    /// reads it.</summary>
     private static void Value(XamlFile file, XmlAttribute attribute, XamlProperty property, List<XamlDiagnostic> found)
     {
         TypeRef type = file.Dialect.ValueTypeOf(property.ValueType);
-        string value = attribute.Value.Trim();
+        string value = MarkupExtension.Unescaped(attribute.Value).Trim();
         if (value.Length == 0)
         {
             return;
@@ -380,6 +381,11 @@ public static class XamlDiagnostics
             {
                 found.Add(new XamlDiagnostic(attribute.ValueRange, XamlSeverity.Error, XamlDiagnosticWords.NotTrueOrFalse(value)));
             }
+            return;
+        }
+        if (XamlValues.Refused(file.Dialect, type.Name, attribute.Value, XamlValues.ConverterOf(property)) is { } refused)
+        {
+            found.Add(new XamlDiagnostic(attribute.ValueRange, XamlSeverity.Error, NotRead(refused)));
             return;
         }
         if (type.Name is "Avalonia.Media.IBrush" or "Avalonia.Media.Brush" or "Avalonia.Media.ISolidColorBrush" or "Avalonia.Media.SolidColorBrush" or "Avalonia.Media.Color"
@@ -406,6 +412,23 @@ public static class XamlDiagnostics
             }
         }
     }
+
+    private static Words NotRead(XamlRefusal refused) => refused.Kind switch
+    {
+        _ when refused.Range is { } range => XamlDiagnosticWords.WholeNumberOutOfRange(value: refused.Text,
+            least: Words.Code(range.Least.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            most: Words.Code(range.Most.ToString(System.Globalization.CultureInfo.InvariantCulture))),
+        XamlTextKind.Number => XamlDiagnosticWords.NotNumber(refused.Text),
+        XamlTextKind.WholeNumber => XamlDiagnosticWords.NotWholeNumber(refused.Text),
+        XamlTextKind.Phase => XamlDiagnosticWords.NotPhase(refused.Text),
+        XamlTextKind.Thickness => XamlDiagnosticWords.NotThickness(refused.Text),
+        XamlTextKind.CornerRadius => XamlDiagnosticWords.NotCornerRadius(refused.Text),
+        XamlTextKind.CornerRadiusOneOrFour => XamlDiagnosticWords.NotCornerRadiusOneOrFour(refused.Text),
+        XamlTextKind.GridLength => XamlDiagnosticWords.NotGridLength(refused.Text),
+        XamlTextKind.Point => XamlDiagnosticWords.NotPoint(refused.Text),
+        XamlTextKind.RelativePoint => XamlDiagnosticWords.NotRelativePoint(refused.Text),
+        _ => XamlDiagnosticWords.NotVector(refused.Text),
+    };
 
     private static void Extension(XamlFile file, XmlAttribute attribute, MarkupExtension extension, List<XamlDiagnostic> found, string? within = null)
     {

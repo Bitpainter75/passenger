@@ -159,6 +159,14 @@ public sealed class TestFinder
     public static bool HoldsTests(ProjectModel project) =>
         project.Exists && (project.IsTestProject || project.IsUnityTests || project.Packages.Any(p => FrameworkPackages.Contains(p.Name)));
 
+    /// <summary>The first parts of the packages of frameworks whose tests their code names by attributes, read before any run.</summary>
+    private static readonly string[] Attributed = ["xunit", "NUnit", "MSTest", "TUnit", "gdUnit4", GoDotTests.Package];
+
+    /// <summary>Whether a test project's tests are found by its runner alone: it references no framework whose tests its
+    /// code names by attributes (its framework finds them by convention), so none is listed before it runs.</summary>
+    public static bool FoundByRunnerAlone(ProjectModel project) =>
+        !project.IsScriptGame && !project.IsUnityTests && !project.Packages.Any(p => Attributed.Any(a => p.Name.StartsWith(a, StringComparison.OrdinalIgnoreCase)));
+
     /// <summary>Reads the workspace's test projects, and its Godot projects that carry GUT (<paramref name="godot"/> their
     /// folders), those read before again only where their files changed.</summary>
     public void Scan(string? workspace, IReadOnlyList<ProjectModel> projects, IReadOnlyList<string>? godot = null)
@@ -332,6 +340,12 @@ public sealed class TestFinder
     public IReadOnlySet<string> ProjectsOf(string path)
     {
         UiThread.Check();
+        if (Bdd.FeatureChecks.IsFeature(path))
+        {
+            return ProjectModel.CompilingFeature(Projects, path)
+                .Select(p => p.Path)
+                .ToHashSet(PathNames.Comparer);
+        }
         HashSet<string> holding = new(PathNames.Comparer);
         foreach (ProjectModel project in Projects)
         {

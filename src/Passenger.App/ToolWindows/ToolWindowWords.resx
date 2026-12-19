@@ -1128,10 +1128,6 @@
     <value>{changes} and {news}</value>
     <comment>What a stash holds, as Pop names it: the changes to some files and the new files.</comment>
   </data>
-  <data name="NamesAndMore" xml:space="preserve">
-    <value>{first}, {second} and {more, plural, one {# more} other {# more}}</value>
-    <comment>Files named, the first two and how many more.</comment>
-  </data>
   <data name="StashedOn" xml:space="preserve">
     <value>on {branch}, {when}</value>
     <comment>After a stash's message: the branch it was made on and when.</comment>
@@ -1291,6 +1287,18 @@
   <data name="UnversionedGroup" xml:space="preserve">
     <value>Unversioned Files</value>
     <comment>The Commit window's group of the files Git does not track yet.</comment>
+  </data>
+  <data name="HeldBackGroup" xml:space="preserve">
+    <value>Held Back</value>
+    <comment>The Commit window's group, at the foot of its list, of the changed files the person unticked, whole or some of their changes: kept out of commits until ticked again.</comment>
+  </data>
+  <data name="HeldBackTip" xml:space="preserve">
+    <value>Left out of every commit until ticked again</value>
+    <comment>The tip of the Commit window's Held Back group: the files under it stay out of every commit, the person's and an agent's, until their boxes are ticked again.</comment>
+  </data>
+  <data name="ChangesHeldBack" xml:space="preserve">
+    <value>{held, number} of {all, plural, one {# change} other {# changes}} held back</value>
+    <comment>The tip of a box in the Commit window's Held Back group showing part ticked: how many of the file's changes are held back out of commits, of how many it has. {held} is at least 1 and fewer than {all}, which is at least 2.</comment>
   </data>
   <data name="ConflictsGroup" xml:space="preserve">
     <value>Merge Conflicts</value>
@@ -1822,6 +1830,10 @@ Hold {key} to select multiple filters</value>
     <value>Fix</value>
     <comment>A project's button referencing a version of the package that fixes the vulnerable one others bring in.</comment>
   </data>
+  <data name="FixDependency" xml:space="preserve">
+    <value>Fix {dependency}</value>
+    <comment>A project's Fix when the package brings in more than one vulnerable dependency: which one this button references.</comment>
+  </data>
   <data name="InstallPackage" xml:space="preserve">
     <value>Install</value>
     <comment>A project's button referencing the chosen version of the package.</comment>
@@ -1882,6 +1894,14 @@ Hold {key} to select multiple filters</value>
     <value>Known security vulnerability: {severity} severity ({address})</value>
     <comment>The tip of a package's warning: the gravest advisory's severity and address.</comment>
   </data>
+  <data name="BringsVulnerableFixed" xml:space="preserve">
+    <value>Brings in {dependency} {version}, which has a known vulnerability, fixed in {fix}</value>
+    <comment>The tip and the warning of a referenced package: the package it brings in, the vulnerable version resolved, and the version that fixes it.</comment>
+  </data>
+  <data name="BringsVulnerable" xml:space="preserve">
+    <value>Brings in {dependency} {version}, which has a known vulnerability</value>
+    <comment>The tip and the warning of a referenced package where no version that fixes the package it brings in is named: its versions unread, or none offered.</comment>
+  </data>
   <data name="FixReferences" xml:space="preserve">
     <value>References {version}, in place of the vulnerable {versions} brought in by {by}</value>
     <comment>The tip of a project's Fix: the version it references, in place of what, brought in by what.</comment>
@@ -1897,6 +1917,22 @@ Hold {key} to select multiple filters</value>
   <data name="FixReferencesCentralFor" xml:space="preserve">
     <value>References its central version, {version} where that is lower, for {frameworks}, in place of the vulnerable {versions} brought in by {by}</value>
     <comment>The tip of a project's Fix under central package management, for some frameworks: the version referenced, in place of what, brought in by what.</comment>
+  </data>
+  <data name="FixBrought" xml:space="preserve">
+    <value>References {dependency} {version}, in place of the vulnerable {versions} brought in by {by}</value>
+    <comment>The tip of a project's Fix on the package that brings a vulnerable one in: the dependency and version it references, in place of what, brought in by what.</comment>
+  </data>
+  <data name="FixBroughtFor" xml:space="preserve">
+    <value>References {dependency} {version} for {frameworks}, in place of the vulnerable {versions} brought in by {by}</value>
+    <comment>The tip of a project's Fix on the package that brings a vulnerable one in, for some frameworks: the dependency and version referenced, in place of what, brought in by what.</comment>
+  </data>
+  <data name="FixBroughtCentral" xml:space="preserve">
+    <value>References the central version of {dependency}, {version} where that is lower, in place of the vulnerable {versions} brought in by {by}</value>
+    <comment>The tip of a project's Fix on the package that brings a vulnerable one in, under central package management: the dependency and version referenced, in place of what, brought in by what.</comment>
+  </data>
+  <data name="FixBroughtCentralFor" xml:space="preserve">
+    <value>References the central version of {dependency}, {version} where that is lower, for {frameworks}, in place of the vulnerable {versions} brought in by {by}</value>
+    <comment>The tip of a project's Fix on the package that brings a vulnerable one in, under central package management, for some frameworks.</comment>
   </data>
   <data name="FixLine" xml:space="preserve">
     <value>{project}: references {version}, in place of the vulnerable {versions} brought in by {by}</value>
@@ -2261,6 +2297,14 @@ Hold {key} to select multiple filters</value>
   <data name="DeleteFeedQuestion" xml:space="preserve">
     <value>Are you sure you want to delete feed {feed}?</value>
     <comment>The question asked before a feed is deleted.</comment>
+  </data>
+  <data name="PackagesWithNoFeed" xml:space="preserve">
+    <value>Packages left with no feed</value>
+    <comment>A row's label in the question asked before a feed is deleted: the package ID patterns left with no feed to restore from follow it.</comment>
+  </data>
+  <data name="PackagesNowFrom" xml:space="preserve">
+    <value>Packages now from {feeds}</value>
+    <comment>A row's label in the question asked before a feed is deleted: the package ID patterns that restore from other feeds once it is gone follow it; {feeds} those feeds' names, as a list.</comment>
   </data>
   <data name="ChangeNotWritten" xml:space="preserve">
     <value>The change could not be written: {why}</value>

@@ -103,6 +103,7 @@ public static class Handlers
     public const string ValueFlow = "Passenger.Roslyn.Extension.ValueFlow";
     public const string Inspections = "Passenger.Roslyn.Extension.Inspections";
     public const string RunInspection = "Passenger.Roslyn.Extension.RunInspection";
+    public const string ImportableTypes = "Passenger.Roslyn.Extension.ImportableTypes";
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -114,6 +115,7 @@ public static class Handlers
         XamlCodeRename, XamlCodeSignatures,
         CompletionCall, RenameSuggestions, StepBindings, EditorConfigKeys, EditorConfigValues, Signposts, CodeClones, ExtractClones, Dependencies, DependencyAt, ClassDiagram, LayerChecks,
         TestDoublesOffered, CreateFake, FillArguments, ExpressionType, SymbolReference, TypeFits, InspectAt, ValueFlow, Inspections, RunInspection,
+        ImportableTypes,
     ];
 }
 
@@ -138,6 +140,21 @@ public static class ExtensionMethods
     /// <summary>The later part of a completion list asked in parts, by the id its first part gave (<see cref="LaterAsked"/>):
     /// a list of the types and extension members of namespaces not imported, or null where none comes.</summary>
     public const string LaterCompletion = "passenger/laterCompletion";
+
+    /// <summary>textDocument/codeAction for one part of a list asked in parts (<see cref="CodeActionParts"/>), each action
+    /// answered as the server's own handler answers it.</summary>
+    public const string CodeAction = "passenger/codeAction";
+
+    /// <summary>textDocument/codeAction for the part of a list that binds nothing (<see cref="CodeActionParts.Unbound"/>),
+    /// answered with whether the project's compilation stands (<see cref="CodeActionParts.Compiled"/>), and the part's
+    /// actions only where it does not (<see cref="CodeActionParts.Actions"/>).</summary>
+    public const string UnboundCodeAction = "passenger/unboundCodeAction";
+
+    /// <summary>codeAction/resolve for an action <see cref="CodeAction"/> listed, found again in the part it names.</summary>
+    public const string CodeActionResolve = "passenger/codeActionResolve";
+
+    /// <summary>codeAction/resolveFixAll for a fix-all <see cref="CodeAction"/> listed, found again in the part it names.</summary>
+    public const string CodeActionResolveFixAll = "passenger/codeActionResolveFixAll";
 
     /// <summary>textDocument/prepareCallHierarchy, its item made where the symbol is declared, so a use of it in another
     /// document has one, and at a record's positional parameter the property it declares.</summary>
@@ -195,6 +212,10 @@ public static class CodeParts
 
     /// <summary>Whether the compact hover can show additional documentation for its symbol.</summary>
     public const string CanExpandDocumentation = "passengerCanExpandDocumentation";
+
+    /// <summary>A hover's member giving what its symbol says a trimmed, ahead-of-time compiled or single-file app may lack
+    /// (<see cref="HoverRequirement"/>); missing where it says nothing of it.</summary>
+    public const string Requires = "passengerRequires";
 }
 
 /// <summary>A symbol's documentation as Quick Documentation shows it whole, past what a hover says of it: each type
@@ -210,6 +231,23 @@ public sealed record WholeDocumentation(
     [property: JsonPropertyName("remarks")] string? Remarks,
     [property: JsonPropertyName("examples")] IReadOnlyList<string> Examples,
     [property: JsonPropertyName("seeAlso")] IReadOnlyList<string> SeeAlso);
+
+/// <summary>What a hover's symbol says it may need that a trimmed app (<see cref="RequirementKind.UnreferencedCode"/>), one
+/// compiled ahead of time (<see cref="RequirementKind.DynamicCode"/>) or a single-file one
+/// (<see cref="RequirementKind.AssemblyFiles"/>) lacks, in its attribute's own words as Markdown, which a card shows after
+/// its documentation rather than as an attribute over its signature.</summary>
+public sealed record HoverRequirement(
+    [property: JsonPropertyName("kind")] RequirementKind Kind,
+    [property: JsonPropertyName("message")] string Message);
+
+/// <summary>The attribute a <see cref="HoverRequirement"/> is read from: RequiresUnreferencedCode, RequiresDynamicCode or
+/// RequiresAssemblyFiles.</summary>
+public enum RequirementKind
+{
+    UnreferencedCode,
+    DynamicCode,
+    AssemblyFiles,
+}
 
 /// <summary>A link in a C# hover's words to a symbol they name, which the client follows to its declaration: the scheme, then
 /// the symbol's key and the words, each escaped, the words after a <c>#</c>.</summary>
@@ -250,6 +288,50 @@ public static class CompletionParts
 
     /// <summary>The first part's member giving the id its later part is asked by; missing where none comes.</summary>
     public const string Later = "later";
+}
+
+/// <summary>A document's fixes and refactorings asked for in parts, each once the one before has come, so their list shows
+/// what comes quickly at once: first what the compiler's own errors offer (a missing using), which needs the compilation
+/// alone; next what answers from the code asked about, once the project's analyzers have started; last what must read
+/// whole types before it answers (the fixes of analyzers that begin at a symbol or read a file's whole semantic model),
+/// and the suppressions.</summary>
+public static class CodeActionParts
+{
+    /// <summary>The member of a request, and of an action to resolve, naming the part.</summary>
+    public const string Member = "passengerPart";
+
+    /// <summary>The member of a request, and of an action to resolve, saying how many actions the parts before listed: the
+    /// server lists a nested action's choices in place of it while the list holds three actions or fewer, so a part does
+    /// as the list would have, so far as it has come.</summary>
+    public const string Before = "passengerBefore";
+
+    /// <summary>The member of <see cref="ExtensionMethods.UnboundCodeAction"/>'s answer saying whether the project's
+    /// compilation stands, or has stood in the server, so the parts that need it answer soon.</summary>
+    public const string Compiled = "compiled";
+
+    /// <summary>The member of <see cref="ExtensionMethods.UnboundCodeAction"/>'s answer holding its actions.</summary>
+    public const string Actions = "actions";
+
+    /// <summary>The member of <see cref="ExtensionMethods.UnboundCodeAction"/>'s answer naming the document's project file.</summary>
+    public const string Project = "project";
+
+    /// <summary>The member of an <see cref="ExtensionMethods.UnboundCodeAction"/> request asking it as though the project
+    /// had yet to compile: a test's way to the list a load's end opens.</summary>
+    public const string Uncompiled = "passengerUncompiled";
+
+    /// <summary>The member of an <see cref="ExtensionMethods.UnboundCodeAction"/> request, and of its answer, naming the
+    /// refactoring providers found binding at some place, by their types' full names, which that part runs no more.</summary>
+    public const string Binding = "passengerBinding";
+
+    /// <summary>The refactorings that read the code as written and bind none of it, answered before the project has
+    /// compiled; each is listed again by a later part, which the list leaves out.</summary>
+    public const int Unbound = 0;
+
+    public const int First = 1;
+
+    public const int Next = 2;
+
+    public const int Last = 3;
 }
 
 /// <summary>The later part of a completion list asked for, by the id its first part gave.</summary>
@@ -732,6 +814,26 @@ public sealed record ClonesExtraction(
 /// <summary>Where the caret is: what a describing message asks about.</summary>
 public sealed record Caret([property: JsonPropertyName("at")] Place At);
 
+/// <summary>The types a document's project can name asked for (<see cref="Handlers.ImportableTypes"/>).</summary>
+public sealed record ImportablesAsked;
+
+/// <summary>The types a document's project can name, by namespace, each by its metadata name (<c>List`1</c>): the
+/// namespaces every file of it imports, the names its global usings alias, whether any of them imports a type's members,
+/// and every name a type nested in another bears; and the project's file. Where the server gave them already this
+/// session as the project's declarations stand, the project's file alone comes.</summary>
+public sealed record Importables(
+    [property: JsonPropertyName("project")] string? Project,
+    [property: JsonPropertyName("imported")] IReadOnlyList<string>? Imported,
+    [property: JsonPropertyName("aliased")] IReadOnlyList<string>? Aliased,
+    [property: JsonPropertyName("statics")] bool Statics,
+    [property: JsonPropertyName("nested")] IReadOnlyList<string>? Nested,
+    [property: JsonPropertyName("namespaces")] IReadOnlyList<ImportableNamespace>? Namespaces);
+
+/// <summary>A namespace's types a project can name, by their metadata names; the global namespace's under the empty name.</summary>
+public sealed record ImportableNamespace(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("types")] IReadOnlyList<string> Types);
+
 /// <summary>A document's usings asked to be tidied (<see cref="Handlers.TidyUsings"/>).</summary>
 public sealed record UsingsAsked;
 
@@ -946,10 +1048,18 @@ public sealed record ConnectionRead(
     [property: JsonPropertyName("end")] Place End);
 
 /// <summary>The connection strings the projects asked for read, each where it is read, and when asked the configuration
-/// keys they read or bind; none of a project the server has not loaded.</summary>
+/// keys they read or bind and the JSON files their code adds to its configuration by name; none of a project the server
+/// has not loaded.</summary>
 public sealed record ConnectionReadsFound(
     [property: JsonPropertyName("reads")] IReadOnlyList<ConnectionRead> Reads,
-    [property: JsonPropertyName("keys")] IReadOnlyList<ConfigurationKey>? Keys = null);
+    [property: JsonPropertyName("keys")] IReadOnlyList<ConfigurationKey>? Keys = null,
+    [property: JsonPropertyName("files")] IReadOnlyList<ConfigurationFile>? Files = null);
+
+/// <summary>A JSON file a project's code adds to its configuration (AddJsonFile): the project's file, and the file's path
+/// as the code writes it, <c>*</c> standing for each part the code fills in as it runs (an interpolated environment's name).</summary>
+public sealed record ConfigurationFile(
+    [property: JsonPropertyName("project")] string Project,
+    [property: JsonPropertyName("path")] string Path);
 
 /// <summary>A C# or Razor file whose localized strings are asked for, by its path.</summary>
 public sealed record LocalizedReadsRequest([property: JsonPropertyName("path")] string Path);

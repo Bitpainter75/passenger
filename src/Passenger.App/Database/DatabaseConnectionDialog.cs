@@ -64,6 +64,7 @@ public sealed class DatabaseConnectionDialog : IdeWindow
     private readonly FormFold tunnelFold = new() { Said = DatabaseWords.SshTunnelFold };
     private readonly FormFold stringFold = new() { Said = DatabaseWords.ConnectionStringFold };
     private readonly Button connect;
+    private readonly Button test = new() { Name = "DatabaseConnectionTest", [ShownWords.ContentProperty] = DatabaseWords.TestConnection };
     private readonly string folder;
     private readonly CancellationTokenSource closing = new();
     private readonly DatabaseSource? initial;
@@ -92,14 +93,28 @@ public sealed class DatabaseConnectionDialog : IdeWindow
     /// <summary>Whether the chosen account's servers were listed, how many of the provider's kind then said under the sign-in.</summary>
     private bool serversListed;
 
+    /// <summary>Whether listing them asked for a sign-in of its own (a tenant's rule for Azure's management alone), which Sign
+    /// In then signs in for.</summary>
+    private bool listingNeedsSignIn;
+
+    /// <summary>The check under way, which another asked for while its sign-in page waits takes the place of.</summary>
+    private CancellationTokenSource? trying;
+
+    /// <summary>The tunnel's host keys the person trusted, here and before, so none is asked about twice.</summary>
+    private IReadOnlyList<TrustedHostKey> trusted;
+
     /// <summary>What the signed-in accounts' read waits for before it lands (<see cref="HoldAccounts"/>).</summary>
     private Task accountsHeld = Task.CompletedTask;
 
-    /// <summary>A connection made or edited here, Entra's sign-in page opened through <paramref name="browse"/>, the window's.</summary>
-    public DatabaseConnectionDialog(string folder, DatabaseSource? initial = null, Action<Uri>? browse = null)
+    /// <summary>A connection made or edited here, Entra's sign-in page opened through <paramref name="browse"/>, the window's,
+    /// and tried only where the window may open it (<paramref name="whyNotOpened"/>: one the folder's files name waits for the
+    /// folder's trust).</summary>
+    public DatabaseConnectionDialog(string folder, DatabaseSource? initial = null, Action<Uri>? browse = null, Func<DatabaseSource, Words?>? whyNotOpened = null)
     {
         this.initial = initial;
         this.folder = folder;
+        trusted = initial?.Tunnel?.HostKeys ?? [];
+        progress.Name = "DatabaseConnectionProgress";
         bool foundOnly = initial?.Found is not null;
         Closed += (_, _) => closing.Cancel();
         this[ShownWords.TitleProperty] = initial is null ? DatabaseWords.AddConnectionTitle : foundOnly ? DatabaseWords.ConnectionSettingsTitle : DatabaseWords.EditConnectionTitle;
@@ -130,8 +145,9 @@ public sealed class DatabaseConnectionDialog : IdeWindow
         Grid clusterRow = Row(signInFold.Rows, DatabaseWords.ClusterLabel, awsCluster);
         TextBlock signInNote = MutedText.Wrapped(DatabaseWords.AwsSignInNote);
         signInFold.Rows.Children.Add(signInNote);
-        Grid[] entraRows = [Row(signInFold.Rows, DatabaseWords.AccountLabel, new NarrowingField(entraAccount, entraSignIn)), Row(signInFold.Rows, DatabaseWords.ServerLabel, entraServer),
-            Row(signInFold.Rows, DatabaseWords.TenantLabel, entraTenant)];
+        Grid accountRow = Row(signInFold.Rows, DatabaseWords.AccountLabel, new NarrowingField(entraAccount, entraSignIn));
+        Grid serverRow = Row(signInFold.Rows, DatabaseWords.ServerLabel, entraServer);
+        Grid[] entraRows = [accountRow, serverRow, Row(signInFold.Rows, DatabaseWords.TenantLabel, entraTenant)];
         TextBlock entraNote = MutedText.Wrapped(DatabaseWords.EntraSignInNote);
         signInFold.Rows.Children.Add(entraNote);
         signInFold.Rows.Children.Add(entraSaid);
@@ -205,6 +221,7 @@ public sealed class DatabaseConnectionDialog : IdeWindow
         connect = DialogFooter.Default(initial is null ? DatabaseWords.Connect : DatabaseWords.SaveAndConnect);
         connect.Name = "DatabaseConnectionConnect";
         connect.Click += (_, _) => IdeErrors.Observe(ConnectAsync());
+        test.Click += (_, _) => IdeErrors.Observe(ConnectAsync(testOnly: true));
         DatabaseSource? Made()
         {
             try
@@ -256,15 +273,19 @@ public sealed class DatabaseConnectionDialog : IdeWindow
         }
 
         // Connect: the connection made, its tunnel opened and signed in to, each host key no one trusted yet asked first.
-        async Task ConnectAsync()
+        async Task ConnectAsync(bool testOnly = false)
         {
+            if (!connect.IsEnabled || !test.IsEnabled)
+            {
+                return;
+            }
             if (Made() is not { } made)
             {
                 return;
             }
             if (tunnel.IsChecked != true || !Tunnels(made.Kind))
             {
-                Give(made with { Tunnel = null });
+                await EndAsync(made with { Tunnel = null }, testOnly);
                 return;
             }
             if (sshHost.Text?.Trim() is not { Length: > 0 } through)
@@ -279,9 +300,10 @@ public sealed class DatabaseConnectionDialog : IdeWindow
             SshTunnel given = new(through, sshPort.Value is { } number ? decimal.ToInt32(decimal.Truncate(number)) : 0, sshUser.Text?.Trim() ?? string.Empty)
             {
                 KeyFile = Located(sshKey),
-                HostKeys = initial?.Tunnel?.HostKeys ?? [],
+                HostKeys = trusted,
             };
             ToolButtons.Grey(connect, Refusals.UnderWay);
+            ToolButtons.Grey(test, Refusals.UnderWay);
             try
             {
                 error.IsVisible = false;
@@ -298,12 +320,13 @@ public sealed class DatabaseConnectionDialog : IdeWindow
                         Progress(null);
                         string place = asked.Port == 22 ? asked.Host : string.Create(CultureInfo.InvariantCulture, $"{asked.Host}:{asked.Port}");
                         Words question = (asked.Changed ? (Func<Words, Words, Words, Words>)DatabaseWords.HostKeyChanged : DatabaseWords.HostKeyNew)(place, asked.Kind, asked.Fingerprint);
-                        ConfirmDialog trust = new(DatabaseWords.TrustHostKey, question, DatabaseWords.Trust) { EnterAgrees = false, PersonsAlone = Refusals.SshHostKeyByThePerson };
+                        ConfirmDialog trust = new(DatabaseWords.TrustHostKey, question, DatabaseWords.Trust) { Lasting = true, EnterAgrees = false, PersonsAlone = Refusals.SshHostKeyByThePerson };
                         if (!await trust.ShowDialog<bool>(this))
                         {
                             return;
                         }
-                        given = given with { HostKeys = [.. given.HostKeys.Where(k => k.Host != asked.Host || k.Port != asked.Port), new TrustedHostKey(asked.Host, asked.Port, asked.Fingerprint)] };
+                        trusted = [.. trusted.Where(k => k.Host != asked.Host || k.Port != asked.Port), new TrustedHostKey(asked.Host, asked.Port, asked.Fingerprint)];
+                        given = given with { HostKeys = trusted };
                     }
                 }
             }
@@ -315,20 +338,97 @@ public sealed class DatabaseConnectionDialog : IdeWindow
             finally
             {
                 ToolButtons.Grey(connect, null);
+                ToolButtons.Grey(test, null);
                 Progress(null);
             }
-            Give(made with { Tunnel = given, TunnelSecret = typed.Length > 0 ? typed : null });
+            await EndAsync(made with { Tunnel = given, TunnelSecret = typed.Length > 0 ? typed : null }, testOnly);
         }
 
-        // Closes with the connection, where its sign-in goes chosen only by the person.
-        void Give(DatabaseSource given)
+        // Where a sign-in goes is the person's alone to choose, to keep it or to try it.
+        async Task EndAsync(DatabaseSource source, bool testOnly)
         {
-            if (SignInServers.Chooses(initial, given) && AgentAsks.PersonsAlone(Refusals.SignInServerByThePerson))
+            if (SignInServers.Chooses(initial, source) && AgentAsks.PersonsAlone(Refusals.SignInServerByThePerson))
             {
                 Say(Refusals.SignInServerByThePerson);
+            }
+            else if (testOnly)
+            {
+                await TryAsync(source);
+            }
+            else
+            {
+                Close(source);
+            }
+        }
+
+        // Test Connection's check: the connection opened as the form gives it, its sign-in sent only where keeping it would send it.
+        async Task TryAsync(DatabaseSource source)
+        {
+            if (whyNotOpened?.Invoke(source) is { } waits)
+            {
+                Say(waits);
                 return;
             }
-            Close(given);
+            ToolButtons.Grey(connect, Refusals.UnderWay);
+            ToolButtons.Grey(test, Refusals.UnderWay);
+            ToolButtons.Grey(entraSignIn, Refusals.UnderWay);
+            error.IsVisible = false;
+            Progress(DatabaseWords.Opening(source.Named));
+            trying?.Cancel();
+            using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+            trying = stop;
+            DatabaseSource? checking = null;
+            try
+            {
+                using IDisposable interaction = AzureSignIn.AllowInteraction(browse is null ? null : (account, tenant, scope, cancel) =>
+                    AzureSignIn.SignInTokenAsync(account, tenant, scope, page =>
+                    {
+                        Progress(DatabaseWords.SignInOnPage);
+                        // A page closed unanswered never says so: pressed again, either button opens another.
+                        ToolButtons.Grey(connect, null);
+                        ToolButtons.Grey(test, null);
+                        browse(page);
+                    }, code => SayEntra(DatabaseWords.EnterEntraCode(code), code), cancel));
+                checking = await BackgroundWork.Run(() => DatabaseController.AsGiven(source), stop.Token);
+                SignInServers.Keep(checking.SettingsAccount, source.SignIn is null ? null
+                    : SignInServers.Chooses(initial, source) ? SignInServers.TakenFor(initial, source) : SignInServers.ChosenFor(source));
+                await BackgroundWork.Run(() => DatabaseClient.CheckAsync(checking, stop.Token), stop.Token);
+                stop.Token.ThrowIfCancellationRequested();
+                Progress(DatabaseWords.ConnectedTo(source.Named));
+            }
+            catch (Exception stopped) when (stop.IsCancellationRequested && (stopped is OperationCanceledException || DatabaseController.Fails(stopped)))
+            {
+                // The dialog closed, or another check took this one's place and says what it comes to.
+            }
+            catch (OperationCanceledException)
+            {
+                Progress(DatabaseWords.OperationStopped);
+            }
+            catch (Exception failed) when (DatabaseController.Fails(failed))
+            {
+                Progress(null);
+                Say(DatabaseController.Failure(failed, checking ?? source));
+            }
+            finally
+            {
+                if (checking is not null)
+                {
+                    SignInServers.Keep(checking.SettingsAccount, null);
+                    HeldConnections.LetGo(this, [checking.Id]);
+                }
+                if (trying == stop)
+                {
+                    trying = null;
+                    if (entraCode.Text is not null)
+                    {
+                        SayEntra(null);
+                    }
+                    ToolButtons.Grey(connect, null);
+                    ToolButtons.Grey(test, null);
+                    ToolButtons.Grey(entraSignIn, null);
+                    entraSignIn.IsEnabled = browse is not null;
+                }
+            }
         }
 
         // Why it cannot connect, at the footer's start as every dialog's problem stands.
@@ -351,7 +451,7 @@ public sealed class DatabaseConnectionDialog : IdeWindow
             [DialogFooter.InsetProperty] = true,
             Spacing = FormRows.Between,
             Children = { fields, about, progress },
-        }, DialogFooter.OkCancel(connect, () => Close(null), error));
+        }, DialogFooter.OkCancel(connect, () => Close(null), error, test));
         error.IsVisible = false;
         progress.IsVisible = false;
         ShowProvider();
@@ -530,7 +630,8 @@ public sealed class DatabaseConnectionDialog : IdeWindow
             signInNote.IsVisible = aws;
             foreach (Grid row in entraRows)
             {
-                row.IsVisible = entra;
+                // A connection a file names goes to the file's server, which no choice here changes.
+                row.IsVisible = entra && (row != serverRow || !foundOnly);
             }
             entraNote.IsVisible = entra;
             entraSaid.IsVisible = entra && entraSaid.Text is { Length: > 0 };
@@ -539,6 +640,7 @@ public sealed class DatabaseConnectionDialog : IdeWindow
             // Redshift's IAM sign-in, as a secret, gives the user it signs in as.
             userRow.IsVisible = remote && !foundOnly && !secretRow.IsVisible && !clusterRow.IsVisible && kind != DatabaseKind.CosmosDb;
             ShownWords.Set(user, TextBox.PlaceholderTextProperty, entra ? DatabaseWords.AccountsName : null);
+            ShownWords.Set(entraTenant, TextBox.PlaceholderTextProperty, kind == DatabaseKind.SqlServer ? DatabaseWords.ServersOwnTenant : DatabaseWords.AccountsOwnTenant);
             passwordRow.IsVisible = remote && !foundOnly && signIn.SelectedIndex <= 0;
             HoldSsl();
             if (entra && !accountsListed)
@@ -574,6 +676,7 @@ public sealed class DatabaseConnectionDialog : IdeWindow
         {
             string account = entraAccount.SelectedIndex > 0 ? entraAccount.SelectedItem as string ?? string.Empty : string.Empty;
             serversListed = false;
+            listingNeedsSignIn = false;
             if (entraAccount.ItemCount == 1)
             {
                 servers = [];
@@ -590,6 +693,7 @@ public sealed class DatabaseConnectionDialog : IdeWindow
             catch (IOException failed)
             {
                 servers = [];
+                listingNeedsSignIn = failed is AzureSignInNeededException;
                 SayEntra(RefusedException.Of(failed));
             }
             catch (OperationCanceledException) when (closing.IsCancellationRequested)
@@ -607,16 +711,20 @@ public sealed class DatabaseConnectionDialog : IdeWindow
             SayEntra(DatabaseWords.SignInOnPage);
             try
             {
-                string account = await AzureSignIn.SignInAsync(browse!, code => UiThread.Post(() => SayEntra(DatabaseWords.EnterEntraCode(code), code)),
-                    closing.Token);
+                DatabaseKind kind = initial?.Found is not null ? initial.Kind : (DatabaseKind)provider.SelectedIndex;
+                (string? tenant, string scope) = listingNeedsSignIn ? (null, AzureSignIn.ResourceManager) : (entraTenant.Text?.Trim(), AzureSignIn.ScopeOf(kind));
+                // Not held: it waits on the person at Entra's page, for as long as they take.
+                string account = await BackgroundWork.Unheld(() => AzureSignIn.SignInAsync(null, tenant, scope, browse!,
+                    code => SayEntra(DatabaseWords.EnterEntraCode(code), code), closing.Token), closing.Token);
                 await ListAccountsAsync(account);
             }
             catch (IOException failed)
             {
                 SayEntra(RefusedException.Of(failed));
             }
-            catch (OperationCanceledException) when (closing.IsCancellationRequested)
+            catch (OperationCanceledException)
             {
+                SayEntra(DatabaseWords.StoppedEntraSignIn);
                 return;
             }
             finally
@@ -630,7 +738,7 @@ public sealed class DatabaseConnectionDialog : IdeWindow
         {
             DatabaseKind kind = (DatabaseKind)provider.SelectedIndex;
             object[] listed = [serverAbove, .. servers.Where(s => s.Kind == kind)];
-            if (serversListed)
+            if (serversListed && !foundOnly)
             {
                 SayEntra(DatabaseWords.ServersFound(count: listed.Length - 1, kind: DatabaseKinds.Title(kind)));
             }

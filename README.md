@@ -10,12 +10,19 @@ in English and ten more languages ([your language](#in-your-language)).
 <p align="center">
   <a href="https://passenger-ide.net">Website</a> •
   <a href="https://passenger-ide.net/#download">Download</a> •
-  <a href="docs/release-notes/0.5.7.md">What's new in 0.5.7</a> •
+  <a href="docs/release-notes/0.5.8.md">What's new in 0.5.8</a> •
   <a href="#what-it-does">What it does</a> •
   <a href="#installing">Installing</a> •
   <a href="#your-coding-agent-using-the-ide-as-you-do">Your coding agent</a> •
   <a href="#building">Building</a> •
   <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+<p align="center">
+  <a href="https://www.star-history.com/zaneris/passenger">
+    <picture><source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=Zaneris/passenger&type=rank"><img alt="Star History: GitHub top repository, global rank" src="https://api.star-history.com/badge?repo=Zaneris/passenger&type=rank&theme=dark"></picture>
+    <picture><source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=Zaneris/passenger&type=trending"><img alt="Star History: GitHub trending repository of the day" src="https://api.star-history.com/badge?repo=Zaneris/passenger&type=trending&theme=dark"></picture>
+  </a>
 </p>
 
 <picture>
@@ -209,6 +216,10 @@ secrets and its Compose or Aspire run already use, and connects only when you as
 Passenger, reach no file outside your open folder. Browse a schema, write SQL with completion from the live database,
 edit rows in a grid and submit them in one transaction, read explain plans, compare schemas, draw a diagram, and reach a
 database through SSL or an SSH tunnel. The website's [DB Deck page](https://passenger-ide.net/databases) has the rest.
+
+For Azure SQL, choose SQL Server and, under Cloud sign-in, Microsoft Entra ID. Connect and Test Connection open your
+browser when you need to sign in, in the tenant your server belongs to, and go on by themselves once you have. Your
+sign-in is kept in your system's credential store, never in a file.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="site/images/db-deck-light.webp">
@@ -468,8 +479,8 @@ written once as Svelte components, each language's words from `tools/site-words`
 
 ## Contributing
 
-[`CONTRIBUTING.md`](CONTRIBUTING.md) says how to report a bug, propose a change and open a pull request, and what
-working on Passenger needs.
+Reporting a problem helps most. [`CONTRIBUTING.md`](CONTRIBUTING.md) says how, which issues welcome a pull request
+(`help wanted`), and what working on Passenger needs.
 
 ## License
 

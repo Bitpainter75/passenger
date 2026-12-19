@@ -182,16 +182,28 @@ public sealed class ShrinkingRow : Panel
         }
         for (int i = going.Length - 1; i >= 0 && (holdsTabs || least + listed > availableSize.Width); i--)
         {
-            if (Children[i].IsVisible && (holdsTabs ? going[i] : Goes(Children[i])))
+            if (Children[i].IsVisible && (holdsTabs ? going[i] : Goes(Children[i]) && GetGoesWith(Children[i]) is null))
             {
-                least -= LeastOf(Children[i], i) + (gaps > 0 ? Spacing : 0);
-                gone |= 1UL << i;
-                gaps = Math.Max(0, gaps - Spacing);
-                total -= widths[i];
-                widths[i] = 0;
-                shown--;
-                listed = lister is null ? 0 : listerWidth + (shown > 0 ? Spacing : 0);
+                GoWhole(i);
+                for (int j = 0; j < going.Length; j++)
+                {
+                    if (Children[j].IsVisible && !Gone(j) && GetGoesWith(Children[j]) == Children[i])
+                    {
+                        GoWhole(j);
+                    }
+                }
             }
+        }
+
+        void GoWhole(int i)
+        {
+            least -= LeastOf(Children[i], i) + (gaps > 0 ? Spacing : 0);
+            gone |= 1UL << i;
+            gaps = Math.Max(0, gaps - Spacing);
+            total -= widths[i];
+            widths[i] = 0;
+            shown--;
+            listed = lister is null ? 0 : listerWidth + (shown > 0 ? Spacing : 0);
         }
         double room = Math.Max(0, availableSize.Width - gaps - listed);
         double excess = double.IsInfinity(room) ? 0 : total - room;
@@ -248,9 +260,22 @@ public sealed class ShrinkingRow : Panel
                 excess -= give;
             }
         }
+        for (int i = 0; i < Children.Count; i++)
+        {
+            if (Children[i].IsVisible && GetHandsBack(Children[i]))
+            {
+                RoomGiven.Measure(Children[i], widths[i], availableSize.Height);
+                HandBack(i, whole);
+            }
+        }
         double height = 0;
         for (int i = 0; i < Children.Count; i++)
         {
+            if (Children[i].IsVisible && GetHandsBack(Children[i]))
+            {
+                height = Math.Max(height, Children[i].DesiredSize.Height);
+                continue;
+            }
             // The tab cut at the row's end is laid out whole, drawn as far as the room goes.
             RoomGiven.Measure(Children[i], i == cut ? whole[i] : widths[i], availableSize.Height);
             height = Math.Max(height, Children[i].DesiredSize.Height);
@@ -272,12 +297,26 @@ public sealed class ShrinkingRow : Panel
         return new Size(cut >= 0 ? availableSize.Width : widths.Sum() + gaps + listed, height);
     }
 
+    /// <summary>The room a child just measured takes less than it was cut to, given to those before it that are cut, the
+    /// nearest first, up to what each wants (<paramref name="whole"/>).</summary>
+    private void HandBack(int i, double[] whole)
+    {
+        double left = Math.Max(0, widths[i] - Children[i].DesiredSize.Width);
+        widths[i] -= left;
+        for (int j = i - 1; j >= 0 && left > 0; j--)
+        {
+            double taken = Children[j].IsVisible && !Gone(j) ? Math.Min(left, Math.Max(0, whole[j] - widths[j])) : 0;
+            widths[j] += taken;
+            left -= taken;
+        }
+    }
+
     /// <summary>Whether a child goes whole where the row has no room for it: one marked so, or a tab not open in a row of
     /// tabs.</summary>
     private bool Goes(Control child) => MarkedGoing(child) || (holdsTabs && !IsOpenTab(child));
 
-    /// <summary>Whether a child is marked to go whole, as one held elsewhere is.</summary>
-    private static bool MarkedGoing(Control child) => GetGoesWhole(child) || GetHeldElsewhere(child);
+    /// <summary>Whether a child is marked to go whole, as one held elsewhere or going with another is.</summary>
+    private static bool MarkedGoing(Control child) => GetGoesWhole(child) || GetHeldElsewhere(child) || GetGoesWith(child) is not null;
 
     /// <summary>Whether a child is the open tab: a toggle checked, or one its list's presenter holds.</summary>
     private static bool IsOpenTab(Control child) => child switch
@@ -376,6 +415,14 @@ public sealed class ShrinkingRow : Panel
 
     public static void SetKeepsWidth(Control child, bool value) => child.SetValue(KeepsWidthProperty, value);
 
+    /// <summary>A child that gives way by whole parts, so it may take less than it is cut to (a ref's label, its remote's
+    /// name gone for its initial): the room it leaves goes back to those before it that are cut.</summary>
+    public static readonly AttachedProperty<bool> HandsBackProperty = AvaloniaProperty.RegisterAttached<ShrinkingRow, Control, bool>("HandsBack");
+
+    public static bool GetHandsBack(Control child) => child.GetValue(HandsBackProperty);
+
+    public static void SetHandsBack(Control child, bool value) => child.SetValue(HandsBackProperty, value);
+
     /// <summary>A child that stands at the row's end, it and those after it, the room the row has beyond its children's
     /// between them and those before: a row's detail (<see cref="ListRow.DetailText"/>), which, after its name, still gives
     /// way first.</summary>
@@ -393,6 +440,15 @@ public sealed class ShrinkingRow : Panel
     public static bool GetGoesWhole(Control child) => child.GetValue(GoesWholeProperty);
 
     public static void SetGoesWhole(Control child, bool value) => child.SetValue(GoesWholeProperty, value);
+
+    /// <summary>A child that goes whole with another child of its row that goes whole, never before or without it, wherever
+    /// it stands: a bar's rule with the group after it, so none is left at the bar's end, or a pager's First Page with its
+    /// Last Page.</summary>
+    public static readonly AttachedProperty<Control?> GoesWithProperty = AvaloniaProperty.RegisterAttached<ShrinkingRow, Control, Control?>("GoesWith");
+
+    public static Control? GetGoesWith(Control child) => child.GetValue(GoesWithProperty);
+
+    public static void SetGoesWith(Control child, Control? value) => child.SetValue(GoesWithProperty, value);
 
     /// <summary>A child whose action is held elsewhere too (a header's Close and Hide, which its Options hold): it goes
     /// whole as one that goes whole does, the last first, and in a <see cref="ToolbarRow"/>'s end group before the start

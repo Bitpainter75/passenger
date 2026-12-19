@@ -522,6 +522,11 @@
         <target state="translated" state-qualifier="leveraged-mt">Apri console di query</target>
         <note>The title of the action app.database.console, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
+      <trans-unit id="DatabaseNewConsole">
+        <source>New Query Console</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nuova console di query</target>
+        <note>The title of the action app.database.newConsole, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
       <trans-unit id="DatabaseRun">
         <source>Run Statement</source>
         <target state="translated" state-qualifier="leveraged-mt">Esegui istruzione</target>
@@ -632,6 +637,11 @@
         <target state="translated" state-qualifier="leveraged-mt">Rileggi i dati della tabella</target>
         <note>The title of the action app.database.tableReadAgain, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
+      <trans-unit id="DatabaseTableFirstPage">
+        <source>First Page of Table Data</source>
+        <target state="translated" state-qualifier="leveraged-mt">Prima pagina dei dati della tabella</target>
+        <note>Opens the first page with the current filter and order.</note>
+      </trans-unit>
       <trans-unit id="DatabaseTablePreviousPage">
         <source>Previous Page of Table Data</source>
         <target state="translated" state-qualifier="leveraged-mt">Pagina precedente dei dati della tabella</target>
@@ -641,6 +651,16 @@
         <source>Next Page of Table Data</source>
         <target state="translated" state-qualifier="leveraged-mt">Pagina successiva dei dati della tabella</target>
         <note>The title of the action app.database.tableNextPage, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="DatabaseTableLastPage">
+        <source>Last Page of Table Data</source>
+        <target state="translated" state-qualifier="leveraged-mt">Ultima pagina dei dati della tabella</target>
+        <note>Opens the last page once the person has counted the matching rows.</note>
+      </trans-unit>
+      <trans-unit id="DatabaseTableCount">
+        <source>Count Matching Rows</source>
+        <target state="translated" state-qualifier="leveraged-mt">Conta righe corrispondenti</target>
+        <note>Asks the server for the exact number of rows matching the table tab's filter.</note>
       </trans-unit>
       <trans-unit id="DatabaseTableStop">
         <source>Stop Reading Table Data</source>
@@ -2576,6 +2596,11 @@
         <source>Commit Message History</source>
         <target state="translated" state-qualifier="leveraged-mt">Cronologia messaggi di commit</target>
         <note>The title of the action app.vcs.commitMessageHistory, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="RefreshProblems">
+        <source>Refresh Problems</source>
+        <target state="translated" state-qualifier="leveraged-mt">Aggiorna Problemi</target>
+        <note>The title of the action app.problems.refresh, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
       <trans-unit id="NuGetRefresh">
         <source>Refresh NuGet</source>

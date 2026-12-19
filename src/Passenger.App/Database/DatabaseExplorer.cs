@@ -28,8 +28,8 @@ public enum DatabaseNodeKind
 }
 
 /// <summary>A row of the explorer: a connection, a database, a schema, a group of a schema's tables, views or routines or
-/// of a table's columns, keys, indexes or triggers, one of those, or a note (none, or why a read failed). What is under it
-/// is read as it is first opened.</summary>
+/// of a table's columns, keys, indexes, triggers or partitions, one of those, or a note (none, or why a read failed). What
+/// is under it is read as it is first opened.</summary>
 public sealed class DatabaseNode(DatabaseNodeKind kind, string title, int depth, DatabaseSource source) : Observable, ITreeRow
 {
     private bool expanded;
@@ -56,6 +56,9 @@ public sealed class DatabaseNode(DatabaseNodeKind kind, string title, int depth,
     /// <summary>A column's, index's or trigger's own name, and a column's type.</summary>
     public string Member { get; init; } = string.Empty;
     public string Type { get; init; } = string.Empty;
+
+    /// <summary>A partitioned table's partitions, listed under it as it opens; null for any other row.</summary>
+    public IReadOnlyList<DatabaseObject>? Partitions { get; init; }
 
     public List<DatabaseNode>? Children { get; set; }
 
@@ -375,6 +378,15 @@ public sealed class DatabaseExplorer : DockPanel
                 {
                     parts.Add(Group((DatabaseWords.TriggersGroup, DatabaseWords.NoTriggers), depth, node, [.. schema.Triggers.Select(t => Part(DatabaseNodeKind.Trigger, t.Name, t.Name, t.Said))]));
                 }
+                if (node.Partitions is { } partitions)
+                {
+                    // Last, as there may be thousands; each a table, named with its schema where that is not its table's.
+                    parts.Add(Group((DatabaseWords.PartitionsGroup, DatabaseWords.NoPartitions), depth, node, [.. partitions.Select(p =>
+                        new DatabaseNode(DatabaseNodeKind.Table, p.Schema == node.Schema ? p.Name : $"{p.Schema}.{p.Name}", depth + 1, source)
+                        {
+                            Database = node.Database, Schema = p.Schema, Object = p.Name, Detail = p.Detail, Partitions = p.Partitions,
+                        })]));
+                }
                 return parts;
 
                 DatabaseNode Part(DatabaseNodeKind kind, string title, string member, Words? detail = null, string type = "", Words? said = null) => new(kind, title, depth + 1, source)
@@ -430,7 +442,7 @@ public sealed class DatabaseExplorer : DockPanel
                     DatabaseObjectKind.Table => DatabaseNodeKind.Table,
                     DatabaseObjectKind.View or DatabaseObjectKind.File => DatabaseNodeKind.View,
                     _ => DatabaseNodeKind.Routine,
-                }, o.Name, level + 1, source) { Database = database, Schema = o.Schema, Object = o.Name, Detail = o.Detail })];
+                }, o.Name, level + 1, source) { Database = database, Schema = o.Schema, Object = o.Name, Detail = o.Detail, Partitions = o.Partitions })];
                 if (members.Count > 0 || kind == DatabaseObjectKind.Table && objects.Any(o => o.Kind != DatabaseObjectKind.File))
                 {
                     groups.Add(Group(title, level, node, members));
@@ -504,6 +516,7 @@ public sealed class DatabaseExplorer : DockPanel
         items.Add(item(AppActions.DatabaseConsole));
         if (node.Kind == DatabaseNodeKind.Connection)
         {
+            items.Add(item(AppActions.DatabaseNewConsole));
             items.Add(new Separator());
             items.Add(item(AppActions.DatabaseReadOnly));
             items.Add(item(AppActions.DatabaseProduction));
@@ -552,7 +565,7 @@ public sealed class DatabaseExplorer : DockPanel
         List<DatabaseNode> wanted = [.. controller.Sources.Select(s => roots.FirstOrDefault(r => r.Source with { Mark = s.Mark } == s)
             ?? new DatabaseNode(DatabaseNodeKind.Connection, s.Name, 0, s)
             {
-                Said = s.IsFolderFiles ? s.Named : null, Database = s.Database, Detail = s.SignIn is not null ? DatabaseWords.SignsInTo(SignInServers.Of(s).Shown, s.FoundWhere ?? DatabaseKinds.Title(s.Kind))
+                Said = s.IsFolderFiles ? s.Named : null, Database = s.Database, Detail = s.SignIn is not null ? DatabaseWords.SignsInTo(where: s.FoundWhere ?? DatabaseKinds.Title(s.Kind), server: SignInServers.Of(s).Shown)
                     : s.Tunnel is { } tunnel ? DatabaseWords.ThroughTunnel(s.FoundWhere ?? DatabaseKinds.Title(s.Kind), tunnel.Host)
                     : s.FoundWhere ?? DatabaseKinds.Title(s.Kind),
             })];
@@ -677,6 +690,7 @@ public sealed class DatabaseExplorer : DockPanel
             text.Classes.Set(StyleClasses.Muted, waiting is not null);
             ShownWords.Set(line, ToolTip.TipProperty, waiting);
             ShownWords.Set(detail, TextBlock.TextProperty, ContainerSecrets.InSaid(node.Detail));
+            detail.TextTrimming = ListRow.CutOf(address: node.Kind == DatabaseNodeKind.Connection);
             detail.IsVisible = !node.Detail.IsEmpty;
             production.IsVisible = node.Kind == DatabaseNodeKind.Connection && node.Mark == DatabaseMark.Production;
             readOnly.IsVisible = node.Kind == DatabaseNodeKind.Connection && node.Mark == DatabaseMark.ReadOnly;

@@ -242,10 +242,16 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// project it does not load makes, say, which what it answers from then on knows.</summary>
     public Task ReferencesHeld { get; private set; } = Task.CompletedTask;
 
-    /// <summary>A build ended, its assemblies on disk: the server reads now those of them its projects reference.</summary>
-    public void Built()
+    /// <summary>A build ended, its assemblies on disk: the server reads now those of them its projects reference. It restored
+    /// first, so the projects whose packages were gone load again, and where it <paramref name="succeeded"/>, those the
+    /// server's own restore failed for: their assets may be as they were, which the server hears nothing of.</summary>
+    public void Built(bool succeeded)
     {
         UiThread.Check();
+        if (loadProblems.Where(p => p.Value.Any(met => met.PackagesGone || (succeeded && met.RestoreSaid))).Select(p => p.Key).ToList() is { Count: > 0 } without)
+        {
+            Reload(without);
+        }
         if (session is { } running)
         {
             IdeErrors.Observe(ReferencesHeld = ReadReferencesAsync(running));
@@ -566,10 +572,19 @@ public sealed partial class CSharpService : IAsyncDisposable
     /// <summary>Whether the restore under way is of the person's projects, whose end starts their load again.</summary>
     private bool restoringTheirs;
 
+    /// <summary>The projects that loaded without their packages, gone since their last restore (<see
+    /// cref="LoadReportKind.ToRestore"/>), which the server restores and loads again: until that load has said how it went,
+    /// their packages are no error.</summary>
+    private readonly HashSet<string> toRestore = new(PathNames.Comparer);
+
+    /// <summary>Whether a project of <see cref="toRestore"/> loaded in the batch under way, whose end says it is being
+    /// restored; the server's own toast, that there were problems loading it, says nothing to the person.</summary>
+    private bool toRestoreLoaded;
+
     /// <summary>Whether the server is still to restore the project holding a file, which it does once the batch loading it
-    /// ends: a restore of the person's projects under way, or the project's assets file, as its evaluation names it, not
-    /// yet written while no restore has failed since the last batch's end and the project's last load or restore has not
-    /// left it to a load to come (<see cref="RestoresNone"/>).</summary>
+    /// ends: a restore of the person's projects under way; the project loaded without its packages (<see cref="toRestore"/>);
+    /// or the project's assets file, as its evaluation names it, not yet written while no restore has failed since the last
+    /// batch's end and the project's last load or restore has not left it to a load to come (<see cref="RestoresNone"/>).</summary>
     public bool AwaitsRestore(string path)
     {
         UiThread.Check();
@@ -577,23 +592,24 @@ public sealed partial class CSharpService : IAsyncDisposable
         {
             return true;
         }
-        if (restoreFailed || workspace is not { } opened || ProjectModel.Owning(ProjectsNow?.Invoke() ?? opened.Projects, path) is not { } project)
-        {
-            return false;
-        }
-        return RestoreAhead(project);
+        return workspace is { } opened && ProjectModel.Owning(ProjectsNow?.Invoke() ?? opened.Projects, path) is { } project
+            && (toRestore.Contains(project.Path) || (!restoreFailed && RestoreAhead(project)));
     }
 
     /// <summary>The project the server is still to restore for a question of the whole solution, by name, as <see
     /// cref="AwaitsRestore"/> holds of a file's: one of the restore under way's (the folder's projects while it names none),
-    /// else the first it has loaded whose assets file is not yet written; null for none. Only those it loaded, as it
-    /// restores no other.</summary>
+    /// else one that loaded without its packages, else the first it has loaded whose assets file is not yet written; null for
+    /// none. Only those it loaded, as it restores no other.</summary>
     public Words? RestoreAwaited()
     {
         UiThread.Check();
         if (RestoreUnderWay() is { } underWay)
         {
             return underWay;
+        }
+        if (toRestore.FirstOrDefault() is { } owed)
+        {
+            return Path.GetFileNameWithoutExtension(owed);
         }
         if (restoreFailed || workspace is not { } opened || session is not { } running || reported.Server != running.Server)
         {
@@ -734,6 +750,10 @@ public sealed partial class CSharpService : IAsyncDisposable
 
     /// <summary>The problems the server met loading the projects changed; raised on the UI thread.</summary>
     public event EventHandler? ProjectProblemsChanged;
+
+    /// <summary>A project whose packages were gone has loaded again after the restore of them: what a restore changes of it
+    /// with nothing it wrote to hear of (the build files its packages bring) is to be read again; raised on the UI thread.</summary>
+    public event EventHandler? PackagesRestored;
 
     /// <summary>The warnings and errors each project last loaded with, as the server logged them, by project: what its own
     /// restore said as it failed once, left out where the project it names lists those words already (its load read
@@ -964,6 +984,63 @@ public sealed partial class CSharpService : IAsyncDisposable
         }
     }
 
+    /// <summary>The sources whose pull after the first round has yet to analyse every document (<see cref="IsChecking"/>).</summary>
+    private readonly HashSet<string> checking = new(StringComparer.Ordinal);
+
+    /// <summary>Whether solution-wide analysis checks the solution again after its first round: a source's pull asked since
+    /// a change, or a change let one go, that has yet to analyse every document. Known only of a server with Passenger's
+    /// extension, which says when a pull has; without it a pull is held open with no such word.</summary>
+    public bool IsChecking => checking.Count > 0;
+
+    /// <summary><see cref="IsChecking"/> changed; raised on the UI thread.</summary>
+    public event EventHandler? CheckingChanged;
+
+    private void Checking(string? source, bool on)
+    {
+        bool was = IsChecking;
+        if (on)
+        {
+            checking.Add(source ?? string.Empty);
+        }
+        else
+        {
+            checking.Remove(source ?? string.Empty);
+        }
+        if (IsChecking != was)
+        {
+            CheckingChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>The reports of each source kept from before the analysis was asked anew (<see cref="AnalyseAnew"/>) that
+    /// its first round has not sent again, forgotten once that round has analysed every document.</summary>
+    private readonly Dictionary<string, HashSet<ReportKey>> unrenewed = new(StringComparer.Ordinal);
+
+    /// <summary>Has the solution analysed anew, every document's problems sent again whatever the server sent before:
+    /// the analysis starts over as at its first round (<see cref="IsAnalysing"/>), its old problems listed until each is
+    /// sent again or that round ends without it.</summary>
+    public void AnalyseAnew()
+    {
+        UiThread.Check();
+        if (!solutionWide || session is not { IsLoaded: true })
+        {
+            return;
+        }
+        unrenewed.Clear();
+        foreach ((ReportKey key, WorkspaceReport report) in solutionReports.ToList())
+        {
+            string source = key.Source ?? string.Empty;
+            if (!unrenewed.TryGetValue(source, out HashSet<ReportKey>? kept))
+            {
+                unrenewed[source] = kept = [];
+            }
+            kept.Add(key);
+            // No result to compare with: the server sends the document's problems whole.
+            solutionReports[key] = report with { Previous = null };
+        }
+        StartAnalysis();
+    }
+
     /// <summary>How long after a pull the server refused it is asked again, doubled while the server keeps refusing, up
     /// to <see cref="RefusedPullsAtMost"/>.</summary>
     private static readonly TimeSpan RefusedPull = TimeSpan.FromSeconds(1);
@@ -1152,6 +1229,7 @@ public sealed partial class CSharpService : IAsyncDisposable
         reportsOf.Clear();
         analysed.Clear();
         analysedAt.Clear();
+        unrenewed.Clear();
     }
 
     /// <summary>The reports a pull changed, each URI made a path once and each file with problems looked at as the server read
@@ -1300,6 +1378,10 @@ public sealed partial class CSharpService : IAsyncDisposable
         {
             while (!cancel.IsCancellationRequested)
             {
+                if (!first && running.Server.ExtensionProblem is null)
+                {
+                    Checking(source, on: true);
+                }
                 // Looked at again as it ends: a key may have begun another pull meanwhile.
                 while (!first && filesPulling > 0)
                 {
@@ -1349,6 +1431,7 @@ public sealed partial class CSharpService : IAsyncDisposable
                             Step(AnalysisStepKind.Analysed, source, first ? 1 : 0);
                             Answered();
                             Analysed(source, stood);
+                            Checking(source, on: false);
                             continue;
                         }
                         askedPulls[round] = false;
@@ -1395,6 +1478,7 @@ public sealed partial class CSharpService : IAsyncDisposable
                 pause = RefusedPull;
                 Answered();
                 Analysed(source, stood);
+                Checking(source, on: false);
                 // A source with nothing to hold a pull open on answers at once: it is asked again only now and then.
                 if (changed == 0 && Stopwatch.GetElapsedTime(asked) < TimeSpan.FromSeconds(1))
                 {
@@ -1414,6 +1498,7 @@ public sealed partial class CSharpService : IAsyncDisposable
         finally
         {
             waiting?.Dispose();
+            Checking(source, on: false);
             if (first)
             {
                 BackgroundWork.End();
@@ -1427,6 +1512,25 @@ public sealed partial class CSharpService : IAsyncDisposable
             if (!first)
             {
                 return;
+            }
+            // What the analysis asked anew kept from before and has not sent again is of documents gone.
+            if (unrenewed.Remove(source ?? string.Empty, out HashSet<ReportKey>? gone) && gone.Count > 0)
+            {
+                HashSet<string> files = new(PathNames.Comparer);
+                foreach (ReportKey key in gone)
+                {
+                    if (solutionReports.TryGetValue(key, out WorkspaceReport? kept))
+                    {
+                        files.Add(kept.Path);
+                        Forget(key, kept.Path);
+                    }
+                }
+                foreach (string path in files)
+                {
+                    Merge(path);
+                }
+                SolutionProblemsChanged?.Invoke(this, listed ? files : null);
+                listed = true;
             }
             if (!listed)
             {
@@ -1453,6 +1557,7 @@ public sealed partial class CSharpService : IAsyncDisposable
             foreach (WorkspaceReport report in placed)
             {
                 ReportKey key = new(source, report.Uri, report.Context?.Id);
+                unrenewed.GetValueOrDefault(source ?? string.Empty)?.Remove(key);
                 files.Add(report.Path);
                 if (solutionReports.TryGetValue(key, out WorkspaceReport? kept) && !PathNames.Same(kept.Path, report.Path))
                 {
@@ -1508,7 +1613,8 @@ public sealed partial class CSharpService : IAsyncDisposable
         starting = cancel;
         IsStopped = false;
         Unavailable = null;
-        reloadingRestored = restoreFailed = restoringTheirs = restoredLoaded = false;
+        reloadingRestored = restoreFailed = restoringTheirs = restoredLoaded = toRestoreLoaded = false;
+        toRestore.Clear();
         restoring.Clear();
         restoredNone.Clear();
         restoreFailedFor.Clear();
@@ -1760,6 +1866,8 @@ public sealed partial class CSharpService : IAsyncDisposable
         Generated.Stop();
         analysing?.Cancel();
         starting?.Cancel();
+        following?.Cancel();
+        following = null;
         HoldBack(null);
         foreach (CSharpDocument features in documents.Values)
         {
@@ -1910,10 +2018,15 @@ public sealed partial class CSharpService : IAsyncDisposable
                 }
                 Generated.Changed();
             });
-            EventHandler onDiagnostics = (_, _) => UiThread.Post(() => Refreshed(started));
+            EventHandler onDiagnostics = (_, _) => UiThread.Post(() =>
+            {
+                Moved(started);
+                Refreshed(started);
+            });
             // Projects loaded: the file shown's first, then the rest, or one loaded again.
             EventHandler onProjects = (_, _) => UiThread.Post(() =>
             {
+                Moved(started);
                 ProjectsChanged();
                 LetGoOfUnloaded();
             });
@@ -2171,6 +2284,10 @@ public sealed partial class CSharpService : IAsyncDisposable
             SayLoadProblems();
             return;
         }
+        if (message.Type == MessageType.Warning && toRestoreLoaded)
+        {
+            return;
+        }
         ProblemSeverity? severity = message.Type switch { MessageType.Error => ProblemSeverity.Error, MessageType.Warning => ProblemSeverity.Warning, _ => null };
         // The server's own words, as it writes them.
         Said?.Invoke(this, new ServerSaid(Words.Verbatim(message.Type == MessageType.Error && reason is { } error && Stopwatch.GetElapsedTime(error.At) < ReasonWindow
@@ -2310,6 +2427,7 @@ public sealed partial class CSharpService : IAsyncDisposable
             case { Kind: LoadReportKind.Problem or LoadReportKind.RestoreFailed, Problem: { } problem }:
                 // A load that met problems is a load all the same.
                 restoredLoaded |= report.Kind == LoadReportKind.Problem && restoredToLoad.Remove(problem.Project);
+                bool awaited = report.Kind == LoadReportKind.Problem && toRestore.Remove(problem.Project);
                 if (!batch.Any(p => PathNames.Same(p.Project, problem.Project)) || !loadProblems.ContainsKey(problem.Project))
                 {
                     loadProblems[problem.Project] = [];
@@ -2321,6 +2439,10 @@ public sealed partial class CSharpService : IAsyncDisposable
                 batch.Add(problem);
                 ProjectProblemsChanged?.Invoke(this, EventArgs.Empty);
                 Reported(from, problem.Project);
+                if (awaited)
+                {
+                    PackagesRestored?.Invoke(this, EventArgs.Empty);
+                }
                 if (report.Kind == LoadReportKind.RestoreFailed)
                 {
                     restoreFailed = true;
@@ -2360,14 +2482,29 @@ public sealed partial class CSharpService : IAsyncDisposable
                 restoring.Clear();
                 restoredNone.Clear();
                 break;
+            case { Kind: LoadReportKind.ToRestore, Project: { } without }:
+                restoredLoaded |= restoredToLoad.Remove(without);
+                toRestore.Add(without);
+                toRestoreLoaded = true;
+                // Not told as loaded, so its open files stay out of the server until the load after the restore, and no error is made of them.
+                if (loadProblems.Remove(without))
+                {
+                    ProjectProblemsChanged?.Invoke(this, EventArgs.Empty);
+                }
+                break;
             case { Kind: LoadReportKind.Loaded, Project: { } project }:
                 restoredLoaded |= restoredToLoad.Remove(project);
+                bool packagesBack = toRestore.Remove(project);
                 bool hadProblems = loadProblems.Remove(project);
                 // Taken out first: the files come under it are decided as a load that took it in decides them.
                 Reported(from, project);
                 if (hadProblems)
                 {
                     ProjectProblemsChanged?.Invoke(this, EventArgs.Empty);
+                }
+                if (packagesBack)
+                {
+                    PackagesRestored?.Invoke(this, EventArgs.Empty);
                 }
                 // The project the status bar named loads cleanly now (its vulnerable package updated): it says so.
                 if (saidProject is { } named && PathNames.Same(named, project))
@@ -2398,6 +2535,12 @@ public sealed partial class CSharpService : IAsyncDisposable
                 {
                     SayLoadProblems();
                 }
+                else if (toRestoreLoaded && toRestore.FirstOrDefault() is { } owed)
+                {
+                    saidProject = owed;
+                    Said?.Invoke(this, new ServerSaid(AssistWords.RestoringPackagesGone(Words.Verbatim(Shown(owed)), toRestore.Count - 1), null));
+                }
+                toRestoreLoaded = false;
                 batch.Clear();
                 batchSaid = 0;
                 break;
@@ -2740,6 +2883,8 @@ public sealed partial class CSharpService : IAsyncDisposable
     {
         batch.Clear();
         batchSaid = 0;
+        toRestore.Clear();
+        toRestoreLoaded = false;
         saidProject = null;
         if (loadProblems.Count > 0)
         {

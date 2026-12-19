@@ -60,6 +60,10 @@ public sealed class TestRun : IAsyncDisposable
     /// folder is short enough, and on Windows, whose pipes go with their process.</summary>
     public static string Temporary { get; } = OperatingSystem.IsWindows() ? PersonsTemporary : RunTemporary.Own() ?? PersonsTemporary;
 
+    /// <summary>Whether the run is a CI runner's (GitHub's): the one kind of machine whose settings a test may change, and
+    /// one set up with what the tests need of .NET, so a lack of it fails there where a person's machine skips.</summary>
+    public static bool OnRunner => Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
+
     /// <summary>Why the daemon of Biome's <paramref name="version"/> cannot listen in the run's Biome home, or null where it
     /// can: on macOS its socket lies under that home's Library/Caches, whose path may pass the 103 bytes a socket's path
     /// holds; Linux's cache folder is shorter, and Windows' daemon listens on a pipe.</summary>
@@ -1125,9 +1129,7 @@ public static class TestFolders
         {
             return Write(folder, $"{name}.cmd", $"@echo off\r\n{cmd}\r\n");
         }
-        string program = Write(folder, name, $"#!/bin/sh\n{sh}\n");
-        File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        return program;
+        return StandInProgram.Write(Path.GetFullPath(Path.Combine(folder, name)), $"#!/bin/sh\n{sh}\n");
     }
 
     /// <summary>The lines of a stand-in's .cmd that write one line at the end of <paramref name="record"/>, the record of its
@@ -1950,7 +1952,8 @@ public static class Ui
             TextBlock => TextBlock.TextProperty,
             _ => throw new Xunit.Sdk.XunitException($"A {control.GetType().Name} has no words of its own: name the property to read"),
         };
-        object? shown = control.GetValue(of);
+        // A break between a name's parts draws nothing.
+        object? shown = control.GetValue(of) is string drawn ? drawn.Replace(Passenger.App.TrimmedTip.PartBreak.ToString(), string.Empty, StringComparison.Ordinal) : control.GetValue(of);
         return ShownWords.Of(control, of) is { } words && Equals(shown, words.Shown) ? words.English
             : shown as string ?? throw new Xunit.Sdk.XunitException($"A {control.GetType().Name}'s {of.Name} shows no words but {shown?.GetType().Name ?? "nothing"}");
     }
@@ -2826,9 +2829,31 @@ public static class OpenDiffs
     /// <summary>Fails unless the strips between a diff's or a merge's panes have their buttons where the first
     /// <paramref name="changes"/> changes' lines stand now: each button placed beside a change, and each change whose icon
     /// is whole in its strip with its button, so a strip left as it was <paramref name="when"/> the rows moved is caught;
-    /// and unless <paramref name="inSight"/>, a change whose lines stand in sight, has its icon whole in some strip.</summary>
+    /// unless each icon stands whole inside its band as drawn wherever some height would hold it so; and unless
+    /// <paramref name="inSight"/>, a change whose lines stand in sight, has its icon whole in some strip.</summary>
     public static void Banded(Control view, int changes, string when, int inSight = -1)
     {
+        foreach (Passenger.App.Vcs.DiffStrip strip in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).OfType<Passenger.App.Vcs.DiffStrip>())
+        {
+            for (int i = 0; i < changes; i++)
+            {
+                foreach (bool ignore in new[] { false, true })
+                {
+                    if (strip.Icon(i, ignore) is not { } icon || strip.BandOf(i) is not { } band)
+                    {
+                        continue;
+                    }
+                    Avalonia.Media.Geometry shape = Passenger.App.Vcs.DiffStrip.Shape(band, strip.Bounds.Width);
+                    bool Whole(Rect at, double inset) => at.Deflate(inset) is var inside
+                        && new[] { inside.TopLeft, inside.TopRight, inside.BottomLeft, inside.BottomRight }.All(shape.FillContains);
+                    double from = Math.Min(band.LeftTop, band.RightTop);
+                    double to = Math.Max(band.LeftBottom, band.RightBottom);
+                    bool held = Enumerable.Range(0, (int)Math.Max(0, (to - from) * 2)).Any(k => Whole(new Rect(icon.X, from + (k / 2.0), icon.Width, icon.Height), -1.5));
+                    Assert.True(!held || Whole(icon, 0.5),
+                        $"{when}, change {i + 1}'s {(ignore ? "second" : "first")} icon stands at {icon} where its band curves through it, though the band holds it whole lower or higher, so the band cuts its button");
+                }
+            }
+        }
         Passenger.App.Vcs.DiffStrip[] strips = [.. Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).OfType<Passenger.App.Vcs.DiffStrip>()];
         Assert.True(inSight < 0 || strips.Any(s => s.Icon(inSight, false) is { } icon && icon.Top >= 0 && icon.Bottom <= s.Bounds.Height),
             $"{when}, change {inSight + 1} stands in sight with no icon in any strip, so the strips passed over a change in view");
@@ -2885,6 +2910,34 @@ public static class TestProjects
 {
     /// <summary>The framework every project a test writes targets, the newest SDK's runtime that the tests' machines have.</summary>
     public const string Framework = "net10.0";
+
+    /// <summary>Why a project of <see cref="Framework"/> can't restore in a test folder whose nuget.config names a feed and a
+    /// package folder of its own, else null: the reference packs and the apphost this SDK takes for it come from the
+    /// installation's packs, where that .NET's SDK of their version puts them, or else from a feed, and that folder's
+    /// feed holds none of them, so its restore fails NU1101.</summary>
+    public static string? OwnFeedWhyNot => ownFeedWhyNot.Value;
+
+    /// <summary>Skips the test, saying why, where <see cref="OwnFeedWhyNot"/> says such a folder can't restore: called
+    /// first in each test or step whose folder restores from its own feed alone. A CI runner fails saying the same, as
+    /// it did at the restore: it is set up with that SDK, and a skip there would pass for these tests having run.</summary>
+    public static void NeedsOwnFeedPacks()
+    {
+        Assert.True(OwnFeedWhyNot is null || !TestRun.OnRunner,
+            $"{OwnFeedWhyNot}. A CI runner is set up with that SDK beside its own (.github/actions/dotnet), so this fails here where a person's machine skips");
+        Assert.SkipWhen(OwnFeedWhyNot is not null, OwnFeedWhyNot ?? string.Empty);
+    }
+
+    private static readonly Lazy<string?> ownFeedWhyNot = new(() =>
+    {
+        Assert.True(AvaloniaApp.Metadata("TestProjectsFramework") == Framework,
+            $"The test project's TestProjectsFramework is {AvaloniaApp.Metadata("TestProjectsFramework")}, where TestProjects.Framework is {Framework}: move both");
+        string packs = Path.Combine(Dotnet.Root(), "packs");
+        string[] missing = [.. AvaloniaApp.Metadata("TestProjectsPacks").Replace("**RID**", AvaloniaApp.Metadata("TestProjectsRid"), StringComparison.Ordinal)
+            .Split(';', StringSplitOptions.RemoveEmptyEntries).Where(pack => !Directory.Exists(Path.Combine(packs, pack))).Select(pack => pack.Replace('/', ' '))];
+        return missing.Length == 0 ? null
+            : $"This machine's .NET has no {Plural.Listed(missing)} in {packs}, which a restore for {Framework} takes and a test folder restoring from "
+            + $"its own feed alone can't download: the .NET {FrameworkNames.Major(Framework)} SDK whose runtime is of that version installs them";
+    });
 
     /// <summary>A class library, with the properties given ("&lt;Nullable&gt;enable&lt;/Nullable&gt;") after its framework.</summary>
     public static string Library(params string[] properties) => Project("Microsoft.NET.Sdk", exe: false, properties);

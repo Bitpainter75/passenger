@@ -262,6 +262,7 @@ public static class AppActions
     // VS Code's and IntelliJ IDEA's keymaps give the editor's Start New Line Before, Start New Line and Split Line, so a SQL
     // file takes theirs (KeysIn).
     public const string DatabaseConsole = "app.database.console";
+    public const string DatabaseNewConsole = "app.database.newConsole";
     public const string DatabaseRun = "app.database.run";
     // Stop Statement, Rider's Console.Jdbc.Cancel, on Stop's keys in a console running a statement (KeysIn).
     public const string DatabaseRunStop = "app.database.runStop";
@@ -279,11 +280,14 @@ public static class AppActions
     public const string DatabaseRevert = "app.database.revert";
     public const string DatabaseAddRow = "app.database.addRow";
     public const string DatabaseDeleteRows = "app.database.deleteRows";
-    // A table's page read again, the page before or after it, its read stopped, and its filter applied or cleared, as its
-    // bar's buttons and its More menu run them: no key of Rider's for any.
+    // A table's page read again, its first page, the one before or after it and its last, its rows counted, its read
+    // stopped, and its filter applied or cleared, as its bar's buttons and its More menu run them: no key of Rider's for any.
     public const string DatabaseTableReadAgain = "app.database.tableReadAgain";
+    public const string DatabaseTableFirstPage = "app.database.tableFirstPage";
     public const string DatabaseTablePreviousPage = "app.database.tablePreviousPage";
     public const string DatabaseTableNextPage = "app.database.tableNextPage";
+    public const string DatabaseTableLastPage = "app.database.tableLastPage";
+    public const string DatabaseTableCount = "app.database.tableCount";
     public const string DatabaseTableStop = "app.database.tableStop";
     public const string DatabaseTableFilter = "app.database.tableFilter";
     public const string DatabaseTableClearFilter = "app.database.tableClearFilter";
@@ -548,6 +552,10 @@ public static class AppActions
     public const string ShowProblems = "app.showProblems";
     public const string ShowFind = "app.showFind";
     public const string ToggleSolutionAnalysis = "app.toggleSolutionAnalysis";
+
+    // Problems' Refresh: the disk looked at again, projects whose packages or references changed loaded again, the solution
+    // analyzed anew. No keys of Rider's.
+    public const string RefreshProblems = "app.problems.refresh";
 
     // The C# language server started again in place of the one running, or of one left stopped for ending too often: no
     // key of Rider's.

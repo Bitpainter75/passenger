@@ -512,17 +512,69 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         }), .. stale is null ? [] : (Finding[])[new Finding("warning", null, stale.English, Relative(document.Path), 1, 1)]];
     });
 
+    /// <summary>The generators that take this feature, once the folder has seen new files and MSBuild has read
+    /// their projects. Before a first restore even the generator's item type may be missing.</summary>
+    private async Task<ProjectModel[]> FeatureProjectsAsync(string path, CancellationToken cancel, bool bindings = true)
+    {
+        await LookedAgainForCodeAsync(cancel);
+        await Session.WorkspaceRead.WaitAsync(ServerLimit, cancel);
+        if (!Session.Trusted || Session.Projects.Count == 0)
+        {
+            return [];
+        }
+
+        await EvaluatedAsync();
+        ProjectModel[] projects = [.. ProjectModel.CompilingFeature(Session.Projects, path)];
+        if (projects.Length == 0)
+        {
+            // Until imports are restored, any project in the solution could link this file.
+            if (Session.CSharp is not null && ServerDown() is null)
+            {
+                await ServerSettledAsync(null, _ => true, cancel);
+            }
+
+            // Check the stamps of imports and globbed folders even if their watcher has yet to report the change.
+            Session.Evaluate();
+            await EvaluatedAsync();
+            projects = [.. ProjectModel.CompilingFeature(Session.Projects, path)];
+        }
+
+        // An explicit item may already be known while its project's step definitions still await restore.
+        if (bindings && Session.CSharp is not null)
+        {
+            foreach (ProjectModel project in projects)
+            {
+                await ServerSettledAsync(project.Path, _ => true, cancel);
+            }
+        }
+        return projects;
+
+        async Task EvaluatedAsync()
+        {
+            bool Evaluated() => Session.Models.Followed && Session.Models.Idle.IsCompleted;
+            await Until(Evaluated, ServerLimit, cancel);
+            if (!Evaluated())
+            {
+                throw new TimeoutException($"Still waiting for the projects that compile {Relative(path)} to be evaluated");
+            }
+        }
+    }
+
     /// <summary>Waits until a feature's marks are of its steps matched against the step definitions as the code stands: the
     /// C# language server settled on the folder, as every C# question waits for it (refused saying so while it still loads),
     /// the bindings read and the file read against them. Null once they are; else why its steps are matched against none,
     /// its project's failed load among them, the server then holding none of the project's definitions.</summary>
     private async Task<string?> FeatureMatchedAsync(OpenDocument feature, CancellationToken cancel)
     {
+        ProjectModel[] projects = await FeatureProjectsAsync(feature.Path, cancel);
+        if (projects.Length == 0)
+        {
+            return Bdd.BddWords.CompiledByNone.English;
+        }
         if (Session.CSharp is null)
         {
             return Refusals.StepsUnmatched(serverRuns: false).English;
         }
-        await ServerSettledAsync(feature.Path, _ => true, cancel);
         await window.StepsAsync(cancel);
         if (!Session.Steps.HasRead)
         {
@@ -530,9 +582,17 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         }
         Bdd.FeatureAnalysis? read = await Session.Features.CurrentAsync(feature);
         // A file read with no step (one its reader finds no feature in) has none to match.
-        return (read is { Reading.Steps.Count: > 0 } && Session.ProjectOf(feature.Path)?.Path is { } project && Session.CSharp?.FailedLoadOf(project) is { } failed
-            ? Refusals.StepsUnmatched(Relative(project), failed.Message)
-            : null)?.English;
+        if (read is { Reading.Steps.Count: > 0 })
+        {
+            foreach (ProjectModel project in projects)
+            {
+                if (Session.CSharp?.FailedLoadOf(project.Path) is { } failed)
+                {
+                    return Refusals.StepsUnmatched(Relative(project.Path), failed.Message).English;
+                }
+            }
+        }
+        return null;
     }
 
     /// <summary>Waits until a XAML file's marks are its check's of its text as it stands, and, where that check asks the C#
@@ -607,7 +667,8 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     public Task<IReadOnlyList<Place>> Definition(string? path = null, int? line = null, int? column = null, string? symbol = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
         CodePlace at = await AskedAt(path, line, column, symbol, cancel);
-        Served served = await Serve(at.Path, cancel);
+        bool fromGenerated = GeneratedCode.IsCopy(Resolve(at.Path));
+        Served served = fromGenerated ? await CodeOrCopy(at.Path, cancel) : await Serve(at.Path, cancel);
         int offset = Offset(served.Document, at.Line, at.Column);
         await ExpressionSettledAsync(served, offset, cancel);
         // A library's type or member a XAML name leads to is the C# server's to declare, once it has loaded.
@@ -615,11 +676,11 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         {
             await CSharpLoaded(cancel);
         }
-        Declared? declared = await window.Assist.Languages.DeclaredAsync(served.Document, offset);
+        Declared? declared = await FindAsync(offset);
         // A C# place on no symbol goes from the one its line declares.
         if (declared is { Places.Count: 0, Page: null } && served is ServerServed { Web: null } code && await SymbolOffset(code, at.Line, at.Column, offset) is int named && named != offset)
         {
-            declared = await window.Assist.Languages.DeclaredAsync(served.Document, named);
+            declared = await FindAsync(named);
         }
         if (declared is { Page: { } page })
         {
@@ -630,13 +691,17 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             return (IReadOnlyList<Place>)[];
         }
         return declared.Places.Count > 0 ? await Places(declared.Places, cancel) : throw new InvalidOperationException(declared.None.English);
+
+        Task<Declared?> FindAsync(int caret) => fromGenerated && served is ServerServed generated
+            ? window.Assist.Languages.CSharp.DeclaredAsync(generated.Document, caret, generated.Lsp)
+            : window.Assist.Languages.DeclaredAsync(served.Document, caret);
     });
 
     [McpServerTool(Name = McpTools.Usages, Title = "Find usages", ReadOnly = true), Description(
         "Every place the symbol at a position is used, its declaration included, as Find Usages finds them (a C# symbol's in " +
         "XAML too), by file, each as line:column and its line's text, after the C# symbol the place took; in XAML, an " +
         "element's name in its file, code-behind and C# expressions, a resource's key across the project, or a C# type or " +
-        "member as from its declaration; a Reqnroll step's or step definition's, every step it binds in .feature files. JSON " +
+        "member as from its declaration; a CSS class or id, in pages and scripts; a Reqnroll step's or its definition's, every step bound. JSON " +
         "and MSBuild files have none.")]
     public Task<UsagesFound> Usages(string? path = null, int? line = null, int? column = null, string? symbol = null, string? within = null,
         int? from = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
@@ -658,6 +723,12 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
                     Note = unsure.Count > 0 ? $"May use it where Passenger can't see whose member is read: {Passenger.Workspace.GDScript.GDScriptRefactorings.Places(unsure).English}" : null,
                 };
             }
+        }
+        // A class's or an id's uses are in its pages, stylesheets and scripts, which no one server reads.
+        if (await StyleNamedAsync(at, cancel) is ({ } styled, { } style)
+            && await window.Assist.Languages.Classes.UsesAsync(styled, style, said => AgentCall.Say(said.English), cancel) is ({ } styleUses, var mayUse))
+        {
+            return ByFile(inside, from, style.Shown.English, await Places(styleUses, cancel)) with { Note = mayUse?.English };
         }
         Served served = await Serve(at.Path, cancel);
         int offset = Offset(served.Document, at.Line, at.Column);
@@ -924,8 +995,10 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     private async Task<IReadOnlyList<HierarchyEntry>> HierarchyOfAsync(string? path, int? line, int? column, string direction, string? symbol, CancellationToken cancel)
     {
         CodePlace at = await AskedAt(path, line, column, symbol, cancel);
-        (OpenDocument document, LspDocument lsp) = await CodeOrCopy(at.Path, cancel);
-        int offset = await SymbolOffset(new ServerServed(document, document.Language.Name, lsp), at.Line, at.Column, Offset(document, at.Line, at.Column));
+        ServerServed served = await CodeOrCopy(at.Path, cancel);
+        OpenDocument document = served.Document;
+        LspDocument lsp = served.Lsp;
+        int offset = await SymbolOffset(served, at.Line, at.Column, Offset(document, at.Line, at.Column));
         if (direction == "implementations")
         {
             return [.. (await Places(await lsp.ImplementationAsync(offset), cancel)).Select(p => new HierarchyEntry(null, null, p.Path, p.Line, p.Column, p.Text))];
@@ -982,17 +1055,17 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     }
 
     [McpServerTool(Name = McpTools.Rename, Title = "Rename a symbol", Destructive = true), Description(
-        "Renames the symbol at a position everywhere it is used, as Rename does, and saves the files: a C# symbol's XAML too " +
+        "Renames the symbol at a position everywhere it is used, and saves the files: a C# symbol's XAML too " +
         "(bindings, x:DataType, x:Static, handlers, tags; from any of them as from its declaration) and the MVVM Toolkit's " +
         "property or command made of it, a type's files named " +
-        "after it (Foo.cs, Foo.Designer.cs, Foo.axaml) unless renameFiles is false, and always its XAML's x:Class and " +
+        "after it (Foo.cs, Foo.axaml) unless renameFiles is false, and always its XAML's x:Class and " +
         "Razor component (Foo.razor, Foo.razor.css); an Aspire resource's name where its AppHost " +
         "declares it and its services read it; a Godot node's name (in a scene, or a GetNode path) in its scenes and the code's paths; " +
         "a Godot input action, group, animation, autoload, shader parameter or translation key a string names, where defined and in each string; " +
-        "a XAML element's name with its code-behind's uses; a Reqnroll step (from a step, or its definition's expression: newName " +
+        "a XAML element's name with its code-behind's uses; a CSS class or id, in pages and scripts; a Reqnroll step (from a step, or its definition's expression: newName " +
         "the new expression, its parameters as they were), in its attribute and every step; a JSON property (in " +
         "package.json's scripts, every npm run of one); a compose file's names, its override's too. MSBuild files have none. " +
-        "force renames a GDScript member despite uses Passenger can't see, leaving them.")]
+        "force renames despite unseen uses or a name in use.")]
     public Task<string> Rename(string newName, string? path = null, int? line = null, int? column = null, string? symbol = null,
         bool renameFiles = true, bool force = false,
         CancellationToken cancel = default) => OnUi(cancel, () => Patience.RunAsync(Editors.Commands, () => Session.CSharp?.Session, async patience =>
@@ -1006,9 +1079,14 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             naming.Names(Renaming(script, Offset(script, at.Line, at.Column), newName));
             if (await window.Assist.GDScriptRenameAsync(script, Offset(script, at.Line, at.Column), newName, force, patience) is { } scriptRenamed)
             {
-                return await ChangeAnswerAsync(scriptRenamed.Anyway is not null && scriptRenamed.Problem is { } held
-                    ? scriptRenamed with { Problem = $"{held.English}; force: true renames it anyway, leaving them" } : scriptRenamed, cancel);
+                return await ChangeAnswerAsync(Forcible(scriptRenamed), cancel);
             }
+        }
+        if (await StyleNamedAsync(at, cancel) is ({ } styled, { } style))
+        {
+            naming.Names($"Rename {style.Name} to {newName}");
+            return await ChangeAnswerAsync(Forcible(await window.Assist.Languages.Classes.RenameAsync(styled, Offset(styled, at.Line, at.Column), style.Name, newName, force, patience.Say, cancel)),
+                cancel);
         }
         Served served = await Serve(at.Path, cancel);
         if (served.Document.ReadOnlyWhy is { } readOnly)
@@ -1110,10 +1188,25 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         // A C# string naming a GDScript member renames it as from its script, uses Passenger can't see held back the same.
         if (renaming.Anyway is { } anyway)
         {
-            renaming = force ? await anyway.Make(patience) : renaming with { Problem = $"{renaming.Problem?.English}; force: true renames it anyway, leaving them" };
+            renaming = force ? await anyway.Make(patience) : Forcible(renaming);
         }
         return await SymbolRenamed(renaming, cancel);
     }, said => AgentCall.Say(said?.English), cancel));
+
+    /// <summary>A rename refused only for the uses it would leave or a name in use already, saying how it is made all the same.</summary>
+    private static RefactorOutcome Forcible(RefactorOutcome refused) =>
+        refused is { Anyway: not null, Problem: { } held } ? refused with { Problem = $"{held.English}; force: true renames it anyway" } : refused;
+
+    /// <summary>The class or id a stylesheet or a page names at a place, with its file; null for any other place.</summary>
+    private async Task<(OpenDocument Document, CssClassAssist.NamedStyle Named)?> StyleNamedAsync(CodePlace at, CancellationToken cancel)
+    {
+        if (!Web.PageStylesheets.Names(at.Path))
+        {
+            return null;
+        }
+        OpenDocument document = await DocumentAsync(at.Path, cancel);
+        return await CssClassAssist.NamedAtAsync(document, Offset(document, at.Line, at.Column), cancel) is { } named ? (document, named) : null;
+    }
 
     /// <summary>What Local History names an agent's rename of the name at an offset of a file.</summary>
     private string Renaming(OpenDocument document, int offset, string newName) =>
@@ -1421,7 +1514,13 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         }
         OpenDocument document;
         LspDocument? lsp = null;
-        if (CSharp.XamlAssist.LaysOut(Resolve(path)) || Godot.GodotScriptTypes.IsScript(Resolve(path)) || Bdd.FeatureChecks.IsFeature(Resolve(path)))
+        if (Bdd.FeatureChecks.IsFeature(Resolve(path)))
+        {
+            document = await DocumentAsync(path, cancel);
+            await FeatureProjectsAsync(document.Path, cancel, bindings: false);
+            await Session.Features.CurrentAsync(document);
+        }
+        else if (CSharp.XamlAssist.LaysOut(Resolve(path)) || Godot.GodotScriptTypes.IsScript(Resolve(path)))
         {
             document = await DocumentAsync(path, cancel);
         }
@@ -1594,7 +1693,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         foreach (NamedPlace place in named.Symbols)
         {
             // A symbol only a source generator declares is read in a copy of its code.
-            (OpenDocument document, _) = await CodeOrCopy(place.Path, cancel);
+            OpenDocument document = (await CodeOrCopy(place.Path, cancel)).Document;
             each.Add($"{place}\n{await CardAsync(document, Offset(document, place.Line, place.Column), cancel)}".TrimEnd());
         }
         return string.Join("\n\n", each) + (named.More > 0 ? $"\n\nAnd {Numbers.Said(named.More)} more: name one by its container, its parameters' types or its documentation id" : string.Empty);
@@ -1714,7 +1813,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
                 return CSharp.GodotShaderAssist.Outline(shader.Document.Text.Snapshot.ToString()) is { Count: > 0 } declared
                     ? string.Join('\n', declared.Select(d => string.Create(CultureInfo.InvariantCulture, $"{d.Written} ({d.Kind}, line {d.Line})"))) : "Nothing is declared in this file";
             case FeatureServed feature:
-                Outline<Navigation.SymbolRow> parts = await new Editors.FeatureOutline(feature.Document.Text, () => Session.FeatureProjectFolder(feature.Document.Path))
+                Outline<Navigation.SymbolRow> parts = await new Editors.FeatureOutline(feature.Document, Session.Features)
                     .ReadAsync(feature.Document.Path, null, cancel);
                 return parts.Rows.Count == 0 ? "The file has no feature"
                     : string.Join('\n', parts.Rows.Select(row => string.Create(CultureInfo.InvariantCulture, $"{new string(' ', row.Depth * 2)}{row.Detail?.English ?? row.Name}: {row.Name} (line {row.Position.Line + 1})")));
@@ -2333,7 +2432,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             : await ReachingAsync(path, line, cancel);
         // Found from code as the folder opens; looked at every 50 ms, as the finder raises nothing as it is done.
         await Until(() => !Session.Tests.IsLooking, TestsLookLimit, cancel);
-        if (Session.Tests.Tree.Methods.Count == 0 && Session.Tests.Refused() is { } refused)
+        if (Session.Tests.Tree.Methods.Count == 0 && (Session.Tests.Refused() ?? Session.Tests.ListedOnceRun()) is { } refused)
         {
             throw new RefusedException(refused);
         }
@@ -2443,14 +2542,15 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             try
             {
                 // The bindings the definitions are named from, read from the code as the server has it now.
-                await ServerSettledAsync(feature.Path, _ => true, cancel);
+                await ServerSettledAsync(feature.Project, _ => true, cancel);
                 await window.StepsAsync(cancel);
             }
             catch (Exception unread) when (unread is TimeoutException or InvalidOperationException)
             {
                 AgentCall.Say($"The steps' definitions are not named: {unread.Message}");
             }
-            Bdd.FeatureAnalysis analysis = await Session.Features.ReadAsync(feature.Path, feature.Text);
+            Bdd.FeatureAnalysis file = await Session.Features.ReadAsync(feature.Path, feature.Text);
+            Bdd.FeatureAnalysis analysis = file.Readings.FirstOrDefault(r => r.Steps is { } steps && PathNames.Same(steps.Project, feature.Project)) ?? file;
             foreach (IGrouping<Testing.TestOutcome, (Passenger.Workspace.Gherkin.StepResult Result, Testing.TestOutcome Test)> test in feature.Steps.GroupBy(s => s.Test, ReferenceEqualityComparer.Instance as IEqualityComparer<Testing.TestOutcome>))
             {
                 steps[test.Key] = [.. test.Select(s => StepOf(feature, analysis, s.Result, s.Test))];
@@ -3525,12 +3625,15 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     private static string? TypeShown(string? type) => type is { Length: > 0 } ? TypeNames.Short(type) : type;
 
     /// <summary>output's debug: the last lines the debugged program has written, its Debug tab's console or a terminal
-    /// configuration's tab, scrollback and screen.</summary>
+    /// configuration's tab, scrollback and screen, then its Debug tab's console, which holds what it told its debugger.</summary>
     private string DebugOutput(int lines, string? session)
     {
         ToolWindows.DebugTab? tab = TabFor(session);
         DebugSession? debugged = tab?.Session;
-        string output = debugged?.Terminal is { } inTerminal ? Tail(inTerminal.Session, lines, inTerminal) : Tail(Session.Debug.OutputForAgents(debugged), lines);
+        string console = Tail(Session.Debug.OutputForAgents(debugged), lines);
+        string output = debugged?.Terminal is { } inTerminal
+            ? $"{Tail(inTerminal.Session, lines, inTerminal)}\n\nIts Debug tab, with what it told its debugger:\n{console}"
+            : console;
         return tab is not null ? $"{tab.Name}, debugged, {StateOf(tab)}:\n{output}"
             : output.Length > 0 ? output
             : "Nothing has been debugged yet, so the Debug console is empty: debug_start starts a configuration under the debugger";
@@ -4256,8 +4359,10 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         await MarkedNowAsync(served.Web is null ? Session.CSharp?.For(document) : null);
         CSharp.IServerDocument? share = served.Web ?? (CSharp.IServerDocument?)Session.CSharp?.For(document);
         IReadOnlyList<Diagnostic> marked = share?.DiagnosticsIn(document.Text.Snapshot.LineAround(offset)) ?? [];
-        return [.. (await CSharp.CodeActions.ServedAsync(served.Lsp, marked, TextRange.FromBounds(Math.Min(offset, end), Math.Max(offset, end)), offset, beyond: true, CancellationToken.None))
-            .Select(a => a.Action)];
+        // An agent waits for the whole list, so it is the server's one list, as the server shapes it whole.
+        CSharp.CodeActions.Served offered = await CSharp.CodeActions.ServedAsync(served.Lsp, marked, TextRange.FromBounds(Math.Min(offset, end), Math.Max(offset, end)), offset,
+            beyond: true, CancellationToken.None, whole: true);
+        return [.. (await offered.WholeAsync()).Select(a => a.Action)];
     }
 
     /// <summary>The language server, once it has loaded the workspace and taken in what was written on disk since it was
@@ -4567,11 +4672,12 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
 
     /// <summary><see cref="Code"/>, or a source generator's code copied, as the document the server has now and only asked
     /// about (<see cref="GeneratedCode.AskableAsync"/>).</summary>
-    private async Task<(OpenDocument Document, LspDocument Lsp)> CodeOrCopy(string path, CancellationToken cancel)
+    private async Task<ServerServed> CodeOrCopy(string path, CancellationToken cancel)
     {
         if (!GeneratedCode.IsCopy(Resolve(path)))
         {
-            return await Code(path, cancel);
+            (OpenDocument document, LspDocument regular) = await Code(path, cancel);
+            return new ServerServed(document, document.Language.Name, regular);
         }
         OpenDocument copy = await DocumentAsync(path, cancel);
         await When(() => Session.CSharp is not { IsReady: false } || ServerDown() is not null, ServerLimit, cancel, ServerState());
@@ -4580,7 +4686,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             throw new InvalidOperationException(down);
         }
         (LspDocument? lsp, Words? why) = Session.CSharp is { } service ? await service.Generated.AskableAsync(copy, cancel) : (null, null);
-        return lsp is null ? throw new InvalidOperationException(why?.English ?? Session.WhyNoCSharp.English) : (copy, lsp);
+        return lsp is null ? throw new InvalidOperationException(why?.English ?? Session.WhyNoCSharp.English) : new ServerServed(copy, copy.Language.Name, lsp);
     }
 
     /// <summary>Refuses at once, in the window's words, a source generator's code copied to read (<see cref="GeneratedCode"/>),

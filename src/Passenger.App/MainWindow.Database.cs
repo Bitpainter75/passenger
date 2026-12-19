@@ -1,8 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using Avalonia.Controls;
-using Avalonia.Layout;
-using Avalonia.Media;
 using Passenger.App.Database;
 using Passenger.App.Workspace;
 using Passenger.Core;
@@ -25,7 +23,12 @@ public partial class MainWindow
     /// only in shape, each a different action's, so kept apart.</summary>
     private void AddDatabase()
     {
-        DatabaseController controller = database = new DatabaseController(work, said => status.Text = said, why => Refuse(why)) { ByAgent = () => AgentActs, AskServer = AskSignInServerAsync };
+        DatabaseController controller = database = new DatabaseController(work, said => status.Text = said, why => Refuse(why))
+        {
+            ByAgent = () => AgentActs,
+            AskServer = AskSignInServerAsync,
+            SignInToEntra = AskForDatabaseTokenAsync,
+        };
         Docking.ToolWindow shown = new(ToolWindowIds.Database, ToolWindowTitles.Database, IconKeys.Database, () =>
         {
             DatabaseExplorer view = databaseExplorer = new DatabaseExplorer(controller, WhyNotOpened, WhyNotTrusted, id => RowMenuItem(id, DatabaseContext),
@@ -42,6 +45,13 @@ public partial class MainWindow
         };
         Dock.Add(shown);
         Editors.ConsoleOf = document => controller.ConsoleOf(document.Path);
+        Editors.ActiveChanged += (_, _) =>
+        {
+            if (!Editors.ClosingAll && Editors.ActiveFile is { } file && SqlConsole.Speaks(file.Language))
+            {
+                controller.UsedConsole(file.Path);
+            }
+        };
         SqlConsoleChecks checks = sqlChecks = new SqlConsoleChecks(document => controller.ConsoleOf(document.Path) is { Connection: { } id } && controller.Find(id) is { } source
             ? (source.Kind, controller.CatalogOf(source)) : null);
         Editors.Opened += (_, document) => checks.Attach(document);
@@ -107,16 +117,16 @@ public partial class MainWindow
         Add(AppActions.DatabaseAdd, ActionTitles.DatabaseAdd, () => EditDatabaseConnectionAsync(null), () => Folder is null ? Refusals.NoFolder : PersonsOwn(), menu: new MenuPlace("Tools/Database", 0, 0));
         Add(AppActions.DatabaseConnectionEdit, ActionTitles.DatabaseConnectionEdit, () => EditDatabaseConnectionAsync(ChosenConnection()),
             () => ChosenConnection() is not { } chosen ? Refusals.NoDatabaseConnection : controller.InTransaction(chosen) ? Refusals.TransactionOpen : PersonsOwn(),
-            menu: new MenuPlace("Tools/Database", 0, 5));
+            menu: new MenuPlace("Tools/Database", 0, 6));
         Add(AppActions.DatabaseConnectionRename, ActionTitles.DatabaseConnectionRename, RenameDatabaseConnectionAsync,
-            () => ChosenConnection() is null ? Refusals.NoDatabaseConnection : PersonsOwn(), menu: new MenuPlace("Tools/Database", 0, 6));
+            () => ChosenConnection() is null ? Refusals.NoDatabaseConnection : PersonsOwn(), menu: new MenuPlace("Tools/Database", 0, 7));
         Add(AppActions.DatabaseConnectionRemove, ActionTitles.DatabaseConnectionRemove, RemoveDatabaseConnectionAsync,
             () => ChosenConnection() is not { } chosen ? Refusals.NoDatabaseConnection : controller.InTransaction(chosen) ? Refusals.TransactionOpen : PersonsOwn(),
-            menu: new MenuPlace("Tools/Database", 0, 7));
+            menu: new MenuPlace("Tools/Database", 0, 8));
         // Opening shows what a connection holds and asks nothing of itself: a question on the way (a tunnel's host key) is the person's (AgentAsks).
         Add(AppActions.DatabaseOpenTable, ActionTitles.DatabaseOpenTable, OpenDatabaseTableAsync,
             () => databaseExplorer?.Chosen is not { Table: not null } chosen ? Refusals.NoDatabaseTable : WhyNotOpened(chosen.Source),
-            new MenuPlace("Tools/Database", 0, 4),
+            new MenuPlace("Tools/Database", 0, 5),
             // What a table holds, by the kind of its database: a Redis key's value, a collection's documents.
             titled: _ => databaseExplorer?.Chosen is { Table: not null } chosen ? chosen.Source.Kind switch
             {
@@ -128,8 +138,8 @@ public partial class MainWindow
         Add(AppActions.DatabaseRefresh, ActionTitles.DatabaseRefresh, controller.RefreshAsync, () => Folder is null ? Refusals.NoFolder : null, new MenuPlace("Tools/Database", 0, 1));
         Add(AppActions.DatabaseConnect, ActionTitles.DatabaseConnect, OpenChosenConnectionAsync,
             () => ChosenConnection() is not { } chosen ? Refusals.NoDatabaseConnection : WhyNotOpened(chosen), new MenuPlace("Tools/Database", 0, 2));
-        Add(AppActions.DatabaseConsole, ActionTitles.DatabaseConsole, () => OpenSqlConsoleAsync(),
-            () => ChosenConnection() is not { } chosen ? Refusals.NoDatabaseConnection : WhyNotOpened(chosen) ?? PersonsOwn(), new MenuPlace("Tools/Database", 0, 3));
+        Add(AppActions.DatabaseConsole, ActionTitles.DatabaseConsole, () => OpenSqlConsoleAsync(), WhyNotConsole, new MenuPlace("Tools/Database", 0, 3));
+        Add(AppActions.DatabaseNewConsole, ActionTitles.DatabaseNewConsole, () => OpenSqlConsoleAsync(fresh: true), WhyNotConsole, new MenuPlace("Tools/Database", 0, 4));
         Add(AppActions.DatabaseShowDdl, ActionTitles.DatabaseShowDdl, ShowDdlAsync, WhyNotShown, menu: new MenuPlace("Tools/Database", 4, 0));
         Add(AppActions.DatabaseScriptCreate, ActionTitles.DatabaseScriptCreate, () => ScriptIntoConsoleAsync(DdlScript.Create), WhyNotObject, menu: new MenuPlace("Tools/Database", 4, 1));
         Add(AppActions.DatabaseScriptAlter, ActionTitles.DatabaseScriptAlter, () => ScriptIntoConsoleAsync(DdlScript.Alter), WhyNotObject, menu: new MenuPlace("Tools/Database", 4, 2));
@@ -189,11 +199,14 @@ public partial class MainWindow
         Table(AppActions.DatabaseDeleteRows, ActionTitles.DatabaseDeleteRows, table => table.DeleteRows(), table => table.WhyNotDeleteRows, 3, noun => ActionTitles.DatabaseDeleteNamedRows(noun));
         // Reading a table's rows asks the person nothing, so an agent's call runs it too.
         Reading(AppActions.DatabaseTableReadAgain, ActionTitles.DatabaseTableReadAgain, table => table.ReadAgain(), table => table.WhyNotRead, 0);
-        Reading(AppActions.DatabaseTablePreviousPage, ActionTitles.DatabaseTablePreviousPage, table => table.PreviousPage(), table => table.WhyNotPrevious, 1);
-        Reading(AppActions.DatabaseTableNextPage, ActionTitles.DatabaseTableNextPage, table => table.NextPage(), table => table.WhyNotNext, 2);
-        Reading(AppActions.DatabaseTableStop, ActionTitles.DatabaseTableStop, table => table.Stop(), table => table.WhyNotStop, 3);
-        Reading(AppActions.DatabaseTableFilter, ActionTitles.DatabaseTableFilter, table => table.ApplyFilter(), table => table.WhyNotFilter, 4);
-        Reading(AppActions.DatabaseTableClearFilter, ActionTitles.DatabaseTableClearFilter, table => table.ClearFilter(), table => table.WhyNotFilter, 5);
+        Reading(AppActions.DatabaseTableFirstPage, ActionTitles.DatabaseTableFirstPage, table => table.FirstPage(), table => table.WhyNotFirst, 1);
+        Reading(AppActions.DatabaseTablePreviousPage, ActionTitles.DatabaseTablePreviousPage, table => table.PreviousPage(), table => table.WhyNotPrevious, 2);
+        Reading(AppActions.DatabaseTableNextPage, ActionTitles.DatabaseTableNextPage, table => table.NextPage(), table => table.WhyNotNext, 3);
+        Reading(AppActions.DatabaseTableLastPage, ActionTitles.DatabaseTableLastPage, table => table.LastPage(), table => table.WhyNotLast, 4);
+        Reading(AppActions.DatabaseTableCount, ActionTitles.DatabaseTableCount, table => table.CountRows(), table => table.WhyNotCount, 5);
+        Reading(AppActions.DatabaseTableStop, ActionTitles.DatabaseTableStop, table => table.Stop(), table => table.WhyNotStop, 6);
+        Reading(AppActions.DatabaseTableFilter, ActionTitles.DatabaseTableFilter, table => table.ApplyFilter(), table => table.WhyNotFilter, 7);
+        Reading(AppActions.DatabaseTableClearFilter, ActionTitles.DatabaseTableClearFilter, table => table.ClearFilter(), table => table.WhyNotFilter, 8);
         Diagram(AppActions.DatabaseDiagramReadAgain, ActionTitles.DatabaseDiagramReadAgain, diagram => IdeErrors.Observe(diagram.ReadAgainAsync()), 3);
         Diagram(AppActions.DatabaseDiagramLayOut, ActionTitles.DatabaseDiagramLayOut, diagram => diagram.LayOutAgain(), 4);
         actions!.Add(new IdeAction(AppActions.DatabaseExpire, ActionTitles.DatabaseExpire, ActionGroups.Database, _ => IdeErrors.Observe(ExpireKeyAsync()))
@@ -347,6 +360,8 @@ public partial class MainWindow
             });
         }
 
+        Words? WhyNotConsole() => ChosenConnection() is not { } chosen ? Refusals.NoDatabaseConnection : WhyNotOpened(chosen) ?? PersonsOwn();
+
         Words? WhyNotObject() => WhyNotShown() ?? PersonsOwn();
 
         // An object's DDL opens read-only, asking nothing, as a table's data does.
@@ -453,6 +468,24 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>A database's token asked of the person by the work opening it, which says so as its stage and whose Stop ends
+    /// the sign-in.</summary>
+    private async Task<string> AskForDatabaseTokenAsync(Working working, string? account, string? tenant, string scope, CancellationToken cancel)
+    {
+        try
+        {
+            return await AzureSignIn.SignInTokenAsync(account, tenant, scope, page =>
+            {
+                working.Say(DatabaseWords.SignInOnPage);
+                Browse(page);
+            }, code => SayCode(working, DatabaseWords.EnterEntraCode(code), code), cancel);
+        }
+        finally
+        {
+            UiThread.Post(() => databaseExplorer?.SayCode(null, null));
+        }
+    }
+
     /// <summary>Sign In for an Entra ID connection: Entra's page opened in the browser for the person to sign in there, a
     /// device's code said where that page cannot answer this machine; then the connections read again.</summary>
     private async Task SignInToEntraAsync()
@@ -465,8 +498,11 @@ public partial class MainWindow
         {
             try
             {
-                string account = await AzureSignIn.SignInAsync(page => UiThread.Post(() => Browse(page)),
-                    code => UiThread.Post(() => SayCode(work, DatabaseWords.EnterEntraCode(code), code)), work.Stopping);
+                DatabaseSource source = ChosenConnection()!;
+                CloudSignIn signIn = source.SignIn!;
+                // Not held: it waits on the person at Entra's page, for as long as they take.
+                string account = await BackgroundWork.Unheld(() => AzureSignIn.SignInAsync(signIn.Account, signIn.Tenant, AzureSignIn.ScopeOf(source.Kind), Browse,
+                    code => SayCode(work, DatabaseWords.EnterEntraCode(code), code), work.Stopping), work.Stopping);
                 work.Tell(true, DatabaseWords.SignedInToEntra(account));
             }
             catch (IOException failed)
@@ -474,7 +510,7 @@ public partial class MainWindow
                 work.Tell(false, RefusedException.Of(failed));
                 return;
             }
-            catch (OperationCanceledException) when (work.IsStopped)
+            catch (OperationCanceledException)
             {
                 work.Tell(false, DatabaseWords.StoppedEntraSignIn);
                 return;
@@ -502,7 +538,7 @@ public partial class MainWindow
         Words said;
         if (CloudSignIns.SignsInToEntra(source))
         {
-            IReadOnlyList<string> forgot = await AzureSignIn.SignOutAsync(source.SignIn?.Account);
+            IReadOnlyList<string> forgot = await BackgroundWork.Run(() => AzureSignIn.SignOutAsync(source.SignIn?.Account));
             said = forgot.Count == 0 ? DatabaseWords.NoEntraSignIn : DatabaseWords.SignedOutOfEntra(Plural.Listed([.. forgot.Select(Words.Verbatim)]));
         }
         else if (CloudSignIns.ProfileOf(source) is { } profile && AwsProfiles.IdentityCenterOf(profile) is { } session)
@@ -585,26 +621,14 @@ public partial class MainWindow
     private Task<bool> AskSignInServerAsync(DatabaseSource source, SignInServer? was)
     {
         Words asked = was is null ? DatabaseWords.SignInServerFirst(source.Named) : DatabaseWords.SignInServerAsked(source.Named);
-        StackPanel servers = new() { Spacing = Gaps.Tight };
-        FormRows.Scope(servers);
-        servers.Children.Add(Server(was is null ? DatabaseWords.ServerLabel : DatabaseWords.SignInServerNew, SignInServers.Of(source), now: true));
-        if (was is not null)
-        {
-            servers.Children.Add(Server(DatabaseWords.SignInServerChosen, was, now: false));
-        }
+        // Each server whole, as its name's end says whose it is: the one it would go to strong, the one chosen before muted.
+        AskedRow now = new(was is null ? DatabaseWords.ServerLabel : DatabaseWords.SignInServerNew, SignInServers.Of(source).Shown, StyleClasses.Strong);
+        StackPanel servers = FormRows.Asked(was is null ? [now] : [now, new(DatabaseWords.SignInServerChosen, was.Shown, StyleClasses.Muted)]);
         return new ConfirmDialog(was is null ? DatabaseWords.SignInServerTitleFirst : DatabaseWords.SignInServerTitle,
             SignInServers.IsClouds(source) ? asked : DatabaseWords.SignInServerNotClouds(asked, SignInServers.CloudOf(source.SignIn!)), DatabaseWords.SendSignIn, detail: servers)
         {
-            EnterAgrees = false, PersonsAlone = Refusals.SignInServerByThePerson,
+            Lasting = true, EnterAgrees = false, PersonsAlone = Refusals.SignInServerByThePerson,
         }.ShowDialog<bool>(this);
-
-        // A server whole, wrapping where it is long, as its name's end says whose it is.
-        static Grid Server(Words label, SignInServer server, bool now)
-        {
-            Grid row = FormRows.Of(label, new SelectableWords { Classes = { now ? StyleClasses.Strong : StyleClasses.Muted }, [ShownWords.TextProperty] = server.Shown, TextWrapping = TextWrapping.Wrap }, out TextBlock name);
-            name.VerticalAlignment = VerticalAlignment.Top;
-            return row;
-        }
     }
 
     private async Task EditDatabaseConnectionAsync(DatabaseSource? original)
@@ -614,7 +638,7 @@ public partial class MainWindow
         {
             return;
         }
-        DatabaseConnectionDialog dialog = new(folder, original, page => UiThread.Post(() => Browse(page)));
+        DatabaseConnectionDialog dialog = new(folder, original, Browse, WhyNotOpened);
         if (await dialog.ShowDialog<DatabaseSource?>(this) is not { } source || session != current)
         {
             return;
@@ -665,7 +689,7 @@ public partial class MainWindow
             return;
         }
         Words asked = source.Found is null ? DatabaseWords.RemoveMadeAsked(source.Named) : DatabaseWords.RemoveFoundAsked(source.Named);
-        if (await new ConfirmDialog(DatabaseWords.RemoveConnectionTitle, asked, DatabaseWords.Remove).ShowDialog<bool>(this))
+        if (await new ConfirmDialog(DatabaseWords.RemoveConnectionTitle, asked, DatabaseWords.Remove) { Lasting = true }.ShowDialog<bool>(this))
         {
             database!.Remove(source);
         }
@@ -848,29 +872,14 @@ public partial class MainWindow
         await IntoConsoleAsync(answer.Target, answer.Database, SchemaCompare.Script(source.Kind, differences, from, to));
     }
 
-    /// <summary>Opens the chosen connection's console, or <paramref name="of"/>'s, a .sql file kept with the folder's state, made
-    /// as first opened.</summary>
-    private async Task OpenSqlConsoleAsync(DatabaseSource? of = null)
+    /// <summary>Opens the chosen connection's last console, or a fresh one, kept with the folder's state.</summary>
+    private async Task OpenSqlConsoleAsync(DatabaseSource? of = null, bool fresh = false)
     {
-        if ((of ?? ChosenConnection()) is not { } source || session.Folder is not { } folder || database is not { } controller)
+        if ((of ?? ChosenConnection()) is not { } source || database is not { } controller || await controller.OpenConsoleAsync(source, fresh) is not { } console)
         {
             return;
         }
-        string consoles = Path.Combine(State.ProjectState.FolderOf(StateFolder, folder), "consoles");
-        string path = controller.ConsolePathOf(source, consoles, SqlConsole.ExtensionOf(source.Kind));
-        if (!File.Exists(path))
-        {
-            await BackgroundWork.Run(() =>
-            {
-                Containers.OwnFiles.Made(consoles);
-                FileText.SaveNewOnly(path, string.Empty);
-            });
-        }
-        if (controller.Bind(path, source) is null)
-        {
-            return;
-        }
-        Editors.Open(path);
+        Editors.Open(console.Path);
         Editors.FollowSidePanes();
     }
 
@@ -891,7 +900,9 @@ public partial class MainWindow
             Refuse(Refusals.NoSqlStatement);
             return;
         }
-        string[] changing = [.. runs.Where(r => SqlText.EffectOf(r, source.Kind) >= SqlEffect.ChangesData)];
+        // A read-only MySQL connection's text is read in the usual mode, its session held to it as it runs (DatabaseClient.RunOnAsync).
+        bool usual = source is { Kind: DatabaseKind.MySql, Mark: DatabaseMark.ReadOnly };
+        string[] changing = [.. runs.Where(r => SqlText.EffectOf(r, source.Kind, usual) >= SqlEffect.ChangesData)];
         if (changing.Length > 0 && source.Mark == DatabaseMark.ReadOnly)
         {
             console.Ran(console.Results, Refusals.ReadOnlyConnection(source.Named));
@@ -1028,7 +1039,7 @@ public partial class MainWindow
             boxes.Add((name, box));
             rows.Children.Add(FormRows.Of(name, box));
         }
-        ConfirmDialog dialog = new(DatabaseWords.RunWithParameters, DatabaseWords.ParametersAsked(statements, asked.Count), DatabaseWords.Run, detail: rows);
+        ConfirmDialog dialog = new(DatabaseWords.RunWithParameters, DatabaseWords.ParametersAsked(statements, asked.Count), DatabaseWords.Run, detail: rows) { Lasting = false };
         // The first value is typed as the question opens, as a question asking one is.
         dialog.Opened += (_, _) =>
         {
@@ -1224,7 +1235,7 @@ public partial class MainWindow
     /// <summary>Asks before a change on a connection marked production, Cancel taking Enter so no stray key runs it; never
     /// for an agent, which may not change a production database.</summary>
     private async Task<bool> AskProductionAsync(Words title, Words question, Words yes) =>
-        !AgentsOwn && Mcp.AgentCall.Current is null && await new ConfirmDialog(title, question, yes) { EnterAgrees = false }.ShowDialog<bool>(this);
+        !AgentsOwn && Mcp.AgentCall.Current is null && await new ConfirmDialog(title, question, yes) { Lasting = true }.ShowDialog<bool>(this);
 
     /// <summary>Whether the window asks the person, closed, about its database changes not written.</summary>
     private bool askingDatabase;
@@ -1525,7 +1536,7 @@ public partial class MainWindow
 
     private void BindDatabase(ProjectSession next)
     {
-        database?.Bind(next);
+        database?.Bind(next, StateFolder);
         runningDatabases = RunningDatabases(next);
         databasesMoved = false;
         buildRun.RunningChanged += (_, _) => FollowRunningDatabases(next);

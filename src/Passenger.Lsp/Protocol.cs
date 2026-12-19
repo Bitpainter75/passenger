@@ -322,6 +322,10 @@ public sealed class Hover
     /// <summary>Whether requesting full documentation can add to the compact hover.</summary>
     [JsonPropertyName(Roslyn.Extension.CodeParts.CanExpandDocumentation)]
     public bool CanExpandDocumentation { get; init; }
+
+    /// <summary>What a C# symbol says a trimmed, ahead-of-time compiled or single-file app may lack; null where it says nothing.</summary>
+    [JsonPropertyName(Roslyn.Extension.CodeParts.Requires)]
+    public IReadOnlyList<Roslyn.Extension.HoverRequirement>? Requires { get; init; }
 }
 
 public sealed class SignatureHelp
@@ -366,10 +370,37 @@ public sealed record RenameParams(TextDocumentIdentifier TextDocument, LspPositi
 
 public sealed record CodeActionContext(IReadOnlyList<Diagnostic> Diagnostics, IReadOnlyList<string>? Only = null, CodeActionTriggerKind? TriggerKind = null);
 
-public sealed record CodeActionParams(TextDocumentIdentifier TextDocument, LspRange Range, CodeActionContext Context);
+public sealed record CodeActionParams(TextDocumentIdentifier TextDocument, LspRange Range, CodeActionContext Context)
+{
+    /// <summary>The part of the list asked of Passenger's extension (<see cref="Roslyn.Extension.CodeActionParts"/>): null
+    /// for any other server, which answers its list whole.</summary>
+    [JsonPropertyName(Roslyn.Extension.CodeActionParts.Member)]
+    public int? Part { get; init; }
+
+    /// <summary>How many actions the parts before listed (<see cref="Roslyn.Extension.CodeActionParts.Before"/>).</summary>
+    [JsonPropertyName(Roslyn.Extension.CodeActionParts.Before)]
+    public int? Before { get; init; }
+
+    /// <summary>Asked as though the project had yet to compile (<see cref="Roslyn.Extension.CodeActionParts.Uncompiled"/>).</summary>
+    [JsonPropertyName(Roslyn.Extension.CodeActionParts.Uncompiled)]
+    public bool? Uncompiled { get; init; }
+
+    /// <summary>The refactoring providers found binding before (<see cref="Roslyn.Extension.CodeActionParts.Binding"/>).</summary>
+    [JsonPropertyName(Roslyn.Extension.CodeActionParts.Binding)]
+    public IReadOnlyList<string>? Binding { get; init; }
+}
 
 public sealed class CodeAction
 {
+    /// <summary>The part of a list asked in parts the action came in (<see cref="Roslyn.Extension.CodeActionParts"/>), by
+    /// which Passenger's extension finds it again to resolve it; null from any other server.</summary>
+    [JsonPropertyName(Roslyn.Extension.CodeActionParts.Member)]
+    public int? Part { get; set; }
+
+    /// <summary>How many actions the parts before its own had listed as it was asked for, which finds it as it was listed.</summary>
+    [JsonPropertyName(Roslyn.Extension.CodeActionParts.Before)]
+    public int? Before { get; set; }
+
     public string Title { get; init; } = string.Empty;
     public string? Kind { get; init; }
     public bool? IsPreferred { get; init; }
@@ -379,6 +410,10 @@ public sealed class CodeAction
     public JsonElement? Data { get; init; }
     public List<Diagnostic>? Diagnostics { get; init; }
 }
+
+/// <summary>The refactorings that bind nothing at a place, before its project has compiled, the project's file, and the
+/// refactoring providers found binding (<see cref="Roslyn.Extension.CodeActionParts.Binding"/>).</summary>
+public sealed record UnboundActions(IReadOnlyList<CodeAction> Actions, string? Project, IReadOnlyList<string> Binding);
 
 /// <summary>A command a completion item or a code action carries, run once it is chosen, after its edit. Roslyn's are
 /// the client's own to run (<see cref="ClientCommands"/>).</summary>
@@ -390,7 +425,15 @@ public sealed record ExecuteCommandParams(string Command, IReadOnlyList<JsonElem
 public sealed record ServerMessage(string Method, JsonElement Params);
 
 /// <summary>Roslyn's codeAction/resolveFixAll: a fix-all's data, as its code action carried it, and the scope chosen.</summary>
-public sealed record FixAllCodeActionParams(string Title, JsonElement Data, string Scope);
+public sealed record FixAllCodeActionParams(string Title, JsonElement Data, string Scope)
+{
+    /// <summary>The part of a list asked in parts the fix-all came in (<see cref="CodeAction.Part"/>).</summary>
+    [JsonPropertyName(Roslyn.Extension.CodeActionParts.Member)]
+    public int? Part { get; init; }
+
+    [JsonPropertyName(Roslyn.Extension.CodeActionParts.Before)]
+    public int? Before { get; init; }
+}
 
 /// <summary>How a whole document is formatted, the same for every server (<see cref="Of"/>).</summary>
 public sealed record FormattingOptions(int TabSize, bool InsertSpaces, bool TrimTrailingWhitespace, bool InsertFinalNewline, bool TrimFinalNewlines)

@@ -159,7 +159,7 @@ public sealed class NuGetSourcesView : Panel
         ToolButtons.Grey(ToolButtons.Tip(toggle, ToolWindowWords.FeedEnabledBox), file.ReadOnly ? MachineWide : null);
         toggle.IsCheckedChanged += (_, _) => IdeErrors.Observe(SetEnabledAsync(file, feed.Name, toggle.IsChecked == true));
         TextBlock name = new() { Classes = { StyleClasses.Strong }, Text = feed.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        TextBlock url = new() { Classes = { StyleClasses.Muted }, Text = feed.Value, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(Gaps.Normal, 0) };
+        TextBlock url = new() { Classes = { StyleClasses.Muted }, Text = feed.Value, VerticalAlignment = VerticalAlignment.Center, TextTrimming = PathTrimming.LastNames, Margin = new Thickness(Gaps.Normal, 0) };
         Grid row = new() { ColumnDefinitions = new ColumnDefinitions("Auto,150,*,Auto,Auto,Auto"), Height = ListRow.Height, Tag = feed.Name };
         Add(row, toggle, 0);
         Add(row, name, 1);
@@ -191,7 +191,7 @@ public sealed class NuGetSourcesView : Panel
         Grid line = new() { ColumnDefinitions = new ColumnDefinitions("170,*,Auto") };
         ListRow.Dim(line, !feed.Enabled);
         Add(line, new TextBlock { Text = feed.Name, TextTrimming = TextTrimming.CharacterEllipsis }, 0);
-        Add(line, new TextBlock { Classes = { StyleClasses.Muted }, Text = feed.Source, TextTrimming = TextTrimming.PathSegmentEllipsis }, 1);
+        Add(line, new TextBlock { Classes = { StyleClasses.Muted }, Text = feed.Source, TextTrimming = PathTrimming.LastNames }, 1);
         Add(line, new TextBlock { Classes = { StyleClasses.Muted }, [ShownWords.TextProperty] = feed.Enabled ? null : ToolWindowWords.FeedDisabled, Margin = new Thickness(Gaps.Wide, 0, 0, 0) }, 2);
         string enabled = feed.Enabled ? "true" : "false";
         Words said = feed.Credentials is { } held ? ToolWindowWords.FeedFromWith(enabled, from, Words.Verbatim(held.Username)) : ToolWindowWords.FeedFrom(enabled, from);
@@ -240,10 +240,32 @@ public sealed class NuGetSourcesView : Panel
         {
             return;
         }
-        ConfirmDialog confirm = new(ToolWindowWords.DeletingFeed, ToolWindowWords.DeleteFeedQuestion(feed.Name), ToolWindowWords.DeleteFeed);
+        (IReadOnlyList<string> Lost, IReadOnlyList<(string Pattern, IReadOnlyList<string> Feeds)> Reassigned) affected;
+        try
+        {
+            PackageSourceSet loaded = sources;
+            affected = await BackgroundWork.Run(() => loaded.PatternsLosingFeed(file.Path, feed.Name));
+        }
+        catch (Exception failed) when (failed is IOException or UnauthorizedAccessException or XmlException or InvalidOperationException or NuGet.Configuration.NuGetConfigurationException)
+        {
+            ShowWriteProblem(failed);
+            return;
+        }
+        // What becomes of the feed's packages, each a row of the patterns naming them.
+        List<AskedRow> moved = [];
+        if (affected.Lost.Count > 0)
+        {
+            moved.Add(new(ToolWindowWords.PackagesWithNoFeed, FewNames.Of(affected.Lost)));
+        }
+        foreach (IGrouping<string, (string Pattern, IReadOnlyList<string> Feeds)> taken in affected.Reassigned.GroupBy(r => string.Join('\n', r.Feeds), StringComparer.Ordinal))
+        {
+            moved.Add(new(ToolWindowWords.PackagesNowFrom(Plural.Listed(Words.Names(taken.First().Feeds))), FewNames.Of([.. taken.Select(r => r.Pattern)])));
+        }
+        ConfirmDialog confirm = new(ToolWindowWords.DeletingFeed, ToolWindowWords.DeleteFeedQuestion(feed.Name), ToolWindowWords.DeleteFeed,
+            detail: moved.Count == 0 ? null : FormRows.Asked(moved)) { Lasting = false };
         if (await confirm.ShowDialog<bool>(window))
         {
-            await WriteAsync([file.Path], () => NuGetConfigEditor.Remove(file.Path, feed.Name));
+            await WriteAsync([file.Path], () => NuGetConfigEditor.Remove(file.Path, feed.Name), ToolWindowWords.DeleteFeed);
         }
     }
 
@@ -253,7 +275,7 @@ public sealed class NuGetSourcesView : Panel
     /// <summary>Writes the change to <paramref name="paths"/> off the window's thread, then, once they have landed (saying
     /// meanwhile which another program holds), has the window take those open into its editors and reads the sources
     /// again; a file that will not take it says why under the tab.</summary>
-    private async Task WriteAsync(IReadOnlyList<string> paths, Action change)
+    private async Task WriteAsync(IReadOnlyList<string> paths, Action change, Words? undoName = null)
     {
         problem.IsVisible = false;
         try
@@ -261,6 +283,14 @@ public sealed class NuGetSourcesView : Panel
             if (owner.Packages.SaveFirst is { } save && await save(null, CancellationToken.None) is { } unsaved)
             {
                 throw new RefusedException(unsaved);
+            }
+            using Editors.CommandHistory.Recording? recording = undoName is null ? null : owner.Packages.Commands?.RecordWrites(undoName);
+            if (recording is not null)
+            {
+                foreach (string path in paths)
+                {
+                    recording.Watch(path);
+                }
             }
             await BackgroundWork.Run(change);
             if (await Editors.EditorArea.LandedAsync(paths, Waiting) is [(_, Exception unlanded), ..])
@@ -271,8 +301,7 @@ public sealed class NuGetSourcesView : Panel
         }
         catch (Exception failed) when (failed is IOException or UnauthorizedAccessException or XmlException or InvalidOperationException)
         {
-            ShownWords.Set(problem, TextBlock.TextProperty, ToolWindowWords.ChangeNotWritten(RefusedException.Of(failed)));
-            problem.IsVisible = true;
+            ShowWriteProblem(failed);
         }
         owner.Packages.Wrote(paths);
         await owner.ReloadSourcesAsync();
@@ -284,6 +313,12 @@ public sealed class NuGetSourcesView : Panel
         }
     }
 
+    private void ShowWriteProblem(Exception failed)
+    {
+        ShownWords.Set(problem, TextBlock.TextProperty, ToolWindowWords.ChangeNotWritten(RefusedException.Of(failed)));
+        problem.IsVisible = true;
+    }
+
     /// <summary>A row for whichever file the list hands its container: its icon, its name and folder, and where it
     /// applies (the solution, the folder, the user or the machine), its path in its tip.</summary>
     private static Control FileRow()
@@ -293,7 +328,7 @@ public sealed class NuGetSourcesView : Panel
         TextBlock place = new() { Classes = { StyleClasses.Muted, StyleClasses.Caption }, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(Gaps.Normal, 0, Gaps.Normal, 0) };
         // Its name, then its folder, which gives way first in a narrow pane so the name stays whole.
         TextBlock name = new() { VerticalAlignment = VerticalAlignment.Center };
-        TextBlock folder = ListRow.BesideText();
+        TextBlock folder = ListRow.BesideText(path: true);
         ShrinkingRow path = new() { Children = { name, folder } };
         Grid line = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Height = ListRow.Height };
         Add(line, icon, 0);

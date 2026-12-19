@@ -204,6 +204,13 @@ public sealed class ProjectSession : IAsyncDisposable
             Files = () => (Index.Root, Index.Files),
             Projects = () => Projects,
             Remote = new Web.RemoteStylesheets(() => setup.Settings().DownloadStylesheets),
+            Settled = async cancel =>
+            {
+                await opensOn.Ended().WaitAsync(cancel);
+                await WorkspaceRead.WaitAsync(cancel);
+                await Models.Idle.WaitAsync(cancel);
+                await Index.LandedAsync(cancel);
+            },
         };
         Stylesheets.Changed += (_, _) =>
         {
@@ -270,7 +277,8 @@ public sealed class ProjectSession : IAsyncDisposable
         Bookmarks.Changed += (_, _) => State?.Bookmarks.Set(Bookmarks.Capture());
         // What a Git operation changes in the files is one change set of the folder's Local History, under its name.
         Vcs.Activity = name => LocalHistory?.During(name.Shown);
-        Vcs.LookFirst = paths => LocalHistory?.LookBeforeAsync(paths) ?? Task.CompletedTask;
+        Vcs.LookFirst = paths => LookFirstAsync(Vcs, paths);
+        Vcs.Changed += (_, _) => HeldBack.Follow(Vcs);
         Models.Changed += (_, changed) => OnEvaluated(changed);
         Packages = new FolderPackages(() => Projects, () => Solution?.Path is { } solution ? Path.GetDirectoryName(solution) : Folder)
         {
@@ -429,6 +437,7 @@ public sealed class ProjectSession : IAsyncDisposable
         {
             DockerHub = setup.DockerHub, GodotEnvironment = setup.GodotEnvironment ?? new Dictionary<string, string>(), Stylesheets = session.Stylesheets,
             GodotHeadlessAtOpen = setup.GodotHeadlessAtOpen, VisualBasicProjects = session.VisualBasicBuildsAsync,
+            ReadAsConfiguration = path => AppSettingsFiles.Is(path, session.SettingsLoaded),
         };
         session.WorkspaceChanged += (_, _) => session.Web?.ProjectsChanged();
         // A compose file's check reads what each .NET service's project reads, once the language server has loaded it.
@@ -788,6 +797,11 @@ public sealed class ProjectSession : IAsyncDisposable
             : new ConfiguredCode(project.Path, [.. programs.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Select(p => ConfigurationOf(p, all))]);
     }
 
+    /// <summary>The configuration a run of a loaded program is given (<see cref="ConfigurationOf"/>), by its project's path;
+    /// null for one not loaded.</summary>
+    public ConfigurationProject? ProgramConfigurationOf(string project) =>
+        Projects.FirstOrDefault(p => PathNames.Same(p.Path, project)) is { } program ? ConfigurationOf(program, Projects) : null;
+
     /// <summary>A program's configuration: its evaluated UserSecretsId, the folders from its own up to the folder open whose
     /// compose files may run it, the folders of the AppHosts that run it as a service (<see cref="AspireFiles.AppHostsRunning"/>),
     /// and the projects among <paramref name="all"/> whose code it runs.</summary>
@@ -804,11 +818,70 @@ public sealed class ProjectSession : IAsyncDisposable
         }
         string[] hosts = [.. AspireFiles.AppHostsRunning(project.Path).Select(host => Path.GetDirectoryName(host)!)];
         return new ConfigurationProject(project.Path, project.Property(Passenger.Host.CarriedProperties.UserSecretsId) is { Length: > 0 } id ? id : null, composing, hosts,
-            [.. project.CodeItRuns(all).Select(p => p.Path)]);
+            [.. project.CodeItRuns(all).Select(p => p.Path)])
+        {
+            Loaded = [.. settingsLoadedBy.Where(l => PathNames.Same(l.Project, project.Path)).Select(l => l.File)],
+        };
+    }
+
+    /// <summary>The JSON files the programs' code adds to its configuration by name (AddJsonFile), each where
+    /// <see cref="AppSettingsFiles.Loaded"/> places it, as the C# server last read the code; none before it has.</summary>
+    public IReadOnlyList<string> SettingsLoaded { get; private set; } = [];
+
+    /// <summary><see cref="SettingsLoaded"/>, each with the program whose code adds it.</summary>
+    public IReadOnlyList<(string Project, string File)> SettingsLoadedBy => settingsLoadedBy;
+
+    private IReadOnlyList<(string Project, string File)> settingsLoadedBy = [];
+
+    /// <summary>The read of <see cref="SettingsLoaded"/> under way, and whether another was asked for meanwhile.</summary>
+    private (Task? Under, bool Again) settingsReading;
+
+    /// <summary>Reads again which JSON files the programs' code adds to its configuration (<see cref="SettingsLoaded"/>), an
+    /// open one read otherwise now told its server again as it is read (<see cref="Passenger.App.Web.WebLanguages.ConfigurationChanged"/>).
+    /// One asked while a read is under way follows it once, never beside it: both would bind every document of the
+    /// programs' code, where the one after finds the first's reads kept.</summary>
+    private Task ReadSettingsLoadedAsync()
+    {
+        if (settingsReading.Under is { IsCompleted: false })
+        {
+            settingsReading.Again = true;
+            return Task.CompletedTask;
+        }
+        Task reading = InTurnAsync();
+        settingsReading = (reading, false);
+        return reading;
+
+        async Task InTurnAsync()
+        {
+            do
+            {
+                settingsReading.Again = false;
+                await ReadSettingsLoadedOnceAsync();
+            }
+            while (settingsReading.Again);
+        }
+    }
+
+    private async Task ReadSettingsLoadedOnceAsync()
+    {
+        if (CSharp is not { IsReady: true } csharp)
+        {
+            return;
+        }
+        IReadOnlyList<(string Project, string File)> loaded = await SettingsAssist.LoadedOfAsync(csharp, [.. Projects.Where(p => p.OwnsConfiguration).Select(p => p.Path)]);
+        if (CSharp == csharp && !loaded.SequenceEqual(settingsLoadedBy))
+        {
+            settingsLoadedBy = loaded;
+            SettingsLoaded = [.. loaded.Select(l => l.File).Distinct(PathNames.Comparer)];
+            Web?.ConfigurationChanged();
+            // The keys they give are given to the reads of their programs' code.
+            csharp.ConfigurationChanged();
+        }
     }
 
     /// <summary>The programs whose configuration a settings file gives, as <see cref="ConfiguredCodeOf"/> finds them for code:
-    /// an app's settings file's (<see cref="AppSettingsFiles.Is"/>), the one whose folder holds it; a secrets.json under the
+    /// an app's settings file's (<see cref="AppSettingsFiles.Is(string)"/>), the one whose folder holds it; a file the code of
+    /// programs adds to its configuration (<see cref="SettingsLoaded"/>), theirs; a secrets.json under the
     /// user secrets' folder, those whose UserSecretsId names its folder. A project that owns no configuration
     /// (<see cref="ProjectModel.OwnsConfiguration"/>) is none, as nothing reads its files.</summary>
     public IReadOnlyList<ConfigurationProject> ConfiguredBy(string path)
@@ -818,6 +891,11 @@ public sealed class ProjectSession : IAsyncDisposable
         {
             return ProjectOf(path) is { OwnsConfiguration: true } project && PathNames.Same(Path.GetDirectoryName(project.Path)!, Path.GetDirectoryName(path)!)
                 ? [ConfigurationOf(project, all)] : [];
+        }
+        if (settingsLoadedBy.Where(l => AppSettingsFiles.Names(l.File, path)).Select(l => all.FirstOrDefault(p => PathNames.Same(p.Path, l.Project)))
+            .OfType<ProjectModel>().Where(p => p.OwnsConfiguration).Distinct().ToList() is { Count: > 0 } loading)
+        {
+            return [.. loading.Select(p => ConfigurationOf(p, all))];
         }
         if (ConfigurationFiles.SecretsIdOf(path) is not { } id)
         {
@@ -1653,7 +1731,8 @@ public sealed class ProjectSession : IAsyncDisposable
         {
             VcsController other = new() { Work = setup.Work, Watching = setup.Watching };
             other.Activity = name => LocalHistory?.During(name.Shown);
-            other.LookFirst = paths => LocalHistory?.LookBeforeAsync(paths) ?? Task.CompletedTask;
+            other.LookFirst = paths => LookFirstAsync(other, paths);
+            other.Changed += (_, _) => HeldBack.Follow(other);
             others.Add(other);
             await other.OpenAsync(tree.Root);
         }
@@ -1700,6 +1779,19 @@ public sealed class ProjectSession : IAsyncDisposable
 
     /// <summary>The messages committed from the Commit window in each of the folder's repositories, which its message history offers.</summary>
     public Passenger.App.Vcs.CommitMessages CommitMessages { get; } = new();
+
+    /// <summary>The files and changes unticked in the Commit window in each of the folder's repositories, left out of its
+    /// commits and of an agent's that names no file, followed through each status read of them.</summary>
+    public Passenger.App.Vcs.HeldBack HeldBack { get; } = new();
+
+    /// <summary>What is read of the files a Git operation of <paramref name="vcs"/> is about to write: Local History their
+    /// bytes, and the holds of those held back whole the changes they make, which a stash takes away; neither stops it.</summary>
+    private Task LookFirstAsync(VcsController vcs, IReadOnlyList<string> paths)
+    {
+        Task changes = HeldBack.ReadChangesAsync(vcs, paths);
+        IdeErrors.Observe(changes);
+        return Task.WhenAll(LocalHistory?.LookBeforeAsync(paths) ?? Task.CompletedTask, changes.Ended());
+    }
 
     /// <summary>The language server on the folder's projects, or null for a folder with none (or no folder).</summary>
     public CSharpService? CSharp { get; private set; }
@@ -1849,15 +1941,11 @@ public sealed class ProjectSession : IAsyncDisposable
     public Passenger.App.Navigation.FileOutline? OutlineOf(OpenDocument document) =>
         document.Language == Languages.Language.Markdown ? new Editors.MarkdownOutline(document.Text)
         : document.Language == Languages.Language.Xaml ? new Xaml.XamlOutline(document.Text)
-        : document.Language == Languages.Language.Gherkin ? new Editors.FeatureOutline(document.Text, () => FeatureProjectFolder(document.Path))
+        : document.Language == Languages.Language.Gherkin ? new Editors.FeatureOutline(document, Features)
         : Godot.GodotScriptTypes.IsScript(document.Path) ? new Godot.GDScriptOutline(document.Text)
         : (CSharp?.For(document)?.Lsp ?? Web?.For(document)?.Lsp) is { } lsp ? Passenger.App.Navigation.FileOutline.Served(lsp)
         : Passenger.Workspace.GodotFileKinds.IsText(document.Path) && GodotOf(document.Path) is { } folder ? new Godot.GodotSceneOutline.Source(GodotScenes, folder)
         : null;
-
-    /// <summary>The folder of the project a .feature file belongs to, whose configuration says the language it is read in;
-    /// null for a file of no project.</summary>
-    public string? FeatureProjectFolder(string path) => ProjectOf(path) is { } project ? Path.GetDirectoryName(project.Path) : null;
 
     /// <summary>A language server started (or none, after one ended) in place of the one before.</summary>
     public event EventHandler? CSharpChanged;
@@ -2051,7 +2139,16 @@ public sealed class ProjectSession : IAsyncDisposable
         Configurations.ConfigureAsKept(Projects);
         // A project evaluated again is loaded again by the language server too, which watches only some imports.
         CSharp?.Reload([.. before.Projects.Where(p => changed.Contains(p.Path) && !Unloaded.Contains(p.Path) && p.Evaluated is { Complete: true }).Select(p => p.Path).Distinct(StringComparer.Ordinal)]);
-        bool tests = !before.Projects.Where(p => p.IsTestProject).Select(p => p.Path).SequenceEqual(Workspace.Projects.Where(p => p.IsTestProject).Select(p => p.Path))
+        bool features = before.Projects
+            .Zip(Workspace.Projects)
+            .Any(p => changed.Contains(p.First.Path) && (p.First.FeatureFiles is { Count: > 0 } known
+                ? p.Second.FeatureFiles is null || !known.SetEquals(p.Second.FeatureFiles)
+                : p.Second.FeatureFiles is { Count: > 0 }));
+        if (features)
+        {
+            Steps.FeaturesChanged();
+        }
+        bool tests = features || !before.Projects.Where(p => p.IsTestProject).Select(p => p.Path).SequenceEqual(Workspace.Projects.Where(p => p.IsTestProject).Select(p => p.Path))
             || before.Projects.Zip(Workspace.Projects).Any(p => changed.Contains(p.First.Path) && TestFinder.HoldsTests(p.Second)
                 && (!ReferenceEquals(CompilationSymbols.Of(p.First), CompilationSymbols.Of(p.Second))
                     || !TestFinder.Elsewhere(p.First).SequenceEqual(TestFinder.Elsewhere(p.Second), PathNames.Comparer)))
@@ -2074,9 +2171,17 @@ public sealed class ProjectSession : IAsyncDisposable
             CSharp?.ConfigurationChanged();
             FollowSecrets();
         }
+        // A server ready before the programs were known (one taken up warm, say) read which files none of them adds.
+        if (!ConfigurationOwners(before).SequenceEqual(ConfigurationOwners(Workspace), PathNames.Comparer))
+        {
+            IdeErrors.Observe(ReadSettingsLoadedAsync());
+        }
         MSBuild.ProjectsEvaluated();
         TimeSolutionView();
     }
+
+    /// <summary>The projects owning a configuration, whose code <see cref="ReadSettingsLoadedAsync"/> reads for the files it adds.</summary>
+    private static IEnumerable<string> ConfigurationOwners(WorkspaceModel workspace) => workspace.Projects.Where(p => p.OwnsConfiguration).Select(p => p.Path);
 
     /// <summary>What of a project the configuration its code runs with is found from (<see cref="ConfiguredCodeOf"/>): whether
     /// it runs as a program or owns a configuration, what it references, its UserSecretsId and whether it is an AppHost.</summary>
@@ -2115,6 +2220,11 @@ public sealed class ProjectSession : IAsyncDisposable
         OpenApiNames.Keep(kept.Endpoints);
         Publishing.Keep(kept.Publish);
         CommitMessages.Keep(kept.Commit);
+        HeldBack.Keep(kept.Commit);
+        foreach (VcsController each in (VcsController[])[Vcs, .. others])
+        {
+            HeldBack.Follow(each);
+        }
         FindScope = kept.Find.Value;
         WorkspaceState workspace = kept.Workspace.Value;
         foreach (string project in workspace.UnloadedProjects)
@@ -2161,6 +2271,11 @@ public sealed class ProjectSession : IAsyncDisposable
         following[document] = vcs;
         Bookmarks.Attach(document.Path, document.Text);
         Navigation.Attach(document.Path, document.Text);
+        // A JSON file opened may be one the code has come to add to its configuration since it was last read.
+        if (Web?.For(document) is { Kind: Passenger.App.Web.WebServerKind.Json })
+        {
+            IdeErrors.Observe(ReadSettingsLoadedAsync());
+        }
     }
 
     /// <summary>The checks of Passenger's beside C#'s that mark a file opened here, each as an agent is told while it is
@@ -2494,6 +2609,7 @@ public sealed class ProjectSession : IAsyncDisposable
                 if (started.IsReady != loaded && (loaded = started.IsReady) && CSharp == started)
                 {
                     Web?.Checks.CodeChanged();
+                    IdeErrors.Observe(ReadSettingsLoadedAsync());
                     GodotMarks.Changed();
                     FileChecks.Changed();
                     Xaml.ServerLoaded();
@@ -2509,9 +2625,17 @@ public sealed class ProjectSession : IAsyncDisposable
                     if (started.IsReady)
                     {
                         Xaml.ServerLoaded();
+                        IdeErrors.Observe(ReadSettingsLoadedAsync());
                     }
                     // The test projects' files are read at full pace once the server says the whole solution loaded.
                     Tests.Finder.ServerLoading = !started.IsReady;
+                }
+            };
+            started.PackagesRestored += (_, _) =>
+            {
+                if (CSharp == started)
+                {
+                    Evaluate();
                 }
             };
             CSharp.Start(opening);

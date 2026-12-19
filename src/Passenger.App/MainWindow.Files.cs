@@ -101,15 +101,15 @@ public partial class MainWindow
     }
 
     /// <summary>Makes a file in a folder (folders in its name made too) and opens it; null when it worked, else why not. One
-    /// made in a shared project's folder goes into its items file too, and one made in a folder its project keeps empty
-    /// takes the folder's item out (<see cref="KeepFolders"/>), each with the file one command Undo takes back whole.</summary>
+    /// made in a project that names its files is given its item, a shared project's in its items file, and one made in a
+    /// folder its project keeps empty takes the folder's item out, each with the file one command Undo takes back whole.</summary>
     public Words? CreateFile(string into, string name, string text)
     {
         if (WhyNotMade(into, name, out string path) is { } problem)
         {
             return problem;
         }
-        using CommandHistory.Recording? recording = InShared([path]) || KeepsFolders([], [path], [])
+        using CommandHistory.Recording? recording = InShared([path]) || NeedsItems([path]) || KeepsFolders([], [path], [])
             ? Editors.Commands.Record(WindowWords.NewFileCommand(Path.GetFileName(path))) : null;
         recording?.Made(path);
         Words? unshared = null;
@@ -119,7 +119,7 @@ public partial class MainWindow
             {
                 FileText.SaveNew(path, text);
                 string made = PathNames.Canonical(path);
-                unshared = recording is null ? null : IntoShared([made], recording) ?? KeepFolders([], [made], [], recording);
+                unshared = recording is null ? null : IntoProjects([made], recording) ?? KeepFolders([], [made], [], recording);
             });
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -541,7 +541,7 @@ public partial class MainWindow
             status.Text = WindowWords.InNoSolution(name);
             return false;
         }
-        if (!await ConfirmAsync(WindowWords.RemoveProjectTitle, WindowWords.RemoveProjectAsked(name), VcsWords.RemoveAnswer, null))
+        if (!await ConfirmAsync(WindowWords.RemoveProjectTitle, WindowWords.RemoveProjectAsked(name), VcsWords.RemoveAnswer, null, lasting: false))
         {
             return false;
         }
@@ -555,7 +555,7 @@ public partial class MainWindow
         string own = PathNames.Canonical(Path.GetDirectoryName(project)!);
         bool apart = !PathNames.Within(Folder, own) && !PathNames.Within(solution.Path, own)
             && !Projects.Any(p => !PathNames.Same(p.Path, project) && PathNames.Within(p.Path, own));
-        if (apart && await ConfirmAsync(WindowWords.DeleteProjectFilesTitle, WindowWords.DeleteProjectFilesAsked(Path.GetFileName(own)), WindowWords.MoveToTrashAnswer, null))
+        if (apart && await ConfirmAsync(WindowWords.DeleteProjectFilesTitle, WindowWords.DeleteProjectFilesAsked(Path.GetFileName(own)), WindowWords.MoveToTrashAnswer, null, lasting: false))
         {
             await DeleteAsync(own, asked: true, within: removing);
         }
@@ -573,13 +573,13 @@ public partial class MainWindow
     /// <summary>Deletes files and folders to the Trash, none inside another, once asked in one question (unless it was
     /// already), as <see cref="TrashAsync"/> moves them, within the command given: true once all went.</summary>
     public async Task<bool> DeleteAsync(IReadOnlyList<string> paths, bool asked = false, CommandHistory.Recording? within = null) =>
-        (asked || await ConfirmAsync(VcsWords.DeleteAnswer, DeleteQuestion(paths, 0), VcsWords.DeleteAnswer, null)) && await TrashAsync(paths, within) is [];
+        (asked || await ConfirmAsync(VcsWords.DeleteAnswer, DeleteQuestion(paths, 0), VcsWords.DeleteAnswer, null, lasting: false)) && await TrashAsync(paths, within) is [];
 
-    /// <summary>Moves files and folders to the Trash, none inside another, said in the status bar; their open files are
-    /// saved first, and again just before they go with what was typed while it waited, so the Trash and Local History have
-    /// what the editor showed, and close once gone. The design-time builds of the projects in them are held off, those
-    /// running waited out. Each goes in the command given, else one of its own (Undo takes each back out of the Trash, with
-    /// a shared project's items and a project's Folder items). Each that stayed, with why; null where a file was not saved.</summary>
+    /// <summary>Moves files and folders to the Trash, none inside another, said in the status bar; their open files saved
+    /// first, and again just before they go, so the Trash and Local History have what the editor showed, then closed. The
+    /// builds of the projects in them are held off; a folder only another disk's Trash takes is carried off the window's
+    /// thread as its work, Stop leaving it and the rest where they were. Each goes in the command given, else one of its
+    /// own. Each that stayed, with why; null where a file was not saved.</summary>
     private async Task<IReadOnlyList<(string Path, Words Why)>?> TrashAsync(IReadOnlyList<string> paths, CommandHistory.Recording? within)
     {
         List<string> names = [.. paths.Select(Path.GetFileName).OfType<string>()];
@@ -590,13 +590,14 @@ public partial class MainWindow
         History.LocalHistory? keeping = session.LocalHistory;
         History.HistoryDeletion?[] taken = keeping is null ? new History.HistoryDeletion?[paths.Count] : await Task.WhenAll(paths.Select(keeping.CaptureAsync));
         using IDisposable releasing = await LetGoAsync(paths, WindowWords.WaitingToTrash(paths.Count, Plural.Listed(Words.Names(names))));
-        // Nothing is awaited from here to the moves, so what was typed while it waited goes with them.
+        // Nothing is awaited from here to the moves but a folder's carry, so what was typed while it waited goes with them.
         if (SavedFirst() is not { } typed)
         {
             return null;
         }
         List<string> gone = [];
         List<(string Path, string Why)> refused = [];
+        string? stopped = null;
         using CommandHistory.Recording? own = within is null ? Editors.Commands.Record(WindowWords.DeleteCommand(Plural.Listed(Words.Names(names)))) : null;
         CommandHistory.Recording recording = within ?? own!;
         for (int i = 0; i < paths.Count; i++)
@@ -608,7 +609,13 @@ public partial class MainWindow
             }
             try
             {
-                Trashed? went = Trash.Move(path);
+                string name = Path.GetFileName(path);
+                Trashed? went = await Trash.MoveAsync(path, () =>
+                {
+                    // Nothing can be saved into a folder on its way, so its tabs close as its carry begins.
+                    CloseUnder(path);
+                    return work.Begin(MadeFolders.Carrying, WindowWords.CarryingToTrash(name));
+                });
                 gone.Add(path);
                 recording.Deleted(path, went);
                 if (taken[i] is { } kept)
@@ -619,6 +626,11 @@ public partial class MainWindow
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 refused.Add((path, error.Message));
+            }
+            catch (OperationCanceledException)
+            {
+                stopped = path;
+                break;
             }
         }
         foreach (OpenDocument document in Editors.Documents.Where(d => gone.Any(path => PathNames.Within(d.Path, path))).ToList())
@@ -641,6 +653,12 @@ public partial class MainWindow
             why.Add((path, await HeldByAsync(path) is { } holders ? WindowWords.MessageHeld(message, holders) : Words.Verbatim(message)));
         }
         said.AddRange(why.GroupBy(r => r.Why).Select(g => WindowWords.NotDeleted(Plural.Listed(Words.Names(g.Select(r => Path.GetFileName(r.Path)))), g.Key)));
+        if (stopped is not null)
+        {
+            Words stays = WindowWords.StoppedToTrash(Path.GetFileName(stopped));
+            said.Add(stays);
+            why.AddRange(paths.Skip(gone.Count + refused.Count).Select(p => (p, stays)));
+        }
         status.Text = Joined(said) ?? string.Empty;
         return why;
 
@@ -748,7 +766,7 @@ public partial class MainWindow
                 return Words.Verbatim(FileHolders.Itself);
             }
             List<string> under = [.. held.Paths.Where(p => !PathNames.Same(p, path)).Select(p => PathNames.Shown(p, path))];
-            Words? inside = under.Count == 0 ? null : under.Count <= 3 ? Plural.Listed(Words.Names(under)) : WindowWords.TwoAndMore(under[0], under[1], under.Count - 2);
+            Words? inside = under.Count == 0 ? null : FewNames.Of(under);
             string id = held.Process.ToString(System.Globalization.CultureInfo.InvariantCulture);
             return DotnetProcesses.Describe(held.Process) is { } process
                 ? inside is null ? WindowWords.HolderProgram(process.Program, id) : WindowWords.HolderProgramWithin(process.Program, id, inside)
@@ -856,6 +874,12 @@ public partial class MainWindow
         finally
         {
             refused = await recording.WriteAsync();
+            // A type moved to a file of its own, or an interface's, is in the project that held it.
+            List<string> made = [.. stood.Where(s => !s.Value && File.Exists(s.Key)).Select(s => s.Key).Except(moved, PathNames.Comparer)];
+            if (refused is null && IntoProjects(made, recording) is { } unlisted)
+            {
+                status.Text = unlisted;
+            }
             Followed(stood, moved, paths);
         }
         await WorkspaceEdits.WrittenAsync(recording, refused);
@@ -1007,7 +1031,7 @@ public partial class MainWindow
         {
             return problem;
         }
-        return await ConfirmAsync(command, WindowWords.ReplacingForGoodAsked(Path.GetFileName(target), unkept), WindowWords.ReplaceAnswer, null)
+        return await ConfirmAsync(command, WindowWords.ReplacingForGoodAsked(Path.GetFileName(target), unkept), WindowWords.ReplaceAnswer, null, lasting: true)
             ? await ChangeFileAsync([target], () =>
             {
                 put(null);

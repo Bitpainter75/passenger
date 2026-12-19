@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.VisualTree;
 using Passenger.App;
 using Passenger.App.Settings;
 using Passenger.Core;
@@ -32,7 +33,9 @@ public sealed class VimModeTests : IDisposable
         ("insert mode's Home, Up and Down at the text's ends and a click move as Vim's do", Insert_modes_home_up_and_down_and_a_click_move_as_vims_do),
         ("registers keep what was yanked, and + is the system clipboard", Registers_keep_what_was_yanked_and_plus_is_the_system_clipboard),
         ("a read-only file refuses Vim's every change, saying why", A_read_only_file_refuses_vims_every_change_saying_why),
-        ("a closed fold is one line to Vim's keys and insert mode opens it", A_closed_fold_is_one_line_to_vims_keys_and_insert_mode_opens_it));
+        ("a closed fold is one line to Vim's keys and insert mode opens it", A_closed_fold_is_one_line_to_vims_keys_and_insert_mode_opens_it),
+        ("Ctrl+D and Ctrl+U scroll half the view under every keymap, and Settings gives them back to the keymap", Ctrl_D_and_Ctrl_U_scroll_half_the_view_under_every_keymap),
+        (":set relativenumber and number read and change Settings' line numbers, which the gutter shows", Set_relativenumber_and_number_read_and_change_settings_line_numbers));
 
     [AvaloniaFact]
     public void Ex_commands_save_and_change_every_file_as_one_command_of_undo() => Cases.All(
@@ -48,13 +51,15 @@ public sealed class VimModeTests : IDisposable
         string state = Path.Combine(folder, "state");
         Directory.CreateDirectory(state);
         string vimrc = Path.Combine(state, "vimrc");
-        File.WriteAllText(vimrc, "let mapleader = \",\"\nnnoremap <leader>d dd\ninoremap jk <Esc>\ninoremap <C-l> <Right>\nnnoremap <S-Tab> xx\n");
+        File.WriteAllText(vimrc, "let mapleader = \",\"\nnnoremap <leader>d dd\ninoremap jk <Esc>\nset relativenumber\ninoremap <C-l> <Right>\nnnoremap <S-Tab> xx\n");
         (MainWindow window, CodeEditor editor) = Open("one\ntwo\nthree\n", state: state);
         try
         {
             Assert.Equal(PathNames.Canonical(vimrc), PathNames.Canonical(window.VimMappingsPath));
             window.ApplySettings(window.Settings with { VimMode = true });
             Ui.WaitFor(() => window.VimMappings.All.Count == 4, "the mappings file read as Vim mode came on");
+            Assert.True(window.Settings.LineNumbers == LineNumbering.Relative && editor.LineNumbers == LineNumbering.Relative,
+                $"The mappings file's set relativenumber left Settings' line numbers {window.Settings.LineNumbers}, the gutter's {editor.LineNumbers}");
             Keys(window, ",d", together: true);
             Assert.Equal("two\nthree\n", Text(editor));
             Keys(window, "ix");
@@ -77,6 +82,20 @@ public sealed class VimModeTests : IDisposable
             Assert.Equal("Vim mode passed over 1 line of vimrc, line 2: a mapping names the keys it takes", StatusWords(window));
             Keys(window, "Q");
             Assert.Equal("three\n", Text(editor));
+
+            // Settings opens the file in a tab, made anew where there is none, and a mapping saved there maps at once (#3248).
+            File.Delete(vimrc);
+            Ui.WaitFor(() => window.VimMappings.All.Count == 0, "the mappings file read again as it went");
+            SettingsDialog settings = window.ShowSettings();
+            settings.Page = SettingsDialog.TypingPage;
+            Ui.Settle();
+            Ui.Click(settings.GetVisualDescendants().OfType<Button>().Single(b => b.Name == SettingsDialog.OpenVimrcName));
+            settings.Close();
+            Ui.WaitFor(() => window.EditorArea.ActiveFile is { } shown && PathNames.Same(shown.Path, vimrc) && File.Exists(vimrc),
+                () => $"Settings' Open left {window.EditorArea.ActiveFile?.Path} open, where the mappings file is made and opened");
+            window.EditorArea.CodeEditor.ApplyEdits([new TextEdit(0, 0, "nnoremap Z dd\n")]);
+            window.Perform(AppActions.Save);
+            Ui.WaitFor(() => window.VimMappings.All.Count == 1, "the mapping saved in the tab Settings opened read at once");
         }
         finally
         {
@@ -591,6 +610,87 @@ public sealed class VimModeTests : IDisposable
         }
 
         static string Shown(MainWindow window, string path) => window.EditorArea.Find(PathNames.Canonical(path))!.Text.Snapshot.ToString();
+    }
+
+    /// <summary>Ctrl+D and Ctrl+U are Vim mode's under every keymap preset, whatever the keymap binds to them: each scrolls the
+    /// view by half the rows it shows and takes the caret as many lines on, to the line's first character not blank; given
+    /// back to the keymap in Settings, Ctrl+D no longer scrolls (#3248).</summary>
+    private void Ctrl_D_and_Ctrl_U_scroll_half_the_view_under_every_keymap()
+    {
+        (MainWindow window, CodeEditor editor) = Open(string.Concat(Enumerable.Range(1, 300).Select(i => $"    line {i}\n")));
+        try
+        {
+            window.ApplySettings(window.Settings with { VimMode = true });
+            Ui.Settle();
+            double row = editor.ScrollOffset.Y;
+            int half = Math.Max(1, (int)Math.Floor(editor.Bounds.Height / editor.LineHeight) / 2);
+            foreach (KeymapPreset preset in SettingsDialog.KeymapChoices)
+            {
+                window.ApplySettings(window.Settings with { Keymap = preset });
+                Ui.Settle();
+                Ui.Press(window, "control D");
+                Assert.True(Status(window) == ("NORMAL", $"{half + 1}:5") && editor.ScrollOffset.Y > row,
+                    $"Under the {preset} keymap Ctrl+D left the caret at {Status(window).Caret} and the view at {editor.ScrollOffset.Y}, where Vim mode scrolls half the view, {half} lines, to {half + 1}:5");
+                Ui.Press(window, "control U");
+                Assert.True(Status(window) == ("NORMAL", "1:5") && editor.ScrollOffset.Y == row,
+                    $"Under the {preset} keymap Ctrl+U left the caret at {Status(window).Caret} and the view at {editor.ScrollOffset.Y}, where Vim mode scrolls back to 1:5 and the top");
+            }
+            window.ApplySettings(window.Settings with { VimKeysToKeymap = VimKeys.CtrlD });
+            Ui.Settle();
+            Ui.Press(window, "control D");
+            Assert.True(Status(window).Caret != $"{half + 1}:5", "Ctrl+D given back to the keymap in Settings still scrolled as Vim mode's");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    /// <summary>:set relativenumber (rnu), its no, ! and ? forms, and number's (nu) are Settings' Line numbers, which the
+    /// gutter shows: rnu numbers each line by how far it stands from the caret's, the caret's line by its own number, nornu
+    /// numbers each by its own, rnu! turns it round, nonu takes the numbers away with relative numbering and nu brings them
+    /// back; rnu? and nu? say what Settings has, a change there too, as Vim says an option. Visual mode counts from its
+    /// cursor's line.</summary>
+    private void Set_relativenumber_and_number_read_and_change_settings_line_numbers()
+    {
+        (MainWindow window, CodeEditor editor) = Open(string.Concat(Enumerable.Range(1, 30).Select(i => $"line {i}\n")));
+        try
+        {
+            window.ApplySettings(window.Settings with { VimMode = true });
+            Ui.Settle();
+            Keys(window, "5G:set rnu?<CR>");
+            Assert.Equal("norelativenumber", StatusWords(window));
+
+            void Numbers(string keys, LineNumbering expected, int? second, int? fifth)
+            {
+                Keys(window, keys);
+                Assert.True(window.Settings.LineNumbers == expected && editor.LineNumbers == expected && editor.NumberShown(1) == second && editor.NumberShown(4) == fifth,
+                    $"{keys} with the caret on line 5 left Settings' line numbers {window.Settings.LineNumbers}, the gutter's {editor.LineNumbers}, lines 2 and 5 numbered "
+                    + $"{editor.NumberShown(1)} and {editor.NumberShown(4)}, where Vim's options make them {expected}, {second} and {fifth}");
+            }
+
+            Numbers(":set rnu<CR>", LineNumbering.Relative, 3, 5);
+            // Linewise visual mode's selection ends on the line after its cursor's, which the numbers count from all the same.
+            Keys(window, "Vjj");
+            Assert.True(editor.NumberShown(6) == 7 && editor.NumberShown(4) == 2 && editor.NumberShown(7) == 1,
+                $"With V over lines 5 to 7, lines 5, 7 and 8 are numbered {editor.NumberShown(4)}, {editor.NumberShown(6)} and {editor.NumberShown(7)}, where Vim counts from its cursor on line 7: 2, 7 and 1");
+            Keys(window, "<Esc>5G:set relativenumber?<CR>");
+            Assert.Equal("relativenumber", StatusWords(window));
+            Numbers(":set norelativenumber<CR>", LineNumbering.On, 2, 5);
+            Numbers(":set rnu!<CR>", LineNumbering.Relative, 3, 5);
+            Numbers(":set nonu<CR>", LineNumbering.Off, null, null);
+            Keys(window, ":set nu? rnu?<CR>");
+            Assert.Equal("nonumber  norelativenumber", StatusWords(window));
+            Numbers(":set nu<CR>", LineNumbering.On, 2, 5);
+            window.ApplySettings(window.Settings with { LineNumbers = LineNumbering.Relative });
+            Ui.Settle();
+            Keys(window, ":set rnu? nu?<CR>");
+            Assert.True(StatusWords(window) == "relativenumber  number", $"With Settings' line numbers Relative, :set rnu? nu? said \"{StatusWords(window)}\"");
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     /// <summary>Keys in Vim's notation pressed in turn as a keyboard types them (a character with the key that types it,

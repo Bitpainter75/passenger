@@ -1,8 +1,10 @@
 using System.Data.Common;
+using System.Globalization;
 using System.Text.Json;
 using Passenger.App.Containers;
 using Passenger.App.State;
 using Passenger.Core;
+using Passenger.Text;
 
 namespace Passenger.App.Database;
 
@@ -46,6 +48,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
 
     /// <summary>The connections the person asked to open since the folder opened, each as it goes (<see cref="DatabaseSource.GoesAs"/>).</summary>
     private readonly List<DatabaseSource> persons = [];
+    private string? consoleFolder;
     private readonly Dictionary<string, SqlConsole> consoles = new(PathNames.Comparer);
     private readonly Dictionary<Guid, Task<SqlCatalog?>> catalogs = [];
 
@@ -72,6 +75,13 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
     /// <summary>Whether the work in this flow is an agent's (its tool, its action, its input into the window), whose opening of
     /// a connection is no person's (<see cref="PersonConnected"/>); none by default.</summary>
     public Func<bool> ByAgent { get; init; } = () => false;
+
+    /// <summary>The window's browser sign-in for a database token. Only a person's explicit operation grants it;
+    /// discovery and catalog completion never ask the person to authenticate.</summary>
+    public Func<Working, string?, string?, string, CancellationToken, Task<string>>? SignInToEntra { get; init; }
+
+    private IDisposable AllowEntra(Working working) => AzureSignIn.AllowInteraction(!ByAgent() && SignInToEntra is { } ask
+        ? (account, tenant, scope, cancel) => ask(working, account, tenant, scope, cancel) : null);
 
     /// <summary>Whether the person asked to open a connection going where <paramref name="source"/> goes, signed in as it is,
     /// since the folder opened: their explorer's read, console or comparison, whether or not it answered.</summary>
@@ -138,9 +148,8 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         }
     }
 
-    /// <summary>Takes where a connection's sign-in goes as it is kept anew, where the person changed it or its server: to a server
-    /// they typed, the cloud's own, or the one they agreed to for a sign-in of that cloud before. One a file names waits for
-    /// them to agree, as one an agent gave does.</summary>
+    /// <summary>Takes where a connection's sign-in goes as it is kept anew, where the person changed it or its server
+    /// (<see cref="SignInServers.TakenFor"/>); one an agent gave waits for the person to agree.</summary>
     private void ChooseServer(DatabaseSource? original, DatabaseSource given)
     {
         if (given.SignIn is null)
@@ -149,8 +158,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         }
         else if (!ByAgent() && SignInServers.Chooses(original, given))
         {
-            bool agreed = original?.SignIn is { } had && SignInServers.CloudOf(had) == SignInServers.CloudOf(given.SignIn) && SignInServers.Belongs(given);
-            KeepServer(given, given.Found is null || SignInServers.IsClouds(given) || agreed ? SignInServers.Of(given) : SignInServer.Nobodys);
+            KeepServer(given, SignInServers.TakenFor(original, given));
         }
         else if (original?.SignIn != given.SignIn)
         {
@@ -203,13 +211,14 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         }
     }
 
-    public void Bind(ProjectSession next)
+    public void Bind(ProjectSession next, string stateFolder)
     {
         UiThread.Check();
         lifetime.Cancel();
         HeldConnections.LetGo(this, Sources.Select(s => s.Id), every: true);
         lifetime = new CancellationTokenSource();
         session = next;
+        consoleFolder = next.Folder is { } folder ? Path.Combine(ProjectState.FolderOf(stateFolder, folder), "consoles") : null;
         kept = null;
         unkept = new DatabaseState();
         made.Clear();
@@ -255,13 +264,10 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         }
         foreach (string path in state.Value.ManualCommit)
         {
-            if (!consoles.TryGetValue(path, out SqlConsole? console))
-            {
-                console = consoles[path] = new SqlConsole(path);
-            }
-            console.Manual = true;
+            ConsoleAt(path).Manual = true;
         }
         found = [.. found.Select(Marked)];
+        RestoreConsoles();
         foreach ((string account, SignInServer server) in state.Value.SignInServers)
         {
             SignInServers.Keep(account, server);
@@ -281,6 +287,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         }
         if (!catalogs.TryGetValue(source.Id, out Task<SqlCatalog?>? catalog))
         {
+            using IDisposable signingIn = AzureSignIn.AllowInteraction(null);
             Hold(source);
             CancellationToken cancel = lifetime.Token;
             catalog = catalogs[source.Id] = BackgroundWork.Run(async () =>
@@ -303,19 +310,93 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
     /// <summary>The console a .sql file is, where a connection was chosen for it.</summary>
     public SqlConsole? ConsoleOf(string path) => consoles.GetValueOrDefault(path);
 
-    /// <summary>The console file of a connection in <paramref name="folder"/>: the one bound to it there, else one named for it
-    /// that no other connection holds, its name made its own (by what it is kept by) where another of its name holds that.</summary>
-    public string ConsolePathOf(DatabaseSource source, string folder, string extension)
+    private SqlConsole ConsoleAt(string path) => ConsoleOf(path) ?? (consoles[path] = new SqlConsole(path));
+
+    /// <summary>Gives the consoles of connections found again their new ids. A file in the project itself is never
+    /// bound this way.</summary>
+    private void RestoreConsoles()
+    {
+        if (consoleFolder is not { } folder || State.RecentConsoles.Count == 0)
+        {
+            return;
+        }
+        ILookup<string, DatabaseSource> byKey = found.ToLookup(s => s.HistoryKey);
+        foreach (ConsoleUse use in State.RecentConsoles)
+        {
+            if (byKey[use.Connection].FirstOrDefault() is not { } source || Path.GetExtension(use.File) != SqlConsole.ExtensionOf(source.Kind))
+            {
+                continue;
+            }
+            ConsoleAt(Path.Combine(folder, use.File)).Connection ??= source.Id;
+        }
+    }
+
+    /// <summary>Remembers a console when its tab comes to the front, leaving the person's own scripts out of Open Query Console.</summary>
+    public void UsedConsole(string path)
     {
         UiThread.Check();
-        if (consoles.Values.FirstOrDefault(c => c.Connection == source.Id && PathNames.Same(Path.GetDirectoryName(c.Path) ?? string.Empty, folder)) is { } bound)
+        if (consoleFolder is not { } folder || ConsoleOf(path)?.Connection is not { } id || Find(id) is not { } source
+            || !PathNames.Same(Path.GetDirectoryName(path) ?? string.Empty, folder))
         {
-            return bound.Path;
+            return;
         }
-        string named = Path.Combine(folder, FileNames.Safe(source.Name) + extension);
-        return consoles.GetValueOrDefault(named) is { Connection: { } other } && other != source.Id && Find(other) is not null
-            ? Path.Combine(folder, $"{FileNames.Safe(source.Name)}-{FileNames.Hash(source.HistoryKey, 8)}{extension}")
-            : named;
+        ConsoleUse use = new(Path.GetFileName(path), source.HistoryKey);
+        if (State.RecentConsoles.FirstOrDefault() != use)
+        {
+            SetState(State with { RecentConsoles = [use, .. State.RecentConsoles.Where(c => !PathNames.Same(c.File, use.File)).Take(DatabaseState.MostConsoles - 1)] });
+        }
+    }
+
+    /// <summary>The most recently used console still bound to this connection, falling back to the single binding
+    /// kept before Passenger remembered the order.</summary>
+    private string? LastConsoleOf(DatabaseSource source, string folder)
+    {
+        string key = source.HistoryKey;
+        return State.RecentConsoles.Where(c => c.Connection == key).Select(c => Path.Combine(folder, c.File))
+            .FirstOrDefault(p => ConsoleOf(p)?.Connection == source.Id)
+            ?? consoles.Values.FirstOrDefault(c => c.Connection == source.Id && PathNames.Same(Path.GetDirectoryName(c.Path) ?? string.Empty, folder))?.Path;
+    }
+
+    /// <summary>Opens the connection's last console, or makes a fresh one alongside it. The first keeps the name a
+    /// single console had, including where two connections of one name were told apart by a hash.</summary>
+    public async Task<SqlConsole?> OpenConsoleAsync(DatabaseSource source, bool fresh)
+    {
+        UiThread.Check();
+        if (consoleFolder is not { } folder || session is not { } current)
+        {
+            return null;
+        }
+        string extension = SqlConsole.ExtensionOf(source.Kind);
+        string stem = FileNames.Safe(source.Name);
+        string named = Path.Combine(folder, stem + extension);
+        if (ConsoleOf(named)?.Connection is { } other && other != source.Id && Find(other) is not null)
+        {
+            stem += "-" + FileNames.Hash(source.HistoryKey, 8);
+            named = Path.Combine(folder, stem + extension);
+        }
+        string path = fresh ? named : LastConsoleOf(source, folder) ?? named;
+        if (fresh || !File.Exists(path))
+        {
+            HashSet<string> held = new(consoles.Keys, PathNames.Comparer);
+            path = await BackgroundWork.Run(() =>
+            {
+                OwnFiles.Made(folder);
+                if (!fresh)
+                {
+                    FileText.SaveNewOnly(path, string.Empty);
+                    return path;
+                }
+                for (int number = 1; ; number++)
+                {
+                    string next = number == 1 ? named : Path.Combine(folder, string.Create(CultureInfo.InvariantCulture, $"{stem} {number}{extension}"));
+                    if (!held.Contains(next) && !Directory.Exists(next) && FileText.SaveNewOnly(next, string.Empty) is not null)
+                    {
+                        return next;
+                    }
+                }
+            });
+        }
+        return session == current && Find(source.Id) is not null ? Bind(path, source) : null;
     }
 
     /// <summary>Makes a .sql file a console of <paramref name="source"/>, kept for the folder; null where it holds a transaction
@@ -323,10 +404,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
     public SqlConsole? Bind(string path, DatabaseSource source)
     {
         UiThread.Check();
-        if (!consoles.TryGetValue(path, out SqlConsole? console))
-        {
-            console = consoles[path] = new SqlConsole(path);
-        }
+        SqlConsole console = ConsoleAt(path);
         if (console.InTransaction && console.Connection != source.Id)
         {
             Refuse(Refusals.TransactionOpen);
@@ -334,6 +412,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
             return null;
         }
         console.Connection = source.Id;
+        UsedConsole(path);
         console.Raise();
         Keep();
         Changed?.Invoke(this, EventArgs.Empty);
@@ -474,6 +553,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
             return false;
         }
         using Working working = started;
+        using IDisposable signingIn = AllowEntra(working);
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(working.Stopping, lifetime.Token);
         console.Run(working);
         Words said;
@@ -526,6 +606,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
             return work.Busy(AppActions.DatabaseExport);
         }
         using Working working = started;
+        using IDisposable signingIn = AllowEntra(working);
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(working.Stopping, lifetime.Token);
         await HoldAsync(source.Connection);
         string file = Path.GetFileName(choice.Path);
@@ -601,6 +682,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
             return work.Busy(AppActions.DatabaseImport);
         }
         using Working working = started;
+        using IDisposable signingIn = AllowEntra(working);
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(working.Stopping, lifetime.Token);
         await HoldAsync(source);
         bool ended = false;
@@ -925,19 +1007,47 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         string? old = keepsOld ? SystemCredentials.Read(CredentialService, account) : null;
         if (secret is { Length: > 0 })
         {
-            DbConnectionStringBuilder merged = new() { ConnectionString = old ?? string.Empty };
-            DbConnectionStringBuilder given = new() { ConnectionString = secret };
-            foreach (string key in given.Keys)
-            {
-                merged[key] = given[key];
-            }
-            return SystemCredentials.Store(CredentialService, account, merged.ConnectionString) && SystemCredentials.Kept;
+            return SystemCredentials.Store(CredentialService, account, Over(old, secret)) && SystemCredentials.Kept;
         }
         if (!keepsOld)
         {
             SystemCredentials.Forget(CredentialService, account);
         }
         return true;
+    }
+
+    /// <summary>Secret parts laid over those stored.</summary>
+    private static string Over(string? stored, string given)
+    {
+        DbConnectionStringBuilder merged = new() { ConnectionString = stored ?? string.Empty };
+        DbConnectionStringBuilder laid = new() { ConnectionString = given };
+        foreach (string key in laid.Keys)
+        {
+            merged[key] = laid[key];
+        }
+        return merged.ConnectionString;
+    }
+
+    /// <summary>A connection as its dialog gives it, whole for one check before it is kept: each secret given again in place
+    /// of the one stored, the rest as stored, and an id of its own, so the check opens nothing another's work holds.</summary>
+    internal static DatabaseSource AsGiven(DatabaseSource source) => source with
+    {
+        Id = Guid.NewGuid(),
+        ConnectionString = DatabaseKinds.LaidOver(source.Kind, source.SecretKept ? WithStored(source.Kind, source.ConnectionString, source.Account) : source.ConnectionString,
+            source.Over.Length > 0 ? WithStored(source.Kind, source.Over, source.OverAccount) : string.Empty),
+        SecretKept = false,
+        Over = string.Empty,
+        FoundWhere = source.SignIn is null ? source.FoundWhere : null,
+        TunnelSecret = source.Tunnel is null ? null : source.TunnelSecret ?? SystemCredentials.Read(CredentialService, source.TunnelAccount),
+    };
+
+    /// <summary>A connection's string with the secrets stored under an account put back, those it gives itself standing.</summary>
+    private static string WithStored(DatabaseKind kind, string given, string account)
+    {
+        (string rest, string secret) = KeptConnection.Split(kind, given);
+        string all = Over(SystemCredentials.Read(CredentialService, account), secret);
+        DatabaseClient.MarkSecrets(all);
+        return KeptConnection.Joined(kind, rest, all);
     }
 
     /// <summary>Stores a tunnel's password or passphrase given, or forgets it; false where it is kept for this session alone.</summary>
@@ -962,6 +1072,10 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         LetGoOf([source.Id]);
         Changed?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>Whether a failure is one a database's opening or reading gives, said to the person in its place.</summary>
+    internal static bool Fails(Exception error) => error is DbException or IOException or UnauthorizedAccessException or JsonException or ArgumentException
+        or InvalidOperationException or FormatException or OverflowException or TimeoutException or System.Net.Sockets.SocketException;
 
     /// <summary>What a failure says to the person: its words where it carries them (a refusal) or where an in-process
     /// database's lock refused it (<see cref="DatabaseReach.Refused"/>), else the database's or the system's own message, the
@@ -1103,6 +1217,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
         // A database file of the folder found again gives way to the connection asked for it, never the other way.
         found = GiveWay([.. taken.Concat(asked.Where(a => !made.Concat(taken.Where(t => !t.IsFolderFile)).Any(s => s.Kind == a.Kind && s.ConnectionString == a.ConnectionString)))
             .Select(Marked)]);
+        RestoreConsoles();
         TakeServers();
         connected.RemoveWhere(id => moved.Contains(id) || Find(id) is null);
         LetGoOf([.. moved, .. listed.Select(old => old.Id).Where(id => Find(id) is null)]);
@@ -1265,6 +1380,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
     {
         running = started;
         using Working working = started;
+        using IDisposable signingIn = AllowEntra(working);
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(working.Stopping, lifetime.Token);
         // A DuckDB connection's first open may download its engine, whose stages the work says.
         using IDisposable telling = DuckDbNative.Tell(stage => UiThread.Post(() =>
@@ -1290,8 +1406,7 @@ public sealed class DatabaseController(ActionWork work, Action<Words> say, Actio
             Said = DatabaseWords.OperationStopped;
             working.Tell(false, Said);
         }
-        catch (Exception error) when (error is DbException or IOException or UnauthorizedAccessException or JsonException or ArgumentException
-            or InvalidOperationException or FormatException or OverflowException or TimeoutException or System.Net.Sockets.SocketException)
+        catch (Exception error) when (Fails(error))
         {
             Said = Failure(error, source);
             IdeErrors.Write($"Database operation failed: {Said.English}");

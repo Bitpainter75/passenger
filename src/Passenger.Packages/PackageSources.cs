@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
@@ -19,12 +21,26 @@ public enum ConfigPlace
 }
 
 /// <summary>A user name and password for a feed, held in memory only and written nowhere but the nuget.config a person
-/// saves them to. Its text names the user and never the password, so a log line or a record printed leaks nothing.</summary>
-public sealed class FeedCredentials(string username, string password)
+/// saves them to, with the ways of signing in they are for (<c>ValidAuthenticationTypes</c>; every way where the file says
+/// none). Its text names the user and never the password, so a log line or a record printed leaks nothing.</summary>
+public sealed class FeedCredentials(string username, string password, IEnumerable<string>? ways = null)
 {
+    private readonly HashSet<string> only = new(ways ?? [], StringComparer.OrdinalIgnoreCase);
+
     public string Username { get; } = username;
 
     public string Password { get; } = password;
+
+    /// <summary>Whether they are given for a way of signing in, as HTTP names it (Basic, Negotiate, NTLM).</summary>
+    public bool For(string way) => only.Count == 0 || only.Contains(way);
+
+    /// <summary>Who they sign in as, the password by its SHA-256 alone: alike for the same user and password whichever read
+    /// of the files or provider gave them, so a feed's refusal of them holds until either changes (<see cref="FeedSignIns"/>).</summary>
+    internal string Who { get; } = $"{username}\n{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(password)))}";
+
+    /// <summary>The account they name, for a feed that takes one (Negotiate, NTLM): a domain before a '\' apart.</summary>
+    public NetworkCredential Account() => Username.IndexOf('\\') is > 0 and int domain
+        ? new NetworkCredential(Username[(domain + 1)..], Password, Username[..domain]) : new NetworkCredential(Username, Password);
 
     /// <summary>The value of an HTTP Basic Authorization header.</summary>
     public string Basic() => Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Username}:{Password}"));
@@ -67,6 +83,10 @@ public sealed record FeedSource(string Name, string Source, bool Enabled, string
     /// <summary>Why the credentials NuGet gives the feed by its name are not sent to it (<see cref="FeedCredentialHosts"/>);
     /// null where they are, or there are none.</summary>
     public Words? Withheld { get; init; }
+
+    /// <summary>The folder asking, whose trust lets the person's own account sign in to the feed (<see cref="FeedClient"/>); null
+    /// where a nuget.config or a variable gives credentials for it, read or not, as the account is never sent in their place.</summary>
+    public string? AccountFor { get; init; }
 }
 
 /// <summary>Where a feed's credentials go: only to the host they were stored for, matched by the feed's URL, never by its
@@ -171,6 +191,78 @@ public sealed class PackageSourceSet
     public bool Allows(string feed, string id) =>
         mapping?.IsEnabled != true || mapping.GetConfiguredPackageSources(id).Contains(feed, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The configured patterns that lose their last feed or move to remaining feeds after a deletion, read from
+    /// the files as they stand now: one nested too deeply since is a <see cref="NuGetConfigurationException"/>.</summary>
+    public (IReadOnlyList<string> Lost, IReadOnlyList<(string Pattern, IReadOnlyList<string> Feeds)> Reassigned) PatternsLosingFeed(string path, string name)
+    {
+        if (!Mapped)
+        {
+            return ([], []);
+        }
+        NuGetSettings.RefuseTooDeep(Files.Select(file => file.Path));
+
+        // NuGet's own reading of the file as it would be, with the feeds' names alone: no address or credential is copied.
+        XElement root = XDocument.Load(path).Root!;
+        XElement preview = new("configuration");
+        if (NuGetConfigNames.Section(root, NuGetConfigNames.PackageSources) is { } sourceSection)
+        {
+            preview.Add(new XElement(sourceSection.Name, sourceSection.Elements()
+                .Where(element => NuGetConfigNames.Is(element, "clear") || NuGetConfigNames.Is(element, "add"))
+                .Select(element =>
+                NuGetConfigNames.Is(element, "clear") ? new XElement(element.Name)
+                : new XElement(element.Name, new XAttribute("key", NuGetConfigNames.KeyOf(element)!),
+                    new XAttribute("value", "https://example.invalid/" + Uri.EscapeDataString(NuGetConfigNames.KeyOf(element)!))))));
+        }
+        preview.Add(NuGetConfigNames.Section(root, NuGetConfigNames.DisabledPackageSources));
+        preview.Add(NuGetConfigNames.Section(root, NuGetConfigNames.Mapping));
+        Passenger.Workspace.XmlText edited = new(preview.ToString());
+        NuGetConfigEditor.Remove(edited, name);
+
+        DirectoryInfo scratch = Directory.CreateTempSubdirectory("passenger-nuget-preview-");
+        try
+        {
+            string proposal = Path.Combine(scratch.FullName, Path.GetFileName(path));
+            AtomicFile.Write(proposal, Encoding.UTF8.GetBytes(edited.Text));
+            ISettings settings = Settings.LoadSettingsGivenConfigPaths(
+                [.. Files.Select(file => PathNames.Same(file.Path, path) ? proposal : file.Path)]);
+            PackageSourceMapping after = PackageSourceMapping.GetPackageSourceMapping(settings);
+            string[] remaining = [.. new PackageSourceProvider(settings).LoadPackageSources()
+                .Where(feed => feed.IsEnabled).Select(feed => feed.Name)];
+            string[] enabled = [.. Enabled.Select(feed => feed.Name)];
+            // A trailing * stands for the pattern's own range, so a narrower pattern cannot mask a lost prefix.
+            List<string> lost = [];
+            List<(string Pattern, IReadOnlyList<string> Feeds)> reassigned = [];
+            foreach (string pattern in MappingPatterns.SelectMany(entry => entry.Patterns).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                string[] before = [.. enabled.Where(feed => Allows(feed, pattern))];
+                string[] next = [.. remaining.Where(feed => !after.IsEnabled
+                    || after.GetConfiguredPackageSources(pattern).Contains(feed, StringComparer.OrdinalIgnoreCase))];
+                if (before.Length > 0 && next.Length == 0)
+                {
+                    lost.Add(pattern);
+                }
+                else if (before.Contains(name, StringComparer.OrdinalIgnoreCase) && next.Length > 0
+                    && (!next.Contains(name, StringComparer.OrdinalIgnoreCase)
+                        || next.Any(feed => !before.Contains(feed, StringComparer.OrdinalIgnoreCase))))
+                {
+                    reassigned.Add((pattern, next));
+                }
+            }
+            return (lost, reassigned);
+        }
+        finally
+        {
+            try
+            {
+                scratch.Delete(recursive: true);
+            }
+            catch (Exception held) when (held is IOException or UnauthorizedAccessException)
+            {
+                PassengerLog.Write($"NuGet: the trial copy {scratch.FullName} of a nuget.config, which names no address or credential, stays: {held.Message}");
+            }
+        }
+    }
+
     /// <summary>How long after a version of a package is published a feed lets it be chosen for the person: its minimum
     /// publish age, none for a package the exceptions name, as NuGet's own choice of a version reads them.</summary>
     public TimeSpan MinPublishAgeOf(string feed, string id) =>
@@ -215,6 +307,7 @@ public sealed class PackageSourceSet
                     source.ProtocolVersion, source.AllowInsecureConnections, source.DisableTLSCertificateValidation, credentials)
                 {
                     Withheld = withheld,
+                    AccountFor = source.Credentials is null ? root : null,
                     MinPublishAge = source.MinPublishAge,
                 });
             }
@@ -222,7 +315,7 @@ public sealed class PackageSourceSet
             {
                 (FeedCredentials? credentials, Words? withheld) = Credentials(source, files);
                 audits.Add(new FeedSource(source.Name, source.Source, true, null, source.ProtocolVersion, source.AllowInsecureConnections,
-                    source.DisableTLSCertificateValidation, credentials) { Withheld = withheld });
+                    source.DisableTLSCertificateValidation, credentials) { Withheld = withheld, AccountFor = source.Credentials is null ? root : null });
             }
         }
         catch (Exception failed) when (failed is NuGetConfigurationException or InvalidOperationException or ArgumentException)
@@ -263,7 +356,7 @@ public sealed class PackageSourceSet
         }
         try
         {
-            return (new FeedCredentials(given.Username, given.Password), null);
+            return (new FeedCredentials(given.Username, given.Password, given.ValidAuthenticationTypes), null);
         }
         catch (Exception unreadable) when (unreadable is NotSupportedException or PlatformNotSupportedException or System.Security.Cryptography.CryptographicException or FormatException)
         {

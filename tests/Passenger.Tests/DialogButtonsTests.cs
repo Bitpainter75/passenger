@@ -94,6 +94,12 @@ public sealed class DialogButtonsTests : IDisposable
             Assert.True(window.Perform(AppActions.AddAspireOrchestration), $"Add Aspire Orchestration could not run: {window.Status}");
             Closed(Opened<Passenger.App.Aspire.AspireOrchestrationDialog>(window));
 
+            // A container run's question before replacing the person's containers, which no Undo brings back: Enter cancels (#3262).
+            ConfirmDialog replace = Passenger.App.Containers.ReplaceContainersQuestion.Of("Compose: compose.yaml", "shop", ["shop-cache-1"]);
+            Task<bool> replaced = replace.ShowDialog<bool>(window);
+            Ui.Press(Check(replace), "ENTER");
+            Assert.False(Ui.Await(replaced, "the replace question answered by Enter"), "Enter on the question before replacing containers Passenger did not make replaced them");
+
             // The Open Solution question, as another folder opens over the one open.
             window.Open(other);
             Ui.Settle();
@@ -149,6 +155,13 @@ public sealed class DialogButtonsTests : IDisposable
         if (shown.FirstOrDefault(b => b.IsDefault) is { } chosen && shown.FirstOrDefault(b => b.IsCancel && !b.IsDefault) is { } cancel)
         {
             InPlatformOrder(dialog, title, chosen, cancel);
+        }
+        else if (dialog is ConfirmDialog { Lasting: true } lasting && shown.FirstOrDefault(b => b.IsCancel) is { } kept)
+        {
+            // Cancel the default of what lasts past Undo, the action still where a dialog's action stands.
+            Button action = shown.First(b => !b.IsCancel && b.Parent == kept.Parent);
+            Assert.True(kept.IsDefault || !lasting.EnterAgrees, $"In {title}, what lasts past Undo is agreed to by Enter, where Cancel is its default");
+            InPlatformOrder(dialog, title, action, kept);
         }
 
         // A plain button: its own ground (white in light) inside a field's edge, lit where the pointer is over it.
@@ -206,6 +219,15 @@ public sealed class DialogButtonsTests : IDisposable
                 }
                 Assert.True(ReferenceEquals(Avalonia.Automation.AutomationProperties.GetLabeledBy(field), label) || Avalonia.Automation.AutomationProperties.GetName(field) == label.Text,
                     $"In {title}, the label '{label.Text}' stands beside or over a {field.GetType().Name} it does not name for a screen reader: make the row with FormRows.Of");
+            }
+        }
+        // A question's rows of what it is about (FormRows.Asked): each label at its words' first line, the words wrapping whole.
+        foreach (Grid row in dialog is ConfirmDialog or ChoiceDialog ? dialog.GetVisualDescendants().OfType<Grid>().Where(g => g.IsEffectivelyVisible) : [])
+        {
+            if (row.Children is [TextBlock name, TextBlock words] && ReferenceEquals(Avalonia.Automation.AutomationProperties.GetLabeledBy(words), name))
+            {
+                Assert.True(name.VerticalAlignment == Avalonia.Layout.VerticalAlignment.Top && words.TextWrapping == TextWrapping.Wrap && row.Parent is StackPanel { Spacing: FormRows.AskedBetween },
+                    $"In {title}, the row '{name.Text}' of '{words.Text}' is laid out as no other question's: make the question's rows with FormRows.Asked");
             }
         }
         foreach (Control field in dialog.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible && c is TextBox or ComboBox or NumericUpDown))

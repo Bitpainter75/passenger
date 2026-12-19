@@ -46,7 +46,7 @@ public sealed class OutputView : DockPanel, IOwnKeys
             IsReadOnly = true,
             ReadOnlyWhy = Refusals.OutputReadOnly,
             LineCommentPrefix = null,
-            ShowLineNumbers = false,
+            LineNumbers = LineNumbering.Off,
             ShowErrorStripe = false,
             SoftWrap = true,
             WrapsShortOfFoldLabels = true,
@@ -93,6 +93,7 @@ public sealed class OutputView : DockPanel, IOwnKeys
     public OutputView(bool toolbar = true, ConsoleRuns? runs = null)
     {
         Document = new TextDocument();
+        Document.HoldToThread();
         Sink = new ConsoleSink(Flush, limit);
         colours.Links = Links;
         this.runs = runs;

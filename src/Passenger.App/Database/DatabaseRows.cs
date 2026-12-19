@@ -86,8 +86,24 @@ public sealed record DatabaseSource(string Name, DatabaseKind Kind, string Folde
     public string HistoryKey => Found is null ? Account : FoundKey;
 
     /// <summary>The database it opens in: its connection string's, for a file of its own the file's name (DuckDB's in
-    /// memory "memory"), for ClickHouse's none named its "default".</summary>
-    public string Database => Kind switch
+    /// memory "memory"), for ClickHouse's none named its "default". A string holding a keyword its driver refuses is read
+    /// plainly, its driver saying why as it connects.</summary>
+    public string Database
+    {
+        get
+        {
+            try
+            {
+                return ReadDatabase;
+            }
+            catch (ArgumentException)
+            {
+                return DatabaseKinds.Value(ConnectionString, "Database", "Initial Catalog") ?? string.Empty;
+            }
+        }
+    }
+
+    private string ReadDatabase => Kind switch
     {
         DatabaseKind.Sqlite => Path.GetFileName(new SqliteConnectionStringBuilder(ConnectionString).DataSource),
         DatabaseKind.Netezza => new NzConnectionStringBuilder(ConnectionString).Database ?? string.Empty,
@@ -189,12 +205,17 @@ public enum DatabaseObjectKind
     File,
 }
 
-/// <summary>A table, view or routine of a schema; a routine's detail says whether it is a function or a procedure.</summary>
+/// <summary>A table, view or routine of a schema; a routine's detail says whether it is a function or a procedure, a
+/// partition's its bound.</summary>
 public sealed record DatabaseObject(string Schema, string Name, DatabaseObjectKind Kind, string Detail = "")
 {
     /// <summary>Its detail in each reader's language where Passenger words it (a Redis key's time to live), which its row
     /// shows; null where <see cref="Detail"/> is the database's own.</summary>
     public Words? DetailSaid { get; init; }
+
+    /// <summary>A partitioned table's partitions, each a table holding its own where it is partitioned too; null for a table
+    /// that is not partitioned (<see cref="DatabasePartitions"/>).</summary>
+    public IReadOnlyList<DatabaseObject>? Partitions { get; init; }
 }
 
 /// <summary>A field a document lacks, which its row's cell stands for apart from null: shown muted as "missing", a cell
@@ -221,7 +242,7 @@ public sealed class DatabaseRows(string[] columns, object?[][] rows, bool more =
     public bool More { get; } = more;
     public int Affected { get; } = affected;
     public DatabaseSchema? Schema { get; init; }
-    public int Offset { get; init; }
+    public long Offset { get; init; }
 
     /// <summary>Each column's type as its database names it, as the reader gave it.</summary>
     public string[] Types { get; init; } = [];
@@ -289,7 +310,7 @@ public sealed class DatabaseRows(string[] columns, object?[][] rows, bool more =
     public override int RowCount => Rows.Length;
     public override int ColumnCount => Columns.Length;
     public override string Header(int column) => ContainerSecrets.InSaid(Columns[column]);
-    public override int RowNumber(int row) => Offset + row + 1;
+    public override long RowNumber(int row) => Offset + row + 1;
     public override bool IsNumber(int row, int column) => Rows[row][column] is byte or short or int or long or float or double or decimal
         or System.Numerics.BigInteger or MongoDB.Bson.BsonDecimal128;
 
