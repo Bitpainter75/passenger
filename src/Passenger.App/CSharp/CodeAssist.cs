@@ -39,6 +39,10 @@ public sealed record EditorFix(Words Title, Words Detail, TextRange Range, strin
     /// command's patience, and saying what it came to.</summary>
     public Func<TextRange, Patience?, Task<RefactorOutcome>>? Elsewhere { get; init; }
 
+    /// <summary>A fix that opens a chooser of its own (a colour's picker), in place of <see cref="Text"/>'s edit, whatever
+    /// is chosen there written as that chooser writes it.</summary>
+    public Action? Opens { get; init; }
+
     /// <summary>A fix that asks for a value before it is made (an AppHost parameter's), in place of <see cref="Text"/>'s
     /// edit: what is asked, whether the answer is a secret (masked as it is typed, never said back), and the fix made from it.</summary>
     public ValueAsked? Asks { get; init; }
@@ -184,6 +188,19 @@ public sealed class CodeAssist
                     completion.CaretMoved();
                     parameterInfo.CaretMoved();
                     quickInfo.CaretMoved();
+                    actions.CaretMoved();
+                }
+            };
+            VimMode? vimMode = editor.VimModeShown;
+            editor.VimModeChanged += (_, _) =>
+            {
+                bool typed = vimMode is VimMode.Insert or VimMode.Replace;
+                vimMode = editor.VimModeShown;
+                // The list and the card are insert mode's: however Vim mode left it, a late answer opens neither.
+                if (editor == Editor && typed && vimMode is not (null or VimMode.Insert or VimMode.Replace))
+                {
+                    completion.TypingLeft();
+                    parameterInfo.Hide();
                 }
             };
         });
@@ -321,6 +338,21 @@ public sealed class CodeAssist
     {
         get => context.KeepsPlaces;
         set => context.KeepsPlaces = value;
+    }
+
+    /// <summary>What a list of the uses of what a file declares went without (<see cref="AssistContext.UsesWithout"/>).</summary>
+    public Func<OpenDocument, Words?> UsesWithout
+    {
+        get => context.UsesWithout;
+        set => context.UsesWithout = value;
+    }
+
+    /// <summary>What a list of what implements, overrides or derives from what a file declares went without (<see
+    /// cref="AssistContext.DeclaredWithout"/>).</summary>
+    public Func<OpenDocument, Words?> DeclaredWithout
+    {
+        get => context.DeclaredWithout;
+        set => context.DeclaredWithout = value;
     }
 
     /// <summary>How a refactoring's change of files beyond the open ones is run: the window runs it and follows what it made,
@@ -487,6 +519,23 @@ public sealed class CodeAssist
     public void OfferAtCaret(Words title, IReadOnlyList<Choice> choices, Func<Choice?, Task> done) =>
         popups.ShowModal(new ChoicePopup(title, choices), context.Caret, title, done);
 
+    /// <summary>A search popup of places under the line at <paramref name="offset"/> of the active editor (Show Usages'),
+    /// placed, held to the editor and dismissed as a list of choices is: the row chosen handed on, or null where it was given up.</summary>
+    public void ShowAtLine<T>(SearchPopup<T> popup, int offset, Words what, Action<T?> done) where T : class =>
+        popups.ShowModal(popup, context.Editor.PointOf(Math.Min(offset, context.Editor.Document.Snapshot.Length)), what, done);
+
+    /// <summary>The list of choices, search popup or rename box open at a line; null with none.</summary>
+    public Control? AtLine => popups.Modal;
+
+    /// <summary>Closes a list or box open at a line while it is the one open, answering nothing.</summary>
+    public void Close(Control atLine)
+    {
+        if (popups.Modal == atLine)
+        {
+            popups.CloseModal();
+        }
+    }
+
     /// <summary>While the debugger is paused, the value of what the pointer rests on, which the hover card shows
     /// instead of the symbol's description; in a debugged app's .axaml file, a binding's.</summary>
     public Func<int, CancellationToken, Task<DebuggerHover?>>? DebuggerValue
@@ -603,8 +652,7 @@ public sealed class CodeAssist
         {
             return named;
         }
-        string path = folder is not null && PathNames.Relative(file.Path, folder) is { } relative ? relative : file.Path;
-        return string.Create(CultureInfo.InvariantCulture, $"{path}:{file.Text.Snapshot.GetLineFromOffset(Math.Min(caret, file.Text.Snapshot.Length)) + 1}");
+        return LinePlaces.WithLine(LinePlaces.OfFile(file.Path, folder), file.Text.Snapshot, caret);
     }
 
     /// <summary>Show File Path: the file shown and each folder above it, in a list at the caret; the one chosen is shown in
@@ -933,8 +981,8 @@ public sealed class CodeAssist
         : action == AppActions.KeysIn(AppActions.PreviousOverload) ? -1
         : null;
 
-    /// <summary>Closes the list of choices or rename box open in a window, as Escape there does wherever the keys are,
-    /// saying whether one was.</summary>
+    /// <summary>Closes the list of choices, search of places or rename box open in a window, as Escape there does wherever
+    /// the keys are, saying whether one was.</summary>
     public bool Dismiss(Avalonia.Controls.TopLevel window) => popups.Dismiss(window);
 
     /// <summary>A refactoring a GDScript script has of Passenger's own, over its reading of the project's scripts
@@ -1202,9 +1250,12 @@ public sealed class CodeAssist
         : GeneratedCode.IsCopy(action.File.Path) ? Refusals.Generated(action.File.Name)
         : Refusals.NotCSharp;
 
-    internal IReadOnlyList<EditorFix> OwnFixes(OpenDocument? file, int offset) => actions.OwnFixes(file, offset);
+    /// <summary>Passenger's own fixes at an offset of a file as an agent is offered them: never one that opens a chooser for
+    /// the person (<see cref="EditorFix.Opens"/>), which an agent's own tools do the work of.</summary>
+    internal IReadOnlyList<EditorFix> OwnFixes(OpenDocument? file, int offset) => [.. actions.OwnFixes(file, offset).Where(f => f.Opens is null)];
 
-    internal Task<IReadOnlyList<EditorFix>> OwnFixesAsync(OpenDocument? file, int offset) => actions.OwnFixesAsync(file, offset);
+    /// <summary>As <see cref="OwnFixes"/>, once each language's reading of the file is up to its text.</summary>
+    internal async Task<IReadOnlyList<EditorFix>> OwnFixesAsync(OpenDocument? file, int offset) => [.. (await actions.OwnFixesAsync(file, offset)).Where(f => f.Opens is null)];
 
     /// <summary>The titles of Passenger's own fixes Show Fixes and Refactorings lists first at an offset of a file, in its order.</summary>
     public async Task<IReadOnlyList<string>> OwnFixTitlesAsync(OpenDocument file, int offset) => [.. (await actions.OwnFixesAsync(file, offset)).Select(f => f.Title.English)];

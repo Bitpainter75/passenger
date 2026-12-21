@@ -84,6 +84,15 @@
       "below": "12.0.0"
     },
     {
+      "pin": "nuget:Mono.Cecil (FixieMonoCecilVersion)",
+      "why": "the least Mono.Cecil Fixie's adapter at 4.2.0 names, which a restore of the tests' Fixie project resolves",
+      "reasoned": "2026-12-20",
+      "while": {
+        "pin": "nuget:Fixie (FixieVersion)",
+        "newest": "4.2.0"
+      }
+    },
+    {
       "pin": "nuget:xunit.analyzers (XunitTwoAnalyzersVersion)",
       "why": "the analyzers xunit 2.9.3 names, for the tests' xunit v2 projects",
       "reasoned": "2026-12-12",
@@ -442,12 +451,6 @@
       "line": "1"
     },
     {
-      "pin": "nuget:JustyBase.NetezzaDriver",
-      "why": "2.0.0, published on 2026-12-18 as 0.5.8 was being prepared, is a new major version, not taken in a patch release: NetezzaConnections.Proven vouches for the driver's file transfers by its version, so it moves after 0.5.8, once NetezzaTransfersTests pass on it on every system",
-      "reasoned": "2026-12-18",
-      "line": "1"
-    },
-    {
       "pin": "nuget:Microsoft.CodeAnalysis.CSharp",
       "why": "Passenger's analyzers are compiled against it and run in the compiler of the .NET SDK global.json names, 11.0.101's 5.12.0, which refuses analyzers compiled against 5.13.0 (CS9057); the debugger's expression compiler, which must match it, has no 5.13.0 either (MP.Microsoft.CodeAnalysis.CSharp.ExpressionEvaluator.ExpressionCompiler)",
       "reasoned": "2026-12-15",
@@ -560,6 +563,12 @@
       "why": "the platform .NET for Android 37 builds against (platforms;android-37.0)",
       "reasoned": "2026-12-12",
       "below": "38"
+    },
+    {
+      "pin": "unity:tests' editor",
+      "why": "the Unity 7 installed on the Mac the tests run on, whose own runtimes UnityRuntimeTests debugs programs on; 7000.0.0b2 is taken once it is installed there through Unity Hub and UnityRuntimeTests pass on it",
+      "reasoned": "2026-12-20",
+      "below": "7000.0.0b3"
     }
   ],
   "upstream": [
@@ -628,6 +637,10 @@
     {
       "item": "AvaloniaUI/Avalonia#19829",
       "for": "a tip at the pointer placed through PointerTips"
+    },
+    {
+      "item": "AvaloniaUI/Avalonia#23103",
+      "for": "every scrollbar's thumb a ScrollThumb of Passenger's own, as Track's thumb drifts from the pointer under layout rounding"
     },
     {
       "item": "AvaloniaUI/Avalonia.Headless.Integrations#3",

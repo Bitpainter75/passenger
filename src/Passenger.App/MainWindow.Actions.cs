@@ -141,7 +141,8 @@ public partial class MainWindow
 
     /// <summary>Why Expand All or Collapse All cannot run: no tool window with rows to open or close has the keys.</summary>
     private static Words? NoTree(ActionContext context, Action? does, string verb) =>
-        does is not null ? null : context.ToolWindow is { } window ? WindowWords.NoRowsTo(window.Title, verb) : WindowWords.NoTreeHasKeys(verb);
+        does is not null && context.ToolWindow?.TreeShown?.Invoke() != false ? null
+        : context.ToolWindow is { } window ? WindowWords.NoRowsTo(window.Title, verb) : WindowWords.NoTreeHasKeys(verb);
 
     /// <summary>The filter or search Find's keys go to in the tool window with them, whichever window it is: the one of Find's
     /// keys showing in its view that the part with the keys is in (<see cref="SearchBox.FindingIn"/>); null where none shows.</summary>
@@ -348,6 +349,8 @@ public partial class MainWindow
             words: ["Clipboard History", "Paste Multiple"]);
         Add(A.CopyReference, ActionTitles.CopyReference, ActionGroups.Editor, _ => IdeErrors.Observe(CopyReferenceAsync()), Refusals.NeedsFile,
             words: ["Copy Qualified Name", "Copy Fully Qualified Name"]);
+        Add(A.CopyPathWithLine, ActionTitles.CopyPathWithLine, ActionGroups.Editor, c => IdeErrors.Observe(CopyAsync(PathWithLine(c)!)), WhyNotPathWithLine,
+            words: ["Copy Path with Line Number", "Copy Line Reference", "Copy Location"]);
         Add(A.ShowFilePath, ActionTitles.ShowFilePath, ActionGroups.Navigate, _ => Assist.ShowFilePath(TitleOf(A.ShowFilePath), Editors.Active!, ShowInFileManager), Refusals.NeedsFile,
             words: ["Reveal", "Folder"]);
 
@@ -533,6 +536,9 @@ public partial class MainWindow
                 edit(words);
                 return;
             case Tables.CellGrid table when table.Execute(action):
+                return;
+            case Visual inTree when action == E.Copy && ToolWindows.MeasuredTrees.CopiedFrom(inTree) is { } copied:
+                IdeErrors.Observe(ClipboardText.CopyAsync(this, copied));
                 return;
             case Visual inDesign when inDesign.FindAncestorOfType<WinForms.FormDesignPane>(includeSelf: true) is { } design && DesignTakes(design, action):
                 return;

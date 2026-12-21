@@ -32,7 +32,7 @@ public partial class MainWindow
         actions!.Add(new IdeAction(id, title, ActionGroups.Database, _ => IdeErrors.Observe(run()))
         {
             WhyNot = _ => database?.Busy == true ? Refusals.DatabaseBusy
-                : databaseExplorer?.Chosen is not { Source.Kind: DatabaseKind.SqlServer } node ? Refusals.NotSqlServer
+                : databaseExplorer?.Chosen is not { Source.Engine.HasSqlServerTools: true } node ? Refusals.NotSqlServer
                 : why(node) ?? (writes && node.Source.Mark == DatabaseMark.ReadOnly ? Refusals.ReadOnlyConnection(node.Source.Named) : null)
                 ?? WhyNotOpened(node.Source) ?? (actions!.Work.Of(id) is { } under ? ActionWork.Busy(under) : null)
                 ?? (AgentsOwn || Mcp.AgentCall.Current is not null ? Refusals.AsksThePerson : null),

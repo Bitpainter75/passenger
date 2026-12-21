@@ -440,21 +440,23 @@ public sealed partial class ToolsRulesTests
     }
 
     /// <summary>Each supported program's version is written once, in tools/supported-versions.json (#3003): no test, workflow,
-    /// site source or the README names one in its program's notation (<see cref="Notations"/>) but where
-    /// <see cref="WrittenApart"/> says why, each of which still names one; the README says the Godot lines tested as the file
-    /// does, test.yml's runs-on, which reads no file, names the file's Xcode, and the TypeScript server's least Node.js is
-    /// what the carried typescript-language-server's engines ask. So a move is the file's alone.</summary>
+    /// site source or the README names one in its notation (<see cref="Notations"/>) but where <see cref="WrittenApart"/> says
+    /// why; the README says the Godot lines tested and the least .NET as the file does, test.yml's runs-on names its Xcode, the
+    /// carried typescript-language-server's engines ask its least Node.js, and Aspire's pins, which just versions reads where
+    /// they stand (Directory.Packages.props, New Project's templates), are its tested releases. So a move is the file's alone.</summary>
     [Fact]
     public async Task Each_supported_programs_version_is_written_in_its_file_alone()
     {
         string root = Debuggees.Root;
         string[] held = [$"Passenger is tested on Godot {string.Join(" and ", SupportedVersions.Godot.Tested)}", $"'xcode-{SupportedVersions.Xcode.Ci}'"];
+        string dotnet = $".NET {SupportedVersions.Dotnet.Least} or later";
         string[] files = (await TestGit.RunAsync(root, "ls-files", "-z", "--", "tests", ".github", "site-src", "tools/site-words", "README.md"))
             .Split('\0', StringSplitOptions.RemoveEmptyEntries);
         (string Program, Regex Written, bool InTests, string? FileNames)[] notations = Notations();
         HashSet<(string, string?, string)> used = [];
         List<string> found = [];
-        foreach (string file in files.Where(f => !f.EndsWith("lock.json", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+        // Lock files and TestTimes.json carry generated package hashes or measured durations, never hardcoded tool versions.
+        foreach (string file in files.Where(f => !f.EndsWith("lock.json", StringComparison.Ordinal) && f != "tests/Passenger.Tests/TestTimes.json").Order(StringComparer.Ordinal))
         {
             byte[] bytes = File.ReadAllBytes(Path.Combine(root, file));
             if (bytes.AsSpan(0, Math.Min(bytes.Length, 8000)).Contains((byte)0))
@@ -467,7 +469,8 @@ public sealed partial class ToolsRulesTests
                 && (n.FileNames is null || text.Contains(n.FileNames, StringComparison.Ordinal)))];
             foreach ((int index, string line) in text.Split('\n').Index())
             {
-                if (here.FirstOrDefault(n => n.Written.IsMatch(line)) is not { Program: { } program } || held.Any(h => line.Contains(h, StringComparison.Ordinal)))
+                if (here.FirstOrDefault(n => n.Written.IsMatch(line)) is not { Program: { } program } || held.Any(h => line.Contains(h, StringComparison.Ordinal))
+                    || (file == "README.md" && line.Contains(dotnet, StringComparison.Ordinal)))
                 {
                     continue;
                 }
@@ -484,32 +487,63 @@ public sealed partial class ToolsRulesTests
             + $"read it from SupportedVersions (C#), the Version component (the site) or the step reading the file (a workflow), or list why it stands apart:\n{string.Join('\n', found)}");
         string[] stale = [.. WrittenApart.Where(apart => !used.Contains(apart)).Select(apart => $"{apart.File} ({apart.Line ?? "the whole file"})")];
         Assert.True(stale.Length == 0, $"A place listed as writing a supported version apart names none now: take it out of the list:\n{string.Join('\n', stale)}");
-        Assert.True(File.ReadAllText(Path.Combine(root, "README.md")).Contains(held[0], StringComparison.Ordinal),
+        string readme = File.ReadAllText(Path.Combine(root, "README.md"));
+        Assert.True(readme.Contains(held[0], StringComparison.Ordinal),
             $"The README no longer says \"{held[0]}\", the Godot lines tools/supported-versions.json says Passenger is tested on");
+        int said = Regex.Count(readme, Regex.Escape(dotnet));
+        Assert.True(said > 0 && said == Regex.Count(readme, @"\.NET\s+\d+\s+or\s+later"),
+            $"The README says \"{dotnet}\", the least .NET tools/supported-versions.json says a project may target, {said} times, where each least .NET it names is that, on one line");
         Assert.True(File.ReadAllText(Path.Combine(root, ".github", "workflows", "test.yml")).Contains(held[1], StringComparison.Ordinal),
             $"test.yml's mobile shards no longer run on {held[1]}, the Xcode tools/supported-versions.json names for CI");
         using System.Text.Json.JsonDocument locked = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "src", "Passenger.Lsp", "WebServers", "package-lock.json")));
         string? engines = JsonMembers.Text(JsonMembers.Value(JsonMembers.Value(JsonMembers.Value(locked.RootElement, "packages"), "node_modules/typescript-language-server"), "engines"), "node");
         Assert.True(engines == $">={SupportedVersions.Node.Least.Typescript}",
             $"The carried typescript-language-server asks Node.js {engines ?? "nothing"}, where tools/supported-versions.json says {SupportedVersions.Node.Least.Typescript}, which the site names");
+        string[] aspire = [AvaloniaApp.Metadata("Aspire13Version"), AvaloniaApp.Metadata("AspireTemplatesVersion"),
+            Passenger.App.Templates.TemplatePacks.All.Single(pack => pack.Id == "Aspire.ProjectTemplates").Version];
+        Assert.True(aspire[..^1].SequenceEqual(SupportedVersions.Aspire.Tested) && aspire[^1] == SupportedVersions.Aspire.Tested[^1],
+            $"Aspire's pins (Directory.Packages.props' Aspire13Version and AspireTemplatesVersion, New Project's Aspire templates) are {string.Join(", ", aspire)}, "
+            + $"where tools/supported-versions.json says the tests run Aspire {string.Join(" and ", SupportedVersions.Aspire.Tested)}: move them together");
+    }
+
+    /// <summary>Linux's install.sh looks for a .NET SDK where Passenger does (Dotnet.LinuxFolders, then the home's
+    /// install script folder), so it never says none is there where Passenger finds one, and names no .NET version of its
+    /// own: tools/package-linux.sh writes tools/supported-versions.json's least in for it.</summary>
+    [Fact]
+    public void Linux_install_sh_looks_for_NET_where_Passenger_does_and_names_the_least_the_versions_file_gives()
+    {
+        string[] script = File.ReadAllLines(Path.Combine(Debuggees.Root, "tools", "linux", "install.sh"));
+        string[] looked = script.FirstOrDefault(line => line.StartsWith("dotnet_folders='", StringComparison.Ordinal)) is { } folders
+            ? folders["dotnet_folders='".Length..].TrimEnd('\'').Split(' ') : [];
+        string[] passengers = [.. Dotnet.LinuxFolders, $"~/{Dotnet.InstallScriptFolder}"];
+        Assert.True(looked.SequenceEqual(passengers), $"Linux's install.sh looks for .NET in {string.Join(", ", looked)}, where Passenger looks in "
+            + $"{string.Join(", ", passengers)}, so it says no SDK is installed where Passenger finds one, or the other way round");
+        Assert.True(script.Contains("dotnet_least=@DOTNET_LEAST@", StringComparer.Ordinal), "Linux's install.sh names a .NET of its own as the least a project may target, "
+            + "which a move of tools/supported-versions.json's leaves behind: keep its dotnet_least=@DOTNET_LEAST@ for tools/package-linux.sh to write in");
+        Assert.True(File.ReadAllText(Path.Combine(Debuggees.Root, "tools", "package-linux.sh")).Contains("s/@DOTNET_LEAST@/$least/g", StringComparison.Ordinal),
+            "tools/package-linux.sh no longer writes tools/supported-versions.json's least .NET into the archive's install.sh");
     }
 
     /// <summary>How each supported program's versions are written, whether in the tests too, and in files naming what: a
     /// Unity version of any kind, which no other number is written as; Godot's CI release, a line tested as prose names it
-    /// (outside the tests, whose prose says which Godot made a fixture) and as a string of a file naming Godot; each least
-    /// version, Vim's tag, the Android platform as sdkmanager names it, Xcode's runner label and each image a test runs.</summary>
+    /// (outside the tests, whose prose says which Godot made a fixture) and as a string of a file naming Godot; the least
+    /// .NET as prose says it (outside the tests, whose programs target the .NET they run on); each least version, Vim's tag,
+    /// the Android platform as sdkmanager names it, Xcode's runner label, each image a test runs, and Aspire's releases.</summary>
     private static (string Program, Regex Written, bool InTests, string? FileNames)[] Notations() =>
     [
         ("Unity", new Regex(@"\b\d{4}\.\d+\.\d+[abfp]\d+\b"), true, null),
         ("Godot", new Regex(Regex.Escape(SupportedVersions.Godot.Ci.Release)), true, null),
         .. SupportedVersions.Godot.Tested.Select(line => ("Godot", new Regex($@"\bGodot[ _-]?v?{Regex.Escape(line)}(?!\.?\d)"), false, (string?)null)),
         .. SupportedVersions.Godot.Tested.Select(line => ("Godot", new Regex($@"""{Regex.Escape(line)}"""), true, (string?)"Godot")),
+        (".NET", new Regex($@"\.NET {Alone(SupportedVersions.Dotnet.Least)}(?:'s)? or later"), false, null),
         ("MAUI", Alone(SupportedVersions.Maui.Least), true, null),
         .. SupportedVersions.Node.Least.Yaml.Append(SupportedVersions.Node.Least.Typescript).Select(least => ("Node.js", Alone(least), true, (string?)null)),
         ("Compose", new Regex($@"[Cc]ompose\b.*{Alone(SupportedVersions.Compose.Least)}"), true, null),
         ("Android", new Regex($@"\bandroid-{Alone(SupportedVersions.Android.Platform)}"), true, null),
         ("Xcode", new Regex($@"\bxcode-{Regex.Escape(SupportedVersions.Xcode.Ci)}\b", RegexOptions.IgnoreCase), true, null),
         ("Vim", Alone(SupportedVersions.Vim.Tested), true, null),
+        .. SupportedVersions.Aspire.Least.Where(least => least.Contains('.', StringComparison.Ordinal)).Concat(SupportedVersions.Aspire.Tested)
+            .Select(release => ("Aspire", new Regex($@"(?<![\w.]){Regex.Escape(release)}(?!\.?\d)"), true, (string?)"Aspire")),
         .. typeof(SupportedVersions.Images).GetNestedTypes().SelectMany(group => group.GetFields()).Where(field => field.IsLiteral)
             .Select(field => ("Image", new Regex($@"(?<![\w./:@-]){Regex.Escape((string)field.GetRawConstantValue()!)}(?![\w.:@-])"), true, (string?)null)),
     ];
@@ -532,6 +566,7 @@ public sealed partial class ToolsRulesTests
         ("tests/Passenger.UnitTests/Containers/ImageReferenceTests.cs", null, "an image's reference read apart, whose text is its subject"),
         ("tests/Passenger.UnitTests/Workspace/BackingImageTests.cs", null, "the service an image is known as, whose text is its subject"),
         ("tests/Passenger.Tests/DockerFilesTests.cs", "mcr.microsoft.com/mssql/server:", "SQL Server's images Passenger writes for a service (BackingServices) and a compose file's own, none a test runs"),
+        ("tests/Passenger.UnitTests/Aspire/AspireHostsTests.cs", null, "an AppHost's head and SDK version read apart, whose own line decides what it is (17 adds its services by path), never the lines Passenger supports"),
     ];
 
     /// <summary>Each command an outside signing service answers, and the function of tools/release-common.sh that judges by

@@ -100,7 +100,7 @@ public partial class MainWindow : IdeWindow
             AddStepLibrary, AddCoverage, AddContinuousTesting, AddRequestMarks, AddRequests, AddMigrations, AddDatabase, AddContainers, AddRunMarks,
             AddRunHere, AddPlaces, AddSwitcher, AddHierarchy, AddSyntaxTree, AddClones, AddCodeMetrics, AddDependencyMap, AddIlViewer, AddTestDoubles,
             AddFileOperations, () => AcceptDrops(this), AddFileProperties, AddTargetFramework, AddRunTargets, AddRunAnything, AddCodeMoves,
-            AddBuildConfigurations, AddMobile, AddNodePackages, AddAutosave, AddReadOnly, AddConflicts, AddLookingAgain, AddConventions, AddErrors, AddProjectHostEnds, AddAbout, AddContextHelp,
+            AddBuildConfigurations, AddMobile, AddSolutionAbove, AddNodePackages, AddAutosave, AddReadOnly, AddConflicts, AddLookingAgain, AddConventions, AddErrors, AddProjectHostEnds, AddAbout, AddContextHelp,
             AddUpdates, AddWhatsNew, AddAgents, AddAgentWindow, AddDatabaseSqlServer, AddDiscord, AddShutdown, AddOwnWindows, AddPreview, AddXamlWorkspace, AddMarkdownPreview,
             AddFormDesigner, AddPropertiesWindow, AddStaleAnalyzers, AddExceptionCard
         ])
@@ -124,6 +124,14 @@ public partial class MainWindow : IdeWindow
             }
         };
         Editors.ActiveChanged += (_, _) => FollowInExplorer();
+        // A file brought to the front any way is the latest recent file, which Recent Files leaves out as the one shown.
+        Editors.ActiveChanged += (_, _) =>
+        {
+            if (Editors.ActiveFile is { } shown)
+            {
+                session.Opened(shown.Path);
+            }
+        };
         // An unbuilt Structure window asks for the file itself; a C# file's outline waits out the pause.
         Editors.ActiveChanged += (_, _) =>
         {
@@ -204,6 +212,13 @@ public partial class MainWindow : IdeWindow
         });
         Editors.ForEachEditor(editor => editor.CaretLimitReached += (_, _) =>
             status.Text = WindowWords.TooManyCarets(SelectionSet.MaxCount));
+        Editors.ForEachEditor(editor => editor.SwatchClicked += (_, click) =>
+        {
+            if (Editors.Active is { } active)
+            {
+                PickColour(editor, active, click.Swatch, click.Box);
+            }
+        });
         Editors.ForEachGutter(gutter =>
         {
             CodeEditor editor = gutter.Editor;
@@ -283,6 +298,8 @@ public partial class MainWindow : IdeWindow
         assist.History = () => session.LocalHistory;
         assist.DotnetFormat = DotnetFormatAsync;
         assist.KeepsPlaces = () => settings.FindResultsIn() == FindResults.FindWindow;
+        assist.UsesWithout = document => session.UsesWithout(document.Path);
+        assist.DeclaredWithout = document => session.DeclaredWithout(document.Path);
         assist.HttpRouteTargets = HttpRouteTargets;
         assist.RouteCallers = RouteCallers;
         assist.HttpSent = path => session.SentRequests.Of(path);
@@ -323,12 +340,12 @@ public partial class MainWindow : IdeWindow
         AddSignposts();
         assist.AnnotationCard = (annotation, card) => Editors.Active is { } annotated
             && (session.Debug.PinCard(annotated, annotation, card) || godotValues is { } live && live.Card(annotated, annotation, card));
-        // Passenger's own fixes: bindings, compose names, Aspire, configuration and localized keys, layer rules, Godot's checks; each language's own come from its assist.
+        // Passenger's own fixes: bindings, compose names, Aspire, configuration and localized keys, layer rules, Godot's checks, colours; each language's own come from its assist.
         assist.EditorFixesAsked = TestDoubleFixesAsync;
         assist.EditorFixes = (file, offset) => [.. Passenger.App.LiveTree.BindingErrors.Fixes(file, offset, buildRun.PlacedBindings),
             .. session.Web?.Checks.Fixes(file, offset) ?? [], .. assist.AspireFixes(file, offset), .. assist.ComposeReadFixes(file, offset), .. MigrationFixes(file, offset),
             .. assist.ConfigurationFixes(file, offset), .. assist.LocalizationFixes(file, offset), .. assist.LayerFixes(file, offset), .. ProjectLayerFixes(file, offset), .. assist.GodotFixes(file, offset, session.GodotMarks),
-            .. MobileFixes(file, offset), .. PackageFixes(file, offset)];
+            .. MobileFixes(file, offset), .. PackageFixes(file, offset), .. ColourFixes(file, offset)];
         assist.AskValue = AskValueAsync;
         assist.ConfirmFix = (title, text, yes) => Confirm(title.Shown, text.Shown, yes.Shown);
         // The session as each call finds it.
@@ -927,6 +944,7 @@ public partial class MainWindow : IdeWindow
             Serves = ToolWindowServes.EveryFolder,
             Action = AppActions.ShowRun,
             ActionTitle = ActionTitles.ShowRun,
+            HeaderTools = Bottom.RunWindow.Pages,
         });
         Dock.Add(new Docking.ToolWindow(ToolWindowIds.Debug, ToolWindowTitles.Debug, IconKeys.Debug, () => debugView = new ToolWindows.DebugView(Bottom.Debug), Docking.ToolAnchor.BottomLeft)
         {
@@ -956,6 +974,7 @@ public partial class MainWindow : IdeWindow
         {
             Serves = ToolWindowServes.EveryFolder,
             Action = AppActions.ShowTests,
+            HeaderTools = Bottom.Tests.Sessions,
             Menus = [new MenuPlace("Tests", 2, 0)],
             Chosen = () => Bottom.Tests.Selected,
             ExpandAll = Bottom.TestTree.ExpandAll,
@@ -1192,6 +1211,7 @@ public partial class MainWindow : IdeWindow
         // Before the folder's documents are this window's, so what restoring them changes is not written back.
         RestoreUnitTests(opening.UnitTests.Value);
         session.Tests.Keep(opening.UnitTestResults.Value.Methods);
+        session.Tests.KeepFound(opening.RunnerFound.Value.Assemblies);
         session.Continuous.Open(folder, opening.TestReach.Value);
         branchFavorites = opening.GitBranches.Value;
         session.Vcs.SignOff = opening.Commit.Value.SignOff;
@@ -1412,8 +1432,7 @@ public partial class MainWindow : IdeWindow
     }
 
     /// <summary>A press on an icon of the gutter's marks: a test's menu, a route's or an .http request's, a run
-    /// configuration's, a colour's picker, a scene mark's menu or a feature step's test; false where the line has none of
-    /// these.</summary>
+    /// configuration's, a scene mark's menu or a feature step's test; false where the line has none of these.</summary>
     private bool PressMark(CodeEditor editor, OpenDocument document, GutterClick click)
     {
         if (document.TestMarks.Any(m => m.Line == click.Line))
@@ -1438,7 +1457,7 @@ public partial class MainWindow : IdeWindow
             ShowRunMarkMenu(editor, document, click.Line);
             return true;
         }
-        return PickColour(editor, document, click) || ShowSceneMarkMenu(editor, document, click.Line) || ShowStepRun(document, click.Line);
+        return ShowSceneMarkMenu(editor, document, click.Line) || ShowStepRun(document, click.Line);
     }
 
     /// <summary>At a stop of the person's own, the Breakpoints window steps aside, its edits kept, so the stop's line it may

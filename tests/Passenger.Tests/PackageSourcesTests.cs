@@ -157,6 +157,8 @@ public sealed class PackageSourcesTests : NuGetFeedsFolder
         Assert.True(FeedRows(nuget).SequenceEqual(["local", "private"]), $"The folder's file shows the feeds [{string.Join(", ", FeedRows(nuget))}]");
         Assert.True(Toggle(nuget, "local").IsChecked == true && Toggle(nuget, "private").IsChecked == true, "A feed the file enables is shown disabled");
         Assert.True(Locks(nuget, "private") == 1 && Locks(nuget, "local") == 0, "Only the private feed holds credentials in the file, but its row does not say so");
+        Assert.True(FeedRow(nuget, "local").GetVisualAncestors().OfType<FeedsTable>().Any(), "The file's feeds stand in no table under their columns' titles");
+        Assert.Equal(2, nuget.Sources.GetVisualDescendants().OfType<ColumnTitles>().Count());
         Assert.True(Math.Abs(FeedRow(nuget, "local").Bounds.Height - ListRow.Height) < 0.5,
             $"A feed's row is {FeedRow(nuget, "local").Bounds.Height:0.#} px tall, where every row a person checks is {ListRow.Height}");
 
@@ -336,7 +338,7 @@ public sealed class PackageSourcesTests : NuGetFeedsFolder
 /// <summary>A credential provider gives the NuGet window and restore what the folder's nuget.config does not. Alone: NuGet
 /// and the IDE find a credential provider on this process's own PATH, which its test changes while it runs, so nothing may
 /// run beside it and inherit that PATH.</summary>
-[Collection(Alone.Name)]
+[Collection(ProcessAlone.Name)]
 public sealed class CredentialProviderTests : NuGetFeedsFolder
 {
     /// <summary>A feed without credentials in its nuget.config gets them from a credential provider, and a provider

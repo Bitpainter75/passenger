@@ -544,6 +544,43 @@ public sealed class ProjectSession : IAsyncDisposable
     public Words WhyCSharpCannot(Words what) => CSharp is not { } csharp ? WhyNoCSharp : csharp.IsStopped ? Refusals.CSharpStopped
         : csharp.Unavailable is { } down ? Refusals.CSharpUnavailable(down) : csharp.Unready(what);
 
+    /// <summary>Why the C# language server can't count the uses of what a file declares whole (<see cref="UnloadedUser"/>),
+    /// said in the place of a count; null where it can.</summary>
+    public Words? WhyUsesUncounted(string path) =>
+        UnloadedUser(path) is ({ } project, { } failed) ? Refusals.NotLoadedIntoServer(project.Name, failed.Said) : null;
+
+    /// <summary>What a list of the uses or callers of what a file declares went without (<see cref="UnloadedUser"/>), said
+    /// after the list; null where it went without none.</summary>
+    public Words? UsesWithout(string path) =>
+        UnloadedUser(path) is ({ } project, { } failed) ? Refusals.WithoutUnloaded(project.Name, failed.Said) : null;
+
+    /// <summary>What a list of what implements, overrides or derives from what a file declares went without (<see
+    /// cref="UnloadedUser"/>), said after the list; null where it went without none.</summary>
+    public Words? DeclaredWithout(string path) =>
+        UnloadedUser(path) is ({ } project, { } failed) ? Refusals.WithoutUnloadedDeclared(project.Name, failed.Said) : null;
+
+    /// <summary>The project the C# language server sees none of the uses in of what a file declares, with its load's first
+    /// error: the file's own, or one that may use it (referencing it, or one MSBuild could not read), that did not load into
+    /// it; null where each loaded, or the file is of no project of the folder's.</summary>
+    private (ProjectModel Project, ProjectLoadProblem Failed)? UnloadedUser(string path)
+    {
+        UiThread.Check();
+        IReadOnlyList<ProjectModel> projects = Projects;
+        if (CSharp is not { } csharp || ProjectModel.Owning(projects, path) is not { } owner)
+        {
+            return null;
+        }
+        HashSet<string> users = ProjectModel.Dependents(projects, owner.Path);
+        foreach (ProjectModel project in projects.OrderBy(p => !PathNames.Same(p.Path, owner.Path)))
+        {
+            if ((PathNames.Same(project.Path, owner.Path) || users.Contains(project.Path) || !project.IsEvaluated) && csharp.FailedLoadOf(project.Path) is { } failed)
+            {
+                return (project, failed);
+            }
+        }
+        return null;
+    }
+
     /// <summary>The folder came to be trusted: what the session held back begins as an open begins it, Git's status read
     /// with the repository's configuration, the language server, the projects' evaluations (and so their design-time
     /// builds), the build configurations read, and its web languages' own code. Once.</summary>
@@ -1973,7 +2010,18 @@ public sealed class ProjectSession : IAsyncDisposable
         Deadline until = Deadline.In(TimeSpan.FromMinutes(2));
         while (Workspace?.Build is { MapsApart: true } && (!Models.Followed || !Models.Idle.IsCompleted) && !until.Passed && !IsEnded)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(100));
+            if (Models.Followed && !Models.Idle.IsCompleted)
+            {
+                await WaitUpToAsync(Models.Idle, until.Left);
+            }
+            else if (!opensOn.IsCompleted)
+            {
+                await WaitUpToAsync(opensOn.Ended(), until.Left);
+            }
+            else
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(10));
+            }
         }
         return (first, [.. Projects.Where(p => p.Exists && !WorkspaceModel.IsVisualBasic(p.Path)).Select(p => p.Path).Distinct(StringComparer.Ordinal)]);
     }
@@ -2090,9 +2138,51 @@ public sealed class ProjectSession : IAsyncDisposable
         Deadline until = Deadline.In(TimeSpan.FromSeconds(5));
         while ((!Models.Followed || !Models.Idle.IsCompleted) && !until.Passed && ActiveProjects(evaluated: true) is null)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(100));
+            if (Models.Followed && !Models.Idle.IsCompleted)
+            {
+                TaskCompletionSource progressed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                EventHandler<EvaluatedProjects> arrived = (_, _) => progressed.TrySetResult();
+                ProjectsEvaluated += arrived;
+                try
+                {
+                    if (ActiveProjects(evaluated: true) is not null || Models.Idle.IsCompleted)
+                    {
+                        break;
+                    }
+                    await WaitUpToAsync(Task.WhenAny(progressed.Task, Models.Idle), until.Left);
+                }
+                finally
+                {
+                    ProjectsEvaluated -= arrived;
+                }
+            }
+            else if (!opensOn.IsCompleted)
+            {
+                await WaitUpToAsync(opensOn.Ended(), until.Left);
+            }
+            else
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(10));
+            }
         }
         return ActiveProjects() ?? [];
+    }
+
+    /// <summary>Awaits <paramref name="task"/> up to <paramref name="limit"/>, returning quietly if time runs out.</summary>
+    private static async Task WaitUpToAsync(Task task, TimeSpan limit)
+    {
+        if (limit <= TimeSpan.Zero)
+        {
+            return;
+        }
+        try
+        {
+            await task.WaitAsync(limit);
+        }
+        catch (TimeoutException)
+        {
+            // The caller rechecks its own deadline and state.
+        }
     }
 
     /// <summary>The project of the file shown and every project it references, through their references, as MSBuild
@@ -2245,7 +2335,7 @@ public sealed class ProjectSession : IAsyncDisposable
         }
     }
 
-    /// <summary>A file the editor opened: the latest of the recent files.</summary>
+    /// <summary>A file the editor opened or brought to the front: the latest of the recent files.</summary>
     public void Opened(string path)
     {
         recent.Remove(path);

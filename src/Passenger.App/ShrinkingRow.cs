@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
 
 namespace Passenger.App;
@@ -25,6 +26,13 @@ public sealed class ShrinkingRow : Panel
 
     /// <summary>In a row of tabs short of room, the place of the one cut at its end against its lister, -1 for none.</summary>
     private int cut = -1;
+
+    /// <summary>The widths, the children gone and the one cut as the row was last arranged: a measure finding others lays it
+    /// and its holder out again, as one in other room (its holder's height moved as words changed) is otherwise never
+    /// arranged where its holder's place for it stays, its parts' new words drawn in their old widths, cut short.</summary>
+    private double[] laid = [];
+    private ulong laidGone;
+    private int laidCut = -1;
 
     /// <summary>In a row of tabs, which stood whole as it was last laid out, so they stay as the open one changes.</summary>
     private readonly TabsInSight sight = new();
@@ -88,11 +96,17 @@ public sealed class ShrinkingRow : Panel
         }
     }
 
-    /// <summary>The room a tab takes from its start to its icon's end, an icon's room before its words where it has none:
-    /// the least a tab cut at a row's end shows (<see cref="TabsInSight.Fit"/>), so it says there are more rather than
-    /// standing as a sliver.</summary>
+    /// <summary>The room a tab takes from its start to its icon's end: the least a tab cut at a row's end shows
+    /// (<see cref="TabsInSight.Fit"/>), so it says there are more rather than standing as a sliver. A tab showing no icon
+    /// of its own (words alone, a window's page, its × a button's) is never cut, its words stopping mid-letter: whole, or
+    /// gone behind Hidden Tabs.</summary>
     public static double LeadOf(Control tab, bool down = false)
     {
+        if (!tab.GetVisualDescendants().OfType<RowIcon>().Any(icon => icon.IsVisible
+            && icon.GetVisualAncestors().TakeWhile(holder => holder != tab).All(holder => holder is not Button)))
+        {
+            return double.PositiveInfinity;
+        }
         Thickness padding = tab switch
         {
             Border border => border.Padding,
@@ -262,7 +276,7 @@ public sealed class ShrinkingRow : Panel
         }
         for (int i = 0; i < Children.Count; i++)
         {
-            if (Children[i].IsVisible && GetHandsBack(Children[i]))
+            if (Children[i].IsVisible && HandsBack(Children[i]))
             {
                 RoomGiven.Measure(Children[i], widths[i], availableSize.Height);
                 HandBack(i, whole);
@@ -271,7 +285,7 @@ public sealed class ShrinkingRow : Panel
         double height = 0;
         for (int i = 0; i < Children.Count; i++)
         {
-            if (Children[i].IsVisible && GetHandsBack(Children[i]))
+            if (Children[i].IsVisible && HandsBack(Children[i]))
             {
                 height = Math.Max(height, Children[i].DesiredSize.Height);
                 continue;
@@ -293,6 +307,12 @@ public sealed class ShrinkingRow : Panel
         if (cut >= 0 && widths.Sum() + gaps + listed + Spacing >= availableSize.Width)
         {
             cut = -1;
+        }
+        // Avalonia arranges no row measured again in other room while its place stays: its parts would keep their old widths.
+        if (!widths.AsSpan().SequenceEqual(laid) || gone != laidGone || cut != laidCut)
+        {
+            InvalidateArrange();
+            (this.GetVisualParent() as Layoutable)?.InvalidateArrange();
         }
         return new Size(cut >= 0 ? availableSize.Width : widths.Sum() + gaps + listed, height);
     }
@@ -423,6 +443,10 @@ public sealed class ShrinkingRow : Panel
 
     public static void SetHandsBack(Control child, bool value) => child.SetValue(HandsBackProperty, value);
 
+    /// <summary>Whether a child hands back the room it leaves: one marked so, or a row of tabs, which gives way by whole
+    /// tabs, so what follows it (a tool window header's button after its tabs) stands right after its last.</summary>
+    private static bool HandsBack(Control child) => GetHandsBack(child) || RowIn(child) is { HoldsTabs: true };
+
     /// <summary>A child that stands at the row's end, it and those after it, the room the row has beyond its children's
     /// between them and those before: a row's detail (<see cref="ListRow.DetailText"/>), which, after its name, still gives
     /// way first.</summary>
@@ -475,6 +499,7 @@ public sealed class ShrinkingRow : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        (laid, laidGone, laidCut) = (widths, gone, cut);
         double x = 0;
         for (int i = 0; i < Children.Count && i < widths.Length; i++)
         {

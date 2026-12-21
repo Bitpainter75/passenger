@@ -95,6 +95,9 @@ public sealed class ProfilerCommands
             Action = AppActions.ShowProfiler,
             Tools = () => view?.Pages,
             Menus = [new MenuPlace("Tools", 0, 1)],
+            ExpandAll = () => view?.ExpandAll(),
+            CollapseAll = () => view?.CollapseAll(),
+            TreeShown = () => view?.TreeShown == true,
         };
         parts.Dock.Add(window);
         parts.Actions.Add(new IdeAction(AppActions.Profile, ActionTitles.Profile, ActionGroups.Run, context => IdeErrors.Observe(ProfileReportingAsync()))
@@ -129,6 +132,7 @@ public sealed class ProfilerCommands
     private ProfilerView Make()
     {
         ProfilerView made = view = new ProfilerView();
+        made.TreeShownChanged += (_, _) => window.FollowTree();
         made.AsyncPage.RecordsNow = () => Tasks;
         made.StopRequested += (_, _) => IdeErrors.Observe(SnapshotAsync());
         made.ActionRequested += (_, action) =>

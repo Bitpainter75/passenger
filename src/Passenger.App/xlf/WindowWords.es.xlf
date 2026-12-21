@@ -898,6 +898,11 @@ Detener los quita {leaving, select, quit {al salir de Passenger} window {al cerr
         <target state="translated" state-qualifier="leveraged-mt">Soluciones abiertas</target>
         <note>The heading, in the dock's or taskbar's menu, of the solution windows open.</note>
       </trans-unit>
+      <trans-unit id="ChooseColour">
+        <source>Choose Color…</source>
+        <target state="translated" state-qualifier="leveraged-mt">Elegir color…</target>
+        <note>Show Fixes and Refactorings' row where the caret stands on a color a file writes: it opens the color picker for that color.</note>
+      </trans-unit>
       <trans-unit id="BrushColourFixed">
         <source>A brush's own color cannot be changed here</source>
         <target state="translated" state-qualifier="leveraged-mt">Aquí no se puede cambiar el color propio de un pincel</target>
@@ -1616,6 +1621,16 @@ Make them writable?</source>
         <source>{name} cannot be renamed</source>
         <target state="translated" state-qualifier="leveraged-mt">No se puede cambiar el nombre de {name}</target>
         <note>Why Rename is greyed on an Explorer row nothing renames.</note>
+      </trans-unit>
+      <trans-unit id="ProjectItemsInMenu">
+        <source>Project Items</source>
+        <target state="translated" state-qualifier="leveraged-mt">Elementos de proyecto</target>
+        <note>The greyed last item of Add | New on the solution's row (or a solution folder's): what a project takes, which is made from the project's own row.</note>
+      </trans-unit>
+      <trans-unit id="ProjectItemsFromRow">
+        <source>A class, a form or a window goes into a project: choose the project's row</source>
+        <target state="translated" state-qualifier="leveraged-mt">Una clase, un formulario o una ventana va en un proyecto: elija la fila del proyecto</target>
+        <note>Why Project Items is greyed on the solution's row: Add | New on a project's row (or a folder in it) offers what that project takes.</note>
       </trans-unit>
       <trans-unit id="NothingNewGoesIn">
         <source>Nothing new goes in {name}</source>
@@ -2790,6 +2805,16 @@ La codificación «{encoding}» no admite algunos caracteres del texto, el prime
         <source>Hide</source>
         <target state="translated" state-qualifier="leveraged-mt">Ocultar</target>
         <note>A link of a banner over the window's middle (.NET, the mobile projects' needs): hides what it says in every window until it says something else.</note>
+      </trans-unit>
+      <trans-unit id="PartOfSolutionAbove">
+        <source>This folder is part of {solution}, in a folder above. Usage counts, Find Usages and builds here see only this folder.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Esta carpeta forma parte de {solution}, en una carpeta superior. Aquí los recuentos de usos, Buscar usos y las compilaciones solo ven esta carpeta.</target>
+        <note>A banner over the window's middle where the folder open is part of a solution in a folder above it, which names its projects; {solution} is the solution's file name (Shop.slnx). Only what the folder holds is read, so counts and builds miss the solution's other projects.</note>
+      </trans-unit>
+      <trans-unit id="OpenSolutionAbove">
+        <source>Open Solution</source>
+        <target state="translated" state-qualifier="leveraged-mt">Abrir la solución</target>
+        <note>A link of the banner naming the solution in a folder above the open folder: opens that solution in the window, the files open now kept in its tabs.</note>
       </trans-unit>
     </body>
   </file>

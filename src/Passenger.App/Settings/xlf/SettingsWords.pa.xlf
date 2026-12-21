@@ -297,6 +297,16 @@
         <target state="translated" state-qualifier="leveraged-mt">ਕੋਡ ਦਾ ਆਕਾਰ ਪੁਆਇੰਟਾਂ ਵਿੱਚ। ਜਦੋਂ ਤੱਕ ਤੁਸੀਂ ਸੈੱਟ ਨਾ ਕਰੋ, ਥੀਮ ਦਾ ਆਕਾਰ, ਨਹੀਂ ਤਾਂ 13; {place} ਉਸੇ 'ਤੇ ਵਾਪਸ ਲਿਆਉਂਦਾ ਹੈ।</target>
         <note>Settings row note: EditorFontSize; {place} is where Reset Font Size is in the menus (View | Active Editor | Reset Font Size).</note>
       </trans-unit>
+      <trans-unit id="MarkdownFontSizeLabel">
+        <source>Markdown font size</source>
+        <target state="translated" state-qualifier="leveraged-mt">Markdown ਫੌਂਟ ਆਕਾਰ</target>
+        <note>Settings row label: MarkdownFontSize.</note>
+      </trans-unit>
+      <trans-unit id="MarkdownFontSizeNote">
+        <source>The size in points of the words in a Markdown file's preview and in {notes}, their headings and code keeping their proportions. Where {keys} changes the font size, it changes this over them.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Markdown ਫ਼ਾਈਲ ਦੇ ਪ੍ਰੀਵਿਊ ਅਤੇ {notes} ਦੇ ਟੈਕਸਟ ਦਾ ਆਕਾਰ ਪੁਆਇੰਟਾਂ ਵਿੱਚ; ਸਿਰਲੇਖ ਅਤੇ ਕੋਡ ਆਪਣਾ ਅਨੁਪਾਤ ਬਣਾਈ ਰੱਖਦੇ ਹਨ। ਜਿੱਥੇ {keys} ਫੌਂਟ ਆਕਾਰ ਬਦਲਦਾ ਹੈ, ਉੱਥੇ ਉਨ੍ਹਾਂ ਦੇ ਉੱਪਰ ਇਹ ਇਸਨੂੰ ਬਦਲਦਾ ਹੈ।</target>
+        <note>Settings row note: MarkdownFontSize; {notes} is What's New's title (Help | What's New), the release notes Passenger shows; {keys} is the modifier held with the mouse wheel (Ctrl+Mouse Wheel), as in the row above it, “Change font size with {keys}”.</note>
+      </trans-unit>
       <trans-unit id="EditorLineSpacingLabel">
         <source>Line spacing</source>
         <target state="translated" state-qualifier="leveraged-mt">ਲਾਈਨ ਵਿੱਥ</target>
@@ -1123,8 +1133,8 @@
         <note>Settings row label: McpServer.</note>
       </trans-unit>
       <trans-unit id="McpServerNote">
-        <source>Agents started with passenger --mcp-attach can use this window without asking to: read and change files, build, run and debug, use Git, NuGet and the terminal. Off, the window asks before letting each agent in. Either way, the window asks before each call of a tool that changes anything beyond saving, stopping and stepping, unless you allowed that tool, or every tool at the agent's request, for the agent's session.</source>
-        <target state="translated" state-qualifier="leveraged-mt">passenger --mcp-attach ਨਾਲ ਸ਼ੁਰੂ ਕੀਤੇ ਏਜੰਟ ਬਿਨਾਂ ਪੁੱਛੇ ਇਸ ਵਿੰਡੋ ਦੀ ਵਰਤੋਂ ਕਰ ਸਕਦੇ ਹਨ: ਫ਼ਾਈਲਾਂ ਪੜ੍ਹਨਾ ਅਤੇ ਬਦਲਣਾ, ਬਿਲਡ, ਰਨ ਅਤੇ ਡੀਬੱਗ ਕਰਨਾ, Git, NuGet ਅਤੇ ਟਰਮੀਨਲ ਦੀ ਵਰਤੋਂ। ਬੰਦ ਹੋਣ 'ਤੇ, ਵਿੰਡੋ ਹਰ ਏਜੰਟ ਨੂੰ ਅੰਦਰ ਆਉਣ ਦੇਣ ਤੋਂ ਪਹਿਲਾਂ ਪੁੱਛਦੀ ਹੈ। ਦੋਵਾਂ ਹਾਲਤਾਂ ਵਿੱਚ, ਵਿੰਡੋ ਸੰਭਾਲਣ, ਰੋਕਣ ਅਤੇ ਸਟੈੱਪ ਤੋਂ ਇਲਾਵਾ ਕੁਝ ਵੀ ਬਦਲਣ ਵਾਲੇ ਟੂਲ ਦੀ ਹਰ ਕਾਲ ਤੋਂ ਪਹਿਲਾਂ ਪੁੱਛਦੀ ਹੈ, ਜਦੋਂ ਤੱਕ ਤੁਸੀਂ ਏਜੰਟ ਦੇ ਸੈਸ਼ਨ ਲਈ ਉਸ ਟੂਲ, ਜਾਂ ਏਜੰਟ ਦੀ ਬੇਨਤੀ 'ਤੇ ਹਰ ਟੂਲ, ਦੀ ਇਜਾਜ਼ਤ ਨਾ ਦਿੱਤੀ ਹੋਵੇ।</target>
+        <source>Agents started with passenger --mcp-attach can use this window without asking to: read and change files, build, run and debug, use Git, NuGet and the terminal. Off, the window asks before letting each agent in. Either way, the window asks before each call of a tool that changes anything beyond saving, stopping and stepping, unless you allowed that tool, or every tool at the agent's request, for longer than one call.</source>
+        <target state="translated" state-qualifier="leveraged-mt">passenger --mcp-attach ਨਾਲ ਸ਼ੁਰੂ ਕੀਤੇ ਏਜੰਟ ਬਿਨਾਂ ਪੁੱਛੇ ਇਸ ਵਿੰਡੋ ਦੀ ਵਰਤੋਂ ਕਰ ਸਕਦੇ ਹਨ: ਫ਼ਾਈਲਾਂ ਪੜ੍ਹਨਾ ਅਤੇ ਬਦਲਣਾ, ਬਿਲਡ, ਰਨ ਅਤੇ ਡੀਬੱਗ ਕਰਨਾ, Git, NuGet ਅਤੇ ਟਰਮੀਨਲ ਦੀ ਵਰਤੋਂ। ਬੰਦ ਹੋਣ 'ਤੇ, ਵਿੰਡੋ ਹਰ ਏਜੰਟ ਨੂੰ ਅੰਦਰ ਆਉਣ ਦੇਣ ਤੋਂ ਪਹਿਲਾਂ ਪੁੱਛਦੀ ਹੈ। ਦੋਵਾਂ ਹਾਲਤਾਂ ਵਿੱਚ, ਵਿੰਡੋ ਸੰਭਾਲਣ, ਰੋਕਣ ਅਤੇ ਸਟੈੱਪ ਤੋਂ ਇਲਾਵਾ ਕੁਝ ਵੀ ਬਦਲਣ ਵਾਲੇ ਟੂਲ ਦੀ ਹਰ ਕਾਲ ਤੋਂ ਪਹਿਲਾਂ ਪੁੱਛਦੀ ਹੈ, ਜਦੋਂ ਤੱਕ ਤੁਸੀਂ ਉਸ ਟੂਲ, ਜਾਂ ਏਜੰਟ ਦੀ ਬੇਨਤੀ 'ਤੇ ਹਰ ਟੂਲ, ਦੀ ਇੱਕ ਕਾਲ ਤੋਂ ਵੱਧ ਲਈ ਇਜਾਜ਼ਤ ਨਾ ਦਿੱਤੀ ਹੋਵੇ।</target>
         <note>Settings row note: McpServer.</note>
       </trans-unit>
       <trans-unit id="TraceProtocolsLabel">
@@ -1306,6 +1316,21 @@
         <source>In C#, the ';' that ends a statement lays the statement out, the '''}''' that closes a block lays out the block, and {enter} between a '''{''' and its '''}''' puts the '''{''' where the block's layout has it, as Reformat Code does; one Undo takes the key and its layout back together. A ';' in a for loop's header, a string or a comment stays as typed.</source>
         <target state="translated" state-qualifier="leveraged-mt">C# ਵਿੱਚ, ਸਟੇਟਮੈਂਟ ਖਤਮ ਕਰਨ ਵਾਲਾ ';' ਸਟੇਟਮੈਂਟ ਨੂੰ ਤਰਤੀਬ ਦਿੰਦਾ ਹੈ, ਬਲਾਕ ਬੰਦ ਕਰਨ ਵਾਲਾ '''}''' ਬਲਾਕ ਨੂੰ ਤਰਤੀਬ ਦਿੰਦਾ ਹੈ, ਅਤੇ '''{''' ਤੇ ਉਸ ਦੇ '''}''' ਵਿਚਕਾਰ {enter} '''{''' ਨੂੰ ਉੱਥੇ ਰੱਖਦਾ ਹੈ ਜਿੱਥੇ ਬਲਾਕ ਦਾ ਲੇਆਉਟ ਉਸ ਨੂੰ ਰੱਖਦਾ ਹੈ, ਜਿਵੇਂ ਕੋਡ ਮੁੜ ਫਾਰਮੈਟ ਕਰੋ ਕਰਦਾ ਹੈ; ਇੱਕ ਵਾਰ ਅਣਕੀਤਾ ਕਰਨਾ ਕੁੰਜੀ ਅਤੇ ਉਸ ਦਾ ਲੇਆਉਟ ਇਕੱਠੇ ਵਾਪਸ ਲੈਂਦਾ ਹੈ। for ਲੂਪ ਦੇ ਹੈਡਰ, ਸਟ੍ਰਿੰਗ ਜਾਂ ਟਿੱਪਣੀ ਵਿੱਚ ';' ਜਿਵੇਂ ਟਾਈਪ ਕੀਤਾ ਉਵੇਂ ਰਹਿੰਦਾ ਹੈ।</target>
         <note>Settings row note: FormatOnType; {enter} is the key; a brace is quoted as '''{''' to stand for itself between quotes.</note>
+      </trans-unit>
+      <trans-unit id="WheelLinesLabel">
+        <source>Lines a wheel notch scrolls</source>
+        <target state="translated" state-qualifier="leveraged-mt">ਵ੍ਹੀਲ ਦੇ ਇੱਕ ਨੌਚ ਨਾਲ ਸਕ੍ਰੋਲ ਹੋਣ ਵਾਲੀਆਂ ਲਾਈਨਾਂ</target>
+        <note>Settings row label: WheelLines, how many lines one notch of the mouse wheel scrolls.</note>
+      </trans-unit>
+      <trans-unit id="WheelLinesNote">
+        <source>How far a notch scrolls the editor, the Terminal, consoles, tables, completion's list and the tabs: as the system's mouse settings say (3 lines where they say nothing), or the lines set here.</source>
+        <target state="translated" state-qualifier="leveraged-mt">ਮਾਊਸ ਵ੍ਹੀਲ ਦਾ ਇੱਕ ਨੌਚ ਐਡੀਟਰ, ਟਰਮੀਨਲ, ਕੰਸੋਲ, ਟੇਬਲ, ਕੰਪਲੀਸ਼ਨ ਦੀ ਸੂਚੀ ਅਤੇ ਟੈਬਾਂ ਨੂੰ ਕਿੰਨਾ ਸਕ੍ਰੋਲ ਕਰਦਾ ਹੈ: ਜਿਵੇਂ ਸਿਸਟਮ ਦੀਆਂ ਮਾਊਸ ਸੈਟਿੰਗਾਂ ਕਹਿੰਦੀਆਂ ਹਨ (ਜਿੱਥੇ ਉਹ ਕੁਝ ਨਹੀਂ ਕਹਿੰਦੀਆਂ, ਉੱਥੇ 3 ਲਾਈਨਾਂ), ਜਾਂ ਇੱਥੇ ਸੈੱਟ ਕੀਤੀਆਂ ਲਾਈਨਾਂ।</target>
+        <note>Settings row note: WheelLines.</note>
+      </trans-unit>
+      <trans-unit id="FromTheSystem">
+        <source>From the system</source>
+        <target state="translated" state-qualifier="leveraged-mt">ਸਿਸਟਮ ਤੋਂ</target>
+        <note>Settings: the choice of a value that follows the system's own setting (the lines a mouse wheel notch scrolls).</note>
       </trans-unit>
       <trans-unit id="WheelZoomLabel">
         <source>Change font size with {keys}</source>
@@ -1647,6 +1672,11 @@
         <target state="translated" state-qualifier="leveraged-mt">ਫੌਂਟ ਆਕਾਰ ਟੈਕਸਟ</target>
         <note>Settings' search: the words that find the row “Font size”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
+      <trans-unit id="MarkdownFontSizeWords">
+        <source>markdown preview what's new release notes font size text zoom larger smaller reading</source>
+        <target state="translated" state-qualifier="leveraged-mt">markdown ਪ੍ਰੀਵਿਊ ਨਵਾਂ ਕੀ ਹੈ ਰਿਲੀਜ਼ ਨੋਟਸ ਫੌਂਟ ਆਕਾਰ ਟੈਕਸਟ ਜ਼ੂਮ ਵੱਡਾ ਛੋਟਾ ਪੜ੍ਹਨਾ</target>
+        <note>Settings' search: the words that find the row “Markdown font size”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
       <trans-unit id="EditorLineSpacingWords">
         <source>font line height</source>
         <target state="translated" state-qualifier="leveraged-mt">ਫੌਂਟ ਲਾਈਨ ਉਚਾਈ ਵਿੱਥ</target>
@@ -1791,6 +1821,11 @@
         <source>whitespace spaces tabs dots arrows invisible characters appearance</source>
         <target state="translated" state-qualifier="leveraged-mt">ਵ੍ਹਾਈਟਸਪੇਸ ਸਪੇਸ ਟੈਬ ਬਿੰਦੂ ਅਦਿੱਖ ਅੱਖਰ</target>
         <note>Settings' search: the words that find the row “Show whitespaces”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
+      <trans-unit id="WheelLinesWords">
+        <source>mouse wheel scroll lines notch speed system</source>
+        <target state="translated" state-qualifier="leveraged-mt">ਮਾਊਸ ਵ੍ਹੀਲ ਸਕ੍ਰੋਲ ਲਾਈਨਾਂ ਨੌਚ ਗਤੀ ਸਿਸਟਮ</target>
+        <note>Settings' search: the words that find the row “Lines a wheel notch scrolls”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
       <trans-unit id="WheelZoomWords">
         <source>zoom font size mouse wheel scroll ctrl control command cmd</source>
@@ -3376,6 +3411,36 @@
         <source>Always for this folder, in the question a window asks an agent, puts its folder here: agents then join that folder's window without the question. Remove takes it back once you choose OK or Apply, and an agent on its window is asked again at its next call.</source>
         <target state="translated" state-qualifier="leveraged-mt">ਵਿੰਡੋ ਵੱਲੋਂ ਏਜੰਟ ਤੋਂ ਪੁੱਛੇ ਸਵਾਲ ਵਿੱਚ “ਇਸ ਫੋਲਡਰ ਲਈ ਹਮੇਸ਼ਾ” ਉਸ ਦਾ ਫੋਲਡਰ ਇੱਥੇ ਰੱਖਦਾ ਹੈ: ਫਿਰ ਏਜੰਟ ਬਿਨਾਂ ਸਵਾਲ ਦੇ ਉਸ ਫੋਲਡਰ ਦੀ ਵਿੰਡੋ ਵਿੱਚ ਜੁੜਦੇ ਹਨ। ਹਟਾਓ ਇਸ ਨੂੰ ਠੀਕ ਹੈ ਜਾਂ ਲਾਗੂ ਕਰੋ ਚੁਣਨ 'ਤੇ ਵਾਪਸ ਲੈਂਦਾ ਹੈ, ਅਤੇ ਉਸ ਦੀ ਵਿੰਡੋ 'ਤੇ ਏਜੰਟ ਤੋਂ ਉਸ ਦੀ ਅਗਲੀ ਕਾਲ 'ਤੇ ਦੁਬਾਰਾ ਪੁੱਛਿਆ ਜਾਂਦਾ ਹੈ।</target>
         <note>Settings row note: Folders agents join unasked.</note>
+      </trans-unit>
+      <trans-unit id="AllowedToolsLabel">
+        <source>Tools allowed always in this folder</source>
+        <target state="translated" state-qualifier="leveraged-mt">ਇਸ ਫੋਲਡਰ ਵਿੱਚ ਹਮੇਸ਼ਾ ਇਜਾਜ਼ਤ ਵਾਲੇ ਟੂਲ</target>
+        <note>Settings row label: Tools allowed always in this folder (Agents): the agents' tools whose question the person answered Allow Always.</note>
+      </trans-unit>
+      <trans-unit id="AllowedToolsWords">
+        <source>{pageWords} allow always tool allowed every tool unasked take back</source>
+        <target state="translated" state-qualifier="leveraged-mt">{pageWords} ਹਮੇਸ਼ਾ ਇਜਾਜ਼ਤ ਟੂਲ ਇਜਾਜ਼ਤ ਸਾਰੇ ਟੂਲ ਬਿਨਾਂ ਪੁੱਛੇ ਵਾਪਸ</target>
+        <note>Settings' search: the words that find the row “Tools allowed always in this folder”, after the words that find every row of its page ({pageWords}), apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
+      <trans-unit id="AllowedToolsNote">
+        <source>Allow Always, in the question an agent's tool asks, puts the tool here: any agent then uses it in this folder without asking. Remove takes it back once you choose OK or Apply, and the tool asks again at its next call.</source>
+        <target state="translated" state-qualifier="leveraged-mt">ਏਜੰਟ ਦੇ ਟੂਲ ਦੇ ਸਵਾਲ ਵਿੱਚ “ਹਮੇਸ਼ਾ ਇਜਾਜ਼ਤ ਦਿਓ” ਟੂਲ ਨੂੰ ਇੱਥੇ ਰੱਖਦਾ ਹੈ: ਫਿਰ ਕੋਈ ਵੀ ਏਜੰਟ ਇਸ ਫੋਲਡਰ ਵਿੱਚ ਬਿਨਾਂ ਪੁੱਛੇ ਇਸ ਨੂੰ ਵਰਤਦਾ ਹੈ। ਹਟਾਓ ਇਸ ਨੂੰ ਠੀਕ ਹੈ ਜਾਂ ਲਾਗੂ ਕਰੋ ਚੁਣਨ 'ਤੇ ਵਾਪਸ ਲੈਂਦਾ ਹੈ, ਅਤੇ ਟੂਲ ਆਪਣੀ ਅਗਲੀ ਕਾਲ 'ਤੇ ਦੁਬਾਰਾ ਪੁੱਛਦਾ ਹੈ।</target>
+        <note>Settings row note: Tools allowed always in this folder.</note>
+      </trans-unit>
+      <trans-unit id="NoAllowedTools">
+        <source>None: each tool asks before it changes something</source>
+        <target state="translated" state-qualifier="leveraged-mt">ਕੋਈ ਨਹੀਂ: ਹਰ ਟੂਲ ਕੁਝ ਬਦਲਣ ਤੋਂ ਪਹਿਲਾਂ ਪੁੱਛਦਾ ਹੈ</target>
+        <note>Settings | Agents | Tools allowed always in this folder: what the empty list says.</note>
+      </trans-unit>
+      <trans-unit id="EveryTool">
+        <source>Every tool</source>
+        <target state="translated" state-qualifier="leveraged-mt">ਸਾਰੇ ਟੂਲ</target>
+        <note>Settings | Agents | Tools allowed always in this folder: the row of every tool at once, which an agent asks for in one request.</note>
+      </trans-unit>
+      <trans-unit id="ToolColumn">
+        <source>Tool</source>
+        <target state="translated" state-qualifier="leveraged-mt">ਟੂਲ</target>
+        <note>Settings | Agents | Tools allowed always in this folder: the title of the table's column of agents' tools, by their names (edit, build).</note>
       </trans-unit>
       <trans-unit id="SetUpAnAgent">
         <source>Set up an agent</source>

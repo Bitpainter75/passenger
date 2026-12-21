@@ -162,6 +162,10 @@ public sealed record EvaluatedProject
     /// <summary>The files the project holds, every framework's, each once.</summary>
     public IReadOnlyList<EvaluatedItem> Items { get; init; } = [];
 
+    /// <summary>Its project capabilities (its ProjectCapability items: CSharp, Avalonia), every framework's, each once, which a
+    /// template's project-capability constraint asks of it.</summary>
+    public IReadOnlyList<string> Capabilities { get; init; } = [];
+
     /// <summary>The feature generators' inputs by canonical path, including items hidden from the Solution view.</summary>
     public IReadOnlyList<string> FeatureFiles { get; init; } = [];
 
@@ -280,6 +284,10 @@ public static class CarriedProperties
     /// designer writes follows.</summary>
     public const string Nullable = "Nullable";
 
+    /// <summary>Whether the SDK gives the project's C# global usings (enable, disable), its UI framework's namespaces among
+    /// them, which an item template of Passenger's own writes no using for.</summary>
+    public const string ImplicitUsings = "ImplicitUsings";
+
     /// <summary>Whether WPF's markup compiler records each element's place in the BAML it makes ("true" in a Debug build),
     /// which WPF tells a debugger of as the app reads it.</summary>
     public const string XamlDebuggingInformation = "XamlDebuggingInformation";
@@ -296,6 +304,10 @@ public static class CarriedProperties
     /// <summary><see cref="EnableDefaultItems"/> for the code it compiles alone.</summary>
     public const string EnableDefaultCompileItems = "EnableDefaultCompileItems";
 
+    /// <summary>"True" once the project's restore succeeded, as the props it writes say: dotnet new makes a template that
+    /// asks for project capabilities only in a project restored.</summary>
+    public const string RestoreSuccess = "RestoreSuccess";
+
     public static readonly IReadOnlyList<string> Names =
     [
         EnableDefaultItems, EnableDefaultCompileItems, EnableSdkContainerSupport, ContainerRepository, ContainerImageName, ContainerBaseImage, DockerfileFile, DockerfileContext,
@@ -303,7 +315,7 @@ public static class CarriedProperties
         NuGetPackageRoot, NuGetPackageFolders, TargetPath, NuGetLockFilePath, RootNamespace, PublishProfileRootFolder, ManagePackageVersionsCentrally,
         DirectoryPackagesPropsPath, GodotProjectDir, GodotProjectDirBase64, UsingGodotNETSdk, StaticWebAssetBasePath, PackageId, AspireHostingSDKVersion,
         AndroidApplication, Configurations, Platforms, AzureFunctionsVersion, EnableAvaloniaXamlCompilation, MSBuildNames.UseMaui,
-        MSBuildNames.EnableMsixTooling, MSBuildNames.WindowsPackageType, Nullable, XamlDebuggingInformation, UnityPlatformInclude,
+        MSBuildNames.EnableMsixTooling, MSBuildNames.WindowsPackageType, Nullable, ImplicitUsings, XamlDebuggingInformation, UnityPlatformInclude, RestoreSuccess,
     ];
 }
 

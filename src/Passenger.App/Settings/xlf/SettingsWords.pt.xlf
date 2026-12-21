@@ -297,6 +297,16 @@
         <target state="translated" state-qualifier="leveraged-mt">O tamanho do código em pontos. Até você definir um, vale o tamanho do tema, senão 13; {place} volta a ele.</target>
         <note>Settings row note: EditorFontSize; {place} is where Reset Font Size is in the menus (View | Active Editor | Reset Font Size).</note>
       </trans-unit>
+      <trans-unit id="MarkdownFontSizeLabel">
+        <source>Markdown font size</source>
+        <target state="translated" state-qualifier="leveraged-mt">Tamanho da fonte do Markdown</target>
+        <note>Settings row label: MarkdownFontSize.</note>
+      </trans-unit>
+      <trans-unit id="MarkdownFontSizeNote">
+        <source>The size in points of the words in a Markdown file's preview and in {notes}, their headings and code keeping their proportions. Where {keys} changes the font size, it changes this over them.</source>
+        <target state="translated" state-qualifier="leveraged-mt">O tamanho em pontos do texto da visualização de um arquivo Markdown e de {notes}; títulos e código mantêm suas proporções. Onde {keys} altera o tamanho da fonte, sobre eles altera este.</target>
+        <note>Settings row note: MarkdownFontSize; {notes} is What's New's title (Help | What's New), the release notes Passenger shows; {keys} is the modifier held with the mouse wheel (Ctrl+Mouse Wheel), as in the row above it, “Change font size with {keys}”.</note>
+      </trans-unit>
       <trans-unit id="EditorLineSpacingLabel">
         <source>Line spacing</source>
         <target state="translated" state-qualifier="leveraged-mt">Espaçamento de linha</target>
@@ -1123,8 +1133,8 @@
         <note>Settings row label: McpServer.</note>
       </trans-unit>
       <trans-unit id="McpServerNote">
-        <source>Agents started with passenger --mcp-attach can use this window without asking to: read and change files, build, run and debug, use Git, NuGet and the terminal. Off, the window asks before letting each agent in. Either way, the window asks before each call of a tool that changes anything beyond saving, stopping and stepping, unless you allowed that tool, or every tool at the agent's request, for the agent's session.</source>
-        <target state="translated" state-qualifier="leveraged-mt">Agentes iniciados com passenger --mcp-attach podem usar esta janela sem pedir permissão: ler e alterar arquivos, compilar, executar e depurar, usar o Git, o NuGet e o terminal. Desativado, a janela pergunta antes de deixar cada agente entrar. De qualquer forma, a janela pergunta antes de cada chamada de uma ferramenta que altere algo além de salvar, parar e avançar passo a passo, a menos que você tenha permitido essa ferramenta, ou todas as ferramentas a pedido do agente, durante a sessão do agente.</target>
+        <source>Agents started with passenger --mcp-attach can use this window without asking to: read and change files, build, run and debug, use Git, NuGet and the terminal. Off, the window asks before letting each agent in. Either way, the window asks before each call of a tool that changes anything beyond saving, stopping and stepping, unless you allowed that tool, or every tool at the agent's request, for longer than one call.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Agentes iniciados com passenger --mcp-attach podem usar esta janela sem pedir permissão: ler e alterar arquivos, compilar, executar e depurar, usar o Git, o NuGet e o terminal. Desativado, a janela pergunta antes de deixar cada agente entrar. De qualquer forma, a janela pergunta antes de cada chamada de uma ferramenta que altere algo além de salvar, parar e avançar passo a passo, a menos que você tenha permitido essa ferramenta, ou todas as ferramentas a pedido do agente, por mais de uma chamada.</target>
         <note>Settings row note: McpServer.</note>
       </trans-unit>
       <trans-unit id="TraceProtocolsLabel">
@@ -1306,6 +1316,21 @@
         <source>In C#, the ';' that ends a statement lays the statement out, the '''}''' that closes a block lays out the block, and {enter} between a '''{''' and its '''}''' puts the '''{''' where the block's layout has it, as Reformat Code does; one Undo takes the key and its layout back together. A ';' in a for loop's header, a string or a comment stays as typed.</source>
         <target state="translated" state-qualifier="leveraged-mt">Em C#, o ';' que termina uma instrução formata a instrução, a '''}''' que fecha um bloco formata o bloco, e {enter} entre uma '''{''' e a '''}''' dela coloca a '''{''' onde o layout do bloco a põe, como Reformatar Código faz; um único Desfazer desfaz a tecla e a formatação juntas. Um ';' no cabeçalho de um loop for, em uma string ou em um comentário fica como foi digitado.</target>
         <note>Settings row note: FormatOnType; {enter} is the key; a brace is quoted as '''{''' to stand for itself between quotes.</note>
+      </trans-unit>
+      <trans-unit id="WheelLinesLabel">
+        <source>Lines a wheel notch scrolls</source>
+        <target state="translated" state-qualifier="leveraged-mt">Linhas por passo da roda</target>
+        <note>Settings row label: WheelLines, how many lines one notch of the mouse wheel scrolls.</note>
+      </trans-unit>
+      <trans-unit id="WheelLinesNote">
+        <source>How far a notch scrolls the editor, the Terminal, consoles, tables, completion's list and the tabs: as the system's mouse settings say (3 lines where they say nothing), or the lines set here.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Quanto um passo da roda do mouse rola o editor, o terminal, os consoles, as tabelas, a lista de preenchimento e as guias: o que as configurações de mouse do sistema dizem (3 linhas onde não dizem nada), ou as linhas definidas aqui.</target>
+        <note>Settings row note: WheelLines.</note>
+      </trans-unit>
+      <trans-unit id="FromTheSystem">
+        <source>From the system</source>
+        <target state="translated" state-qualifier="leveraged-mt">Do sistema</target>
+        <note>Settings: the choice of a value that follows the system's own setting (the lines a mouse wheel notch scrolls).</note>
       </trans-unit>
       <trans-unit id="WheelZoomLabel">
         <source>Change font size with {keys}</source>
@@ -1647,6 +1672,11 @@
         <target state="translated" state-qualifier="leveraged-mt">tamanho da fonte fonte texto</target>
         <note>Settings' search: the words that find the row “Font size”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
+      <trans-unit id="MarkdownFontSizeWords">
+        <source>markdown preview what's new release notes font size text zoom larger smaller reading</source>
+        <target state="translated" state-qualifier="leveraged-mt">markdown visualização novidades notas de versão tamanho da fonte texto zoom maior menor leitura</target>
+        <note>Settings' search: the words that find the row “Markdown font size”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
       <trans-unit id="EditorLineSpacingWords">
         <source>font line height</source>
         <target state="translated" state-qualifier="leveraged-mt">fonte altura da linha espaçamento entrelinhas</target>
@@ -1791,6 +1821,11 @@
         <source>whitespace spaces tabs dots arrows invisible characters appearance</source>
         <target state="translated" state-qualifier="leveraged-mt">espaço em branco espaços tabulações pontos setas caracteres invisíveis aparência</target>
         <note>Settings' search: the words that find the row “Show whitespaces”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
+      <trans-unit id="WheelLinesWords">
+        <source>mouse wheel scroll lines notch speed system</source>
+        <target state="translated" state-qualifier="leveraged-mt">roda mouse rolar linhas passo velocidade sistema</target>
+        <note>Settings' search: the words that find the row “Lines a wheel notch scrolls”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
       <trans-unit id="WheelZoomWords">
         <source>zoom font size mouse wheel scroll ctrl control command cmd</source>
@@ -3376,6 +3411,36 @@
         <source>Always for this folder, in the question a window asks an agent, puts its folder here: agents then join that folder's window without the question. Remove takes it back once you choose OK or Apply, and an agent on its window is asked again at its next call.</source>
         <target state="translated" state-qualifier="leveraged-mt">Sempre para esta pasta, na pergunta que uma janela faz a um agente, coloca a pasta dele aqui: os agentes então entram na janela dessa pasta sem a pergunta. Remover a tira daqui quando você escolhe OK ou Aplicar, e um agente na janela dela é consultado de novo na próxima chamada.</target>
         <note>Settings row note: Folders agents join unasked.</note>
+      </trans-unit>
+      <trans-unit id="AllowedToolsLabel">
+        <source>Tools allowed always in this folder</source>
+        <target state="translated" state-qualifier="leveraged-mt">Ferramentas sempre permitidas nesta pasta</target>
+        <note>Settings row label: Tools allowed always in this folder (Agents): the agents' tools whose question the person answered Allow Always.</note>
+      </trans-unit>
+      <trans-unit id="AllowedToolsWords">
+        <source>{pageWords} allow always tool allowed every tool unasked take back</source>
+        <target state="translated" state-qualifier="leveraged-mt">{pageWords} permitir sempre ferramenta permitida todas as ferramentas sem perguntar revogar</target>
+        <note>Settings' search: the words that find the row “Tools allowed always in this folder”, after the words that find every row of its page ({pageWords}), apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
+      <trans-unit id="AllowedToolsNote">
+        <source>Allow Always, in the question an agent's tool asks, puts the tool here: any agent then uses it in this folder without asking. Remove takes it back once you choose OK or Apply, and the tool asks again at its next call.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Permitir Sempre, na pergunta que a ferramenta de um agente faz, coloca a ferramenta aqui: qualquer agente então a usa nesta pasta sem perguntar. Remover a tira daqui quando você escolhe OK ou Aplicar, e a ferramenta pergunta de novo na próxima chamada.</target>
+        <note>Settings row note: Tools allowed always in this folder.</note>
+      </trans-unit>
+      <trans-unit id="NoAllowedTools">
+        <source>None: each tool asks before it changes something</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nenhuma: cada ferramenta pergunta antes de mudar algo</target>
+        <note>Settings | Agents | Tools allowed always in this folder: what the empty list says.</note>
+      </trans-unit>
+      <trans-unit id="EveryTool">
+        <source>Every tool</source>
+        <target state="translated" state-qualifier="leveraged-mt">Todas as ferramentas</target>
+        <note>Settings | Agents | Tools allowed always in this folder: the row of every tool at once, which an agent asks for in one request.</note>
+      </trans-unit>
+      <trans-unit id="ToolColumn">
+        <source>Tool</source>
+        <target state="translated" state-qualifier="leveraged-mt">Ferramenta</target>
+        <note>Settings | Agents | Tools allowed always in this folder: the title of the table's column of agents' tools, by their names (edit, build).</note>
       </trans-unit>
       <trans-unit id="SetUpAnAgent">
         <source>Set up an agent</source>

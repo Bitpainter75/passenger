@@ -710,6 +710,11 @@ Write and Commit submits the tables' changes and commits the transactions; Disca
         <target state="translated" state-qualifier="leveraged-mt">Bei Microsoft Entra ID als {account} angemeldet</target>
         <note>What Sign In came to for Microsoft Entra ID.</note>
       </trans-unit>
+      <trans-unit id="DiagramTableTip">
+        <source>{table}: {columns, plural, one {# column} other {# columns}}, {keys, plural, =0 {no foreign keys} one {# foreign key} other {# foreign keys}}; {referred, plural, =0 {no foreign key refers to it} one {# foreign key refers to it} other {# foreign keys refer to it}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{table}: {columns, plural, one {# Spalte} other {# Spalten}}, {keys, plural, =0 {keine Fremdschlüssel} one {# Fremdschlüssel} other {# Fremdschlüssel}}; {referred, plural, =0 {kein Fremdschlüssel verweist auf sie} one {# Fremdschlüssel verweist auf sie} other {# Fremdschlüssel verweisen auf sie}}</target>
+        <note>A table's tip in a schema's diagram: its name as the database names it, how many columns it has, how many foreign keys it has to other tables, and how many of other tables' foreign keys refer to it.</note>
+      </trans-unit>
       <trans-unit id="CopiedDiagram">
         <source>Copied the diagram of {count, plural, one {# table} other {# tables}} as a Mermaid entity-relationship diagram</source>
         <target state="translated" state-qualifier="leveraged-mt">Das Diagramm {count, plural, one {einer Tabelle} other {von # Tabellen}} als Mermaid-Entitätsbeziehungsdiagramm kopiert</target>

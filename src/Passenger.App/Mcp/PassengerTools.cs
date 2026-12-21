@@ -65,6 +65,13 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         if (Directory.Exists(full) || (File.Exists(full) && WorkspaceModel.Opens(full) && line is null))
         {
             string opening = Directory.Exists(full) ? PathNames.Canonical(full) : Path.GetDirectoryName(PathNames.Canonical(full))!;
+            // A folder is open in one window at a time: another already on it is the one an attached agent's open goes to.
+            if (!(Session.Folder is { } shown && PathNames.Same(shown, opening))
+                && PassengerApp.Windows.Any(w => w != window && w.FolderHeld is { } other && PathNames.Same(other, opening)))
+            {
+                throw new InvalidOperationException($"{opening} is open in another Passenger window already, and a folder is open in one window at a time: "
+                    + $"once that window lets agents in, an open of it goes there; else go on in {Session.Folder ?? "this window"}.");
+            }
             if (Session.Folder is { } left && !PathNames.Same(left, opening) && window.WhyNotLeave(full) is { } held)
             {
                 throw new InvalidOperationException(held);
@@ -653,8 +660,19 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         {
             return "Nothing is known about this position";
         }
-        return served is ServerServed { Web: null } csharp && served.Document.Language == Languages.Language.CSharp && await csharp.Lsp.SymbolAtAsync(offset) is { Id: { } id }
-            ? $"{said}\n\nDocumentation id: {id}" : said;
+        if (served is not ServerServed { Web: null } csharp || served.Document.Language != Languages.Language.CSharp)
+        {
+            return said;
+        }
+        try
+        {
+            return await csharp.Lsp.SymbolAtAsync(offset) is { Id: { } id } ? $"{said}\n\nDocumentation id: {id}" : said;
+        }
+        catch (LanguageServerFailed failed)
+        {
+            // The card stands whatever the extension can't say: a file in no project the server loaded, or no extension.
+            return $"{said}\n\nNo documentation id: {failed.Reason}";
+        }
     });
 
     [McpServerTool(Name = McpTools.Definition, Title = "Go to definition", ReadOnly = true), Description(
@@ -787,7 +805,8 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         IReadOnlyList<(string Path, string Project)> untaken = server.Web is null && Session.CSharp is { } csharp ? await csharp.UntakenAsync(served.Document, offset, cancel) : [];
         // A project whose scripts no scene reaches lists none of its scenes, and says why.
         string[] notes = [.. new[] { found.Count == 0 ? $"{taken ?? $"The symbol at {place}"} has no usages" : null,
-            untaken.Count > 0 ? Refusals.Untaken([.. untaken.Select(u => Relative(u.Path))]).English : null, Session.ProjectOf(served.Document.Path)?.GodotLayoutProblem }.OfType<string>()];
+            untaken.Count > 0 ? Refusals.Untaken([.. untaken.Select(u => Relative(u.Path))]).English : null,
+            server.Web is null ? Session.UsesWithout(served.Document.Path)?.English : null, Session.ProjectOf(served.Document.Path)?.GodotLayoutProblem }.OfType<string>()];
         (IReadOnlyList<Place> places, IReadOnlySet<string> generated) = await SetApart(found, cancel);
         return ByFile(inside, from, taken, places, generated, notes.Length > 0 ? string.Join(". ", notes) : null);
     });
@@ -907,8 +926,15 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         string? within = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
         string? inside = Within(within);
-        IReadOnlyList<HierarchyEntry> found = await HierarchyOfAsync(path, line, column, direction, symbol, cancel);
-        return Held(inside is null ? found : [.. found.Where(e => Inside(e.Path, inside))], direction[..^1], "within, a folder or file, lists those there");
+        (IReadOnlyList<HierarchyEntry> found, string of) = await HierarchyOfAsync(path, line, column, direction, symbol, cancel);
+        // What a project that did not load holds is none the server sees: the list says it is without it.
+        return Held(inside is null ? found : [.. found.Where(e => Inside(e.Path, inside))], direction[..^1], "within, a folder or file, lists those there",
+            note: direction switch
+            {
+                "callers" => Session.UsesWithout(of)?.English,
+                "subtypes" or "implementations" => Session.DeclaredWithout(of)?.English,
+                _ => null,
+            });
     });
 
     [McpServerTool(Name = McpTools.Dependencies, Title = "Dependency map", ReadOnly = true), Description(
@@ -991,11 +1017,18 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             AgentAnswers.More(left, nodes < answered.Nodes.Count ? "node or edge" : "edge", "a node's own level lists less", nodes < answered.Nodes.Count ? "nodes and edges" : null));
     }
 
-    /// <summary>One level of the hierarchy hierarchy answers, every entry of it.</summary>
-    private async Task<IReadOnlyList<HierarchyEntry>> HierarchyOfAsync(string? path, int? line, int? column, string direction, string? symbol, CancellationToken cancel)
+    /// <summary>One level of the hierarchy hierarchy answers, every entry of it, and the file of the symbol it is of.</summary>
+    private async Task<(IReadOnlyList<HierarchyEntry> Entries, string Of)> HierarchyOfAsync(string? path, int? line, int? column, string direction, string? symbol, CancellationToken cancel)
     {
         CodePlace at = await AskedAt(path, line, column, symbol, cancel);
         ServerServed served = await CodeOrCopy(at.Path, cancel);
+        OpenDocument document = served.Document;
+        return (await LevelAsync(served, at, direction, cancel), document.Path);
+    }
+
+    /// <summary>One level of the hierarchy of the symbol at a place of a file the C# language server serves.</summary>
+    private async Task<IReadOnlyList<HierarchyEntry>> LevelAsync(ServerServed served, CodePlace at, string direction, CancellationToken cancel)
+    {
         OpenDocument document = served.Document;
         LspDocument lsp = served.Lsp;
         int offset = await SymbolOffset(served, at.Line, at.Column, Offset(document, at.Line, at.Column));

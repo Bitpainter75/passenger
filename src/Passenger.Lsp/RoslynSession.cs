@@ -929,6 +929,10 @@ public sealed class LspDocument : IDisposable
         return (await Server.RequestAsync<List<ColorInformation>>(LspMethods.DocumentColor, new DocumentColorParams(Identifier), cancel) ?? [], version);
     }
 
+    /// <summary>The forms the server writes a colour in over a stretch of the text as it stands (CSS's #hex, rgb(), hsl()).</summary>
+    public async Task<IReadOnlyList<ColorPresentation>> ColourPresentationsAsync(LspColor colour, TextRange range, CancellationToken cancel = default) =>
+        await Server.RequestAsync<List<ColorPresentation>>(LspMethods.ColorPresentation, new ColorPresentationParams(Identifier, colour, RangeOf(range)), cancel) ?? [];
+
     /// <summary>The project the server answers for the document in, chosen from its <see cref="ProjectContextsAsync"/>;
     /// null for the one the server chooses.</summary>
     public ProjectContext? Context { get; set; }
@@ -1193,8 +1197,9 @@ public sealed class LspDocument : IDisposable
         return actions;
     }
 
-    /// <summary>Every <see cref="UnboundCodeActionsAsync"/> asks as though its project had yet to compile, until set again: a
-    /// test's way to the list a load's end opens, as a test's project has compiled by the time it asks.</summary>
+    /// <summary>Every <see cref="UnboundCodeActionsAsync"/> asks as though its project had yet to compile, and the window
+    /// takes no project for compiled, until set again: a test's way to the list a load's end opens, as a test's project has
+    /// compiled by the time it asks.</summary>
     public static bool AsIfUncompiled { get; set; }
 
     /// <summary>The refactorings for a range that bind nothing (<see cref="CodeActionParts.Unbound"/>), each naming that part,
@@ -1273,9 +1278,30 @@ public sealed class LspDocument : IDisposable
     }
 
     /// <summary>A message to Passenger's extension in the server about this document, and its answer
-    /// (<see cref="RoslynExtension"/>).</summary>
-    public Task<T> ExtensionAsync<T>(string handler, object message, CancellationToken cancel = default) =>
-        RoslynExtension.AskAsync<T>(Server, handler, message, Identifier, cancel);
+    /// (<see cref="RoslynExtension"/>); refused here, asking the server nothing, while the server holds the document where
+    /// the extension's handlers are not (<see cref="LanguageServerFailed.InNoProject"/>), as it said since its projects last loaded.</summary>
+    public async Task<T> ExtensionAsync<T>(string handler, object message, CancellationToken cancel = default)
+    {
+        int loads = Server.ProjectLoads;
+        if (Volatile.Read(ref refusedAt) == loads)
+        {
+            throw new LanguageServerFailed(LspWords.InNoProject, handler) { InNoProject = true };
+        }
+        try
+        {
+            return await RoslynExtension.AskAsync<T>(Server, handler, message, Identifier, cancel).ConfigureAwait(false);
+        }
+        catch (LanguageServerFailed failed) when (failed.InNoProject)
+        {
+            Volatile.Write(ref refusedAt, loads);
+            throw;
+        }
+    }
+
+    /// <summary>The server's count of project loads (<see cref="LanguageServer.ProjectLoads"/>) as it last refused the extension's
+    /// handlers the document, as in none of the workspaces they serve; asked again once its projects load again, which may
+    /// take the file in. -1 while it has not.</summary>
+    private int refusedAt = -1;
 
     /// <summary>The texts the document's server holds for files of its solution, by their fingerprints (null for one it
     /// has no document of), which an edit placed by its lines and columns needs the disk to match.</summary>

@@ -297,6 +297,16 @@
         <target state="translated" state-qualifier="leveraged-mt">コードのサイズ (ポイント単位)。設定するまではテーマのサイズ、なければ 13 です。{place} でそこに戻ります。</target>
         <note>Settings row note: EditorFontSize; {place} is where Reset Font Size is in the menus (View | Active Editor | Reset Font Size).</note>
       </trans-unit>
+      <trans-unit id="MarkdownFontSizeLabel">
+        <source>Markdown font size</source>
+        <target state="translated" state-qualifier="leveraged-mt">Markdown のフォント サイズ</target>
+        <note>Settings row label: MarkdownFontSize.</note>
+      </trans-unit>
+      <trans-unit id="MarkdownFontSizeNote">
+        <source>The size in points of the words in a Markdown file's preview and in {notes}, their headings and code keeping their proportions. Where {keys} changes the font size, it changes this over them.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Markdown ファイルのプレビューと [{notes}] のテキスト サイズ (ポイント単位) です。見出しとコードは比率を保ちます。{keys} でフォント サイズが変わる場合、その上ではこのサイズが変わります。</target>
+        <note>Settings row note: MarkdownFontSize; {notes} is What's New's title (Help | What's New), the release notes Passenger shows; {keys} is the modifier held with the mouse wheel (Ctrl+Mouse Wheel), as in the row above it, “Change font size with {keys}”.</note>
+      </trans-unit>
       <trans-unit id="EditorLineSpacingLabel">
         <source>Line spacing</source>
         <target state="translated" state-qualifier="leveraged-mt">行間</target>
@@ -1123,8 +1133,8 @@
         <note>Settings row label: McpServer.</note>
       </trans-unit>
       <trans-unit id="McpServerNote">
-        <source>Agents started with passenger --mcp-attach can use this window without asking to: read and change files, build, run and debug, use Git, NuGet and the terminal. Off, the window asks before letting each agent in. Either way, the window asks before each call of a tool that changes anything beyond saving, stopping and stepping, unless you allowed that tool, or every tool at the agent's request, for the agent's session.</source>
-        <target state="translated" state-qualifier="leveraged-mt">passenger --mcp-attach で起動したエージェントは、確認なしでこのウィンドウを使えます: ファイルの読み込みと変更、ビルド、実行、デバッグ、Git、NuGet、ターミナルの使用です。オフにすると、ウィンドウは各エージェントを受け入れる前に確認します。どちらの場合も、保存、停止、ステップ以外の変更を行うツールの呼び出しのたびに確認します。ただし、そのツール、またはエージェントの求めに応じてすべてのツールを、エージェントのセッション中は許可した場合を除きます。</target>
+        <source>Agents started with passenger --mcp-attach can use this window without asking to: read and change files, build, run and debug, use Git, NuGet and the terminal. Off, the window asks before letting each agent in. Either way, the window asks before each call of a tool that changes anything beyond saving, stopping and stepping, unless you allowed that tool, or every tool at the agent's request, for longer than one call.</source>
+        <target state="translated" state-qualifier="leveraged-mt">passenger --mcp-attach で起動したエージェントは、確認なしでこのウィンドウを使えます: ファイルの読み込みと変更、ビルド、実行、デバッグ、Git、NuGet、ターミナルの使用です。オフにすると、ウィンドウは各エージェントを受け入れる前に確認します。どちらの場合も、保存、停止、ステップ以外の変更を行うツールの呼び出しのたびに確認します。ただし、そのツール、またはエージェントの求めに応じてすべてのツールを、1 回の呼び出しを超えて許可した場合を除きます。</target>
         <note>Settings row note: McpServer.</note>
       </trans-unit>
       <trans-unit id="TraceProtocolsLabel">
@@ -1306,6 +1316,21 @@
         <source>In C#, the ';' that ends a statement lays the statement out, the '''}''' that closes a block lays out the block, and {enter} between a '''{''' and its '''}''' puts the '''{''' where the block's layout has it, as Reformat Code does; one Undo takes the key and its layout back together. A ';' in a for loop's header, a string or a comment stays as typed.</source>
         <target state="translated" state-qualifier="leveraged-mt">C# では、ステートメントを終える ';' でステートメントを、ブロックを閉じる '''}''' でブロックをレイアウトし、'''{''' と '''}''' の間の {enter} で '''{''' をブロックのレイアウトどおりの位置に置きます (コードの再フォーマットと同様)。元に戻す 1 回でキーとそのレイアウトの両方が取り消されます。for ループのヘッダー、文字列、コメント内の ';' は入力したままです。</target>
         <note>Settings row note: FormatOnType; {enter} is the key; a brace is quoted as '''{''' to stand for itself between quotes.</note>
+      </trans-unit>
+      <trans-unit id="WheelLinesLabel">
+        <source>Lines a wheel notch scrolls</source>
+        <target state="translated" state-qualifier="leveraged-mt">ホイール 1 ノッチでスクロールする行数</target>
+        <note>Settings row label: WheelLines, how many lines one notch of the mouse wheel scrolls.</note>
+      </trans-unit>
+      <trans-unit id="WheelLinesNote">
+        <source>How far a notch scrolls the editor, the Terminal, consoles, tables, completion's list and the tabs: as the system's mouse settings say (3 lines where they say nothing), or the lines set here.</source>
+        <target state="translated" state-qualifier="leveraged-mt">マウス ホイール 1 ノッチでエディター、ターミナル、コンソール、テーブル、入力候補の一覧、タブがスクロールする量です。システムのマウス設定に従うか (設定がない場合は 3 行)、ここで設定した行数です。</target>
+        <note>Settings row note: WheelLines.</note>
+      </trans-unit>
+      <trans-unit id="FromTheSystem">
+        <source>From the system</source>
+        <target state="translated" state-qualifier="leveraged-mt">システムから</target>
+        <note>Settings: the choice of a value that follows the system's own setting (the lines a mouse wheel notch scrolls).</note>
       </trans-unit>
       <trans-unit id="WheelZoomLabel">
         <source>Change font size with {keys}</source>
@@ -1647,6 +1672,11 @@
         <target state="translated" state-qualifier="leveraged-mt">フォント サイズ 文字</target>
         <note>Settings' search: the words that find the row “Font size”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
+      <trans-unit id="MarkdownFontSizeWords">
+        <source>markdown preview what's new release notes font size text zoom larger smaller reading</source>
+        <target state="translated" state-qualifier="leveraged-mt">markdown プレビュー 新機能 リリース ノート フォント サイズ 文字 ズーム 拡大 縮小 読む</target>
+        <note>Settings' search: the words that find the row “Markdown font size”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
       <trans-unit id="EditorLineSpacingWords">
         <source>font line height</source>
         <target state="translated" state-qualifier="leveraged-mt">フォント 行間 行の高さ</target>
@@ -1791,6 +1821,11 @@
         <source>whitespace spaces tabs dots arrows invisible characters appearance</source>
         <target state="translated" state-qualifier="leveraged-mt">空白 スペース タブ 点 矢印 不可視文字 外観</target>
         <note>Settings' search: the words that find the row “Show whitespaces”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
+      <trans-unit id="WheelLinesWords">
+        <source>mouse wheel scroll lines notch speed system</source>
+        <target state="translated" state-qualifier="leveraged-mt">マウス ホイール スクロール 行 ノッチ 速度 システム</target>
+        <note>Settings' search: the words that find the row “Lines a wheel notch scrolls”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
       <trans-unit id="WheelZoomWords">
         <source>zoom font size mouse wheel scroll ctrl control command cmd</source>
@@ -3376,6 +3411,36 @@
         <source>Always for this folder, in the question a window asks an agent, puts its folder here: agents then join that folder's window without the question. Remove takes it back once you choose OK or Apply, and an agent on its window is asked again at its next call.</source>
         <target state="translated" state-qualifier="leveraged-mt">ウィンドウがエージェントについて確認するときに [このフォルダーでは常に] を選ぶと、そのフォルダーがここに追加され、以後エージェントは確認なしでそのフォルダーのウィンドウに参加します。[削除] すると、[OK] または [適用] を選んだときに取り消され、そのウィンドウのエージェントは次の呼び出しで再度確認されます。</target>
         <note>Settings row note: Folders agents join unasked.</note>
+      </trans-unit>
+      <trans-unit id="AllowedToolsLabel">
+        <source>Tools allowed always in this folder</source>
+        <target state="translated" state-qualifier="leveraged-mt">このフォルダーで常に許可しているツール</target>
+        <note>Settings row label: Tools allowed always in this folder (Agents): the agents' tools whose question the person answered Allow Always.</note>
+      </trans-unit>
+      <trans-unit id="AllowedToolsWords">
+        <source>{pageWords} allow always tool allowed every tool unasked take back</source>
+        <target state="translated" state-qualifier="leveraged-mt">{pageWords} 常に許可 ツール 許可 すべてのツール 確認なし 取り消し</target>
+        <note>Settings' search: the words that find the row “Tools allowed always in this folder”, after the words that find every row of its page ({pageWords}), apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
+      <trans-unit id="AllowedToolsNote">
+        <source>Allow Always, in the question an agent's tool asks, puts the tool here: any agent then uses it in this folder without asking. Remove takes it back once you choose OK or Apply, and the tool asks again at its next call.</source>
+        <target state="translated" state-qualifier="leveraged-mt">エージェントのツールが確認するときに [常に許可] を選ぶと、そのツールがここに追加され、以後どのエージェントもこのフォルダーで確認なしに使えます。[削除] すると、[OK] または [適用] を選んだときに取り消され、そのツールは次の呼び出しで再度確認します。</target>
+        <note>Settings row note: Tools allowed always in this folder.</note>
+      </trans-unit>
+      <trans-unit id="NoAllowedTools">
+        <source>None: each tool asks before it changes something</source>
+        <target state="translated" state-qualifier="leveraged-mt">なし: 各ツールは何かを変更する前に確認します</target>
+        <note>Settings | Agents | Tools allowed always in this folder: what the empty list says.</note>
+      </trans-unit>
+      <trans-unit id="EveryTool">
+        <source>Every tool</source>
+        <target state="translated" state-qualifier="leveraged-mt">すべてのツール</target>
+        <note>Settings | Agents | Tools allowed always in this folder: the row of every tool at once, which an agent asks for in one request.</note>
+      </trans-unit>
+      <trans-unit id="ToolColumn">
+        <source>Tool</source>
+        <target state="translated" state-qualifier="leveraged-mt">ツール</target>
+        <note>Settings | Agents | Tools allowed always in this folder: the title of the table's column of agents' tools, by their names (edit, build).</note>
       </trans-unit>
       <trans-unit id="SetUpAnAgent">
         <source>Set up an agent</source>

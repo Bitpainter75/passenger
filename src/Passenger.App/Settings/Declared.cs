@@ -184,9 +184,18 @@ public static class Declared
 
     public static readonly ToggleSetting Ligatures = new(s => s.Ligatures, (s, v) => s with { Ligatures = v }, new(D.EditorPage, SettingsWords.LigaturesLabel, SettingsWords.LigaturesWords));
 
+    public static readonly NumberSetting WheelLines = new(s => s.WheelLines ?? SystemWheel.System.Lines, (s, v) => s with { WheelLines = (int)v },
+        1, SystemWheel.Most, 1, new(D.EditorPage, SettingsWords.WheelLinesLabel, SettingsWords.WheelLinesWords, SettingsWords.WheelLinesNote),
+        given: s => s.WheelLines is not null, same: (SettingsWords.FromTheSystem, s => s with { WheelLines = null }));
+
     public static readonly ToggleSetting WheelZoom = new(s => s.WheelZoom, (s, v) => s with { WheelZoom = v },
         new(D.EditorPage, SettingsWords.WheelZoomLabel(KeyWords.Held(Editor.Keystroke.Command, SettingsWords.MouseWheel)),
             SettingsWords.WheelZoomWords));
+
+    public static readonly NumberSetting MarkdownFontSize = new(s => s.MarkdownSize(), (s, v) => s with { MarkdownFontSize = v },
+        AppSettings.MinFontSize, AppSettings.MaxFontSize, 1, new(D.EditorPage, SettingsWords.MarkdownFontSizeLabel, SettingsWords.MarkdownFontSizeWords,
+            SettingsWords.MarkdownFontSizeNote(ActionTitles.WhatsNew, KeyWords.Held(Editor.Keystroke.Command, SettingsWords.MouseWheel))),
+        given: s => s.MarkdownFontSize is not null);
 
     public static readonly ChoiceSetting<MiddleClick> MiddleClick = new(s => s.MiddleClick, (s, v) => s with { MiddleClick = v },
         [(Passenger.App.Settings.MiddleClick.Gesture, SettingsWords.MiddleClickGestureChoice), (Passenger.App.Settings.MiddleClick.Autoscroll, SettingsWords.MiddleClickAutoscrollChoice)],

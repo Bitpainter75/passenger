@@ -454,6 +454,7 @@ public static class AppActions
     public const string ManageNuGetForSolution = "app.explorer.manageNuGetForSolution";
     public const string ManageUserSecrets = "app.explorer.manageUserSecrets";
     public const string EditProjectFile = "app.explorer.editProjectFile";
+    public const string EditSolutionFile = "app.explorer.editSolutionFile";
     public const string UnloadProject = "app.explorer.unloadProject";
     public const string ReloadProject = "app.explorer.reloadProject";
     public const string IncludeInProject = "app.explorer.includeInProject";
@@ -759,6 +760,10 @@ public static class AppActions
     public const string CopyReference = "app.copyReference";
     public const string SmartTypeCompletion = "app.code.smartTypeCompletion";
 
+    // Copy Path with Line, Passenger's own and keyless: a file's path and the caret's line or the selection's lines, what
+    // stands at the caret aside, in the editor, a diff's side and a merge's result.
+    public const string CopyPathWithLine = "app.copyPathWithLine";
+
     // Rider's Git.CreateNewBranch, Git.Commit.And.Push.Executor and Vcs.QuickListPopupAction, bound as its keymaps bind them
     // (RiderKeys): a branch made from the head, a commit pushed as it is made, and the Git menu's actions in a popup.
     public const string NewBranch = "app.vcs.newBranch";
@@ -861,6 +866,8 @@ public static class AppActions
     public const string ShowDependencyMap = "app.showDependencyMap";
     // Every level the Dependency Map shows read again from the code: no key of Rider's.
     public const string DependencyMapReadAgain = "app.dependencyMap.readAgain";
+    // The map or class diagram shown copied as Mermaid's text, as Aspire's graph and a schema's diagram are: no key of Rider's.
+    public const string DependencyMapMermaid = "app.dependencyMap.mermaid";
     // A class diagram in the Dependency Map: the type at the caret, the Explorer's file or the map's node shown in one (a
     // .cd file opened as one), its chosen type's bases, derived types and held types added, it removed, the diagram saved
     // as a .cd, its .cd's text opened in the editor, and closed: no keys of Rider's.

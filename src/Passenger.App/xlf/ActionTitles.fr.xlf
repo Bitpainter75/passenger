@@ -687,6 +687,11 @@
         <target state="translated" state-qualifier="leveraged-mt">Réorganiser le diagramme du schéma</target>
         <note>The title of the action app.database.diagramLayOut, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
+      <trans-unit id="DependencyMapMermaid">
+        <source>Copy Dependency Map as Mermaid</source>
+        <target state="translated" state-qualifier="leveraged-mt">Copier la carte des dépendances en Mermaid</target>
+        <note>The title of the action app.dependencyMap.mermaid, as the menus, Find Action and its tips show it: the Dependency Map or the class diagram it shows put on the clipboard as Mermaid's text.</note>
+      </trans-unit>
       <trans-unit id="DependencyMapReadAgain">
         <source>Read Dependency Map Again</source>
         <target state="translated" state-qualifier="leveraged-mt">Relire la carte des dépendances</target>
@@ -1071,6 +1076,11 @@
         <source>Edit Project File</source>
         <target state="translated" state-qualifier="leveraged-mt">Modifier le fichier projet</target>
         <note>The title of the action app.explorer.editProjectFile, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="EditSolutionFile">
+        <source>Edit Solution File</source>
+        <target state="translated" state-qualifier="leveraged-mt">Modifier le fichier solution</target>
+        <note>The title of the action app.explorer.editSolutionFile, as the menus, Find Action and its tips show it: the open solution's .sln or .slnx opened in the editor.</note>
       </trans-unit>
       <trans-unit id="UnloadProject">
         <source>Unload Project</source>
@@ -1986,6 +1996,11 @@
         <source>Copy Reference</source>
         <target state="translated" state-qualifier="leveraged-mt">Copier la référence</target>
         <note>The title of the action app.copyReference, as the menus, Find Action and its tips show it.</note>
+      </trans-unit>
+      <trans-unit id="CopyPathWithLine">
+        <source>Copy Path with Line</source>
+        <target state="translated" state-qualifier="leveraged-mt">Copier le chemin d’accès avec la ligne</target>
+        <note>The title of the action app.copyPathWithLine, as the menus, Find Action and its tips show it: copies a file's path and the caret's line (src/App/Program.cs:14), or the lines selected (src/App/Program.cs:10-20).</note>
       </trans-unit>
       <trans-unit id="SmartTypeCompletion">
         <source>Smart Type Completion</source>

@@ -103,13 +103,15 @@ public static partial class McpHost
 
     private static readonly string Attached =
         "Attached to a person's Passenger (--mcp-attach), the first call joins the Passenger window open on the agent's folder (the folder " +
-        "after --mcp-attach, else the agent's working folder). With none open, it has the running Passenger open that folder, or starts " +
-        "Passenger on it, in a window the person sees, and waits for it. Unless the person has turned on Enable MCP server, or let agents " +
-        "into that folder always, the window asks them to let the agent in. The person is also asked before a call of a tool that " +
+        "after --mcp-attach, else the agent's working folder), else one open on a folder inside it. With none open, it has the running " +
+        "Passenger open that folder, or starts Passenger on it, in a window the person sees, and waits for it. An open of a folder another " +
+        "window is on, or of a file only another's folder holds, goes to that window, where the agent works from then. Unless the person " +
+        "has turned on Enable MCP server, or let agents into that folder always, the window asks them to let the agent in. The person " +
+        "is also asked before a call of a tool that " +
         "changes something (edit, rename, build, run, debug_start, breakpoint_set, debug_evaluate, vcs_commit, the app_ tools' input and the " +
-        "like; reading, save_all, stop and stepping never ask), allowing that call alone or the tool until the agent disconnects, an app_ " +
+        "like; reading, save_all, stop and stepping never ask), allowing that call alone, or the tool for any agent until the window closes or always in the folder, an app_ " +
         "tool's input to app ide apart from an app's; and before it opens another folder in their window. An agent about to change " +
-        "several things asks once with request_full_access, which the person may answer by allowing every tool until it disconnects. " +
+        "several things asks once with request_full_access, which the person may answer by allowing every tool, for it until it disconnects, or as a tool's. " +
         "A call waits for each answer 2 minutes at most, telling its progress meanwhile when asked to; one refused or left unanswered says so, and a later call asks " +
         "again. A file the agent opens or edits there comes in a tab behind the person's, whose tab, caret and keys stay as they were. " +
         "Where the person has not trusted the folder, none of its code runs and none of the feeds it names is asked until they trust it: " +

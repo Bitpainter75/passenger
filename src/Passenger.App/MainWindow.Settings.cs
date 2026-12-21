@@ -31,6 +31,7 @@ public partial class MainWindow
         {
             settingsStore.LookAgain();
             SystemMotion.LookAgain();
+            SystemWheel.LookAgain();
             SystemContrast.LookAgain();
         };
         Themes.SaidChanged += OnThemesSaid;
@@ -132,6 +133,7 @@ public partial class MainWindow
     {
         AppSettings next = settingsStore.Effective;
         FollowEditorSettings(next);
+        Editors.ZoomsMarkdown = next.WheelZoom;
         Editors.ShowsNavigationBar = next.ShowNavigationBar;
         FollowViewSettings(visualSettings, next);
         FollowArrangement(next);
@@ -281,7 +283,7 @@ public partial class MainWindow
     {
         SettingsDialog dialog = new(settings, actions!, (from, to) => settingsStore.Apply(from, to), Mcp.AgentSetup.Here(Folder, settings.TerminalShell), settingsStore.BeginPreview(),
             session.EditorConfigs, keepsWorkspace ? new TrustAnswers(Store().Trust.Value, ApplyTrust) : null, Questions, Connector,
-            (VimMappingsPath, () => IdeErrors.Observe(OpenVimrcAsync())));
+            (VimMappingsPath, () => IdeErrors.Observe(OpenVimrcAsync())), AllowedToolsForSettings());
         IdeErrors.Observe(dialog.ShowDialog(this));
         return dialog;
     }

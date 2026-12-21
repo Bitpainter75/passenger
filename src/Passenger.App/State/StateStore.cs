@@ -288,7 +288,7 @@ public sealed class StateStore
 /// <summary>A folder's documents: what its window had open, its breakpoints, bookmarks, run configurations,
 /// Find in Files' scope, the Unit Tests window's grouping and outcomes and its tests' last results, which tests run which
 /// lines and the first-time questions answered for the repository it is the top of, the Git log's favourite branches, whether its Godot games start muted, what its .http requests may take from the
-/// person's computer, the publish profile each project last published with, and its projects as MSBuild last evaluated and
+/// person's computer, the publish profile each project last published with, the agents' tool answers kept, and its projects as MSBuild last evaluated and
 /// built them at design time. No layout: every folder opens on the person's one (<see cref="StateStore.Layout"/>), and the
 /// layout.json an earlier Passenger kept here is passed over.</summary>
 public sealed class ProjectState
@@ -311,6 +311,7 @@ public sealed class ProjectState
         Find = documents.Of<FindScopeState>("find.json");
         UnitTests = documents.Of<Testing.UnitTestsState>("unitTests.json");
         UnitTestResults = documents.Of<Testing.TestResultsState>("unitTestResults.json");
+        RunnerFound = documents.Of<Testing.RunnerFoundState>("runnerFound.json");
         TestReach = documents.Of<Testing.TestReachState>("testReach.json");
         FirstTimeAnswers = documents.Of<Settings.FirstTimeAnswersState>("firstTimeAnswers.json");
         GitBranches = documents.Of<ToolWindows.GitBranchesState>("gitBranches.json");
@@ -319,6 +320,7 @@ public sealed class ProjectState
         Endpoints = documents.Of<Passenger.App.Endpoints.EndpointsState>("endpoints.json");
         Database = documents.Of<Passenger.App.Database.DatabaseState>("database.json");
         Publish = documents.Of<Run.PublishState>("publish.json");
+        AgentTools = documents.Of<Mcp.AgentToolsAllowedState>("agentTools.json");
     }
 
     /// <summary>The folder the documents are in.</summary>
@@ -375,6 +377,9 @@ public sealed class ProjectState
     /// <summary>Each test's results as its last run left them, which the Unit Tests window shows until it runs again.</summary>
     public StateDocument<Testing.TestResultsState> UnitTestResults { get; }
 
+    /// <summary>The tests a runner found by convention in each built test assembly, with the build they came from.</summary>
+    public StateDocument<Testing.RunnerFoundState> RunnerFound { get; }
+
     /// <summary>Which tests run which lines, as continuous testing last mapped them.</summary>
     public StateDocument<Testing.TestReachState> TestReach { get; }
 
@@ -399,6 +404,9 @@ public sealed class ProjectState
     /// <summary>The publish profile each project last published with, which Publish Again publishes it with.</summary>
     public StateDocument<Run.PublishState> Publish { get; }
 
+    /// <summary>The answers to agents' tool questions the person kept for the folder (Always for this folder).</summary>
+    public StateDocument<Mcp.AgentToolsAllowedState> AgentTools { get; }
+
     /// <summary>The folder's projects as MSBuild last evaluated them, which it opens on.</summary>
     public StateDocument<ProjectModelCache> ProjectModels { get; }
 
@@ -408,8 +416,8 @@ public sealed class ProjectState
     /// <summary>Reads, off the UI thread and at once, the documents a folder's open restores, so the restore takes them in
     /// with no read of its own. Done at once for those read already.</summary>
     public Task ReadAsync() => Task.WhenAll(Workspace.ValueAsync(), Breakpoints.ValueAsync(), Bookmarks.ValueAsync(),
-        RunConfigurations.ValueAsync(), Find.ValueAsync(), UnitTests.ValueAsync(), UnitTestResults.ValueAsync(), TestReach.ValueAsync(), GitBranches.ValueAsync(), Commit.ValueAsync(),
-        Godot.ValueAsync(), Endpoints.ValueAsync(), Database.ValueAsync(), Publish.ValueAsync());
+        RunConfigurations.ValueAsync(), Find.ValueAsync(), UnitTests.ValueAsync(), UnitTestResults.ValueAsync(), RunnerFound.ValueAsync(), TestReach.ValueAsync(), GitBranches.ValueAsync(), Commit.ValueAsync(),
+        Godot.ValueAsync(), Endpoints.ValueAsync(), Database.ValueAsync(), Publish.ValueAsync(), AgentTools.ValueAsync());
 
     /// <summary>Writes every change still waiting, now.</summary>
     public void Flush() => documents.Flush();

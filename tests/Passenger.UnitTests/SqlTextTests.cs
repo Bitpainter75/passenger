@@ -1,3 +1,4 @@
+using Passenger.App;
 using Passenger.App.Database;
 using Passenger.TestTables;
 
@@ -68,8 +69,9 @@ public sealed class SqlTextTests
                 int caret = random.Next(whole.Length + 1);
                 (int from, string read) = places.Around(caret, kind);
                 (int Start, int End)? near = SqlText.At(read, kind, caret - from) is { } found ? (found.Start + from, found.End + from) : null;
-                Assert.True(whole.AsSpan(from).StartsWith(read) && near == SqlText.At(whole, kind, caret),
-                    $"{kind}, seed {2406 + (int)kind}, step {step}: the statement at {caret} read from {from} is {near}, the whole script's {SqlText.At(whole, kind, caret)}");
+                (int Start, int End)? wholeAt = SqlText.At(whole, kind, caret);
+                Assert.True(whole.AsSpan(from).StartsWith(read) && near == wholeAt,
+                    $"{kind}, seed {2406 + (int)kind}, step {step}: the statement at {caret} read from {from} is {near}, the whole script's {wholeAt}");
             }
         }
         Cases.Each(new (string Holds, string Sql, int Caret, string? At)[]
@@ -675,12 +677,12 @@ public sealed class SqlTextTests
             new Dictionary<string, (double X, double Y)> { ["orders"] = (400, 300) });
         Assert.Equal((400d, 300d), (left.Single(b => b.Table.Name == "orders").X, left.Single(b => b.Table.Name == "orders").Y));
         Assert.Equal([(400d, 361d), (128d, 361d), (128d, 37d), (100d, 37d)], Assert.Single(moved).Points);
-        // The arrows go to the nearest box that way, a step aside weighing twice one ahead; none chosen yet, to the first.
+        // The arrows go to the nearest row of boxes that way, then the one most in line; none chosen yet, to the first.
         (IReadOnlyList<DiagramBox> three, _) = DiagramLayout.Place(new SchemaShape(DatabaseKind.Postgres, "public", [orders, products, reviews], []), _ => 100);
         DiagramBox Box(string table) => three.Single(b => b.Table.Name == table);
         Assert.Equal(["products", "orders", "reviews", "orders", "products", null],
             new (DiagramBox? From, int Across, int Down)[] { (null, 1, 0), (Box("products"), 1, 0), (Box("orders"), 0, 1), (Box("reviews"), 0, -1), (Box("orders"), -1, 0), (Box("products"), -1, 0) }
-                .Select(arrow => DiagramLayout.Toward(three, arrow.From, arrow.Across, arrow.Down)?.Table.Name));
+                .Select(arrow => GraphNodes.Toward([.. three.Select(b => (b.Table.Name, new GraphBox(b.X, b.Y, b.Width, b.Height)))], arrow.From?.Table.Name, arrow.Across, arrow.Down)));
         // Copied as Mermaid, each table an entity, each key a line from the table it refers to, what Mermaid cannot read said as written.
         Assert.Equal("""
             erDiagram

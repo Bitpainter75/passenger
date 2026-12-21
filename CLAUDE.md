@@ -106,7 +106,7 @@ holds a rule, its failure names the way through, so the line here says the rule 
 - **No Avalonia Accelerate** (TreeDataGrid, DevTools: `DeveloperTools.TakeOut`); Avalonia.Controls.WebView, MIT, is
   allowed (#1078).
 - **A supported program's version is written once**, in `tools/supported-versions.json` (code reads the generated
-  `SupportedVersions`; ToolsRulesTests holds every other place to it); holds stay in `tools/versions.json`.
+  `SupportedVersions`; ToolsRulesTests holds every other place to it); Aspire's lines through `AspireVersions` (`SupportedVersions.Aspire`), its pins held to `tested`; holds stay in `tools/versions.json`.
 - **Every dependency, icon or asset has an open-source licence and an entry in `THIRD_PARTY_NOTICES.md`** in the same
   change (`just notices`; a new SPDX text in `tools/Passenger.Notices/Licenses`; a package inside Roslyn's server in its
   table). MIT first. The owner's exceptions: Visual Studio Telemetry and Utilities.Internal inside Roslyn's server, the
@@ -118,7 +118,8 @@ holds a rule, its failure names the way through, so the line here says the rule 
   line of a caller's own; a child is given its folder as the disk names it, PWD too, an SDK command for an untrusted
   folder working outside it (`DotnetFolder`); a child is read through `Output`/`Errors`/`Hear`, never `Begin*ReadLine`
   (banned), its text decoded by `ChildEncoding` (UTF-8, a line that isn't in the system's ANSI code page; the debugged
-  program too). Started elsewhere: the terminal's shell (Porta.Pty), vstest.console, Velopack's Update.exe, an agent's
+  program too), what a person types into it written through `ChildEncoding.ForTyping` (as its output last came beyond
+  ASCII, UTF-8 before). Started elsewhere: the terminal's shell (Porta.Pty), vstest.console, Velopack's Update.exe, an agent's
   `--mcp-attach` Passenger (`StartApart`), the web view's helpers.
 - **A folder's code runs only once it is trusted** (`WorkspaceTrust.Trusts`; in a Git repository its top,
   `WorkspaceTrust.FolderToTrust`): until then the project host refuses it, git runs without the repository's programs,
@@ -190,7 +191,8 @@ holds a rule, its failure names the way through, so the line here says the rule 
   to the UI thread (`UiThread.Check()` in entry points; an open text refuses a change from another,
   `TextDocument.HoldToThread`). Text, Vcs, Workspace, Packages, Lsp, Dap, Debugger and Profiler never reference Avalonia
   and raise events on any thread; Editor, Languages and Terminal on the UI thread. The App crosses from another thread
-  only through `UiThread` (`Post`, `Marshal`, `InvokeAsync`).
+  only through `UiThread` (`Post`, `Marshal`, `InvokeAsync`), a load's bookkeeping (evaluations landing, the folder
+  watcher's batches) posted below input, at Background.
 - **A path read out of a program's or a file's text** (a frame, a compiler's message, a link, a PDB's document) is asked
   of the disk only where `FoundPaths.Askable` lets it (never a share's, a device's or one under an automount root; what
   a project's files name held too, `ProjectInputs`), and opened only through `FoundPaths.FileAsync`, off the window's
@@ -285,14 +287,18 @@ pointer's "never" is a rule.
   `CommandKey`, never `OperatingSystem.IsMacOS()` for it; a walk up parents `FoldersUp.From`/`Found`; a shell's kind
   `ShellKinds.Of` (`QuotedAsSh`), the login shell's environment `ShellEnvironment.OfAsync`; a name written in C#
   `CSharpNames.Written`; a text cut short `TextCuts` (PSG0021); requests answered by number `PendingRequests`; a
-  helper's memory bound `HelperMemory`; a library taken from a Linux system is listed in `tools/linux/libraries`.
+  helper's memory bound `HelperMemory` (all the machine gives but a reserve, an eighth and at least 1.5 GB, only against a
+  helper growing without end, `HelperMemory.BoundOf`); a library taken from a Linux system is listed in `tools/linux/libraries`.
 - `Passenger.Text`: the rope, `TextDocument`, editing commands as pure functions to an `EditPlan`, `FileText`; an XML
   value `XmlEntities`, never `SecurityElement.Escape`; a place held by an anchor (`AnchorAt`), never your own
   `TextEditing.Map*`; a line's ends and indent `TextNavigation`; `TextRange.Trimmed`; `BackslashEscapes.Read`;
   `TextEdit.Applied`; what two texts share `TextSnapshot.AlikeWith`; Find in Files' reads `FileSearch` (`FileSummaries`,
   `MatchFilter.MayHold`).
 - `Passenger.Editor`: `CodeEditor`, `Keymap`, `EditorActions`; a range drawn on a row `CodeEditor.Across`; a tab's width
-  `Advances.TabFrom`, never a fixed width; a chip `CodeEditor.DrawChip`; a shortcut's words `Keystroke.Display`; a font
+  `Advances.TabFrom`, never a fixed width; Ctrl+wheel or a pinch over a view that zooms `WheelZoom` (the code's size, or Markdown's through `MarkdownSizes` over
+  Shell.axaml's steps); a wheel turn over a view scrolled by rows `WheelSteps.Rows` (its lines read by the
+  App's `SystemWheel`, Settings' own number put in the system's place by `SystemWheel.Choose`), never a step of the
+  view's own (UiRulesTests); a chip `CodeEditor.DrawChip`; a shortcut's words `Keystroke.Display`; a font
   family named through `FallbackFonts`; the input method `ViewInputMethod`; the editor names no debugger, test or VCS
   concept (`IGutterColumn`, EditorRulesTests); a file's editors draw its one `DocumentDecorations`; a file's blocks only
   through `CodeBlocks` (`Language.Blocks`, `FoldList.Reaching`, `IBraceMatcher.DepthAt`), never counted from lines; a
@@ -302,7 +308,9 @@ pointer's "never" is a rule.
   keymap; what only the window can do a `VimRequest`, `MainWindow.Vim.cs`), is written from Vim's observed behaviour and
   help alone, never its source, and held to tools/vim.sh's pinned Vim by `VimTests`. A Vim option that is a setting is
   the setting itself (`number`/`relativenumber` are `VimOptions.Numbers` over `LineNumbering`, kept in step by
-  `MainWindow.FollowEditorSettings`), never a copy of Vim's own.
+  `MainWindow.FollowEditorSettings`), never a copy of Vim's own. Where Vim and Neovim differ in a default, Vim mode takes
+  Neovim's (the owner's call): Ctrl-A and Ctrl-X read numbers only through `VimNumbers` ('nrformats' bin,hex, which
+  VimTests' Vim is set to).
 - **A key costs what it changed, not the file's size**: keep it so. Wraps, rows, folds, hints and built lines move only
   where an edit reaches, carried through it (`FoldLines.Through`, `RowMap.Through`, `RangeSums`), never read again for a
   key; a highlighter keeps colours an edit didn't reach (`KeptColours`); a row is a retained visual
@@ -317,7 +325,8 @@ pointer's "never" is a rule.
 - `Passenger.Xaml`: Passenger's own XAML core (no Avalonia; WPF shares it; not Avalonia.Ide.CompletionEngine): a file's
   URI `XamlProject.UriOf`/`PathIn`, a library's file an include names `XamlAssist.LibraryFileAsync`, never a fetch of
   its own, Reformat's one layout `XmlFormatter`, a value written as text read as its framework reads it only through
-  `XamlValues`; one after the `{}` escape through `MarkupExtension.Unescaped`. MAUI's XAML is a dialect (`MauiDialect`,
+  `XamlValues` (its type through `XamlValues.ReadAs`: a nullable's held type, a source-named type's full name); one after
+  the `{}` escape through `MarkupExtension.Unescaped`. MAUI's XAML is a dialect (`MauiDialect`,
   `XamlDialect`): a C# expression is the compiler's to check, mapped only through `MauiExpressionCode` and answered
   through the extension's `MauiExpressionDocument`, never its `.xsg.cs`; a reference pack
   `FrameworkDependencies.TargetingPacks`, never `<framework>.Ref`.
@@ -340,7 +349,9 @@ pointer's "never" is a rule.
   never its command line; git in a folder that is gone answers `Git.Gone`, never "git is not installed"; git's questions
   `GitAskPass`, GPG's `GpgLoopback`; a revision's bytes `Git.BytesAtAsync`, never `git show` decoded as UTF-8; whether
   git stores line breaks alike `Git.BreaksStoredAlikeAsync`, never a rule of autocrlf; a write of the working tree tells
-  its files first (`Git.Writing`); a commit's own index `Git.PrivateIndexAsync`, never a plain `read-tree`; moves reach
+  its files first (`Git.Writing`); a commit's own index `Git.PrivateIndexAsync`, never a plain `read-tree`; Git's index moves no Commit window
+  file nor box, and a box never stages: a staged file is tagged (`ChangedFileRow.ShowStaged`) and goes in as staged
+  (`VcsController.GoesInAsStaged`, through `Git.CommitApartAsync`'s private index), for `vcs_commit` too; moves reach
   the index through `VcsController.Moved`, never one git per file; an agent's commit lines `PartialCommit`; what the Commit window holds back
   `HeldBack` (a change by its hash, never its text; through a stash until `KeptUnchanged`; one check, `NowAsync`, for
   the window, `vcs_commit` and `vcs_status`; a window keeping no state reads the person's unwritten, `ReadFrom`); a merge with
@@ -348,7 +359,7 @@ pointer's "never" is a rule.
   `ProjectModel.InFamily`.
 - `Passenger.VisualBasic`: Passenger's own language server for Visual Basic (docs/visual-basic.md), Roslyn's public
   workspace API at the C# parser's version, never Roslyn's server (it holds no Visual Basic); the App runs it as a web
-  language's server (`WebServerKind.VisualBasic`), fed the project host's builds.
+  language's server (`WebServerKind.VisualBasic`, its `WebServers` entry `GivenProjects`), fed the project host's builds.
 - `Passenger.Agents`: the Agent window's agents (Claude Code, Codex), each the person's own program on the PATH, never
   one carried: its protocol read as text (`AgentWire`, no process or clock, so a recorded conversation is a unit test),
   the program (`AgentSession`) and what a window shows (`AgentTranscript`). Claude Code's interrupted turn ends as a
@@ -369,7 +380,8 @@ pointer's "never" is a rule.
 - `Passenger.UpdateHandlers`; `Passenger.Inspector` (+`.Wpf`, `.Maui`; `Protocol.cs` in every end; a MAUI app read only
   through `IVisualTreeElement`, `AndroidViews`, `AppleViews`); `Passenger.WpfPreview`, `Passenger.MauiPreview` (their
   wire Core's `PreviewWire`; a previewer's or designer's process spoken to only through `PreviewerProcess`,
-  DesignRulesTests; a design's edit worked out only by `DesignChanges`); `Passenger.TestFrames`; `Passenger.Analyzers`
+  DesignRulesTests; a design's edit worked out only by `DesignChanges`; a MAUI page's preview draws the views it includes
+  from their text only where edited since the build, `MauiPreviewView.Edited`, redrawn as one is edited, `XamlService.Edited`); `Passenger.TestFrames`; `Passenger.Analyzers`
   (`Rules.cs`; a rule goes on only where nothing it flags is left); `tools/`.
 - `Passenger.Terminal` (Porta.Pty): Find through `FindBar.Attach(TerminalView)`, matches drawn only through `FindMarks`
   (EditorRulesTests); command marks `ShellMarks`, this machine's prompt told only by its own mark (`ShellMarks.IsOwn`),
@@ -378,7 +390,8 @@ pointer's "never" is a rule.
   column times the cell's width; Arabic joined by `Kashidas`, never a stretched glyph; a key's bytes `TerminalKeys`.
 
 `src/Passenger.App`, by area:
-- **Shell.** Every open goes through `PassengerApp.OpenProject`, a worktree only through `MainWindow.OpenWorktree`,
+- **Shell.** Every open goes through `PassengerApp.OpenProject` (a folder below a solution that names its project saying
+  so, `WorkspaceModel.SolutionAbove`), a worktree only through `MainWindow.OpenWorktree`,
   trusted only through `MainWindow.TrustAsRepository`, removed only through `MainWindow.RemoveWorktreeAsync`; a
   `.slnf`'s left-out projects are never saved as the person's; a handler acts only while its session is bound
   (`MainWindow.WhileBound`); `KeepWorkspace` writes `WorkspaceState` whole, so a field added to it is added there too. A
@@ -396,19 +409,24 @@ pointer's "never" is a rule.
 - **Editors.** `EditorArea`: a file in two windows is one `OpenDocument`; a file opens through
   `MainWindow.OpenFile(path, opened)`; a jump is `CodeEditor.GoTo`; every editor through `ForEachEditor`; the one close
   `CloseTab`; tabs of one name told apart only through `EditorArea.ToldApart`, files of one name `NamesApart`; the file
-  shown `EditorArea.ActiveFile`, a tab of no file `OpenDocument.OfNoFile` (a diff only through `MainWindow.ShowDiff`, a
-  tool window only through `DockHost.EditorTabs`; neither in `Documents`); editor settings taken through
-  `MainWindow.TakeEditorSettings` (`EditorSettingsTaken`); a pause after a key only in `TypingPauses`; code shown to
+  shown `EditorArea.ActiveFile`, Recent Files following every file brought to the front (`Editors.ActiveChanged`), never
+  `OpenFile` alone, a tab of no file `OpenDocument.OfNoFile` (a diff only through `MainWindow.ShowDiff`, its
+  sides' places only through `DiffPanes.ForFile`'s `places`, every place with lines written by `LinePlaces`; a tool window only through `DockHost.EditorTabs`; neither in `Documents`); editor settings taken through
+  `MainWindow.TakeEditorSettings` (`EditorSettingsTaken`); a pause after a key only in `TypingPauses`; a colour's swatch is an inline hint of its own (`InlayHintKind.Swatch`, `DocumentDecorations.Swatches`, from
+  `ColourSwatches`), opened through `CodeEditor.SwatchClicked` or Choose Color… (`EditorFix.Opens`, never offered to
+  agents), a web colour written in its server's form (`textDocument/colorPresentation`); code shown to
   read a `ColouredCode`; a file's own pane by `EditorArea.LayoutOf`/`SetLayout` over `PaneKind`, resting through
   `RestingViews`. An SVG preview is a `ZoomedPicture`, never a bitmap; an HTML preview is never made in a window nobody
   sees, its page never leaves itself (`HtmlPreview.Leaving`), its white the web view's own (`DrawGround`), never CSS; a
-  Markdown preview leads the editor only after the person's own input in it.
+  Markdown preview leads the editor only after the person's own input in it, a block's words past
+  `LongMarkdownText.Longest` drawn as `MarkdownLines` parts from `MarkdownWords`, its selection and accessible text whole
+  across them, and a changed block's control takes its new version through `Markdown.Retake`.
 - **Docking.** The tool-window layout is the person's one (`StateStore.Layout`, `MainWindow.KeepDock`), a folder keeping
   none (#2894); a theme's default (`DockHost.UseDefault`) is never laid over a kept layout or what the person placed. A
   kept layout records windows by `ToolWindowIds`, so a value never changes; one `Dock.Add` per window; a window leaves
   its stripe only through `DockHost.SetOnStripe`, comes by itself only through `DockHost.Offer`, asks its split through
   `ToolWindow.Half` and its least width through `IWantsWidth`, never `MinWidth`; every row of tabs short of room is laid
-  out by `TabsInSight`; every property list a `PropertyList<T>`. A view is built when first shown: what the IDE writes
+  out by `TabsInSight`, a tab cut at its end only where its icon shows (`ShrinkingRow.LeadOf`); every property list a `PropertyList<T>`. A view is built when first shown: what the IDE writes
   while it's hidden lives in a model; a view letting go on `DetachedFromVisualTree` shows itself again on attach.
 - **C#.** `CSharpService`, `CodeAssist`, each language's answers a `LanguageAssist` in `LanguageAssists`' one order. A
   check of Passenger's own on an open file derives from `OpenFileChecks`; a reformat ends through
@@ -417,7 +435,9 @@ pointer's "never" is a rule.
   (ConfigurationRulesTests; those an app's code adds `ProjectSession.SettingsLoaded` and the extension's
   `ConfigurationSource`; OpenTelemetry's `OtlpEnvironment.Configured` over `ConfigurationFiles.ReadInRun`); a server's
   documentation reaches a card through `InfoCard.AddDocumentation`, a symbol's whole one is `WholeDocumentations`; a
-  Rename box opens only through `CodeActions.AskRename`; a refactoring's check of what it is asked `RefactoringChecks`;
+  Rename box opens only through `CodeActions.AskRename`; a list or card a person asks for at a place is a `LatestAsk` (a later
+  ask of its kind lets the waiting one go; it opens only while its place stands), Show Fixes opening at once in a
+  project `CSharpService.HasCompiled` hasn't seen compile, its server's parts joining; a refactoring's check of what it is asked `RefactoringChecks`;
   every Go to list ranks through `GoToRank`, completion through `CompletionRanking` (CompletionRankingTests); what Show
   Fixes, the bulb and `code_actions` offer `CodeActions.OffersAsync` (a fix by the problem it answers, never the
   server's `quickfix` kind), an action's edit `CodeActions.ApplyEditAsync`, a server's command `ServerCommands`, its
@@ -431,9 +451,12 @@ pointer's "never" is a rule.
   `MainWindow.GoToReportedAsync`. Usages are counted as `Usage.Uses`; signposts count a file written on disk again only
   once the server took it in (`Signposts.Written`), following it through `CSharpService.FollowWrittenAsync` (asking again
   at the server's word, never polling, never settling `WatchedFiles.Changing`, which only commands' `TakeInWrittenAsync`
-  settles). A multi-targeted project's
+  settles), and say why where a project that may use a file's code failed to load (`ProjectSession.WhyUsesUncounted`),
+  never a partial count, and every list of its usages or callers says what it went without (`UsesWithout`), of its subtypes or implementations
+  `DeclaredWithout`, a choice list under its rows (`ChoicePopup.Note`). A multi-targeted project's
   framework is one choice (`TargetFrameworkChoices`); solution-wide analysis pulls through the extension
-  (`ChosenFrameworksHandler`, `AsBuilt`), never Roslyn's FullSolutionAnalysis or `workspace/diagnostic`, at once only
+  (`ChosenFrameworksHandler`, `AsBuilt`, a project's last two analyses kept by a checksum of its state, its generators'
+  code and its references', so a round re-analyses only what changed), never Roslyn's FullSolutionAnalysis or `workspace/diagnostic`, at once only
   for files on screen (`EditorArea.OnScreen`), a later round said through `CSharpService.IsChecking` (Refresh
   `AnalyseAnew`). A list asked before its project has compiled opens on the extension's `UnboundRefactorings` and the
   kept type index's usings (`ImportIndex`, `ImportableNames`; cache/importables), the providers found binding kept in
@@ -449,7 +472,9 @@ pointer's "never" is a rule.
   `CSharpAssist.GodotFollowAsync`, a copy `GodotCopiedAsync`; binary scenes `GodotBinaryResource`; text typed for a
   scene `GodotVariantText`, never `GodotFile`; shader marks `GodotShaderChecker`; the person's Godot editor is asked
   through `GodotIdeLink`, never Passenger's headless editors.
-- **Web languages.** `WebLanguages`: one Node.js server per kind but GDScript's, every per-kind switch naming each kind;
+- **Web languages.** `WebLanguages`: one Node.js server per kind but GDScript's, each one `WebServer` entry in `WebServers.All` beside its
+  `Language` and `WebServerKind`, never a per-kind switch (a family grows by one entry, RegistrationRulesTests: an agent
+  `AgentSurface.All`, a device platform `DevicePlatforms.All`, a carried theme `tools/themes.py`'s `BUILT_IN`);
   a schema's file only through `JsonSchemas.ContentAsync`; `JsonSchemas` and `PageStylesheets` reach the web only while
   Settings allows; servers start from `WebLanguages.Modules`, never `web/node_modules`; one tsserver
   (`WebLanguages.OwnTypeScript`), never `useSyntaxServer`; `typescript` stays on 6.x (7 carries no `tsserver`; a project
@@ -484,13 +509,19 @@ pointer's "never" is a rule.
   only when asked.
 - **Aspire.** `AspireController` checks bearer tokens first; a resource's state only through `AspireStates`; an AppHost
   of another language only through `AppHostScripts`; the dashboard's page `DashboardAddress.PageFrom`, its token given
-  as `ASPIRE_DASHBOARD_FRONTEND_BROWSERTOKEN`, never `AppHost__BrowserToken`; a Functions app runs through `func start`
+  as `ASPIRE_DASHBOARD_FRONTEND_BROWSERTOKEN`, never `AppHost__BrowserToken`, its
+  telemetry key as the dashboard's first and second (`AspireVariables.DashboardApiKey`, `DashboardSecondApiKey`), as an
+  AppHost keeping no user secrets makes its own first; a Functions app runs through `func start`
   (`FunctionsHost`); deploy logins are read from each tool's files, never by running a cloud CLI; metrics only while
   shown.
-- **DB Deck.** `DatabaseController` reads one thing at a time (`Refusals.DatabaseBusy`); a table's partitions are
+- **DB Deck.** Whatever differs by kind of database is its engine's (`Database/Engines`, one class a kind: its words part
+  and its `.Driver.cs`; `kind.Engine`), never a switch on `DatabaseKind` (DatabaseRulesTests). A driver `HeldReads.Drivers` names moves only with its proof
+  that it sends a text as one statement: its pin is the version proven (DatabaseRulesTests). `DatabaseController` reads
+  one thing at a time (`Refusals.DatabaseBusy`); a table's partitions are
   known only through `DatabasePartitions` (the tree, completion's catalog, an agent's `database`, `SchemaReads`), a
   partition standing under its table, never among the tables, and a key one row naming its columns; a cell's value
-  `DatabaseClient.Cell`; a SQL name `SqlNames`; a found connection string's secrets `DatabaseKinds.MarkFound` (XPO's
+  `DatabaseClient.Cell` (SQL Server's geography, geometry and hierarchyid read from their bytes by `SqlServerClrTypes`,
+  [MS-SSCLRT], never `GetValue`, which loads Microsoft.SqlServer.Types, not open-source and not carried); a SQL name `SqlNames`; a found connection string's secrets `DatabaseKinds.MarkFound` (XPO's
   `DatabaseKinds.Xpo`); an in-process database is held to `DatabaseReach`; a DuckDB path made the folder's by
   `SqlText.Rooted`, a read-only connection through `DatabaseClient.BeginReadOnlyAsync`, never ACCESS_MODE; an agent
   reads only through `database`, read-only (`SqlText.EffectOf`, `SqlText.ReadSurely`, `HeldReads`), connecting only
@@ -520,7 +551,9 @@ pointer's "never" is a rule.
 - **BDD (Reqnroll, SpecFlow).** A .feature file is read only through `FeatureReading`, its steps matched only through
   `StepMatcher`, an argument converted through `StepConversions` (Reqnroll's own rules, ported: keep them its); bindings
   come from the extension's `StepBindings` with no build, never reflection; a run's step outcomes only from `StepTrace`.
-- **Tests window.** `TestFinder` (`TestFinder.FoundByRunnerAlone` for a framework that lists none before it runs); tests
+- **Tests window.** Whatever differs by .NET test framework is its record in `TestFrameworks` (Passenger.Workspace),
+  never a framework's name or package written elsewhere (TestFrameworkRulesTests). `TestFinder` (`TestFinder.FoundByRunnerAlone` for a framework that lists none before it runs, its tests listed from their
+  built assemblies only through `TestController.ListByRunner`, never by a run); tests
   are keyed by themselves (`TestItem.ById`); `VsTestRunner` is the only file that knows VSTest's object model; run
   settings reach a Testing Platform host through `PlatformRunSettings`, never `--settings`; the person's `GODOT_BIN`
   wins; GUT's tests chosen by `GutRuns.Hook`; a stack shown through `ShownStack`, a tally `RunSummary.Tally`; an
@@ -531,23 +564,31 @@ pointer's "never" is a rule.
   `FeedClient.SignInAsync`, sign-ins and refusals through `FeedSignIns`; a nuget.config read only past
   `NuGetSettings.RefuseTooDeep`; what a package brings in vulnerable `BroughtVulnerabilities` (`TransitiveFix.Of`,
   `NuGetView.WithBrought`). `SolutionEdits`/`ProjectEdits` change files as text, never `dotnet sln`/`add reference`;
-  templates drive what is offered (`ProjectTemplates`). Updates are checked once, by `MainWindow.UpdatesOwner`, the latest
+  templates drive what is offered (`ProjectTemplates`; a template's constraints read only through `TemplateConstraints`, a refused one
+  listed greyed saying why; New Item and New Project choose a form through one `TemplateList.TypeRow`; no `dotnet new` for a
+  folder not trusted). Updates are checked once, by `MainWindow.UpdatesOwner`, the latest
   release read from its own `Passenger-release.json` (`tools/release-file.py`), GitHub's API only where that can't be
   read, with its ETag and never before GitHub's word (`GitHubListing`), and
   installed through `InPlaceUpdater.Install` or `VelopackUpdater`, only an installed copy updating itself
   (`Updater.OfThisCopy`), as root only as `RootInstalls` decides; What's New from `docs/release-notes/X.Y.Z.md` and its
   languages (`ReleaseNotes`), a machine's translation marked by its first line `<!-- leveraged-mt: … -->`, taken out
-  only by a person's review. A graph's edge `GraphEdges`, a class diagram `ClassDiagramFile`.
+  only by a person's review. A graph is a `GraphPicture` (its ground's drag and wheel, zoom keeping the drawing in view, keys, tips, Mermaid;
+  UiRulesTests), its edges `GraphEdges` routed by `GraphEdges.WayOf`, a class diagram `ClassDiagramFile`.
 - **Agent window.** `AgentChat` (a window's conversation with one agent, ended as the window leaves its folder),
   `AgentView`; the agent is given the window as its MCP server (`--mcp-attach` its process id) and joins it as any agent
   does, asked as any is. A question of the agent's is answered in the transcript, never by a dialog or a default button.
 - **DB Deck's SQL Server tools** (the fork's, `MainWindow.DatabaseSqlServer.cs`, words `SqlServerWords`): each on the
   explorer's chosen row, the person's alone, its long work beside the explorer's reads only through
   `DatabaseController.WorkAsync`; a change on a connection marked production asks first, one marked read-only refuses it.
-- **MCP.** `PassengerTools` (every tool on the UI thread), `McpHost`, `McpProxy`, `AgentConnection`; a tool that changes
-  files answers once its saves landed (`SaveLandedAsync`). An agent's setup is an `AgentSetup` member and a `Setup(…)`
-  line in Settings › Agents, written from the agent's own documentation, its name in UiRulesTests' `ShownAsWritten` and
-  the site's `reading.json`; where each agent keeps its servers is `AgentSurface.All` alone, read through `AgentStates`,
+- **MCP.** `PassengerTools` (every tool on the UI thread), `McpHost`, `McpProxy` (`--mcp-attach`'s relay keeps the
+  folder the agent works in, `McpProxy.working`, moved only by its own open, joins a window holding it, else the nearest
+  inside it, and sends an open of what another window is on to that window, `McpProxy.Taking`, never a folder open
+  twice; a window counted only within the agent's own Git work tree, `WorkspaceTrust.WorkTreeOf`, as `MainWindow.IsOn`;
+  its open through `AppSocket` bringing nothing forward, `OpenProject`'s `forward`, a window letting no agent in answering
+  `held`; the connection judged ended only through `McpProxy.GoneAsync`), `AgentConnection`; a tool that changes
+  files answers once its saves landed (`SaveLandedAsync`). An agent's setup is its `AgentSurface` entry's
+  `AgentSetupShown`, which Settings › Agents lists in order, written from the agent's own documentation, the site's
+  agents page held to the entries and its name in the site's `reading.json`; where each agent keeps its servers is `AgentSurface.All` alone, read through `AgentStates`,
   changed only through `AgentPlans` and `AgentConnector`, which asks first and is the person's alone (#2858).
 
 A security report is handled by `SECURITY.md`'s steps in its private advisory, never a public issue. Releases: `ci.yml`
@@ -568,6 +609,12 @@ Each names the class that handles it, whose own comments say more.
   After moving its version, delete `artifacts/bin/*/debug/roslyn*`, or a mixed server won't start. It writes MEF caches
   beside its DLLs, so in a bundle or read-only folder it runs from a copy (`RoslynServerFolder`): nothing Passenger runs
   may write inside the app (#450); a helper's temporary folder is given by `HelperTemporary.Give`, never TMPDIR (#2832).
+- **Roslyn's server answers Passenger's extension in its host workspace alone**: a Miscellaneous File's or library code's
+  document messages are refused (`LanguageServerFailed.InNoProject`), then refused locally until projects load again
+  (`LspDocument.ExtensionAsync`, `LanguageServer.ProjectLoads`). A server's own temporary folder goes as it ends
+  (`LanguageServer.LetGoOfTemporary`). Every per-process kind (sockets, the language servers', the SDK's, dotnet's) is
+  made through `UserTemporary.OfThisProcess` only when used and swept at the next start (`UserTemporary.LetGoOfLeft`); a
+  path is asked whether it lies in one by name alone (`RoslynServerFolder.TemporariesNamed`, `UserTemporary.Found`).
 - **Roslyn's server loading.** A C# file opened before its project loads is a Miscellaneous File, so files open only
   once their project loaded (`CSharpService.Arrivals`), a project is loaded again only through `CSharpService.Reload`,
   and an agent's code tool waits for the load, a first restore and the generators' rerun, refusing with what it waited
@@ -581,12 +628,16 @@ Each names the class that handles it, whose own comments say more.
   its work (`LanguageServer.Working`): a busy server is waited for, never replaced. StreamJsonRpc drops a faulted answer
   (`LanguageServer.IsDroppedAnswer`); a request nobody waits on goes in a `LanguageServer.NobodyWaits` flow. It runs a
   project's whole analysis again for each NonLocal pull under way at once (#2975), and a type's every file for a code
-  action there (`CodeActions.ShowFixes`). `LanguageServer.Changes` moves only for what changes its answers
+  action there (`CodeActions.ShowFixes`). Each analysis's copy of a compilation stays alive through the library symbols
+  every copy shares, with all its semantic models in Roslyn's process-wide `CachingSemanticModelProvider`
+  (dotnet/roslyn#77220): `AsBuilt` lets go of its copy's models as each project's analysis ends, and `IdleCollection`
+  empties the cache and collects once the server falls quiet (`ServerNotes.Collected`), as an idle process never collects. `LanguageServer.Changes` moves only for what changes its answers
   (`AnswersMoved`); it refreshes colours, never diagnostics, as an open file changes
   (`CSharpService.OthersMayHaveMoved`); `lsp.log` is written up to 250 ms late. It keeps what it first read of a
   reference (`ReferencesOnDisk`, `CSharpService.Built`), passes over an option answered empty (send the default's value,
   `CSharpService.OwnScope`), cuts a completion list at 1,000 items (`WholeCompletionLists`), gives half of a partial
-  member's references and calls (`RoslynSession.ReferencesAsync`, `PartialHalf`), and writes a Razor component as
+  member's references and calls (`RoslynSession.ReferencesAsync`, `PartialHalf`), finds a type's subtypes in one of the
+  projects compiling its file (the extension's `LinkedSubtypes` asks them all), and writes a Razor component as
   `X_razor.g.cs` and `X_razor.decl.g.cs`.
 - **Roslyn's server watching.** It takes file watching all or nothing (`WatchedFiles`, `ServerWatches`): a deleted file
   reaches it only once its projects loaded again without it (`ProjectMethods.Deleted`, dotnet/roslyn#86236). It loads
@@ -623,11 +674,16 @@ Each names the class that handles it, whose own comments say more.
 - **The inspector** never touches `Dispatcher.UIThread` before the app makes it, never waits on Passenger, and readies
   its wire's types before the app's Main; MAUI's reads a head's own member by name (else `MissingMethodException`) and
   guards every MAUI callback. An app the previewer loads needs `BuildAvaloniaApp()`; nothing is sent HostApp before its
-  `StartDesignerSessionMessage`.
+  `StartDesignerSessionMessage`. MAUI's runtime loader makes an element by its constructor (the build's
+  InitializeComponent), and 11.0.20's Debug build writes no `ResourceProvider2` fallback into it.
 - **MCP's tool list** is paid for by every agent session (held under 60.5 KB by McpDebuggingTests): say each thing once
   (`McpHost.Instructions`), add no tool another covers (`McpTools.Covered`, `AttachedOnly`); a refusal reaches the agent
   in Passenger's words alone (`PassengerTools.RefusalWords`); a long answer goes through `AgentAnswers`, saying what it
   left out; a `Destructive` tool asks the person (`ConnectedTool.Asks`), a question closing unanswered after 2 minutes;
+  an allowance lasts until the window closes or leaves its folder, or always in the folder (`AgentToolsAllowedState`,
+  taken back in Settings › Agents), given only by the person; a tool or argument a person reads (an agent's question, the
+  status bar, Settings) is named only through `ToolsInWords` (`AgentToolWords`, `AgentArgumentWords`), agents keeping the
+  tools' titles and parameter names;
   calls send progress every 10 s; `save_all` stays a tool of its own (#278).
 - **Agents never open windows on the person's screen**: `--mcp FOLDER`, or a headless screenshot run's `--agent` step;
   never a bare `--mcp-attach`, never `just run`. A window the IDE opens of its own accord shows with `ShowActivated`
@@ -731,13 +787,15 @@ Each names the class that handles it, whose own comments say more.
   the page under it (`DropDown.Install`); a Button lets go of its press when it greys; Tapped is raised whatever handled
   the press (`TakenPress`); overlay popups lie outside their window's pointer route and a flipped tooltip keeps its
   offset (`PointerTips`); a run of clicks counts per button, and a control with no background is no pointer target;
-  every scrollbar's thumb is a `ScrollThumb` (#2914, UiRulesTests); a headless `KeyTextInput`, `KeyPress` or `MouseUp`
+  every scrollbar's thumb is a `ScrollThumb` (#2914; Track's own drag still drifts, AvaloniaUI/Avalonia#23103; UiRulesTests); a headless `KeyTextInput`, `KeyPress` or `MouseUp`
   runs the window's queued work first.
 - **Avalonia's layout and drawing.** Bounds are set only after `ArrangeOverride` (`OnSizeChanged`); `Measure` returns a
   control's last size while its measure is valid (`PopupPlacement.Measured`, #3042); a visual renders again when its
   Bounds, ZIndex or RenderTransform change, and two invalidated in one frame draw all between them (`FrameApart`); a
   Skia context of a bitmap above 96 DPI scales a later transform twice (`Pictures.Take`); `FormattedText` lays out again
-  at every draw (keep a `TextLayout`); SelectableTextBlock reads its whole text at each inline (`MarkdownText`);
+  at every draw (keep a `TextLayout`); SelectableTextBlock reads its whole text at each inline (`MarkdownText`) and
+  shapes it again at every arrange and selection change, as it passes no `TextRunCache` (`MarkdownLines` keeps one); a
+  `TextLayout` paragraph's last line counts the end-of-paragraph marker in its length;
   TextBlock breaks a word wider than its line (`WrappingWords`); `BidiReorderer` gives a drawable run the level before
   it (a level-0 `ShapedTextRun`); `SKSvg` disposes its picture.
 - **Fonts and accessibility.** Avalonia's font fallback sweeps every loaded font before asking the platform
@@ -798,19 +856,23 @@ waited out (`TestsLeaveNothingBehind`); each takes its own dispatcher (`UiThread
 `HeadlessUnitTestSession.Dispatch` must not end on the session's thread (`await Task.Yield()` before throwing).
 
 **Collections** (`Collections.cs`). Window tests run one at a time on the session's thread; beside them only
-`DebugSession.Collection` and `Beside` classes. A class with a test held to a time, that debugs through the window, or
-that counts every thread's allocations is `[Collection(Alone.Name)]`, run last alone (CollectionRulesTests), as is a
-unit test class unloading a load context or making an event listener (AllocationCountTests). A class sharing one project
-derives from `SharedProject` (a new file through
-`project.Write`, which ends the server unless `loadsAgain`); `MadeApps` and `RestoredFolders` hand a class's later tests
-what its first made. xunit v3 calls only `DisposeAsync` on a class with both. A test asking nothing of C# opens with
-`languageServer: false`.
+`DebugSession.Collection` and `Beside` classes. A class with a test held to a time, or one that cannot share the
+machine, is `[Collection(Alone.Name)]`, run last alone (CollectionRulesTests), as is a unit test class unloading a load
+context or making an event listener (AllocationCountTests). One that needs only its process to itself, as debugging
+through the window or counting every thread's allocations does, is `[Collection(ProcessAlone.Name)]`: alone in its
+process beside other processes, and Alone on CI. A class sharing one project derives from `SharedProject` (a new file
+through `project.Write`, which ends the server unless `loadsAgain`); `MadeApps` and `RestoredFolders` hand a class's
+later tests what its first made. xunit v3 calls only `DisposeAsync` on a class with both. A test asking nothing of C#
+opens with `languageServer: false`.
 
-**Runs.** `just test` deals the classes outside Alone to N processes by `TestTimes.json`, then the Alone classes; CI
-deals each system's gate to two shards and its report lane to its `report_shards`; a report class marked
-`[SameOnEverySystem]` runs on Linux alone. Blame stops a test after test-shards.py's `HANG` (10 min); a test of minutes
-begins `Limits.BeginHang`. Tests hold to no time budget (the owner's choice). The VMs: Windows on Arm
-`~/Documents/passenger-vm/vm-test.sh NAME FILTER` (no Node.js), Ubuntu 26.04 ARM64 `vm-test-linux.sh NAME FILTER`.
+**Runs.** `just test` deals every class outside Alone, the unit tests' too, to N processes by local times and
+`TestTimes.json`, then the Alone classes; with no N given it takes `PASSENGER_TEST_PROCESSES`, else half the processors,
+at most 20, one per 3 GB of memory and one per 2 GB free past 2 GB. CI deals each system's gate to two shards and its
+report lane to its `report_shards`; a report class marked `[SameOnEverySystem]` runs on Linux alone. On CI blame stops a
+test after test-shards.py's `HANG` (10 min); locally `test-run.py` ends a process that starts or ends no test for as
+long. A test of minutes begins `Limits.BeginHang`. Tests hold to no time budget (the owner's choice). The VMs:
+Windows on Arm `~/Documents/passenger-vm/vm-test.sh NAME FILTER` (no Node.js), Ubuntu 26.04 ARM64
+`vm-test-linux.sh NAME FILTER`.
 
 **Helpers** (`Ui`, `Waiting`, `TestProjects`, `TestFolders`, `McpRig`, `Docker`; a rule test reads the sources through
 `SourceFiles`): a click is `Ui.Click`; an action's keys `Ui.Shortcut(id)` or `Ui.Command(key)`, never "meta X"; a chord
@@ -857,15 +919,18 @@ stop's evaluations, so stop once it has run a round (#599); `SelfDebuggingTests`
   Passenger's own consistency settles a design question. The shared pieces, by name (UiRulesTests holds them): dialogs
   `DialogFooter`, `DialogWidths.Fix`, `DialogSide.Of`, `ConfirmDialog` (`Lasting`), `FormRows` (`Read`, `Asked`),
   `CheckRows`; menus `MenuChoice`, `ListMenus`, `RowMenuItem`, `FilterMenu`, `MenuTrimming`, `ChoicePopup`; tabs
-  `ToolTabs` (a window's page tabs in its header, `ToolWindow.Tools`, never a bar of their own), `Segments`, `TabStrips`; popups `PopupFrame` (`HoldKeys`; a key it takes is the keymap's,
+  `ToolTabs` (a Strip lays its tabs in `ToolTabs.Row` wherever it stands, a window's pages in its header through `ToolWindow.Tools`, never a bar of their own), `Segments`, `TabStrips` (an editor group's file tabs alone); popups `PopupFrame` (`HoldKeys`; a key it takes is the keymap's,
   `AppActions.Presses`), `PopupHost`, `PopupPlacement.Place` (`SpotOn`, `HideBeside`, `OverWindow`; a card beside the list
   never narrower than its code reads, `InfoCard.CodeLinesBroken`), `InfoCard` (its code `CodeLines`, at the code size in
   force through `.code.atCodeSize`, `CodeFonts.SizeKey`; Parameter Info giving way to its signature, `IGivesWayToItsHead`); rows `ListRow` (`Height` 24, cut only as `ListRow.CutOf` says), `ShrinkingRow` (a row's parts side
   by side, never a horizontal StackPanel; a part's least `ShrinkingRow.Least`, never `MinWidth`; `KeptLeast`,
   `Readable`), `ReusedRows`, `RowIcon` and `RowGlyphs` (never `PathIcon`), `ChangedFileRow`, `ChangedFileList`,
   `RunRows`, `MarkedCode`, `FilePlace.Of`, `SymbolBadge`, `Tags`, `FilterChip`, `ChosenMark`; lists `ListKeys` (`Move`,
-  `Act`, `Removes`), `ListFilter.Over`, `ColumnTitles`, `EditableTable`, `ListTable`, `DetailsTables`, `MeasuredTree`,
-  `TablePage` in a `GridPlace`, `ToolWindow.ExpandAll`/`CollapseAll`; buttons and bars `ToolButtons` (`Of`, `Toggle`,
+  `Act`, `Removes`), `ListFilter.Over`, `ColumnTitles`, a tool window's table `CellGrid.Under` its titles over a
+  `ListedTable` of `TableColumn`s, never a ListBox under titles (`ListsKeptUnderTitles` says why one keeps its own), `EditableTable`, `ListTable`, `DetailsTables`, `MeasuredTree`,
+  `TablePage` in a `GridPlace`; a chart a `ValueChart` on a `ValueScale` (Charts/), a pane's charts sharing one `AxisColumn`; a timeline's time
+  `TimeAxis` (`Across`/`Back`, the stretch shown and chosen, `KeyOf`, zoom and pan), its lanes `TimeLanes`, heard through
+  `ChartPeer`; `ToolWindow.ExpandAll`/`CollapseAll`; buttons and bars `ToolButtons` (`Of`, `Toggle`,
   `Tip`, `Grey`), `ToolBars`, `ToolFlow`, `ToolColumn`, `CopyButton`, `Banner`, `GroupByButton`; fields `SearchBox`,
   `DropDown` (`FormDropDown`, `ToolDropDown`, `CellDropDown`, `DropDownSearch`), `BrowseRow`; words `TypeRamp` (every
   size), `MutedText`, `EmptyState`, `Plural`, `FewNames.Of`, `WrappingWords`, `SelectableWords` (a name broken only at

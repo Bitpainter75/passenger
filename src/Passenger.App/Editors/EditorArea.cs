@@ -116,6 +116,21 @@ public sealed partial class EditorArea : UserControl
 
     internal void Browse(Uri address) => BrowseRequested?.Invoke(this, address);
 
+    /// <summary>Whether Ctrl+wheel (Cmd+wheel on macOS) and a pinch over rendered Markdown (What's New, a Markdown file's
+    /// preview) change its words' size, as they change the code's (Settings' wheel zoom).</summary>
+    public bool ZoomsMarkdown { get; set; }
+
+    /// <summary>Ctrl+wheel or a pinch over rendered Markdown while <see cref="ZoomsMarkdown"/>: by how many points the window
+    /// makes its words bigger (or, below zero, smaller).</summary>
+    public event EventHandler<int>? MarkdownZoomRequested;
+
+    /// <summary>A view of rendered Markdown, its words sized by the wheel's zoom as the editor's code is (<see cref="WheelZoom"/>).</summary>
+    internal T Zooming<T>(T view) where T : Avalonia.Input.InputElement
+    {
+        WheelZoom.Over(view, () => ZoomsMarkdown, points => MarkdownZoomRequested?.Invoke(this, points));
+        return view;
+    }
+
     /// <summary>The window's Godot project pages, each over its project.godot's editor; null in a window with none.</summary>
     public Godot.GodotProjectPages? GodotPages { get; set; }
 
@@ -129,7 +144,8 @@ public sealed partial class EditorArea : UserControl
 
     internal void MergeAsked(OpenDocument document) => MergeRequested?.Invoke(this, document);
 
-    /// <summary>The open folder, whose files alone a Markdown preview draws the images of; null for none.</summary>
+    /// <summary>The open folder, null for none: whose files alone a Markdown preview draws the images of, and from which a
+    /// file's path is named (<see cref="LinePlaces"/>).</summary>
     public Func<string?> Root { get; set; } = () => null;
 
     /// <summary>What .gitignore leaves out below a folder, which an HTML preview's page is never served: files and

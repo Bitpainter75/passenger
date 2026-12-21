@@ -889,9 +889,6 @@ internal sealed class CompletionPopup : Border, IHeardPopup, IGivesWayInHeight
     /// <summary>The fewest rows the list shows as it gives way in height.</summary>
     private const int Least = 3;
 
-    /// <summary>How far a turn of the wheel by one notch scrolls, as a scroll viewer scrolls.</summary>
-    private const double WheelStep = 50;
-
     private readonly CompletionSlot[] slots = [.. Enumerable.Range(0, Places).Select(_ => new CompletionSlot())];
     private readonly ScrollBar bar;
 
@@ -1180,7 +1177,7 @@ internal sealed class CompletionPopup : Border, IHeardPopup, IGivesWayInHeight
         {
             return;
         }
-        turned -= e.Delta.Y * WheelStep / RowHeight;
+        turned -= WheelSteps.Rows(e, new Size(RowHeight, RowHeight), shown, across: false).Y;
         int step = (int)turned;
         turned -= step;
         if (step != 0)
@@ -1274,8 +1271,14 @@ public sealed class ChoicePopup : FittingFrame, IHeardPopup, IHeldToEditor
     /// <summary>What each choice says beside its words.</summary>
     public IReadOnlyList<string> Details => [.. choices.Select(c => c.Detail.Shown)];
 
+    /// <summary>What it says under its rows, as shown; null while it says nothing there.</summary>
+    public string? Under => comes.IsVisible ? comes.Text : null;
+
     /// <summary>What the list is titled.</summary>
     public Words Title { get; }
+
+    /// <summary>The choices that stay at the list's end as more join it (<see cref="Add"/>): what joins stands before them.</summary>
+    public IReadOnlyCollection<Choice> Last { get; init; } = [];
 
     public ChoicePopup(Words title, IReadOnlyList<Choice> choices)
     {
@@ -1321,16 +1324,30 @@ public sealed class ChoicePopup : FittingFrame, IHeardPopup, IHeldToEditor
         set
         {
             coming = value;
-            MutedText.Say(comes, value);
+            MutedText.Say(comes, value ?? note);
+        }
+    }
+
+    private Words? note;
+
+    /// <summary>What the list went without (a project that may add to it did not load), said under its rows where nothing
+    /// is still to come.</summary>
+    public Words? Note
+    {
+        get => note;
+        init
+        {
+            note = value;
+            MutedText.Say(comes, coming ?? value);
         }
     }
 
     /// <summary>Held to a room narrower than the width it takes, its words then ending in an ellipsis.</summary>
     public void Within(double room) => MaxWidth = Math.Max(0, room);
 
-    /// <summary>More choices at the list's end, the rows it shows left where they stand under the pointer and the keys: it
-    /// keeps its width, and grows no taller than <paramref name="high"/>, the room it has where it stands, the rest
-    /// scrolled to; the choice selected stays the one selected.</summary>
+    /// <summary>More choices at the list's end, before its <see cref="Last"/>, the rows it shows left where they stand under the
+    /// pointer and the keys: it keeps its width, and grows no taller than <paramref name="high"/>, the room it has where it
+    /// stands, the rest scrolled to; the choice selected stays the one selected, but a last one the list opened on alone.</summary>
     public void Add(IReadOnlyList<Choice> more, double high)
     {
         if (Bounds.Width > 0)
@@ -1338,7 +1355,17 @@ public sealed class ChoicePopup : FittingFrame, IHeardPopup, IHeldToEditor
             Width = Bounds.Width;
             list.MaxHeight = Math.Min(list.MaxHeight, Math.Max(list.Bounds.Height, high - (Bounds.Height - list.Bounds.Height)));
         }
-        choices.AddRange(more);
+        int at = choices.Count;
+        while (at > 0 && Last.Contains(choices[at - 1]))
+        {
+            at--;
+        }
+        bool onLast = at == 0 && list.SelectedIndex == 0;
+        choices.InsertRange(at, more);
+        if (onLast && more.Count > 0)
+        {
+            list.SelectedIndex = 0;
+        }
     }
 
     /// <summary>Takes out the choices that stand for what is <paramref name="gone"/>, the choice selected kept where it stays.</summary>

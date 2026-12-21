@@ -724,6 +724,10 @@ Stop takes them down, {leaving, select, quit {as Passenger quits} window {as the
     <value>Open Solutions</value>
     <comment>The heading, in the dock's or taskbar's menu, of the solution windows open.</comment>
   </data>
+  <data name="ChooseColour" xml:space="preserve">
+    <value>Choose Color…</value>
+    <comment>Show Fixes and Refactorings' row where the caret stands on a color a file writes: it opens the color picker for that color.</comment>
+  </data>
   <data name="BrushColourFixed" xml:space="preserve">
     <value>A brush's own color cannot be changed here</value>
     <comment>The status bar as a colour picked in the editor belongs to a brush whose colour its text does not write.</comment>
@@ -1297,6 +1301,14 @@ Make them writable?</value>
   <data name="CannotBeRenamed" xml:space="preserve">
     <value>{name} cannot be renamed</value>
     <comment>Why Rename is greyed on an Explorer row nothing renames.</comment>
+  </data>
+  <data name="ProjectItemsInMenu" xml:space="preserve">
+    <value>Project Items</value>
+    <comment>The greyed last item of Add | New on the solution's row (or a solution folder's): what a project takes, which is made from the project's own row.</comment>
+  </data>
+  <data name="ProjectItemsFromRow" xml:space="preserve">
+    <value>A class, a form or a window goes into a project: choose the project's row</value>
+    <comment>Why Project Items is greyed on the solution's row: Add | New on a project's row (or a folder in it) offers what that project takes.</comment>
   </data>
   <data name="NothingNewGoesIn" xml:space="preserve">
     <value>Nothing new goes in {name}</value>
@@ -2232,5 +2244,13 @@ Encoding ''{encoding}'' does not support some characters from the text, ''{chara
   <data name="HideBanner" xml:space="preserve">
     <value>Hide</value>
     <comment>A link of a banner over the window's middle (.NET, the mobile projects' needs): hides what it says in every window until it says something else.</comment>
+  </data>
+  <data name="PartOfSolutionAbove" xml:space="preserve">
+    <value>This folder is part of {solution}, in a folder above. Usage counts, Find Usages and builds here see only this folder.</value>
+    <comment>A banner over the window's middle where the folder open is part of a solution in a folder above it, which names its projects; {solution} is the solution's file name (Shop.slnx). Only what the folder holds is read, so counts and builds miss the solution's other projects.</comment>
+  </data>
+  <data name="OpenSolutionAbove" xml:space="preserve">
+    <value>Open Solution</value>
+    <comment>A link of the banner naming the solution in a folder above the open folder: opens that solution in the window, the files open now kept in its tabs.</comment>
   </data>
 </root>
