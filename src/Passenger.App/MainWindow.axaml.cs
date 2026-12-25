@@ -73,6 +73,9 @@ public partial class MainWindow : IdeWindow
     /// <summary>The session's builds and runs as this window shows them, made for each session it binds.</summary>
     private BuildRunController buildRun;
 
+    /// <summary>The IDE's window gives the keys to its editor, or where the person left them.</summary>
+    public override bool GivesKeysAsItOpens => false;
+
     public MainWindow()
     {
         UiThread.Own();
@@ -84,7 +87,7 @@ public partial class MainWindow : IdeWindow
             LineEndingText, EncodingButton, EncodingText, TargetFrameworkButton, TargetFrameworkText, announcer);
         // A search popup (Go to File, Find Action) stands just under the toolbar and the editor tabs, as tall as the theme draws them.
         popups = new PopupHost(Overlay, OverlayHost, Editors, () => session.Debug.Breakpoints,
-            () => Toolbar.Height + (OverlayHost.TryFindResource(TokenKeys.TabStripHeight, ActualThemeVariant, out object? tabs) && tabs is double strip ? strip : 0) + Gaps.Small);
+            () => Toolbar.Height + (ToolRow.IsVisible ? ToolRow.Bounds.Height : 0) + (OverlayHost.TryFindResource(TokenKeys.TabStripHeight, ActualThemeVariant, out object? tabs) && tabs is double strip ? strip : 0) + Gaps.Small);
         navigator = new Navigation.Navigator(new Navigation.NavigatorParts(Editors, () => session, popups, status, (path, opened) => OpenFile(path, opened), Editors.TextOf)
         {
             Declare = () => Request(AppActions.GoToDeclaration),
@@ -100,7 +103,7 @@ public partial class MainWindow : IdeWindow
             AddStepLibrary, AddCoverage, AddContinuousTesting, AddRequestMarks, AddRequests, AddMigrations, AddDatabase, AddContainers, AddRunMarks,
             AddRunHere, AddPlaces, AddSwitcher, AddHierarchy, AddSyntaxTree, AddClones, AddCodeMetrics, AddDependencyMap, AddIlViewer, AddTestDoubles,
             AddFileOperations, () => AcceptDrops(this), AddFileProperties, AddTargetFramework, AddRunTargets, AddRunAnything, AddCodeMoves,
-            AddBuildConfigurations, AddMobile, AddSolutionAbove, AddNodePackages, AddAutosave, AddReadOnly, AddConflicts, AddLookingAgain, AddConventions, AddErrors, AddProjectHostEnds, AddAbout, AddContextHelp,
+            AddBuildConfigurations, AddMobile, AddSolutionAbove, AddFolderGone, AddNodePackages, AddAutosave, AddReadOnly, AddConflicts, AddLookingAgain, AddConventions, AddErrors, AddProjectHostEnds, AddNodes, AddAbout, AddContextHelp,
             AddUpdates, AddWhatsNew, AddAgents, AddAgentWindow, AddDatabaseSqlServer, AddDiscord, AddShutdown, AddOwnWindows, AddPreview, AddXamlWorkspace, AddMarkdownPreview,
             AddFormDesigner, AddPropertiesWindow, AddStaleAnalyzers, AddExceptionCard
         ])
@@ -409,7 +412,7 @@ public partial class MainWindow : IdeWindow
         }
         else if (options.Files.Count == 0 && !options.NewWindow)
         {
-            ReopenLast();
+            IdeErrors.Observe(ReopenLastAsync());
         }
         if (options.Files.Count > 0)
         {
@@ -439,7 +442,7 @@ public partial class MainWindow : IdeWindow
     /// while Always Select Opened File is on; a row chosen there meanwhile stays chosen until then.</summary>
     private void FollowInExplorer()
     {
-        string? shown = Editors.Active?.Path;
+        string? shown = Editors.Active?.FilePath;
         if (shown is not null && shown != followed && settings.AlwaysSelectOpenedFile)
         {
             Explorer.Reveal(shown);
@@ -822,6 +825,7 @@ public partial class MainWindow : IdeWindow
     {
         ShowStop();
         ShowHotReloadButtons();
+        StatusBarFrame.Classes.Set(StyleClasses.Paused, session.Debug.Session is { State: DebugState.Paused });
     }
 
     /// <summary>A program the person debugs stopped: its cue, and the window comes to the front or asks for them, as Settings
@@ -1233,7 +1237,7 @@ public partial class MainWindow : IdeWindow
         Explorer.ShowView(explorerView);
         attachScope = kept.AttachScope ?? Debugging.AttachScope.Anywhere;
         Editors.Restore(kept.Editors, kept.EditorWindows);
-        if (Editors.Active is { } shown)
+        if (Editors.ActiveFile is { } shown)
         {
             session.Opened(shown.Path);
         }
@@ -1540,7 +1544,7 @@ public partial class MainWindow : IdeWindow
     {
         string? named = FolderNamed;
         OpenDocument? shown = Editors.ShownInMain;
-        Words? file = shown is null ? null : shown.OfNoFile ? Words.Verbatim(shown.Title) : Editors.NameOf(shown);
+        Words? file = shown is null ? null : shown.OfNoFile ? shown.Titled : Editors.NameOf(shown);
         this[ShownWords.TitleProperty] = file is null ? named is null ? Passenger.App.Welcome.WelcomeWords.WelcomeTitle : Words.Verbatim(named)
             : named is null ? file : WindowWords.TitleWithFile(Words.Verbatim(named), file);
         FollowInDiscord();
@@ -1572,7 +1576,7 @@ public partial class MainWindow : IdeWindow
     /// <summary>The status bar's caret and Vim mode words worded again, as <see cref="caretWords"/> runs it.</summary>
     private void UpdateCaret() => status.ShowCaret(CaretShown);
 
-    /// <summary>The editor whose caret the status bar words: the one shown, while it shows text.</summary>
+    /// <summary>The editor whose caret the status bar words and Find in Files starts from: the one shown, while it shows text.</summary>
     private CodeEditor? CaretShown => Editors.Active is { HoldsText: true } ? Editors.CodeEditor : null;
 
     private void OnProjectClicked(object? sender, RoutedEventArgs e) => ShowProjectMenu();

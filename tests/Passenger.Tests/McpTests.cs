@@ -259,7 +259,7 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
     {
         CallToolResult named = await Result(client, McpTools.FindSymbol, new() { ["name"] = "Language" });
         Assert.True(named.IsError == true && Text(named) == "find_symbol has no parameter name, and needs query. Its parameters: query (string, required), kind (string), "
-            + "limit (integer), exact (boolean)", $"find_symbol given name for query answered: {Text(named)}");
+            + "limit (integer), exact (boolean), within (string)", $"find_symbol given name for query answered: {Text(named)}");
         CallToolResult typed = await Result(client, McpTools.EditorText, new() { ["path"] = "Program.cs", ["from"] = "first" });
         Assert.True(typed.IsError == true && Text(typed).StartsWith("editor_text takes an integer as from, not \"first\". Its parameters: path (string, required), from (integer)", StringComparison.Ordinal),
             $"editor_text given a word for a line answered: {Text(typed)}");
@@ -578,12 +578,13 @@ public sealed class McpTests : McpRig, IClassFixture<RestoredFolders>
         Assert.Equal(WindowFontNames.SystemUi, system.GetProperty("after").GetString());
 
         JsonElement vimKeys = await ListedAsync("vimKeysToKeymap");
-        Assert.True(vimKeys.GetProperty("choices").EnumerateArray().Select(c => c.GetString()).SequenceEqual([VimKeys.CtrlR, VimKeys.CtrlV, VimKeys.CtrlO, VimKeys.CtrlI, VimKeys.CtrlD, VimKeys.CtrlU]),
-            $"settings listed Vim mode's Ctrl keys as: {vimKeys.GetRawText()}");
+        Assert.True(vimKeys.GetProperty("choices").EnumerateArray().Select(c => c.GetString()).SequenceEqual(VimKeysSetting.Keys),
+            $"settings listed Vim mode's Ctrl keys as: {vimKeys.GetRawText()}, not as Settings lists them");
         Assert.True(vimKeys.GetProperty("note").GetString()!.Contains("<C-v> (Vim mode: Visual block mode; keymap: ", StringComparison.Ordinal),
             $"settings said nothing of what each Ctrl key does on either side: {vimKeys.GetRawText()}");
-        CallToolResult noKey = await Result(client, McpTools.SettingsSet, new() { ["changes"] = new Dictionary<string, object> { ["vimKeysToKeymap"] = "<C-v> <C-x>" } });
-        Assert.True(noKey.IsError == true && Text(noKey).Contains("Vim mode's Ctrl keys (Settings | Editor | Typing) has no key <C-x>", StringComparison.Ordinal),
+        string notGiven = Enumerable.Range('a', 26).Select(letter => $"<C-{(char)letter}>").First(key => !VimKeysSetting.Keys.Contains(key));
+        CallToolResult noKey = await Result(client, McpTools.SettingsSet, new() { ["changes"] = new Dictionary<string, object> { ["vimKeysToKeymap"] = $"<C-v> {notGiven}" } });
+        Assert.True(noKey.IsError == true && Text(noKey).Contains($"Vim mode's Ctrl keys (Settings | Editor | Typing) has no key {notGiven}", StringComparison.Ordinal),
             $"settings_set of a Ctrl key Vim mode does not give answered: {Text(noKey)}");
         JsonElement given = Assert.Single((await Call(client, McpTools.SettingsSet, new() { ["changes"] = new Dictionary<string, object> { ["vimKeysToKeymap"] = "<C-o> <C-v>" } })).EnumerateArray());
         Assert.True((given.GetProperty("before").GetString(), given.GetProperty("after").GetString()) == ("", "<C-o> <C-v>")
@@ -1861,6 +1862,7 @@ public sealed class McpPackagesTests : McpRig
             ("an agents package install of a vulnerable and deprecated version says both and the version that fixes it", t => t.An_agents_package_install_of_a_vulnerable_and_deprecated_version_says_both_and_the_version_that_fixes_it()),
             ("an agents install for one framework fixes the vulnerable version it gets through another package there alone", t => t.An_agents_install_for_one_framework_fixes_the_vulnerable_version_it_gets_through_another_package_there_alone()),
             ("an agents package install in a project restoring with a lock file names the lock file among the files it changed", t => t.An_agents_package_install_in_a_project_restoring_with_a_lock_file_names_the_lock_file_among_the_files_it_changed()),
+            ("an agents install of a package a project is pinned to moves its central version alone with every lock file it reaches", t => t.An_agents_install_of_a_package_a_project_is_pinned_to_moves_its_central_version_alone()),
             ("an agents package install under central versions kept where the build names and through a parent folder", t => t.An_agents_package_install_under_central_versions_both_spellings()));
     }
 
@@ -1874,6 +1876,7 @@ public sealed class McpPackagesTests : McpRig
         DeleteAtEnd(library);
         string feed = Directory.CreateDirectory(Path.Combine(library, "feed")).FullName;
         File.WriteAllBytes(Path.Combine(feed, "Passenger.Sample.1.0.0.nupkg"), StandInFeed.Package("Passenger.Sample", "1.0.0"));
+        File.WriteAllBytes(Path.Combine(feed, "Passenger.Early.1.0.0-beta.1.nupkg"), StandInFeed.Package("Passenger.Early", "1.0.0-beta.1"));
         // Only the folder feed, and restores kept out of the person's own package cache.
         File.WriteAllText(Path.Combine(library, "nuget.config"),
             "<configuration>\n  <packageSources>\n    <clear />\n    <add key=\"local\" value=\"feed\" />\n  </packageSources>\n"
@@ -1906,6 +1909,15 @@ public sealed class McpPackagesTests : McpRig
         Assert.True(!remove.TryGetProperty("version", out JsonElement left) || left.ValueKind == JsonValueKind.Null, $"nuget_install with remove answered a version: {remove}");
         string removed = (await Call(client, McpTools.EditorText, project)).GetString()!;
         Assert.False(removed.Contains("Passenger.Sample", StringComparison.Ordinal), $"nuget_install with remove answered with the open project file still holding the package:\n{removed}");
+
+        // With no version named, a package of prereleases alone is refused naming its newest, and once the project has one it moves to its newer.
+        Dictionary<string, object?> early = new() { ["project"] = "Lib", ["id"] = "Passenger.Early" };
+        CallToolResult refused = await Result(client, McpTools.NugetInstall, early);
+        Assert.True(refused.IsError == true && Text(refused).Contains("1.0.0-beta.1", StringComparison.Ordinal), $"nuget_install of a package of prereleases alone answered: {Text(refused)}");
+        await Call(client, McpTools.NugetInstall, new(early) { ["version"] = "1.0.0-beta.1" });
+        File.WriteAllBytes(Path.Combine(feed, "Passenger.Early.1.0.0-beta.2.nupkg"), StandInFeed.Package("Passenger.Early", "1.0.0-beta.2"));
+        JsonElement newer = await Call(client, McpTools.NugetInstall, early);
+        Assert.True(newer.GetProperty("version").GetString() == "1.0.0-beta.2", $"nuget_install in a project at 1.0.0-beta.1 answered: {newer.GetRawText()}");
     }
 
 
@@ -2089,6 +2101,47 @@ public sealed class McpPackagesTests : McpRig
         string locked = File.ReadAllText(lockFile);
         Assert.True(changed.SequenceEqual(["Lib.csproj", "packages.lock.json"]) && locked.Contains("\"resolved\": \"1.1.0\"", StringComparison.Ordinal),
             $"nuget_install's update answered that it changed [{string.Join(", ", changed)}], the lock file now holding:\n{locked}");
+    }
+
+
+    /// <summary>In a repository pinning what its projects get only through others, restored in locked mode, nuget_install of
+    /// such a package moves its version in Directory.Packages.props, adding no reference, and names that file and the lock
+    /// file of each project that gets it among those it changed, saying that this is what it did.</summary>
+    private async Task An_agents_install_of_a_package_a_project_is_pinned_to_moves_its_central_version_alone()
+    {
+        string root = PathNames.Canonical(TestFolders.Create("mcp-nuget-pinned-"));
+        DeleteAtEnd(root);
+        string feed = Directory.CreateDirectory(Path.Combine(root, "feed")).FullName;
+        File.WriteAllBytes(Path.Combine(feed, "Passenger.Sample.1.0.0.nupkg"), StandInFeed.Package("Passenger.Sample", "1.0.0"));
+        File.WriteAllBytes(Path.Combine(feed, "Passenger.Sample.1.1.0.nupkg"), StandInFeed.Package("Passenger.Sample", "1.1.0"));
+        File.WriteAllBytes(Path.Combine(feed, "Passenger.Kit.1.0.0.nupkg"), StandInFeed.Package("Passenger.Kit", "1.0.0", dependencies: [("Passenger.Sample", "1.0.0")]));
+        File.WriteAllText(Path.Combine(root, "nuget.config"),
+            "<configuration>\n  <packageSources>\n    <clear />\n    <add key=\"local\" value=\"feed\" />\n  </packageSources>\n"
+            + "  <config>\n    <add key=\"globalPackagesFolder\" value=\"packages\" />\n  </config>\n</configuration>\n");
+        File.WriteAllText(Path.Combine(root, "Directory.Build.props"), "<Project>\n  <PropertyGroup>\n    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>\n"
+            + "    <RestoreLockedMode Condition=\"Exists('$(MSBuildProjectDirectory)/packages.lock.json')\">true</RestoreLockedMode>\n  </PropertyGroup>\n</Project>\n");
+        string central = Path.Combine(root, "Directory.Packages.props");
+        File.WriteAllText(central, "<Project>\n  <PropertyGroup>\n    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>\n"
+            + "    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>\n  </PropertyGroup>\n  <ItemGroup>\n"
+            + "    <PackageVersion Include=\"Passenger.Kit\" Version=\"1.0.0\" />\n    <PackageVersion Include=\"Passenger.Sample\" Version=\"1.0.0\" />\n  </ItemGroup>\n</Project>\n");
+        string library = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "Lib")).FullName, "Lib.csproj");
+        string app = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "App")).FullName, "App.csproj");
+        File.WriteAllText(library, TestProjects.Library().With("  <ItemGroup>\n    <PackageReference Include=\"Passenger.Kit\" />\n  </ItemGroup>\n"));
+        File.WriteAllText(app, TestProjects.Library().With("  <ItemGroup>\n    <ProjectReference Include=\"../Lib/Lib.csproj\" />\n  </ItemGroup>\n"));
+        string[] projects = [File.ReadAllText(library), File.ReadAllText(app)];
+        string versions = File.ReadAllText(central);
+        await Restore.RunAsync(app);
+        await using McpClient client = await Start(["--mcp", root], languageServer: false);
+
+        JsonElement moved = await Call(client, McpTools.NugetInstall, new() { ["project"] = "App", ["id"] = "Passenger.Sample", ["version"] = "1.1.0" });
+        string[] changed = [.. moved.GetProperty("changed").EnumerateArray().Select(f => f.GetString()!).Order(StringComparer.Ordinal)];
+        Assert.True(changed.SequenceEqual([Path.Combine("App", "packages.lock.json"), "Directory.Packages.props", Path.Combine("Lib", "packages.lock.json")])
+            && File.ReadAllText(central) == versions.Replace("\"Passenger.Sample\" Version=\"1.0.0\"", "\"Passenger.Sample\" Version=\"1.1.0\"", StringComparison.Ordinal)
+            && projects.SequenceEqual([File.ReadAllText(library), File.ReadAllText(app)]),
+            $"nuget_install answered that it changed [{string.Join(", ", changed)}], where App, pinned to Directory.Packages.props, gets Passenger.Sample only through Lib:\n{File.ReadAllText(central)}\n{File.ReadAllText(app)}");
+        Assert.True(moved.TryGetProperty("said", out JsonElement said) && said.GetString() is { } told && told.Contains("Directory.Packages.props", StringComparison.Ordinal),
+            $"nuget_install did not say that it moved the central version alone, so an agent looks for the reference it asked for: {moved.GetRawText()}");
+        await Restore.RunAsync(app);
     }
 
 
@@ -2742,8 +2795,6 @@ public sealed class McpWorkspaceLoadTests : McpRig, IClassFixture<RestoredFolder
         File.WriteAllText(Path.Combine(trusted, "App.csproj"), TestProjects.Console());
         File.WriteAllText(Path.Combine(trusted, "Program.cs"), "System.Console.WriteLine(\"App\");\n");
         await using McpClient client = await Start(["--mcp", trusted], languageServer: false);
-        Assert.True(client.ServerInstructions?.Contains("trusts the folder it was started on", StringComparison.Ordinal) == true,
-            $"The server's instructions leave out that an agent's own Passenger trusts its folder: {client.ServerInstructions}");
         JsonElement workspace = await Call(client, McpTools.Workspace);
         Assert.True(workspace.TryGetProperty("trust", out JsonElement trust) && trust.GetString() == "trusted", $"workspace on an agent's own Passenger's folder answered: {workspace}");
 

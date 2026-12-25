@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Passenger.App.Navigation;
 using Passenger.App.Web;
 using Passenger.Core;
@@ -18,6 +19,7 @@ internal sealed partial class CodeCompletion
     private readonly AssistContext context;
     private readonly PopupPlacement popups;
     private readonly CompletionPopup completion = new();
+    private readonly ListHearing hearing;
     private readonly InfoCard itemCard;
     private readonly Dictionary<CompletionItem, LiveTemplate> templatesOffered = [];
     private readonly Dictionary<CompletionItem, (PostfixTemplate Template, PostfixTarget Target)> postfixOffered = [];
@@ -40,6 +42,7 @@ internal sealed partial class CodeCompletion
     {
         this.context = context;
         this.popups = popups;
+        hearing = new ListHearing(popups, completion, () => completion.IsVisible ? completion.Rows.Count : 0);
         itemCard = new InfoCard(AssistWords.Documentation, context.Browse);
         popups.Add(completion);
         popups.Add(itemCard, Close);
@@ -60,6 +63,55 @@ internal sealed partial class CodeCompletion
         };
         completion.Swatch = item => open?.Own?.Swatch(item);
         completion.Filters.Changed += (_, _) => Filter();
+        // The language and the look, by the editors: the list itself is told of a look at each layer it is put on, as placing does.
+        ShownWords.Follow(context.Editors, PlaceSoon);
+        Tokens.Follow(context.Editors, PlaceSoon);
+        // The editor moves under an open list as a bar over it comes or goes (a file's found to have no outline), or by a look.
+        completion.LayoutUpdated += (_, _) =>
+        {
+            if (EditorsPlace != placedBy)
+            {
+                PlaceSoon();
+            }
+        };
+    }
+
+    /// <summary>Where the editor stood in its window as the open list was last placed.</summary>
+    private Point? placedBy;
+
+    /// <summary>Where the editor stands in its window, one place whichever layer the list is on.</summary>
+    private Point? EditorsPlace => TopLevel.GetTopLevel(Editor) is { } window ? Editor.TranslatePoint(default, window) : null;
+
+    /// <summary>Whether the open list is about to be placed again.</summary>
+    private bool placing;
+
+    /// <summary>The open list placed again, its chosen item described again, by its rows' size and its line's place in the
+    /// language, the look and the window as they now stand: once what is under way is done, a layout among it, since
+    /// placing lays out.</summary>
+    private void PlaceSoon()
+    {
+        if (placing || !completion.IsVisible)
+        {
+            return;
+        }
+        placing = true;
+        UiThread.Post(() =>
+        {
+            placing = false;
+            if (completion.IsVisible && filtered is { } shown)
+            {
+                PlaceAt(shown.List.Start);
+                IdeErrors.Observe(DescribeSelected());
+            }
+        });
+    }
+
+    /// <summary>The list placed under its line, by where the editor stands now.</summary>
+    private void PlaceAt(int start)
+    {
+        placedBy = EditorsPlace;
+        completion.Within(popups.Widest);
+        popups.Place(completion, start, above: false);
     }
 
     /// <summary>The list opened over the caret.</summary>
@@ -199,12 +251,20 @@ internal sealed partial class CodeCompletion
     /// late they come (a list the server is asked again for as the name is typed, its items new).</summary>
     private void TellChosen(bool opening)
     {
-        if (completion.Selected is not { } row)
+        if (completion.Selected is not null)
         {
-            return;
+            hearing.Tell(Said, moving ? Urgency.Assertive : Urgency.Polite);
         }
-        Words said = PopupPlacement.Chosen(Words.Verbatim(row.Item.Label), KindWords(row.Item), completion.ChosenAt, completion.Rows.Count);
-        popups.Tell((opening ? AssistWords.CompletionTold(said) : said).Shown, moving ? Urgency.Assertive : Urgency.Polite, completion);
+
+        Words Said()
+        {
+            if (completion.Selected is not { } row)
+            {
+                return Words.Verbatim(string.Empty);
+            }
+            Words said = PopupPlacement.Chosen(Words.Verbatim(row.Item.Label), KindWords(row.Item), completion.ChosenAt, completion.Rows.Count);
+            return opening ? AssistWords.CompletionTold(said) : said;
+        }
     }
 
     /// <summary>Tells a screen reader the chosen item's documentation, the words of the card beside the list, as Quick
@@ -235,7 +295,7 @@ internal sealed partial class CodeCompletion
             return;
         }
         documentationAsked = null;
-        popups.Tell(CardHolds ? itemCard.Text : AssistWords.NoDocumentationFor(Words.Verbatim(item.Label)).Shown, Urgency.Polite, itemCard);
+        popups.Tell(CardHolds ? itemCard.Text : AssistWords.NoDocumentationFor(Words.Verbatim(item.Label)), Urgency.Polite, itemCard);
     }
 
     /// <summary>What a kind of item is called, said after its name.</summary>
@@ -375,8 +435,11 @@ internal sealed partial class CodeCompletion
     /// asked in, where its name starts as far as the caret then tells (as an open list's <see cref="Completion.Start"/>,
     /// where it was asked), and the text's version at the last look, so a caret moved alone is told from one moved by
     /// typing.</summary>
-    private sealed class Ask(TextDocument document, int from)
+    private sealed class Ask(TextDocument document, int from, bool forWord)
     {
+        /// <summary>Whether it is asked for a word begun, which is taken back once the caret is at its start again.</summary>
+        public bool ForWord => forWord;
+
         public TextDocument Document => document;
 
         public int From => from;
@@ -393,14 +456,40 @@ internal sealed partial class CodeCompletion
         LetGoOfAsking();
         TextDocument document = Editor.Document;
         TextSnapshot text = document.Snapshot;
-        int from = Math.Min(Editor.Selections.Primary.Caret, text.Length);
+        int caret = Math.Min(Editor.Selections.Primary.Caret, text.Length);
+        int from = caret;
         while (from > 0 && IsWordChar(text[from - 1]))
         {
             from--;
         }
-        Ask ask = new(document, from);
+        Ask ask = new(document, from, from < caret);
         asking = ask;
+        Follow(document);
         return ask;
+    }
+
+    /// <summary>The document a list is shown or asked for in, heard for an Undo or Redo.</summary>
+    private TextDocument? followed;
+
+    /// <summary>Follows the document a list is for until it closes: an Undo or Redo takes back the word it answers, or what
+    /// stood round it, so it goes, and an Enter meant for the code finds none.</summary>
+    private void Follow(TextDocument? document)
+    {
+        if (followed == document)
+        {
+            return;
+        }
+        followed?.Changed -= TakenBack;
+        followed = document;
+        followed?.Changed += TakenBack;
+    }
+
+    private void TakenBack(object? sender, DocumentChangedEventArgs change)
+    {
+        if (change.Reason != ChangeReason.Edit)
+        {
+            TypingLeft();
+        }
     }
 
     private void LetGoOfAsking() => asking = null;
@@ -417,7 +506,7 @@ internal sealed partial class CodeCompletion
     {
         int caret = Editor.Selections.Primary.Caret;
         int from = ask.From;
-        if (Editor.Document != ask.Document || !OneCaret || caret < from)
+        if (Editor.Document != ask.Document || !OneCaret || caret < from || (ask.ForWord && caret == from))
         {
             return false;
         }
@@ -512,7 +601,7 @@ internal sealed partial class CodeCompletion
         {
             Label = new string('m', 4 + i * 3),
             Kind = kinds[i % kinds.Length],
-            Detail = i % 2 == 0 ? new string('n', 6 + i) : null,
+            Said = i % 2 == 0 ? Words.Verbatim(new string('n', 6 + i)) : null,
         }))]);
     }
 
@@ -524,6 +613,7 @@ internal sealed partial class CodeCompletion
         templatesFor = null;
         postfixOffered.Clear();
         open = list;
+        Follow(Editor.Document);
         lastAsked = null;
         Filter();
     }
@@ -645,29 +735,31 @@ internal sealed partial class CodeCompletion
         int start = named?.Start ?? (served.FirstOrDefault(i => i.TextEdit is not null)?.TextEdit is { } edit
             ? lsp.OffsetOf(edit.Range.Start)
             : lsp.IsRazor ? RazorWordStart(caret, served) : web is not null ? WebAssist.WebWordStart(web, Editor.Document.Snapshot, caret) : context.WordStart(caret));
+        // A template goes in for the name as typed by now: where the list was asked at is the middle of a name typed on, where none goes.
+        int typed = Editor.Selections.Primary.Caret;
         // The live templates that may go here are listed with the server's items, ahead of a keyword they share.
-        TemplateScope scope = web is null && context.Syntax is { } syntax ? TemplateScopes.At(syntax, caret).Scope : TemplateScope.None;
+        TemplateScope scope = web is null && context.Syntax is { } syntax ? TemplateScopes.At(syntax, typed).Scope : TemplateScope.None;
         if (templatesFor != (Templates, scope))
         {
             templatesOffered.Clear();
             foreach (LiveTemplate template in Templates.In(scope))
             {
-                templatesOffered[new CompletionItem { Label = template.Abbreviation, Kind = CompletionItemKind.Snippet, Detail = template.Described.Shown, SortText = "!" + template.Abbreviation }] = template;
+                templatesOffered[new CompletionItem { Label = template.Abbreviation, Kind = CompletionItemKind.Snippet, Said = template.Described, SortText = "!" + template.Abbreviation }] = template;
             }
             templatesFor = (Templates, scope);
         }
         if (before is null)
         {
             postfixOffered.Clear();
-            foreach ((PostfixTemplate postfix, PostfixTarget target) in Templates.PostfixInCompletion ? Postfixes(Math.Min(start, caret), caret) : [])
+            foreach ((PostfixTemplate postfix, PostfixTarget target) in Templates.PostfixInCompletion ? Postfixes(Math.Min(start, typed), typed) : [])
             {
-                postfixOffered[new CompletionItem { Label = postfix.Name, Kind = CompletionItemKind.Snippet, Detail = postfix.Example, SortText = "~" + postfix.Name }] = (postfix, target);
+                postfixOffered[new CompletionItem { Label = postfix.Name, Kind = CompletionItemKind.Snippet, Said = Words.Code(postfix.Example), SortText = "~" + postfix.Name }] = (postfix, target);
             }
         }
         IReadOnlyList<CompletionItem> ahead = named?.Items ?? [];
         // A template goes in at one caret, so none is offered where the carets fill a template's linked places.
         CompletionItem[] offered = fitting || Editor.Selections.HasMultiple ? [] : [.. templatesOffered.Keys, .. postfixOffered.Keys];
-        int listStart = before?.Start ?? Math.Min(start, Editor.Selections.Primary.Caret);
+        int listStart = before?.Start ?? Math.Min(start, typed);
         string listTail = named is { Tail: { } tail } ? tail : web is not null ? Tail(asked, served, caret) : string.Empty;
         string lead = web is not null && start < caret && caret <= asked.Length ? asked.GetText(start, caret - start) : string.Empty;
         LetGoOfAsking();
@@ -678,6 +770,7 @@ internal sealed partial class CodeCompletion
             Lead = lead,
             Coming = !fitting && before is null && list?.Later is not null,
         };
+        Follow(Editor.Document);
         Filter();
         return open;
     }
@@ -735,6 +828,10 @@ internal sealed partial class CodeCompletion
         return holding.Task;
     }
 
+    /// <summary>Whether the list shown was opened for a word begun: once Backspace has taken it all back the list answers
+    /// nothing, and an Enter meant for the code finds none. One opened at a dot, or asked for with nothing typed, stays.</summary>
+    private bool forWord;
+
     /// <summary>What the open list is narrowed by with the name typed up to <paramref name="end"/> (the caret when not
     /// given); null, the list closed, once the caret has left the name or what is typed is no name.</summary>
     private Narrowing? NarrowedTo(int? end = null)
@@ -760,6 +857,11 @@ internal sealed partial class CodeCompletion
         }
         bool led = skip > 0 && typed.StartsWith(lead[..skip], StringComparison.Ordinal) && typed[skip..].All(IsWordChar);
         if (!led && !typed.All(IsWordChar))
+        {
+            Close();
+            return null;
+        }
+        if (forWord && completion.IsVisible && (led ? typed.Length == skip : typed.Length == 0))
         {
             Close();
             return null;
@@ -839,7 +941,20 @@ internal sealed partial class CodeCompletion
         }
         // The rows of the name as shown, the list grown, answered again or filtered, keep the item chosen and the place scrolled to.
         bool sameList = filtered is { } shown && ReferenceEquals(shown.List, narrowing.List);
-        completion.Show(rows, sameName: !opening && filtered is { } before && before.Typed == narrowing.Typed && before.List.Start == narrowing.List.Start);
+        bool sameName = !opening && filtered is { } before && before.Typed == narrowing.Typed && before.List.Start == narrowing.List.Start;
+        completion.Show(rows, sameName);
+        if (sameName)
+        {
+            hearing.Changed();
+        }
+        else
+        {
+            hearing.Typed();
+        }
+        if (opening)
+        {
+            forWord = narrowing.Bare.Length > 0;
+        }
         if (opening || !sameList)
         {
             completion.Filters.Offer(AfterDot(narrowing.List) ? narrowing.Ranked.Kinds : MemberKinds.None, fresh: opening);
@@ -851,8 +966,7 @@ internal sealed partial class CodeCompletion
         {
             Opened?.Invoke(this, EventArgs.Empty);
         }
-        completion.Within(popups.Widest);
-        popups.Place(completion, narrowing.List.Start, above: false);
+        PlaceAt(narrowing.List.Start);
         if (opening)
         {
             TellChosen(opening: true);
@@ -1170,7 +1284,11 @@ internal sealed partial class CodeCompletion
 
     public void Close() => Close(committed: false);
 
-    /// <summary>Vim mode left insert mode: a list shown or still asked for is let go, as nothing more is typed into it.</summary>
+    /// <summary>Whether something is the list's own or its card's, which may take the keys and leave the list open.</summary>
+    public bool Holds(object? element) => element is Visual inside && (completion.IsVisualAncestorOf(inside) || inside == completion || itemCard.IsVisualAncestorOf(inside) || inside == itemCard);
+
+    /// <summary>Nothing more is typed into a list shown or still asked for, which is let go: the keys left the editor, an Undo
+    /// or Redo took back its word, or Vim mode left insert mode.</summary>
     public void TypingLeft()
     {
         if (open is not null || asking is not null || completion.IsVisible)
@@ -1188,12 +1306,13 @@ internal sealed partial class CodeCompletion
         describing?.Cancel();
         documentationAsked = null;
         open = null;
+        Follow(null);
         lastAsked = null;
         completion.IsVisible = false;
         popups.HideBeside(itemCard);
         if (shown && !committed)
         {
-            popups.Tell("Completion closed", Urgency.Polite, completion);
+            popups.Tell(AssistWords.CompletionClosed, Urgency.Polite, completion);
         }
         Closed?.Invoke(this, EventArgs.Empty);
     }
@@ -1264,7 +1383,7 @@ internal sealed partial class CodeCompletion
             // Every overload the item names, those the call its name already makes no longer fits set back.
             itemCard.AddOverloads(item.Overloads!, item.OverloadFits, shownIn);
         }
-        else if (item.Detail is { Length: > 0 } detail)
+        else if ((item.Said?.Shown ?? item.Detail) is { Length: > 0 } detail)
         {
             itemCard.AddServed(detail, null, shownIn);
         }

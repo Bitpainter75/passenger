@@ -97,11 +97,17 @@ public class UnextractedWordsTests
         ("System.DateTime at = default; System.Console.WriteLine(at.ToString(\"T\"));", null, null),
         ("ListBox l = new() { ItemsSource = new[] { name, \"Open Files\" } };", "\"Open Files\" is an item a control lists", null),
         ("Words w = Numbers.Words(3); Words v = ForAgents.Said();", null, null),
+        ("_ = 0; } sealed class Peer : Avalonia.Automation.Peers.AutomationPeer { protected override string? GetNameCore() => \"Closed list\";",
+            "\"Closed list\" is what a screen reader is answered by GetNameCore", null),
+        ("_ = 0; } sealed class Peer(Words said) : Avalonia.Automation.Peers.AutomationPeer { protected override string? GetNameCore() => said.Shown; string? Of() => \"Closed list\";", null, null),
         ("string said = Numbers.Said(3); Words w = said;", "Numbers.Said's English for agents and logs reaches words a person reads by way of said", null),
         ("string said = Kind.Failed.ToString(); Words w = said;", "Kind.Failed.ToString(), an enum's value named in English, reaches words a person reads by way of said", null),
         ("string[] listed = [name, \"Open every file\"]; ListBox l = new() { ItemsSource = listed };", "\"Open every file\" reaches words a person reads by way of listed", null),
         ("System.Func<int, string> text = i => \"the file is gone\"; TextBlock t = new() { Text = text(1) };",
             "\"the file is gone\" reaches words a person reads by way of a lambda in Show → text's call", null),
+        ("TextBlock t = new() { Text = new Passenger.Lists.Item { Detail = $\"in {name}\" }.Detail };", "\"in {}\" reaches words a person reads by way of Item.Detail", null),
+        ("Words w = new Passenger.Lists.Place(\"read by the code\").Shown;", "\"read by the code\" reaches words a person reads by way of Place.Shown", null),
+        ("Words w = new Passenger.Lists.Item { Detail = $\"{name}.cs\" }.Detail!;", null, null),
         ("ListBox l = new() { ItemsSource = new List<Timed>() };", "\"no time was measured\" reaches words a person reads by way of Timed.ToString's return", null),
     ], async row =>
     {
@@ -142,6 +148,10 @@ public class UnextractedWordsTests
             public class Button : Avalonia.AvaloniaObject { public static readonly Avalonia.AvaloniaProperty ContentProperty = new(); public object? Content { get; set; } }
             public class ListBox : Avalonia.AvaloniaObject { public System.Collections.IEnumerable? ItemsSource { get; set; } }
             public static class ToolTip { public static void SetTip(Avalonia.AvaloniaObject control, object? tip) { } }
+        }
+        namespace Avalonia.Automation.Peers
+        {
+            public abstract class AutomationPeer { protected virtual string? GetNameCore() => null; }
         }
         namespace Passenger.Core
         {
@@ -186,6 +196,11 @@ public class UnextractedWordsTests
 
     private static readonly SyntaxTree HomeTree = CSharpSyntaxTree.ParseText(Home, ParseOptions);
 
+    /// <summary>Another of Passenger's assemblies, whose types keep strings an assembly over it sets and shows.</summary>
+    private static readonly MetadataReference Lists = CSharpCompilation.Create("Passenger.Lists",
+        [CSharpSyntaxTree.ParseText("namespace Passenger.Lists { public sealed class Item { public string? Detail { get; init; } } public sealed record Place(string Shown); }", ParseOptions)],
+        PlatformReferences.System, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)).ToMetadataReference();
+
     private static readonly ImmutableArray<DiagnosticAnalyzer> Analyzers =
         [new UnextractedWords(), new WordsComparisons(), new AgentsWords(), new WordsGivenAsObjects(), new UnwordedFailures(), new WordsThroughStrings()];
 
@@ -194,7 +209,7 @@ public class UnextractedWordsTests
     private static readonly CSharpCompilation AgentsBase = BaseCompilation(agents: true);
 
     private static CSharpCompilation BaseCompilation(bool agents) => CSharpCompilation.Create("Shows", [HomeTree],
-        PlatformReferences.System.Add(PlatformReferences.FromAssembly(typeof(Assert).Assembly)),
+        PlatformReferences.System.Add(PlatformReferences.FromAssembly(typeof(Assert).Assembly)).Add(Lists),
         new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, specificDiagnosticOptions: new Dictionary<string, ReportDiagnostic>
         {
             ["PSG0012"] = agents ? ReportDiagnostic.Suppress : ReportDiagnostic.Warn,

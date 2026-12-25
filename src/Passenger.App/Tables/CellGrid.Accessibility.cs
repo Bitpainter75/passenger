@@ -8,9 +8,9 @@ using Passenger.Text;
 namespace Passenger.App.Tables;
 
 /// <summary>The grid as a screen reader reads it (<see cref="AccessibleText"/>): a read-only document of its column titles'
-/// line and a line for each row on screen, a row's cells' words between tabs, the caret on the chosen cell; read again as
-/// the grid scrolls or shows another table, so a sheet of a million rows costs a reader only what is on screen. Made the
-/// first time a reader asks, so a grid no reader reads tells nothing as it moves.</summary>
+/// line, the one its rows are sorted by saying so, and a line for each row on screen, a row's cells' words between tabs, the
+/// caret on the chosen cell; read again as the grid scrolls or shows another table, so a sheet of a million rows costs a
+/// reader only what is on screen. Made the first time a reader asks, so a grid no reader reads tells nothing as it moves.</summary>
 public sealed partial class CellGrid
 {
     /// <summary>The most of a cell's words a reader's line holds: a long cell's first, as the cell shows it cut short.</summary>
@@ -228,13 +228,15 @@ public sealed partial class CellGrid
             List<int[]> cells = [];
             if (shown is not null)
             {
+                Func<int, int, string> read = shown.Cells();
                 for (int column = 0; column < shown.ColumnCount; column++)
                 {
                     if (column > 0)
                     {
                         text.Append('\t');
                     }
-                    Cut(text, CellGrid.Shown(shown.Header(column)));
+                    string title = CellGrid.Shown(read(-1, column));
+                    Cut(text, shown.Sort is { } sort && sort.Column == column ? ColumnTitles.SortedSaid(Words.Verbatim(title), sort.Descending).Shown : title);
                 }
                 for (int row = first; row < end; row++)
                 {
@@ -249,7 +251,7 @@ public sealed partial class CellGrid
                             text.Append('\t');
                         }
                         at[column] = text.Length - start;
-                        Cut(text, CellGrid.Shown(CellGrid.Shown(shown, row, column)));
+                        Cut(text, CellGrid.Shown(shown.IsAbsent(row, column) ? string.Empty : read(row, column)));
                     }
                     cells.Add(at);
                 }

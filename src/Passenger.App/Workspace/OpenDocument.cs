@@ -187,7 +187,11 @@ public sealed class OpenDocument : Observable
 
     /// <summary>Its title or its tab's mark changed: a table's connection renamed or marked, a console's connection marked, a
     /// tool window's title.</summary>
-    internal void TitleChanged() => Raise(nameof(Title));
+    internal void TitleChanged()
+    {
+        Raise(nameof(Title));
+        Raise(nameof(Name));
+    }
 
     /// <summary>Whether its tab holds changes not yet written anywhere but in it: a table's not yet submitted.</summary>
     public bool HasPending => DatabaseTable is { Edits.IsEmpty: false };
@@ -947,11 +951,21 @@ public sealed class OpenDocument : Observable
     }
 
     public string Path { get; private set; }
-    public string Name => System.IO.Path.GetFileName(Path);
+
+    /// <summary>The file its tab is of, a diff's the one its right side is of; null where <see cref="Path"/> names none (a
+    /// tool window's id, DB Deck's made up).</summary>
+    public string? FilePath => Tool is null && DatabaseTab is null ? Path : null;
+
+    /// <summary>What it is called wherever it is named: its file's name, and with none its <see cref="Title"/>, never the
+    /// path made up for its tab.</summary>
+    public string Name => System.IO.Path.GetFileName(FilePath) ?? Title;
 
     /// <summary>What its tab is called: its name, a diff's title ("Shop.cs: HEAD and your version"), or for release notes the
     /// app carries what they are ("What's New in 0.2.0").</summary>
-    public string Title => DatabaseTab?.Title ?? Tool?.Window.Title.Shown ?? Diff?.Shown.Title ?? (Updates.ReleaseNotes.VersionOf(Path) is { } version ? Updates.ReleaseNotes.TitleOf(version).Shown : Name);
+    public Words Titled => DatabaseTab?.Title ?? Tool?.Window.Title ?? Diff?.Shown.Title ?? (Updates.ReleaseNotes.VersionOf(Path) is { } version ? Updates.ReleaseNotes.TitleOf(version) : Words.Verbatim(Name));
+
+    /// <summary><see cref="Titled"/> as the person reads it now.</summary>
+    public string Title => Titled.Shown;
 
     /// <summary>Whether this is release notes the app carries, which its tab shows rendered (What's New), read-only.</summary>
     public bool IsReleaseNotes => Updates.ReleaseNotes.VersionOf(Path) is not null;
@@ -1811,6 +1825,13 @@ public sealed class OpenDocument : Observable
             WriteFailed?.Invoke(this, EditorWords.CouldNotBeSaved(Name, RefusedException.Of(refused)));
         }
         return false;
+    }
+
+    /// <summary>Takes the text as unsaved again: what its last save wrote is gone, or lies where nobody will look.</summary>
+    public void TakeUnsaved()
+    {
+        Text.MarkUnsaved();
+        Raise(nameof(IsModified));
     }
 
     /// <summary>Takes how the file is stored now, unless that is what it has already in all but name (ASCII reads as

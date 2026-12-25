@@ -211,7 +211,7 @@ public sealed class CommitView : DockPanel, IOwnKeys
     private bool listingRepositories;
     private readonly Panel pagesShown = new();
     private readonly ToolFlow bar;
-    private readonly DockPanel changes;
+    private readonly Grid changes;
     private readonly StackPanel tools;
     private StashesView? stashes;
     private readonly TextBox message;
@@ -283,6 +283,7 @@ public sealed class CommitView : DockPanel, IOwnKeys
         [
             ListMenus.Open(ActionTitles.ShowDiff, () => DiffRequested?.Invoke(this, chosen.Change.Path)),
             ListMenus.Source(() => OpenRequested?.Invoke(this, chosen.Change.Path), Deleted(chosen.Change)),
+            .. vcs.SolvedConflicts.Any(path => PathNames.Same(path, chosen.Change.Path)) ? [ListMenus.Item(ActionTitles.ReopenConflict, () => ReopenRequested?.Invoke(this, chosen.Change.Path))] : Array.Empty<Control>(),
             new Separator(),
             ListMenus.Item(ToolWindowWords.RollbackEllipsis, () => RollbackRequested?.Invoke(this, [.. ChosenChanges(chosen)]), vcs.WhyNotRollback([.. ChosenChanges(chosen)])),
             ListMenus.Keyed(ActionTitles.Stage, AppActions.Stage, () => StageRequested?.Invoke(this, ([.. ChosenChanges(chosen)], true)), WhyNotStage([.. ChosenChanges(chosen)], stage: true)),
@@ -415,7 +416,7 @@ public sealed class CommitView : DockPanel, IOwnKeys
         // A window shorter than the form scrolls it, so Commit is still reached sharing a column with another window.
         form = new Border
         {
-            [DockProperty] = Dock.Bottom,
+            [Grid.RowProperty] = 1,
             BorderThickness = Hairlines.Above,
             Child = new ScrollViewer { Content = new StackPanel { Children = { underWay, options, unsigned, movesOffer, message, buttons } } },
         };
@@ -446,7 +447,8 @@ public sealed class CommitView : DockPanel, IOwnKeys
         pages.Chosen += (_, shown) => ShowStashes(shown);
         bar = new ToolFlow { Margin = new Thickness(Gaps.Small, Gaps.Hair), Children = { tools } };
         Border top = ToolBars.Top(bar);
-        changes = new DockPanel { Children = { form, new Panel { Children = { list, placeholder } } } };
+        // The files first, so Tab goes from them to the form under them, whose message still takes the keys as the window shows.
+        changes = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Children = { new Panel { Children = { list, placeholder }, [PaneSplit.AsideProperty] = true }, form } };
         // However short the window, three rows of the changes stay in sight: the form scrolls first.
         changes.SizeChanged += (_, e) => form.MaxHeight = Math.Max(0, e.NewSize.Height - (ListRow.Height * 3));
 
@@ -733,6 +735,9 @@ public sealed class CommitView : DockPanel, IOwnKeys
     /// <summary>A conflicted file to merge, double-clicked.</summary>
     public event EventHandler<string>? MergeRequested;
 
+    /// <summary>A file whose conflict was solved earlier in the merge, to be put in conflict again.</summary>
+    public event EventHandler<string>? ReopenRequested;
+
     /// <summary>Show Diff's keys, as the Commit window takes them (<see cref="AppActions.KeysIn"/>), ahead of what they run
     /// elsewhere while a file is chosen.</summary>
     public bool TakesKey(KeyEventArgs e) => list.IsKeyboardFocusWithin && list.SelectedItem is CommitRow && AppActions.Presses(AppActions.ShowDiff, e);
@@ -949,11 +954,17 @@ public sealed class CommitView : DockPanel, IOwnKeys
         {
             return false;
         }
+        // Begun before what is held back is waited for: a commit pressed meanwhile shows under way at once.
+        if (vcs.BeginCommit(Files.Count(r => r.IsChosen || resolving.ContainsKey(r)), out Working? work) is not null)
+        {
+            return false;
+        }
+        using Working? held = work;
         await Task.WhenAll([.. resolving.Values]);
         Dictionary<string, PartialCommit> partial = Partial();
         string? first = movesOffer.IsVisible && movesFirst.IsChecked == true && !Amend
             ? (movesMessage.Text is { } typed && typed.Trim().Length > 0 ? typed : movesWritten) : null;
-        CommitResult made = await vcs.CommitAsync(Chosen, Message, Amend, push, signing: Signing, partial: partial, movesFirst: first);
+        CommitResult made = await vcs.CommitAsync(Chosen, Message, Amend, push, signing: Signing, partial: partial, movesFirst: first, begun: work);
         bool notSigned = !made.Commit.Succeeded && SigningFailure.Begins(made.Commit.Message);
         unsigned.Text = notSigned ? made.Commit.Message : null;
         unsigned.IsVisible = notSigned;
@@ -1503,6 +1514,7 @@ public sealed class CommitView : DockPanel, IOwnKeys
         DockPanel.SetDock(toggle, Dock.Left);
         DockPanel.SetDock(box, Dock.Left);
         DockPanel row = new() { Height = ListRow.Height, Children = { toggle, box, content } };
+        RowPeer.Ticks(row, box);
         bool setting = false;
         string? nameColour = null;
         box.IsCheckedChanged += (_, _) =>

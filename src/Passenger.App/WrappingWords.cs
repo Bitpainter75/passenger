@@ -1,8 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
+using Avalonia.VisualTree;
+using Passenger.Core;
+using Passenger.Editor;
 
 namespace Passenger.App;
 
@@ -10,7 +14,8 @@ namespace Passenger.App;
 /// way: they break only between words, and a word wider than the room (a long compound, a name of no spaces) ends in an
 /// ellipsis, whole in its tip (<see cref="TrimmedTip"/>), never broken inside. Their layout is made from their text whole,
 /// as TextBlock's own, through its text source, breaks a paragraph's last word wider than its line inside it even where
-/// words are to overflow their line; words given as runs keep TextBlock's own.</summary>
+/// words are to overflow their line; words given as runs keep TextBlock's own. Those in the error's colour say why something
+/// was refused or failed, so a screen reader is told them as they come.</summary>
 public sealed class WrappingWords : TextBlock
 {
     public WrappingWords()
@@ -25,15 +30,43 @@ public sealed class WrappingWords : TextBlock
 
     protected override Type StyleKeyOverride => typeof(TextBlock);
 
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if ((change.Property == TextProperty || change.Property == IsVisibleProperty) && IsVisible && Text is { Length: > 0 } && Classes.Contains(StyleClasses.Error)
+            && this.IsAttachedToVisualTree() && this.FindLogicalAncestorOfType<ListBoxItem>() is null)
+        {
+            // Once what shows them is done: they may be put in place before the part holding them shows.
+            UiThread.Post(() =>
+            {
+                if (IsEffectivelyVisible && Text is { } said)
+                {
+                    Announcer.Of(TopLevel.GetTopLevel(this))?.Tell(ShownWords.Of(this, TextProperty) is { } given && given.Shown == said ? given : Words.Verbatim(said), Urgency.Assertive, this);
+                }
+            });
+        }
+    }
+
+    /// <summary>The least width the words show whole in, broken wherever they may break: their widest word's.</summary>
+    public double LeastWidth
+    {
+        get
+        {
+            using TextLayout broken = Laid(Text, TextAlignment.Left, TextTrimming.None, new Size(1, double.PositiveInfinity));
+            return Math.Ceiling(broken.TextLines.Max(line => line.Width));
+        }
+    }
+
     protected override TextLayout CreateTextLayout(string? text)
     {
         if (Inlines is { Count: > 0 })
         {
             return base.CreateTextLayout(text);
         }
-        Size room = GetMaxSizeFromConstraint();
-        return new TextLayout(text, new Typeface(FontFamily, FontStyle, FontWeight, FontStretch, FontVariations), FontSize, Foreground,
-            IsMeasureValid ? TextAlignment : TextAlignment.Left, TextWrapping, TextTrimming, TextDecorations, FlowDirection, room.Width, room.Height,
-            LineHeight, LetterSpacing, MaxLines, FontFeatures);
+        return Laid(text, IsMeasureValid ? TextAlignment : TextAlignment.Left, TextTrimming, GetMaxSizeFromConstraint());
     }
+
+    private TextLayout Laid(string? text, TextAlignment alignment, TextTrimming trimming, Size room) =>
+        new(text, new Typeface(FontFamily, FontStyle, FontWeight, FontStretch, FontVariations), FontSize, Foreground, alignment, TextWrapping, trimming,
+            TextDecorations, FlowDirection, room.Width, room.Height, LineHeight, LetterSpacing, MaxLines, FontFeatures);
 }

@@ -176,11 +176,20 @@ public sealed class DockHost : Grid
             {
                 Grid.SetRow(pane, slot);
             }
+            if (area == bottomArea)
+            {
+                Grid.SetColumn(pane.Edge, slot);
+            }
+            else
+            {
+                Grid.SetRow(pane.Edge, slot);
+            }
             area.Children.Add(pane);
+            area.Children.Add(pane.Edge);
         }
         foreach ((Grid side, ToolAnchor top, ToolAnchor under) in ((Grid, ToolAnchor, ToolAnchor)[])[(leftArea, ToolAnchor.LeftTop, ToolAnchor.LeftBottom), (rightArea, ToolAnchor.RightTop, ToolAnchor.RightBottom)])
         {
-            HairlineDivider halves = new(GridResizeDirection.Rows) { [Grid.RowProperty] = 1 };
+            HairlineDivider halves = new(GridResizeDirection.Rows) { [Grid.RowProperty] = 1, BetweenPanels = true };
             double? from = null;
             halves.Splitter.DragStarted += (_, _) => from = panes[top].Bounds.Height;
             halves.Splitter.DragCompleted += (_, _) => DraggedHalves(panes[top], panes[under], from);
@@ -194,10 +203,10 @@ public sealed class DockHost : Grid
                 }
             };
         }
-        bottomArea.Children.Add(new HairlineDivider(GridResizeDirection.Columns) { [Grid.ColumnProperty] = 1 });
+        bottomArea.Children.Add(new HairlineDivider(GridResizeDirection.Columns) { [Grid.ColumnProperty] = 1, BetweenPanels = true });
         peekPane = new ToolPane(this) { Peeking = true };
         peekPane.LeastChanged += (_, _) => Fit();
-        peekFrame.Child = new Panel { Children = { peekPane, peekGrip } };
+        peekFrame.Child = new Panel { Children = { peekPane, peekPane.Edge, peekGrip } };
         peekGrip.PointerPressed += (_, e) =>
         {
             if (e.GetCurrentPoint(peekGrip).Properties.IsLeftButtonPressed && peeked is { } over)
@@ -240,6 +249,23 @@ public sealed class DockHost : Grid
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
+    /// <summary>The breadth between two of the frame's places, and between them and the editors: the theme's room, or a
+    /// divider's line.</summary>
+    private double Between => Panels.Between(this);
+
+    /// <summary>The room round the places the theme gives, at an edge where nothing else stands: none where they meet.</summary>
+    private double Around => Panels.GetGap(this);
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == Panels.GapProperty)
+        {
+            Classes.Set(StyleClasses.Apart, Around > 0);
+            Layout();
+        }
+    }
+
     private static bool Within(Visual visual, params Visual[] parts) => parts.Any(part => part == visual || part.IsVisualAncestorOf(visual));
 
     /// <summary>Whether a part of the frame is the window over the editors or names a place showing none (an edge's tabs, or
@@ -278,20 +304,12 @@ public sealed class DockHost : Grid
     /// <summary>A window dragged by its stripe button or its header.</summary>
     internal DragGesture<ToolWindow> Drag { get; }
 
-    /// <summary>The left area's width as laid out, or as kept while it is closed: about what a window dropped on a side
-    /// would have.</summary>
-    internal double LeftAreaWidth => ColumnDefinitions[1].ActualWidth > 0 ? ColumnDefinitions[1].ActualWidth : leftWidth;
-
-    /// <summary>The right area's width as laid out, or as kept while it is closed.</summary>
-    internal double RightAreaWidth => ColumnDefinitions[5].ActualWidth > 0 ? ColumnDefinitions[5].ActualWidth : rightWidth;
-
-    /// <summary>The bottom area's height as kept, open or not.</summary>
-    internal double BottomAreaHeight => bottomHeight;
-
-    /// <summary>The left stripe's width as laid out, or the left edge's under titled tabs: none while it is folded away.</summary>
+    /// <summary>The left stripe's width as laid out, or the left edge's under titled tabs: only the theme's room round the
+    /// panels while it is folded away.</summary>
     internal double LeftStripeWidth => ColumnDefinitions[0].ActualWidth;
 
-    /// <summary>The right stripe's width as laid out, or the right edge's under titled tabs: none while it is folded away.</summary>
+    /// <summary>The right stripe's width as laid out, or the right edge's under titled tabs: only the theme's room round the
+    /// panels while it is folded away.</summary>
     internal double RightStripeWidth => ColumnDefinitions[6].ActualWidth;
 
     /// <summary>A tool window dragged (by its stripe icon, its header, its titled tab, its edge tab or its editor tab), or
@@ -1516,14 +1534,20 @@ public sealed class DockHost : Grid
     /// among the editors or floating too, as its foot does, the rest behind its Hidden Tool Windows.</summary>
     private void FillEdges()
     {
-        List<ToolWindow> edged = titledTabs
-            ? [.. OnStripes.Where(w => panes[w.Anchor].Window is null && !(Across(w.Anchor) is { } other && NamedBeside(other) == w.Anchor))]
-            : [];
+        List<ToolWindow> edged = [.. OnStripes.Where(w => AtEdge(w.Anchor, ShownIn))];
         foreach (EdgeTabs edge in (EdgeTabs[])[leftEdge, rightEdge, bottomEdge])
         {
             edge.Fill(edged, peeked, sights);
         }
     }
+
+    /// <summary>Whether a place's windows are named along the frame's edge, each place showing the pane <paramref name="shown"/>
+    /// gives, or none.</summary>
+    private bool AtEdge(ToolAnchor anchor, Func<ToolAnchor, ToolPane?> shown) =>
+        titledTabs && shown(anchor) is null && (Across(anchor) is not { } other || shown(other) is null);
+
+    /// <summary>The pane of a place that shows a window; null while it shows none.</summary>
+    private ToolPane? ShownIn(ToolAnchor place) => panes[place] is { Window: not null } pane ? pane : null;
 
     /// <summary>A place's windows on the stripes, in their order, as its tabs name them.</summary>
     private List<ToolWindow> TabbedAt(ToolAnchor anchor) => [.. OnStripes.Where(w => w.Anchor == anchor).OrderBy(w => w.Order)];
@@ -1655,22 +1679,38 @@ public sealed class DockHost : Grid
         menu.Open(at);
     }
 
-    /// <summary>Under stripe icons, a stripe with no icon (none docked at its places) folds away, leaving its width to the
-    /// areas and the editors, and shows again while a window is dragged, as a place to drop it; one of whose windows the
-    /// person took off it stays shown, icon or none, so its checklist can put it back. Under titled tabs no stripe stands,
-    /// and each edge shows while it has tabs.</summary>
+    /// <summary>Shows the stripes and the edges' tabs that stand (<see cref="Standing"/>), every stripe while a window is
+    /// dragged, as a place to drop it; each folded away leaves its room to the areas and the editors.</summary>
     private void FoldStripes()
     {
-        foreach ((Stripe stripe, EdgeTabs edge, int column) in ((Stripe, EdgeTabs, int)[])[(leftStripe, leftEdge, 0), (rightStripe, rightEdge, 6)])
+        (bool left, bool right, bool foot) = Standing(w => w.Anchor, ShownIn);
+        foreach ((Stripe stripe, EdgeTabs edge, bool stands, int column) in ((Stripe, EdgeTabs, bool, int)[])[(leftStripe, leftEdge, left, 0), (rightStripe, rightEdge, right, 6)])
         {
-            bool shown = !titledTabs && (dragged || stripe.HasIcons || Served.Any(w => w.IsClosed && stripe.Lists(w.Anchor)));
-            stripe.IsVisible = shown;
-            edge.IsVisible = titledTabs && edge.HasTabs;
-            ColumnDefinitions[column].Width = new GridLength(shown ? StripeWidth : edge.IsVisible ? EdgeTabs.Breadth : 0);
+            stripe.IsVisible = !titledTabs && (dragged || stands);
+            edge.IsVisible = titledTabs && stands;
+            ColumnDefinitions[column].Width = new GridLength(SideBreadth(stripe.IsVisible || edge.IsVisible));
         }
-        bottomEdge.IsVisible = titledTabs && bottomEdge.HasTabs;
-        RowDefinitions[3].Height = new GridLength(bottomEdge.IsVisible ? EdgeTabs.Breadth : 0);
+        bottomEdge.IsVisible = foot;
+        RowDefinitions[3].Height = new GridLength(FootBreadth(foot));
     }
+
+    /// <summary>Which of the frame's sides, and whether its foot, have their stripe or edge tabs standing, each window at the
+    /// place <paramref name="placeOf"/> gives and each place showing the pane <paramref name="shown"/> gives, or none: under
+    /// stripe icons a stripe any window's place is on, one the person took off it too, so its checklist can put it back;
+    /// under titled tabs an edge that names a window (<see cref="AtEdge"/>).</summary>
+    private (bool Left, bool Right, bool Foot) Standing(Func<ToolWindow, ToolAnchor> placeOf, Func<ToolAnchor, ToolPane?> shown)
+    {
+        HashSet<ToolAnchor> edged = [.. OnStripes.Select(placeOf).Where(place => AtEdge(place, shown))];
+        bool Stands(Stripe stripe, EdgeTabs edge) => titledTabs ? edged.Any(edge.Lists) : Served.Any(w => stripe.Lists(placeOf(w)));
+        return (Stands(leftStripe, leftEdge), Stands(rightStripe, rightEdge), edged.Any(bottomEdge.Lists));
+    }
+
+    /// <summary>How broad a side of the frame is beside its area: its stripe or its edge tabs where they stand, else the
+    /// theme's room.</summary>
+    private double SideBreadth(bool stands) => !stands ? Around : titledTabs ? EdgeTabs.Breadth : StripeWidth;
+
+    /// <summary>How high the frame's foot is: its edge tabs where they stand, else the theme's room.</summary>
+    private double FootBreadth(bool stands) => stands ? EdgeTabs.Breadth : Around;
 
     /// <summary>The stripes' or edges' widths, as they are to be laid out.</summary>
     private double Stripes => ColumnDefinitions[0].Width.Value + ColumnDefinitions[6].Width.Value;
@@ -1768,26 +1808,31 @@ public sealed class DockHost : Grid
         }
     }
 
-    /// <summary>Gives the open areas their sizes, fitted to the frame as it is: on one smaller than they were kept on (a
-    /// laptop's, after a monitor's), the sides shrink alike, and the bottom, until the editor keeps its share, or what it
-    /// shows needs (<see cref="EditorsNeed"/>) where the sides can give it that, neither side below its least (all within the
-    /// frame, <see cref="Within"/>); a splitter stops there too, and, wide, at the room the bottom area's headers take at
-    /// their least. Maximised, a window may take all of the frame but its edge.</summary>
-    private void Fit()
+    /// <summary>The open areas' sizes in a frame, each side's least with them, and the room there across and down, the
+    /// editors' part of it across.</summary>
+    private readonly record struct Areas(double Left, double Right, double Bottom, double LeastLeft, double LeastRight, double Between, double Across, double Down);
+
+    /// <summary>The sizes of the areas showing a pane (<paramref name="shown"/>), fitted to the frame between its stripes and
+    /// over its foot: on one smaller than they were kept on (a laptop's, after a monitor's), the sides shrink alike, and the
+    /// bottom, until the editor keeps its share, or what it shows needs (<see cref="EditorsNeed"/>) where the sides can give
+    /// it that, neither below its least (all within the frame, <see cref="Within"/>). Maximised, a window may take all of it.</summary>
+    private Areas Fitted(Func<ToolAnchor, ToolPane?> shown, double stripes, double foot)
     {
-        bool leftOpen = panes[ToolAnchor.LeftTop].Window is not null || panes[ToolAnchor.LeftBottom].Window is not null;
-        bool rightOpen = panes[ToolAnchor.RightTop].Window is not null || panes[ToolAnchor.RightBottom].Window is not null;
-        bool bottomOpen = panes[ToolAnchor.BottomLeft].Window is not null || panes[ToolAnchor.BottomRight].Window is not null;
+        double Least(ToolAnchor place) => shown(place)?.LeastWidth ?? 0;
+        double HeaderLeast(ToolAnchor place) => shown(place)?.HeaderLeast ?? 0;
+        bool Open(ToolAnchor one, ToolAnchor other) => shown(one) is not null || shown(other) is not null;
+        bool bottomOpen = Open(ToolAnchor.BottomLeft, ToolAnchor.BottomRight);
         double share = maximized is null ? EditorShare : 0;
         // Before the first layout there is no frame: the sizes are fitted once there is.
-        double across = Math.Max(0, Bounds.Width - Stripes - 2);
-        double down = Math.Max(0, Bounds.Height - RowDefinitions[3].Height.Value - 1);
-        double left = leftOpen ? leftWidth : 0;
-        double right = rightOpen ? rightWidth : 0;
+        double apart = Between;
+        double across = Math.Max(0, Bounds.Width - stripes - (2 * apart));
+        double down = Math.Max(0, Bounds.Height - foot - apart);
+        double left = Open(ToolAnchor.LeftTop, ToolAnchor.LeftBottom) ? leftWidth : 0;
+        double right = Open(ToolAnchor.RightTop, ToolAnchor.RightBottom) ? rightWidth : 0;
         double bottom = bottomOpen ? bottomHeight : 0;
-        double between = Math.Max(across * share, wide && bottomOpen ? Least(ToolAnchor.BottomLeft) + Least(ToolAnchor.BottomRight) + 1 : 0);
-        double leastLeft = leftOpen ? Math.Max(Least(ToolAnchor.LeftTop), Least(ToolAnchor.LeftBottom)) : 0;
-        double leastRight = rightOpen ? Math.Max(Least(ToolAnchor.RightTop), Least(ToolAnchor.RightBottom)) : 0;
+        double between = Math.Max(across * share, wide && bottomOpen ? Least(ToolAnchor.BottomLeft) + Least(ToolAnchor.BottomRight) + apart : 0);
+        double leastLeft = Math.Max(Least(ToolAnchor.LeftTop), Least(ToolAnchor.LeftBottom));
+        double leastRight = Math.Max(Least(ToolAnchor.RightTop), Least(ToolAnchor.RightBottom));
         if (across > 0)
         {
             (leastLeft, leastRight) = Within(across - between, (leastLeft, Math.Max(HeaderLeast(ToolAnchor.LeftTop), HeaderLeast(ToolAnchor.LeftBottom))),
@@ -1818,32 +1863,79 @@ public sealed class DockHost : Grid
             bottom = Math.Min(bottom, down * (1 - share));
         }
         // Whole units, the editors taking what the sides leave, so the grid's rounding of each never adds up past the frame.
-        (left, right) = (Math.Floor(left), Math.Floor(right));
+        return new Areas(Math.Floor(left), Math.Floor(right), bottom, leastLeft, leastRight, between, across, down);
+    }
+
+    /// <summary>Gives the open areas their sizes, fitted to the frame (<see cref="Fitted"/>); a splitter stops at their leasts
+    /// and the editors' share too, and, wide, at the room the bottom area's headers take at their least.</summary>
+    private void Fit()
+    {
+        (double left, double right, double bottom, double leastLeft, double leastRight, double between, double across, double down) =
+            Fitted(ShownIn, Stripes, RowDefinitions[3].Height.Value);
+        double apart = Between;
+        double share = maximized is null ? EditorShare : 0;
+        bool leftOpen = panes[ToolAnchor.LeftTop].Window is not null || panes[ToolAnchor.LeftBottom].Window is not null;
+        bool rightOpen = panes[ToolAnchor.RightTop].Window is not null || panes[ToolAnchor.RightBottom].Window is not null;
+        bool bottomOpen = panes[ToolAnchor.BottomLeft].Window is not null || panes[ToolAnchor.BottomRight].Window is not null;
         ColumnDefinitions[1].Width = new GridLength(left);
         ColumnDefinitions[1].MinWidth = Math.Min(leastLeft, left);
-        ColumnDefinitions[2].Width = new GridLength(leftOpen ? 1 : 0);
+        ColumnDefinitions[2].Width = new GridLength(leftOpen ? apart : 0);
         ColumnDefinitions[3].MinWidth = across > 0 ? Math.Min(between, Math.Max(0, across - left - right)) : between;
-        ColumnDefinitions[4].Width = new GridLength(rightOpen ? 1 : 0);
+        ColumnDefinitions[4].Width = new GridLength(rightOpen ? apart : 0);
         ColumnDefinitions[5].Width = new GridLength(right);
         ColumnDefinitions[5].MinWidth = Math.Min(leastRight, right);
         bottomArea.ColumnDefinitions[0].MinWidth = Least(ToolAnchor.BottomLeft);
         bottomArea.ColumnDefinitions[2].MinWidth = Least(ToolAnchor.BottomRight);
         RowDefinitions[0].MinHeight = down * share;
-        RowDefinitions[1].Height = new GridLength(bottomOpen ? 1 : 0);
+        RowDefinitions[1].Height = new GridLength(bottomOpen ? apart : 0);
         RowDefinitions[2].Height = new GridLength(bottom);
         // A closed area's divider, over the editor's edge, would drag an empty area open.
         leftDivider.IsVisible = leftOpen;
         rightDivider.IsVisible = rightOpen;
         bottomDivider.IsVisible = bottomOpen;
-        leftSeam.IsVisible = leftOpen && bottomOpen;
-        rightSeam.IsVisible = rightOpen && bottomOpen;
+        // Two of one ground that stand apart need no line between them.
+        leftSeam.IsVisible = leftOpen && bottomOpen && Around == 0;
+        rightSeam.IsVisible = rightOpen && bottomOpen && Around == 0;
         given = (left, right, bottom);
         PlacePeek(across, down);
     }
 
+    /// <summary>Where a window let go over a place will stand, between the stripes and edges that stand then
+    /// (<see cref="Standing"/>): the place it leaves goes to the tab beside it or closes, an area it opens takes its size, and
+    /// it has the whole of its area where the area's other half shows nothing, else its half as they stand split.</summary>
+    internal Rect LandingOf(ToolWindow window, ToolAnchor to)
+    {
+        // The pane of what a place shows then, the window's own known by the one it stands in now.
+        ToolPane? Shown(ToolAnchor place) => place == to ? panes[panes[window.Anchor].Window == window ? window.Anchor : to]
+            : panes[place] is { Window: { } shown } pane && (shown != window || TabLeftShown(window) is not null) ? pane : null;
+        double With(double size) => size > 0 ? size + Between : 0;
+        (bool leftStands, bool rightStands, bool footStands) = Standing(w => w == window ? to : w.Anchor, Shown);
+        (double start, double foot) = (SideBreadth(leftStands), FootBreadth(footStands));
+        double floor = Bounds.Height - foot;
+        double end = Bounds.Width - SideBreadth(rightStands);
+        Areas sizes = Fitted(Shown, start + SideBreadth(rightStands), foot);
+        double from = start + (wide ? With(sizes.Left) : 0);
+        double height = wide ? floor : floor - With(sizes.Bottom);
+        (Grid holder, int slot) = Area(to);
+        Rect area = holder == leftArea ? new Rect(start, 0, sizes.Left, height)
+            : holder == rightArea ? new Rect(end - sizes.Right, 0, sizes.Right, height)
+            : new Rect(from, floor - sizes.Bottom, Math.Max(0, end - (wide ? With(sizes.Right) : 0) - from), sizes.Bottom);
+        ToolAnchor other = panes.Keys.Single(place => place != to && Area(place).Area == holder);
+        if (Shown(other) is null)
+        {
+            return area;
+        }
+        bool across = holder == bottomArea;
+        double Along(ToolAnchor place) => panes[place].Window is null ? 0 : across ? panes[place].Bounds.Width : panes[place].Bounds.Height;
+        double whole = Math.Max(0, (across ? area.Width : area.Height) - Between);
+        double part = whole * (Along(to) > 0 && Along(other) > 0 ? Along(to) / (Along(to) + Along(other)) : 0.5);
+        double at = slot > 0 ? whole + Between - part : 0;
+        return across ? new Rect(area.X + at, area.Y, part, area.Height) : new Rect(area.X, area.Y + at, area.Width, part);
+    }
+
     /// <summary>The window over the editors beside its edge, as wide (or, from the foot, as high) as its area is kept,
     /// though never over more than the editors' share leaves nor narrower than its header at its least, its edge toward the
-    /// editors drawn; from the foot in the wide layout, between the sides, and above the other bottom place where that
+    /// editors drawn, or the panels' line all round it where they stand apart; from the foot in the wide layout, between the sides, and above the other bottom place where that
     /// shows a window and names it at its foot.</summary>
     private void PlacePeek(double across, double down)
     {
@@ -1858,7 +1950,7 @@ public sealed class DockHost : Grid
         // Wide, the foot's window stands between the sides, as its area does.
         SetColumn(peekFrame, wide && !side ? 3 : 1);
         SetColumnSpan(peekFrame, wide && !side ? 1 : 5);
-        double under = !side && Across(window.Anchor) is { } other && NamedBeside(other) == window.Anchor ? given.Bottom + 1 : 0;
+        double under = !side && Across(window.Anchor) is { } other && NamedBeside(other) == window.Anchor ? given.Bottom + Between : 0;
         peekFrame.Margin = new Thickness(0, 0, 0, under);
         down = Math.Max(0, down - under);
         peekRoom = side ? across * most : down * most;
@@ -1872,7 +1964,7 @@ public sealed class DockHost : Grid
         peekFrame.VerticalAlignment = v;
         peekFrame.Width = width;
         peekFrame.Height = height;
-        peekFrame.BorderThickness = edge;
+        peekFrame.BorderThickness = Around > 0 ? default : edge;
         peekGrip.HorizontalAlignment = h switch
         {
             HorizontalAlignment.Left => HorizontalAlignment.Right,
@@ -1896,9 +1988,6 @@ public sealed class DockHost : Grid
     /// wants (<see cref="ToolPane.LeastWidth"/>).</summary>
     private double Least(ToolAnchor anchor) => panes[anchor] is { Window: not null } pane ? pane.LeastWidth : 0;
 
-    /// <summary>The least a place may be while it shows a window, however short the frame: what its header holds at its least.</summary>
-    private double HeaderLeast(ToolAnchor anchor) => panes[anchor] is { Window: not null } pane ? pane.HeaderLeast : 0;
-
     /// <summary>The sides' leasts within the room the editors' share leaves them: where both don't fit, what each view wants
     /// beyond its header's least gives way alike, down to its header's, which the editors' share gives way to in turn.</summary>
     private static (double Left, double Right) Within(double room, (double Least, double Header) left, (double Least, double Header) right)
@@ -1915,7 +2004,7 @@ public sealed class DockHost : Grid
 
     /// <summary>A side's two halves: both shown share it as a window in one asks (<see cref="ToolWindow.Half"/>), else as the
     /// person last split it while both were; one shown fills it.</summary>
-    private static void Split(Grid area, ToolPane first, ToolPane second, bool rows)
+    private void Split(Grid area, ToolPane first, ToolPane second, bool rows)
     {
         bool a = first.Window is not null;
         bool b = second.Window is not null;
@@ -1930,19 +2019,20 @@ public sealed class DockHost : Grid
                 area.RowDefinitions[0].Height = top;
                 area.RowDefinitions[2].Height = under;
             }
+            area.RowDefinitions[1].Height = new GridLength(Around > 0 ? Around : Math.Min(Hairlines.Width, area.RowDefinitions[1].Height.Value));
             area.Children.OfType<HairlineDivider>().Single().IsVisible = true;
             return;
         }
         if (rows)
         {
             area.RowDefinitions[0].Height = Star(a, firstHalf);
-            area.RowDefinitions[1].Height = new GridLength(a && b ? 1 : 0);
+            area.RowDefinitions[1].Height = new GridLength(a && b ? Between : 0);
             area.RowDefinitions[2].Height = Star(b, secondHalf);
         }
         else
         {
             area.ColumnDefinitions[0].Width = Star(a, firstHalf);
-            area.ColumnDefinitions[1].Width = new GridLength(a && b ? 1 : 0);
+            area.ColumnDefinitions[1].Width = new GridLength(a && b ? Between : 0);
             area.ColumnDefinitions[2].Width = Star(b, secondHalf);
         }
         area.Children.OfType<HairlineDivider>().Single().IsVisible = a && b;

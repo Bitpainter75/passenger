@@ -168,13 +168,13 @@
         <note>(Name) given to the form itself, whose name is its class's.</note>
       </trans-unit>
       <trans-unit id="NothingToUndo">
-        <source>Nothing of the form's code to undo</source>
-        <target state="translated" state-qualifier="leveraged-mt">Nichts am Code des Formulars rückgängig zu machen</target>
-        <note>Undo or Redo in a form's design with nothing of its file's to take back or make again.</note>
+        <source>Nothing to undo</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nichts rückgängig zu machen</target>
+        <note>Undo or Redo where nothing was changed yet, or all of it taken back or made again: in a file, a form's design or a text box.</note>
       </trans-unit>
       <trans-unit id="NothingToRedo">
-        <source>Nothing of the form's code to redo</source>
-        <target state="translated" state-qualifier="leveraged-mt">Nichts am Code des Formulars zu wiederholen</target>
+        <source>Nothing to redo</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nichts zu wiederholen</target>
         <note />
       </trans-unit>
       <trans-unit id="NoFormsProject">
@@ -2397,6 +2397,16 @@ Die Datenbanken, die seine Dateien nennen</target>
         <target state="translated" state-qualifier="leveraged-mt">Das .NET SDK {sdk}, das {file} anfordert, ist nicht installiert: Installiere es, oder lass global.json ein installiertes nennen</target>
         <note>The .NET SDK the folder's global.json ({file}) asks for is not installed.</note>
       </trans-unit>
+      <trans-unit id="SdkAskedNotInPaths">
+        <source>The .NET SDK {sdk} that {file} asks for is in none of the places it names ({paths}): install it in one of them, or have global.json name one that is</source>
+        <target state="translated" state-qualifier="leveraged-mt">Das .NET SDK {sdk}, das {file} anfordert, liegt an keinem der dort genannten Orte ({paths}): Installiere es an einem davon, oder lass global.json ein vorhandenes nennen</target>
+        <note>The .NET SDK {sdk} the folder's global.json ({file}) asks for is in none of the folders its sdk paths list; {paths} lists them as global.json writes them, "$host$" standing for the installation of the dotnet that runs.</note>
+      </trans-unit>
+      <trans-unit id="SdkCannotRunIn">
+        <source>The .NET SDK in {place} cannot run: the .NET runtime it runs on ({runtime}) is not in that folder</source>
+        <target state="translated" state-qualifier="leveraged-mt">Das .NET SDK in {place} kann nicht laufen: Die .NET-Runtime, auf der es läuft ({runtime}), liegt nicht in diesem Ordner</target>
+        <note>dotnet found the .NET SDK the folder takes in {place}, a folder its global.json's sdk paths name, but not the runtime that SDK runs on beside it there ({runtime}, "Microsoft.NETCore.App 10.0.16").</note>
+      </trans-unit>
       <trans-unit id="OnlyRuntimeInstalled">
         <source>Only the .NET runtime is installed: projects need the .NET SDK to load, build, run and test</source>
         <target state="translated" state-qualifier="leveraged-mt">Nur die .NET-Runtime ist installiert: Projekte brauchen das .NET SDK zum Laden, Erstellen, Ausführen und Testen</target>
@@ -2809,12 +2819,12 @@ Die Datenbanken, die seine Dateien nennen</target>
       </trans-unit>
       <trans-unit id="GodotSolutionNamesNone">
         <source>Godot carries a game's C# in an export only where a .sln or .slnx in {folder} names {project}, and none there does: Make Godot's Solution makes one</source>
-        <target state="translated" state-qualifier="leveraged-mt">Godot nimmt den C#-Code eines Spiels nur dann in einen Export auf, wenn eine .sln oder .slnx in {folder} {project} nennt, und keine dort tut das: „Godot-Projektmappe erstellen“ erstellt eine</target>
+        <target state="translated" state-qualifier="leveraged-mt">Godot nimmt den C#-Code eines Spiels nur dann in einen Export auf, wenn eine .sln oder .slnx in {folder} {project} nennt, und keine dort tut das: „Projektmappe für Godot anlegen“ erstellt eine</target>
         <note>A Godot game's C# export, from Godot 4.6, where no solution in the folder Godot looks in (project.godot's dotnet/project/solution_directory) names the game's C# project: Godot's export would build and carry none of its C#.</note>
       </trans-unit>
       <trans-unit id="GodotSolutionNotIn">
         <source>Godot {version} carries a game's C# in an export only where {folder} holds {name}.sln, and it does not: Make Godot's Solution makes it</source>
-        <target state="translated" state-qualifier="leveraged-mt">Godot {version} nimmt den C#-Code eines Spiels nur dann in einen Export auf, wenn {folder} {name}.sln enthält, und das ist nicht der Fall: „Godot-Projektmappe erstellen“ erstellt sie</target>
+        <target state="translated" state-qualifier="leveraged-mt">Godot {version} nimmt den C#-Code eines Spiels nur dann in einen Export auf, wenn {folder} {name}.sln enthält, und das ist nicht der Fall: „Projektmappe für Godot anlegen“ erstellt sie</target>
         <note>A Godot game's C# export, before Godot 4.6, where the folder Godot looks in (project.godot's dotnet/project/solution_directory) holds no solution of the game's C# name: Godot's export would build and carry none of its C#.</note>
       </trans-unit>
       <trans-unit id="DotnetFormatFailedSaying">

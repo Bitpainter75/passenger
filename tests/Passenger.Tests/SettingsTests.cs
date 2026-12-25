@@ -98,6 +98,7 @@ public sealed class SettingsTests : IDisposable
     {
         Flow.StepApart<SettingsTests>("a change to settings json the watcher lost is followed as it overflows and as the window comes in front", t => t.A_change_to_settings_json_the_watcher_lost_is_followed_as_it_overflows_and_as_the_window_comes_in_front());
         Flow.StepApart<SettingsTests>("the windows own change to settings json is not read back as the window comes in front", t => t.The_windows_own_change_to_settings_json_is_not_read_back_as_the_window_comes_in_front());
+        Flow.StepApart<SettingsTests>("a file its owner writes is told as moved by no look whenever it comes", t => t.A_file_its_owner_writes_is_told_as_moved_by_no_look_whenever_it_comes());
         Flow.StepApart<SettingsTests>("a change to settings json kept as a link is followed each time the window comes in front", t => t.A_change_to_settings_json_kept_as_a_link_is_followed_each_time_the_window_comes_in_front());
         Flow.StepApart<SettingsTests>("a shortcut set in the keymap runs its action and one taken from another action leaves it", t => t.A_shortcut_set_in_the_keymap_runs_its_action_and_one_taken_from_another_action_leaves_it());
         Flow.StepApart<SettingsTests>("a shortcut kept under an actions former id stays reset once reset and read again", t => t.A_shortcut_kept_under_an_actions_former_id_stays_reset_once_reset_and_read_again());
@@ -1252,13 +1253,13 @@ public sealed class SettingsTests : IDisposable
     /// <summary>The browser debugging was given, kept as debugBrowser, is Settings' Browser, the one pages open and are
     /// debugged in: Settings | Run shows it there, the system's default browser said where it is empty, and a change to it is
     /// kept under browser alone. Line numbers kept as not shown (showLineNumbers false) are Line numbers' Off, which the
-    /// editor and Settings | Editor show, kept under lineNumbers alone. The program a row runs when empty is looked for off
+    /// editor and Settings | Editor show, kept under lineNumbers alone, and a main menu kept as a menu bar is one still. The program a row runs when empty is looked for off
     /// the window's thread: Settings opens without a search for Godot there, and shows the Godot found once looked for.</summary>
     private void The_browser_kept_for_debugging_and_line_numbers_kept_shown_or_not_are_what_settings_shows_and_keeps_under_their_names_and_no_program_row_looks_on_the_windows_thread()
     {
         string file = Path.Combine(settings, StateStore.SettingsFile);
         string line = $"\"{Path.Combine(folder, "Chrome Dev", "chrome")}\" --lang=fr";
-        File.WriteAllText(file, new JsonObject { ["version"] = AppSettings.Upgrades.Count, ["debugBrowser"] = line, ["showLineNumbers"] = false }.ToJsonString());
+        File.WriteAllText(file, new JsonObject { ["version"] = AppSettings.Upgrades.Count, ["debugBrowser"] = line, ["showLineNumbers"] = false, ["mainMenuBar"] = true }.ToJsonString());
         MainWindow window = Open();
         try
         {
@@ -1266,6 +1267,10 @@ public sealed class SettingsTests : IDisposable
             Assert.Equal(line, window.Settings.Browser);
             Assert.True(window.Settings.LineNumbers == LineNumbering.Off && window.EditorArea.CodeEditor.LineNumbers == LineNumbering.Off,
                 $"Line numbers kept as not shown read as {window.Settings.LineNumbers}, the editor numbering {window.EditorArea.CodeEditor.LineNumbers}: the person's choice was lost");
+            Assert.Equal(MainMenuLook.MenuBar, window.Settings.MainMenuLook);
+            JsonObject unset = new() { ["mainMenuBar"] = false };
+            AppSettings.Renamed(unset);
+            Assert.True(unset.Count == 0, $"A main menu nobody set as a bar is kept as {unset.ToJsonString()}, so no theme could give it");
             int searched = Passenger.Core.GodotExecutables.SearchedOnThisThread;
             SettingsDialog dialog = window.ShowSettings();
             Ui.Settle();
@@ -1296,6 +1301,8 @@ public sealed class SettingsTests : IDisposable
                 $"settings.json keeps the browser so: {written.ToJsonString()}");
             Assert.True(written["lineNumbers"]?.GetValue<string>() == nameof(LineNumbering.Off) && !written.ContainsKey("showLineNumbers"),
                 $"settings.json keeps the line numbers so: {written.ToJsonString()}");
+            Assert.True(written["mainMenuLook"]?.GetValue<string>() == nameof(MainMenuLook.MenuBar) && !written.ContainsKey("mainMenuBar"),
+                $"settings.json keeps the main menu so: {written.ToJsonString()}");
         }
         finally
         {
@@ -1325,7 +1332,7 @@ public sealed class SettingsTests : IDisposable
             Ui.Settle();
             dialog.Page = SettingsDialog.KeymapPage;
             Ui.Settle();
-            Ui.ChooseFromMenu(dialog.KeymapRow(AppActions.ServiceDebug), "Reset Shortcuts");
+            Ui.ChooseFromRowMenu(dialog.KeymapList, dialog.KeymapRow(AppActions.ServiceDebug), "Reset Shortcuts");
             dialog.Ok();
             Ui.Settle();
             Assert.False(Binds(window, keys), "Reset Shortcuts left Debug Service the shortcut kept under app.aspire.debug");
@@ -1340,8 +1347,7 @@ public sealed class SettingsTests : IDisposable
         }
         finally
         {
-            // The keymap in force is the process's; the next test starts on the platform's own.
-            AppActions.Choose(new AppSettings().Keymap, new Dictionary<string, string[]>());
+            ProcessSettings.PutKeymapBack();
         }
     }
 
@@ -1515,6 +1521,37 @@ public sealed class SettingsTests : IDisposable
             deaf.Dispose();
             store.Release();
             window.Close();
+        }
+    }
+
+    /// <summary>A watched file its owner puts in place itself is told as moved by no look, neither one that comes between its
+    /// saying so and the file's coming, as a watch the system is behind with looks again and again, nor any after; another
+    /// program's write of it is told.</summary>
+    private void A_file_its_owner_writes_is_told_as_moved_by_no_look_whenever_it_comes()
+    {
+        string file = TestFolders.Write(TestFolders.Create("watched-file-"), "kept.json", "before\n");
+        int told = 0;
+        using WatchedFile watched = new(file, "A test's file", _ =>
+        {
+            Interlocked.Increment(ref told);
+            return true;
+        }, asSeen: true);
+        using IDisposable deaf = watched.Deaf();
+        string coming = TestFolders.Write(Path.GetDirectoryName(file)!, "coming.json", "its owner's\n");
+        watched.Writing(FileStamp.Of(coming)!.Value);
+        Look();
+        AtomicFile.Move(coming, file);
+        Look();
+        Look();
+        Assert.True(told == 0, $"A file its owner wrote was told as moved {told} times");
+        File.WriteAllText(file, "another program's\n");
+        Look();
+        Assert.True(told == 1, $"Another program's write of the file was told {told} times, not once");
+
+        void Look()
+        {
+            watched.Fail();
+            Ui.Settle();
         }
     }
 

@@ -30,6 +30,9 @@ public sealed class RetainedRowsTests
     {
         Flow.StepApart<RetainedRowsTests>("a view the wheel scrolled shows every row as the rows drawn afresh there do", t => t.A_view_the_wheel_scrolled_shows_every_row_as_the_rows_drawn_afresh_there_do());
         Flow.StepApart<RetainedRowsTests>("a key draws again only the rows it changed and those the caret left or entered", t => t.A_key_draws_again_only_the_rows_it_changed_and_those_the_caret_left_or_entered());
+        Flow.StepApart<RetainedRowsTests>("rows above lines said again draw no row of text, and one come above a line draws only the rows it moved, their chips and annotations with them",
+            t => t.Rows_above_lines_said_again_draw_no_row_of_text_and_one_come_draws_only_the_rows_it_moved());
+        Flow.StepApart<RetainedRowsTests>("an editor whose window closed lays out nothing, and one put in a window shows at once what came meanwhile", t => t.An_editor_whose_window_closed_lays_out_nothing_and_one_put_in_a_window_shows_at_once_what_came_meanwhile());
         Flow.StepApart<RetainedRowsTests>("relative line numbers count from the caret and a move draws again only the numbers it changed, laying out no line", t => t.Relative_line_numbers_count_from_the_caret_and_a_move_draws_again_only_the_numbers_it_changed_laying_out_no_line());
         Flow.StepApart<RetainedRowsTests>("a host's control standing in the gutter comes, moves, scrolls with its line and goes with no row drawn again", t => t.A_hosts_control_standing_in_the_gutter_comes_moves_scrolls_with_its_line_and_goes_with_no_row_drawn_again());
         Flow.StepApart<RetainedRowsTests>("rows where lines were deleted or put back show what an editor opened on the text shows", t => t.Rows_where_lines_were_deleted_or_put_back_show_what_an_editor_opened_on_the_text_shows());
@@ -39,6 +42,40 @@ public sealed class RetainedRowsTests
         Flow.StepApart<RetainedRowsTests>("deep in a long C# file each block's guide stands at its closing line's indent in its opening bracket's colour", t => t.Deep_in_a_long_file_each_blocks_guide_stands_at_its_closing_lines_indent_in_its_opening_brackets_colour());
         Flow.StepApart<RetainedRowsTests>("below a Python docstring longer than a reading looks back over the blocks keep their guides", t => t.Below_a_docstring_longer_than_a_reading_looks_back_over_the_blocks_keep_their_guides());
         Flow.StepApart<RetainedRowsTests>("Vim mode's caret takes Neovim's shape for each mode, a change of shape drawing the carets' layer alone", t => t.Vim_modes_caret_takes_neovims_shape_for_each_mode_drawing_the_carets_layer_alone());
+    }
+
+    /// <summary>An editor with a frame waiting as its window closes, and whose text goes on changing after (a console whose
+    /// program still writes), formats no line for a frame nobody sees, whose window's fonts may be gone; put in another
+    /// window, or moved to one with a frame waiting, it shows what an editor opened on the text shows.</summary>
+    private void An_editor_whose_window_closed_lays_out_nothing_and_one_put_in_a_window_shows_at_once_what_came_meanwhile()
+    {
+        EditorRig rig = Steady("the first line\n");
+        CodeEditor editor = rig.Editor;
+        editor.Document.Append("written as the window closed\n");
+        (long frames, long formatted) = (editor.Frames, editor.CharactersFormatted);
+        rig.Window.Close();
+        Ui.Draw();
+        editor.Document.Append("written once it had closed\n");
+        Ui.Settle();
+        Assert.True(editor.Frames == frames && editor.CharactersFormatted == formatted, $"With its window closed the editor prepared {editor.Frames - frames} frames, laying out "
+            + $"{editor.CharactersFormatted - formatted} characters that no one sees, by fonts that may have gone with the window");
+
+        rig.Window.Content = null;
+        ShownIn(editor, "put in a window after the one it stood in closed");
+        editor.Document.Append("written as it moved\n");
+        ((Window)TopLevel.GetTopLevel(editor)!).Content = null;
+        ShownIn(editor, "moved to another window with a frame waiting");
+    }
+
+    /// <summary>The editor put in a window of its own, the size of <see cref="EditorRig"/>'s, showing what an editor opened on
+    /// its text shows.</summary>
+    private static void ShownIn(CodeEditor editor, string how)
+    {
+        Window window = new() { Width = 900, Height = 700, Content = editor };
+        window.Show();
+        editor.Focus();
+        Ui.Settle();
+        AssertDrawnAsAfresh(new Seen($"An editor {how}", Pixels(window, editor), editor.Document.Snapshot.ToString(), editor.Selections, editor.ScrollOffset));
     }
 
     /// <summary>Vim mode's caret takes the shape Neovim's default 'guicursor' gives each mode: a block in normal mode, a
@@ -295,6 +332,49 @@ public sealed class RetainedRowsTests
             Assert.True(mostDrawn < rowsOnScreen / 2,
                 $"{(wrapped ? "Soft-wrapped" : "Not wrapped")}, a wheel's step drew as many as {mostDrawn} rows of the {rowsOnScreen} on screen: the rows on screen were drawn again, not moved");
         }
+    }
+
+    /// <summary>The signposts' counts land while a person scrolls: other words above lines change no row of text, and a row
+    /// more above one moves those below it, what a click finds on them moved too, and leaves those above it as drawn.</summary>
+    private void Rows_above_lines_said_again_draw_no_row_of_text_and_one_come_draws_only_the_rows_it_moved()
+    {
+        EditorRig rig = Steady(string.Join('\n', Enumerable.Range(0, 200).Select(Line)));
+        CodeEditor editor = rig.Editor;
+        TextSnapshot text = rig.Document.Snapshot;
+        editor.SetFoldRegions([new FoldRegion(text.GetLineStart(20) + text.GetLine(20).Length, text.GetLineStart(25), "{...}", Folded: true)]);
+        editor.SetLineAnnotations([new LineAnnotation(20, "five lines", LineAnnotationLook.Muted)]);
+        editor.SetRowsAbove(Above("usages", line => line % 6 == 3));
+        editor.ScrollTo(new Vector(0, 4 * editor.LineHeight));
+        Ui.Settle();
+        (long rows, long above) = (editor.RowsDrawn, editor.RowsAboveDrawn);
+
+        editor.SetRowsAbove(Above("uses", line => line % 6 == 3));
+        Ui.Settle();
+        Assert.True(editor.RowsDrawn == rows && editor.RowsAboveDrawn > above,
+            $"Other words above lines drew {editor.RowsDrawn - rows} rows of text and {editor.RowsAboveDrawn - above} rows above lines, where only the words above changed");
+
+        Rect stood = editor.AnnotationBox(20, "five lines")!.Value;
+        editor.SetRowsAbove(Above("uses", line => line % 6 == 3 || line == 17));
+        Ui.Settle();
+        Rect stands = editor.AnnotationBox(20, "five lines")!.Value;
+        // At least fifteen rows stand between the view's top, at line 4, and line 18, none of them moved.
+        int below = (int)(editor.Bounds.Height / editor.LineHeight) + 1 - 15;
+        Assert.True(editor.RowsDrawn - rows <= below, $"A row come above line 18 drew {editor.RowsDrawn - rows} rows of text, where at most {below} stand below it: rows above it were drawn again");
+        Assert.True(Math.Abs(stands.Y - stood.Y - editor.LineHeight) < 0.5, $"A row come above line 18, line 21's annotation is found at {stands.Y:0.#}, where it was at {stood.Y:0.#} and the row is {editor.LineHeight:0.#} high");
+        byte[] shown = Pixels(rig, editor);
+        editor.ShowWhitespaces = editor.ShowWhitespaces;
+        Ui.Settle();
+        Assert.True(shown.AsSpan().SequenceEqual(Pixels(rig, editor)), "A row come above a line, the view differs from its rows drawn afresh: a row kept stands elsewhere or shows what it showed before");
+
+        editor.SetRowsAbove(Above("uses", line => line % 6 == 3));
+        Ui.Settle();
+        // The fold's chip stands a space before the words after it.
+        Point chip = editor.AnnotationBox(20, "five lines")!.Value.Center.WithX(stands.X - editor.LineHeight);
+        Ui.Click(editor, chip);
+        Assert.True(!Assert.Single(editor.FoldRegions).Folded, "A click on a fold's chip whose row had moved did not unfold it");
+
+        RowAbove[] Above(string said, Func<int, bool> at) =>
+            [.. Enumerable.Range(0, 200).Where(at).Select(line => new RowAbove(text.GetLineStart(line) + 8, [new RowAboveWord($"{line} {said}")]))];
     }
 
     private void A_key_draws_again_only_the_rows_it_changed_and_those_the_caret_left_or_entered()
@@ -597,13 +677,15 @@ public sealed class RetainedRowsTests
     private static int PixelWidth(EditorRig rig, CodeEditor editor) => PixelSize.FromSize(new Size(editor.Bounds.Width - 40, 1), rig.Window.RenderScaling).Width;
 
     /// <summary>The editor's gutter and text as the compositor last drew them, short of the scroll bar and its stripe.</summary>
-    private static byte[] Pixels(EditorRig rig, CodeEditor editor)
+    private static byte[] Pixels(EditorRig rig, CodeEditor editor) => Pixels(rig.Window, editor);
+
+    private static byte[] Pixels(Window window, CodeEditor editor)
     {
-        using Avalonia.Media.Imaging.WriteableBitmap frame = rig.Window.CaptureRenderedFrame()
+        using Avalonia.Media.Imaging.WriteableBitmap frame = window.CaptureRenderedFrame()
             ?? throw new InvalidOperationException("The window has drawn no frame.");
-        Point from = editor.TranslatePoint(new Point(0, 0), rig.Window)!.Value;
-        PixelRect area = new(PixelPoint.FromPoint(from, rig.Window.RenderScaling),
-            PixelSize.FromSize(new Size(editor.Bounds.Width - 40, editor.Bounds.Height), rig.Window.RenderScaling));
+        Point from = editor.TranslatePoint(new Point(0, 0), window)!.Value;
+        PixelRect area = new(PixelPoint.FromPoint(from, window.RenderScaling),
+            PixelSize.FromSize(new Size(editor.Bounds.Width - 40, editor.Bounds.Height), window.RenderScaling));
         byte[] bytes = new byte[area.Width * area.Height * 4];
         System.Runtime.InteropServices.GCHandle pinned = System.Runtime.InteropServices.GCHandle.Alloc(bytes, System.Runtime.InteropServices.GCHandleType.Pinned);
         try

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Serialization;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -640,13 +641,14 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         "schema), in C# its documentation id too, by symbol every symbol the name names; in XAML the type, property, event, resource or element a name is; in an MSBuild file what the evaluation " +
         "makes of a name (a property's value and where it was set, an item's items, a target, an import's files); in an .editorconfig, " +
         ".gitattributes or .gitignore what a key, attribute or line does.")]
-    public Task<string> SymbolInfo(string? path = null, int? line = null, int? column = null, string? symbol = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
+    public Task<string> SymbolInfo(string? path = null, int? line = null, int? column = null, string? symbol = null, string? within = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
+        string? inside = Within(within);
         if (symbol is not null && path is null && line is null && column is null)
         {
-            return await SymbolsInfo(symbol, cancel);
+            return await SymbolsInfo(symbol, inside, cancel);
         }
-        CodePlace at = await AskedAt(path, line, column, symbol, cancel);
+        CodePlace at = await AskedAt(path, line, column, symbol, cancel, inside);
         Served served = await Serve(at.Path, cancel);
         int offset = Offset(served.Document, at.Line, at.Column);
         await ExpressionSettledAsync(served, offset, cancel);
@@ -676,15 +678,15 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     });
 
     [McpServerTool(Name = McpTools.Definition, Title = "Go to definition", ReadOnly = true), Description(
-        "Where the symbol at a position is declared, as Go to Declaration goes: a library's C# symbol in the read-only code the " +
+        "Where the symbol at a position is declared: a library's C# symbol in the read-only code the " +
         "language server writes (its sources, else decompiled), where usages work too. Beyond the language servers': from XAML, " +
         "the C# or XAML declaring a type, property, event, resource or element, a theme's XAML by Source Link; package.json's dependencies and npm " +
         "run scripts; a compose file's build (Dockerfile, project), names, variables (.env) and env_files; Aspire's AddProject, " +
         "AddCSharpApp and AddDotnetProject and the resource names a service reads; an MSBuild file's properties (where set, the one in force first), item types, " +
         "targets, imports and SDKs; an .editorconfig section's glob, the files it matches.")]
-    public Task<IReadOnlyList<Place>> Definition(string? path = null, int? line = null, int? column = null, string? symbol = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
+    public Task<IReadOnlyList<Place>> Definition(string? path = null, int? line = null, int? column = null, string? symbol = null, string? within = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
-        CodePlace at = await AskedAt(path, line, column, symbol, cancel);
+        CodePlace at = await AskedAt(path, line, column, symbol, cancel, Within(within));
         bool fromGenerated = GeneratedCode.IsCopy(Resolve(at.Path));
         Served served = fromGenerated ? await CodeOrCopy(at.Path, cancel) : await Serve(at.Path, cancel);
         int offset = Offset(served.Document, at.Line, at.Column);
@@ -716,8 +718,8 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     });
 
     [McpServerTool(Name = McpTools.Usages, Title = "Find usages", ReadOnly = true), Description(
-        "Every place the symbol at a position is used, its declaration included, as Find Usages finds them (a C# symbol's in " +
-        "XAML too), by file, each as line:column and its line's text, after the C# symbol the place took; in XAML, an " +
+        "Every place the symbol at a position is used, its declaration included and a C# symbol's uses in " +
+        "XAML too, by file, each as line:column and its line's text, after the C# symbol the place took; in XAML, an " +
         "element's name in its file, code-behind and C# expressions, a resource's key across the project, or a C# type or " +
         "member as from its declaration; a CSS class or id, in pages and scripts; a Reqnroll step's or its definition's, every step bound. JSON " +
         "and MSBuild files have none.")]
@@ -882,6 +884,10 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         return Directory.Exists(full) || File.Exists(full) ? full : throw new ArgumentException($"within names {within}, which is no folder or file here");
     }
 
+    /// <summary>The folder or file (in full) a search for symbols is narrowed to: none for the open folder itself, whose code
+    /// a source generator makes lies in no file of it.</summary>
+    private string? Narrowed(string? within) => within is not null && Session.Folder is { } open && PathNames.Same(within, open) ? null : within;
+
     /// <summary>Whether a path an answer shows (<see cref="Relative(string)"/>) lies within a folder or file in full, read
     /// from its text alone.</summary>
     private bool Inside(string shown, string within) =>
@@ -919,7 +925,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     }
 
     [McpServerTool(Name = McpTools.Hierarchy, Title = "Call or type hierarchy", ReadOnly = true), Description(
-        "One level of the hierarchy of the symbol at a position, as the Hierarchy window: direction callers (one at each of its " +
+        "One level of the hierarchy of the symbol at a position: direction callers (one at each of its " +
         "calls, by file then line), callees, supertypes, subtypes (a member's: what it overrides or implements, or what " +
         "overrides or implements it, every level), or implementations (Go to Implementation's).")]
     public Task<CallToolResult> Hierarchy(string? path = null, int? line = null, int? column = null, string direction = "callers", string? symbol = null,
@@ -1536,7 +1542,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     }
 
     [McpServerTool(Name = McpTools.Format, Title = "Reformat a file", Destructive = true), Description(
-        "Reformats a file as Reformat Code does, and saves it: XAML and XML (project files, NuGet.config, .resx) by its .editorconfig, " +
+        "Reformats a file and saves it: XAML and XML (project files, NuGet.config, .resx) by its .editorconfig, " +
         "GDScript by Godot's style guide, a .feature file by its gherkin_* editorconfig keys, a web " +
         "language by the formatter its folder names (Oxfmt, Biome) or its Prettier where it formats it, else the language server.")]
     public Task<string> Format(string path, CancellationToken cancel = default) => OnUi(cancel, async () =>
@@ -1593,17 +1599,19 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     }
 
     [McpServerTool(Name = McpTools.FindSymbol, Title = "Go to symbol", ReadOnly = true), Description(
-        "The solution's own C# and Razor symbols (not packages') whose names match query by substring, initials or camel " +
-        "humps (\"GH\" finds GetHashCode), as Go to Symbol finds and ranks them: the name itself first, then the solution's " +
-        "own before what only its source generators declare (in a read-only copy of their code), names starting with it " +
-        "before others; an indexer by this[] or Item. Other files' names are in their outline.")]
+        "The solution's own C# and Razor symbols (no package's) whose names match query by substring, initials or camel " +
+        "humps (\"GH\" finds GetHashCode), ranked: the name itself first, then the solution's " +
+        "own before what only source generators declare (in a read-only copy), names starting with it " +
+        "before others; an indexer by this[] or Item. Names in other files are in their outline.")]
     public Task<CallToolResult> FindSymbol(
         string query,
         [Description("class, interface, struct, enum, method, property, field, event, constructor...")] string? kind = null,
         int limit = 50,
         [Description("Only the symbols query names exactly, as symbol does, each with its documentation id")] bool exact = false,
+        string? within = null,
         CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
+        string? inside = Narrowed(Within(within));
         // Go to Symbol finds an indexer by neither of its names, this[] or its metadata's Item: the exact find does.
         bool indexer = query.StartsWith("this[", StringComparison.Ordinal);
         if (limit < 1)
@@ -1619,17 +1627,18 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         string? without = WentWithout(untaken)?.English;
         if (exact || indexer)
         {
-            SymbolsNamed named = await NamedAsync(session, query, kind, limit, cancel, waited: untaken);
+            SymbolsNamed named = await NamedAsync(session, query, kind, limit, cancel, waited: untaken, within: inside);
             return Held([.. named.Symbols.Select(Found)], "symbol", NarrowedSymbols, named.More, LargerLimit, note: without);
         }
         IReadOnlyList<SymbolFound> indexers = query == "Item" && kind is null or "property"
-            ? [.. (await NamedAsync(session, "this[]", "property", limit, cancel, noneRefused: false)).Symbols.Select(Found)]
+            ? [.. (await NamedAsync(session, "this[]", "property", limit, cancel, noneRefused: false, within: inside)).Symbols.Select(Found)]
             : [];
         IReadOnlyList<SymbolInformation> found = await session.SymbolsAsync(query);
         // Each target framework finds a symbol again; the server's order is not by match, so as Go to Symbol ranks, the name itself first, a generator's too, which no limit cuts.
         string? root = Session.Folder;
         List<SymbolInformation> matching = [.. GoToRank.Ordered(WorkspaceSymbols.Kept(found)
-            .Where(s => kind is null || SymbolKinds.Name(s.Kind).Equals(kind, StringComparison.OrdinalIgnoreCase))
+            .Where(s => (kind is null || SymbolKinds.Name(s.Kind).Equals(kind, StringComparison.OrdinalIgnoreCase))
+                && (inside is null || !WorkspaceSymbols.Generated(s) && PathNames.Within(DocumentUris.ToPath(s.Location.Uri), inside)))
             .DistinctBy(s => (s.Name, s.Kind, s.Location.Uri, s.Location.Range.Start.Line, s.Location.Range.Start.Character)), s => GoToRank.OfName(query, s.Name, Navigation.GoToOrigins.Of(s, root)))
             .ThenBy(s => SymbolKinds.Name(s.Kind) is "class" or "interface" or "struct" or "enum" ? 0 : 1)];
         List<SymbolInformation> kept = [.. matching.Take(Math.Max(0, limit - indexers.Count))];
@@ -1651,7 +1660,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     private const string FilesOfTheChange = "local_history of a folder within names those there";
 
     /// <summary>How find_symbol's symbols left out are read.</summary>
-    private const string NarrowedSymbols = "kind or a longer query narrows them";
+    private const string NarrowedSymbols = "kind, within or a longer query narrows them";
 
     /// <summary>How the entries an agent's limit left out are read.</summary>
     private const string LargerLimit = "a larger limit lists them";
@@ -1660,8 +1669,9 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     private sealed record CodePlace(string Path, int Line, int Column);
 
     /// <summary>The place a code tool asks about: path, line and column, or where the one symbol a name names is declared;
-    /// a name that names several is refused, listing each to tell them apart.</summary>
-    private async Task<CodePlace> AskedAt(string? path, int? line, int? column, string? symbol, CancellationToken cancel)
+    /// a name that names several is refused, listing each to tell them apart, of those declared in <paramref name="within"/>
+    /// (a full path) where one is given.</summary>
+    private async Task<CodePlace> AskedAt(string? path, int? line, int? column, string? symbol, CancellationToken cancel, string? within = null)
     {
         if (symbol is null)
         {
@@ -1672,7 +1682,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         {
             throw new ArgumentException("Give symbol, a name, or path, line and column, a place: not both");
         }
-        SymbolsNamed named = await NamedAsync(await SettledServer(cancel), symbol, null, 10, cancel);
+        SymbolsNamed named = await NamedAsync(await SettledServer(cancel), symbol, null, 10, cancel, within: Narrowed(within));
         return named.Symbols.Count == 1 ? new CodePlace(named.Symbols[0].Path, named.Symbols[0].Line, named.Symbols[0].Column)
             : throw new InvalidOperationException($"{symbol} names {Plural.Of(named.Symbols.Count + named.More, "symbol")} of the solution's own code: "
                 + $"{string.Join("; ", named.Symbols.Select(n => n.ToString()))}{(named.More > 0 ? $"; and {Numbers.Said(named.More)} more" : string.Empty)}. Name one by its container, "
@@ -1687,26 +1697,28 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
 
     private sealed record SymbolsNamed(IReadOnlyList<NamedPlace> Symbols, int More);
 
-    /// <summary>The solution's own C# symbols a name names exactly, of a kind when one is given, at most limit; none is
-    /// refused, saying how to find a name like it, unless <paramref name="noneRefused"/> is false. A name none declares is
-    /// looked for again once the C# files come under the folder's projects are in them, a file just written may declare it,
-    /// unless the caller waited for them (<paramref name="waited"/>, those still in none); none found is said to be without
-    /// those still in none after the wait (<see cref="UntakenAsync"/>).</summary>
+    /// <summary>The solution's own C# symbols a name names exactly, of a kind and in a folder or file (a full path) where one is
+    /// given, at most limit; none is refused, saying how to find a name like it, unless <paramref name="noneRefused"/> is false.
+    /// A name none declares is looked for again once the C# files come under the folder's projects are in them, unless the
+    /// caller waited for them (<paramref name="waited"/>, those still in none); none found is said to be without those still
+    /// in none after the wait (<see cref="UntakenAsync"/>).</summary>
     private async Task<SymbolsNamed> NamedAsync(RoslynSession session, string name, string? kind, int limit, CancellationToken cancel, bool noneRefused = true,
-        IReadOnlyList<(string Path, string Project)>? waited = null)
+        IReadOnlyList<(string Path, string Project)>? waited = null, string? within = null)
     {
-        Roslyn.Extension.SymbolsFound found = await session.SymbolsNamedAsync(name, kind is null ? limit : 1000, cancel);
-        List<Roslyn.Extension.NamedSymbol> kept = [.. found.Symbols.Where(s => kind is null || s.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase))];
+        bool whole = kind is null && within is null;
+        int most = whole ? limit : 1000;
+        Roslyn.Extension.SymbolsFound found = await session.SymbolsNamedAsync(name, most, cancel);
+        List<Roslyn.Extension.NamedSymbol> kept = [.. found.Symbols.Where(Asked)];
         IReadOnlyList<(string Path, string Project)> untaken = waited ?? [];
         if (kept.Count == 0 && noneRefused && waited is null && await UntakenAsync(cancel) is { } left && Session.CSharp?.Session is { } now)
         {
             untaken = left;
-            found = await now.SymbolsNamedAsync(name, kind is null ? limit : 1000, cancel);
-            kept = [.. found.Symbols.Where(s => kind is null || s.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase))];
+            found = await now.SymbolsNamedAsync(name, most, cancel);
+            kept = [.. found.Symbols.Where(Asked)];
         }
         if (kept.Count == 0 && noneRefused)
         {
-            string none = $"No {kind ?? "symbol"} of the solution's own code is named {name}";
+            string none = $"No {kind ?? "symbol"} of the solution's own code {(within is null ? string.Empty : $"in {Relative(within)} ")}is named {name}";
             throw new RefusedException(FailedLoads() is { Count: > 0 } failed ? Refusals.NoneWhileUnloaded(ToAgent(none), failed)
                 : ToAgent($"{none}: find_symbol finds names like it{(WentWithout(untaken) is { } without ? $". {without.English}" : string.Empty)}"));
         }
@@ -1714,14 +1726,17 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         IReadOnlyList<Place> places = await Places([.. kept.Select(s => new LspLocation(s.Path is { } path ? DocumentUris.FromPath(path) : s.Generated!,
             new LspRange(new LspPosition(s.At!.Line, s.At.Character), new LspPosition(s.At.Line, s.At.Character))))], cancel);
         List<NamedPlace> named = [.. kept.Select((s, i) => new NamedPlace(s.Name, s.Shown, s.Kind, s.Id, s.Container, places[i].Path, places[i].Line, places[i].Column))];
-        return new SymbolsNamed([.. named.Take(limit)], Math.Max(0, named.Count - limit) + (kind is null ? found.More : 0));
+        return new SymbolsNamed([.. named.Take(limit)], Math.Max(0, named.Count - limit) + (whole ? found.More : 0));
+
+        bool Asked(Roslyn.Extension.NamedSymbol symbol) => (kind is null || symbol.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase))
+            && (within is null || symbol.Path is { } path && PathNames.Within(PathNames.Canonical(path), within));
     }
 
     /// <summary>symbol_info of a name: each symbol it names, with its kind, place and documentation id, then what its hover
     /// card says.</summary>
-    private async Task<string> SymbolsInfo(string symbol, CancellationToken cancel)
+    private async Task<string> SymbolsInfo(string symbol, string? within, CancellationToken cancel)
     {
-        SymbolsNamed named = await NamedAsync(await SettledServer(cancel), symbol, null, 10, cancel);
+        SymbolsNamed named = await NamedAsync(await SettledServer(cancel), symbol, null, 10, cancel, within: Narrowed(within));
         List<string> each = [];
         foreach (NamedPlace place in named.Symbols)
         {
@@ -1970,9 +1985,11 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     });
 
     [McpServerTool(Name = McpTools.Run, Title = "Run a configuration", Destructive = true), Description(
-        "Runs a configuration as Run does, built first when it says so, and waits for it to end or be up. Returns its output so " +
-        "far and its exit code once it has one; a run refused (one running, a failed build with its errors) is an error. A " +
-        "terminal configuration runs in a Terminal tab (terminal_run types into it); a container configuration answers once its " +
+        "Runs a configuration (the chosen one by default, with arguments in place of its own), built first when it says so, and " +
+        "waits for it to end or be up: its UI shown, its host listening, its app started on a device. With resource, that part " +
+        "alone, its configuration started if no run has it. Returns its output so far and its exit code once it has one; a run " +
+        "refused (one running, a failed build with its errors) is an error. A terminal configuration (terminal true makes it one " +
+        "from now on, false not) runs in a Terminal tab (terminal_run types into it); a container configuration answers once its " +
         "services are up, with each one's state.")]
     public Task<RunResult> Run(
         string? configuration = null,
@@ -2297,9 +2314,9 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         }
     }
 
-    [McpServerTool(Name = McpTools.Stop, Title = "Stop", Destructive = false), Description("Stops whatever runs or is debugged, as Stop All does, a " +
-        "container run's containers taken down; with session or resource, that one alone. With detach, lets go of the program " +
-        "the debugger attached to instead, as Detach does: its breakpoints are taken out and it runs on.")]
+    [McpServerTool(Name = McpTools.Stop, Title = "Stop", Destructive = false), Description("Stops what runs or is debugged, containers a run " +
+        "brought up too; with session or resource, that one alone. A program is asked to end, then ended after 35 s or at a second " +
+        "stop. With detach, the program the debugger attached to runs on, let go of.")]
     public Task<string> Stop(string? session = null, string? resource = null, bool detach = false, CancellationToken cancel = default) => detach
         ? resource is null ? DebugDetach(session, cancel) : throw new ModelContextProtocol.McpException("Detach lets go of a debugged program: name its session, not a resource")
         : OnUi(cancel, async () =>
@@ -2313,8 +2330,8 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
             if (PartNamed(resource) is { } part)
             {
                 part.Stop();
-                await part.Ended;
-                return $"Stopped {part.Name}, its run's other parts running on";
+                await part.Ended.WaitAsync(cancel);
+                return $"Stopped {part.Name}, its run's other parts running on{await HowEndedAsync([(part.Name, part)])}";
             }
             if (await ComposeTargetAsync(resource, null, starts: false, cancel) is { Service: { } service })
             {
@@ -2335,20 +2352,44 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
         if (session is not null)
         {
             ToolWindows.DebugTab tab = TabFor(session)!;
-            await Session.Debug.StopAsync(tab);
+            DebugSession? debugged = tab.Session;
+            await Session.Debug.StopAsync(tab).WaitAsync(cancel);
             // A session's app on a device ends there after the session.
             await Session.EndedOnDevicesAsync(tab.Name);
-            return $"Stopped {tab.Name}";
+            return $"Stopped {tab.Name}{(debugged is { Attached: false } ? HowEnded(tab.Name, debugged.Stopped, debugged.ExitCode) : string.Empty)}";
         }
         Words? idle = Builds.WhyNotStop();
+        IReadOnlyList<(string, IRunningProgram)> stopping = Builds.StoppedPrograms;
+        List<(string Name, DebugSession Session)> debugging = [.. Session.Debug.Tabs.Where(t => t is { IsLive: true, Session.Attached: false }).Select(t => (t.Name, t.Session!))];
         await Builds.StopAllAsync().WaitAsync(cancel);
-        return idle is null ? "Stopped" : $"{idle.English}, so nothing was stopped";
+        return idle is null ? $"Stopped{await HowEndedAsync(stopping)}{string.Concat(debugging.Select(d => HowEnded(d.Name, d.Session.Stopped, d.Session.ExitCode)))}"
+            : $"{idle.English}, so nothing was stopped";
     });
+
+    /// <summary>How each program a stop ended came to its end (<see cref="HowEnded"/>), a sentence each.</summary>
+    private static async Task<string> HowEndedAsync(IEnumerable<(string Name, IRunningProgram Program)> stopped)
+    {
+        StringBuilder said = new();
+        foreach ((string name, IRunningProgram program) in stopped)
+        {
+            said.Append(HowEnded(name, program.Stopped, await program.Ended));
+        }
+        return said.ToString();
+    }
+
+    /// <summary>How a stopped program came to its end: by itself as it was asked to, with its exit code, or ended, still
+    /// running at its limit or at once.</summary>
+    private static string HowEnded(string name, StopWay? way, int? code) => way switch
+    {
+        StopWay.Asked => $". {name} shut down as asked{(code is { } own ? $", with {ExitCodes.Said(own)}" : string.Empty)}",
+        StopWay.Overran => $". {name} still ran {Durations.Said(ProgramStop.Limit)} after it was asked to end, so it was ended",
+        _ => $". {name} was ended at once",
+    };
 
     // Unit tests
 
     [McpServerTool(Name = McpTools.TestsRun, Title = "Run unit tests", Destructive = true), Description(
-        "Builds and runs the unit tests, or those whose full name contains filter, as the Unit Tests window does (an explicit test only where filter reaches " +
+        "Builds and runs the unit tests, or those whose full name contains filter (an explicit test only where filter reaches " +
         "its own name, past its class's, as a person picks it, or as its project's xUnit explicit option says), each project " +
         "by the runner its build asks for (Microsoft Testing Platform for xUnit v3, MSTest's and NUnit's runners and TUnit; a Godot game's GUT " +
         "and GoDotTest in Godot; VSTest for the rest). With debug, under the debugger: a stop in a test comes back, and debug_continue goes on. Returns the tally and " +
@@ -2979,9 +3020,9 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     }
 
     [McpServerTool(Name = McpTools.DebugStart, Title = "Debug a configuration", Destructive = true), Description(
-        "Builds and launches a configuration under the debugger, as Debug does, and waits for a stop, its end or it to be up. " +
-        "Returns where it is. It records the calls of the program's own code from its start (debug_step back) unless record " +
-        "is false or Settings turns recording off (record true records then too).")]
+        "Builds and launches a configuration, chosen as run's, under the debugger, and waits for a stop, its end or it to be up. With " +
+        "resource, that part alone, restarted if it runs. Returns where it is. It records the calls of the program's own code from " +
+        "its start (debug_step back) unless record is false or Settings turns recording off (record true records then too).")]
     public Task<DebugSnapshot> DebugStart(
         string? configuration = null,
         string? arguments = null,
@@ -3332,7 +3373,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     });
 
     [McpServerTool(Name = McpTools.DebugAttach, Title = "Attach to a running program", Destructive = true), Description(
-        "Attaches the debugger to a running .NET program, as Attach to Process does: processId, or program when one has that " +
+        "Attaches the debugger to a running .NET program: processId, or program when one has that " +
         "name, in container when it runs in one (debug_state of processes lists them), or resource. Waits for a stop or its end and " +
         "returns where it is; stop with detach lets it go on, stop ends it.")]
     public Task<DebugSnapshot> DebugAttach(int? processId = null, string? program = null,
@@ -3543,7 +3584,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     });
 
     [McpServerTool(Name = McpTools.DebugSetNextStatement, Title = "Set Next Statement", Destructive = false), Description(
-        "Moves where the paused program goes on to another line of its method, as Set Next Statement does, skipping or " +
+        "Moves where the paused program goes on to another line of its method, skipping or " +
         "repeating the lines between; nothing runs. Returns the new stop.")]
     public Task<DebugSnapshot> DebugSetNextStatement(string path, int line, string? session = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
@@ -3560,7 +3601,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     });
 
     [McpServerTool(Name = McpTools.DebugInput, Title = "Type into the program's console", Destructive = true), Description(
-        "Sends a line to the debugged program's standard input, as the Debug window's console does, or types it into a " +
+        "Sends a line to the debugged program's standard input, or types it into a " +
         "terminal configuration's tab, Enter for the newline.")]
     public Task<string> DebugInput(string text, bool newline = true, string? session = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
@@ -3590,7 +3631,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
 
     [McpServerTool(Name = McpTools.DebugEvaluate, Title = "Evaluate an expression", Destructive = true), Description(
         "Evaluates a C# expression (in Visual Basic code a Visual Basic one too), which may call the program's methods, in a frame of the stopped thread (by default the " +
-        "stop's, whose locals debug_state lists), as the Debug window's evaluate box does; a result with members has a " +
+        "stop's, whose locals debug_state lists); a result with members has a " +
         "reference debug_state opens. With value, a C# expression, assigns it to expression (a local, member or element) as " +
         "Set Value does, answering what it now is. With letThreadsRun, one that said it probably needs another thread runs " +
         "with every thread let go, as the row's Run with every thread does, what they meet meanwhile passed over. With mark, " +
@@ -3675,12 +3716,13 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     // The IDE itself
 
     [McpServerTool(Name = McpTools.IdeAction, Title = "Run an IDE action", Destructive = true), Description(
-        "Runs an IDE action by its id (app.build.rebuildSolution, app.vcs.push...; ide_actions lists them) as its shortcut would, waits " +
+        "Runs an IDE action by its id (app.build.rebuildSolution, app.vcs.push...; ide_actions lists them), waits " +
         "for the work it begins and says what it came to, or says why it cannot; one a tool does is refused, naming the tool. input: app.migrations.add's name (then its output folder, else the context's last), updateTo's " +
         "target, environment's name; app.saveAsLaunchProfile's configuration (else the chosen one); app.targetFramework's framework, as " +
         "Project:net9.0 where several projects target several; app.chooseRunTarget's device, emulator or simulator by name " +
         "(Configuration:name for another configuration's), app.chooseBuildConfiguration's configuration (Release, or " +
-        "Release|x64; none lists them for either).")]
+        "Release|x64; none lists them for either). In a Godot game, app.godot.pauseLoop pauses the loop, app.godot.nextFrame " +
+        "steps it a frame, and with app.liveTree.selectElement on, app_click picks the node at a point.")]
     public Task<string> IdeAction(string action, string? input = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
         if (McpTools.Covered.TryGetValue(action, out string? tool))
@@ -3819,6 +3861,65 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     /// <summary>How long a call waits for the look its coming asked for (<see cref="LookedAgainAsync"/>): one queued behind a
     /// walk of a whole folder lets the call go on, what it finds coming as heard.</summary>
     private static TimeSpan LookLimit => Waits.Of(TimeSpan.FromSeconds(5));
+
+    /// <summary>Where a call goes on that names places in another worktree of the open folder's repository
+    /// (<see cref="WorktreeRouter.RouteAsync"/>); null where it is this window's to answer.</summary>
+    internal async Task<WorktreeRouter.Routed?> RouteAsync(WorktreeRouter router, Tool tool, CallToolRequestParams call, CancellationToken cancel)
+    {
+        if (!WorktreeRouter.Asks(call) && !router.Sends)
+        {
+            return null;
+        }
+        (string? folder, bool asks) = await UiThread.InvokeAsync(() => (window.FolderHeld, Beside && !window.AgentsUnattended));
+        WorktreeRouter.Routed? routed = await router.RouteAsync(tool, call, folder, async worktree =>
+        {
+            // A window of the person's that lets no agent in, whichever Passenger's, says no for its worktree, whoever would answer.
+            bool shut = Beside && await BackgroundWork.Run(() => ShutWindow.IsOn(worktree));
+            string? opened = await UiThread.InvokeAsync(async () =>
+            {
+                await Session.WorkspaceRead.WaitAsync(cancel);
+                return Session.Workspace?.OpenedAs;
+            });
+            return new WorktreeRouter.Asked(opened, shut ? $"The person's Passenger window on {worktree} lets no agent in." : null);
+        }, asks, cancel);
+        if (routed is null && folder is not null && AgentCall.Current is { } told && router.OpenFolderAlone(tool, call, folder))
+        {
+            told.LeftOut = $"This is of {folder}, the folder open here, not of another worktree of its repository.";
+        }
+        return routed;
+    }
+
+    /// <summary>Whether the folder open now is not trusted.</summary>
+    internal Task<bool> IsUntrustedAsync() => UiThread.InvokeAsync(() => Session is { Folder: not null, Trusted: false });
+
+    /// <summary>Whether <see cref="ReadWholeAsync"/> waited once already.</summary>
+    private bool readWhole;
+
+    /// <summary>How long a worktree's first answer waits for the work its opening began to end, once its projects are loaded.</summary>
+    private static readonly TimeSpan OpenedLimit = TimeSpan.FromSeconds(10);
+
+    /// <summary>Waits, before the first answer about a worktree this Passenger was started for, until its projects are restored
+    /// and loaded and what opening it began has ended, whatever the call asks: it writes into the worktree and works in its
+    /// folder, which would keep Windows from deleting it as its agent ends straight after the answer. One that cannot load
+    /// is the code tools' to refuse.</summary>
+    internal Task ReadWholeAsync(CancellationToken cancel) => readWhole ? Task.CompletedTask : OnUi(cancel, async () =>
+    {
+        readWhole = true;
+        if (Session.CSharp is not null)
+        {
+            try
+            {
+                await SettledServer(cancel);
+            }
+            catch (Exception error) when (error is InvalidOperationException or TimeoutException or LanguageServerFailed)
+            {
+                IdeErrors.Write($"Agents: the projects of {Session.Folder} are not all read as its agent is first answered: {error.Message}");
+            }
+        }
+        // Looked at every 50 ms: background work ends on any thread and raises nothing.
+        await Until(() => BackgroundWork.Pending == 0, OpenedLimit, cancel);
+        return true;
+    });
 
     /// <summary>An agent's call coming to the window: the window looks again for what the system dropped, as it does coming
     /// in front, when the agent's calls had stopped a while (<see cref="MainWindow.AgentCalling"/>), and the call waits until
@@ -4345,9 +4446,9 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
 
     private IReadOnlyList<BreakpointInfo> DataBreakpoints() =>
         [.. Session.Debug.Breakpoints.Data.Select(b => new BreakpointInfo(null, null, b.Enabled, b.Status.ToString().ToLowerInvariant(), b.Condition, b.HitCondition,
-            b.LogMessage, b.Suspend, b.Message?.English, Data: b.Location)),
+            b.LogMessage, b.Suspend, b.Message?.English, Data: b.Named.English)),
          .. Session.Debug.Breakpoints.Properties.Select(b => new BreakpointInfo(null, null, b.Enabled, b.Status.ToString().ToLowerInvariant(), b.Condition, b.HitCondition,
-            b.LogMessage, b.Suspend, b.Message?.English, Property: b.Location, Control: Id(b.Element)))];
+            b.LogMessage, b.Suspend, b.Message?.English, Property: b.Named.English, Control: Id(b.Element)))];
 
     private IReadOnlyList<BreakpointInfo> ExceptionBreakpoints()
     {
@@ -5043,12 +5144,12 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     }
 
     /// <summary>A diff's tab as the workspace names it: a diff of its file, never the file's own tab.</summary>
-    private string DiffNamed(OpenDocument tab) => $"diff of {Relative(tab.Path)} ({tab.Diff!.Shown.Title})";
+    private string DiffNamed(OpenDocument tab) => $"diff of {Relative(tab.Path)} ({tab.Diff!.Shown.Title.English})";
 
     /// <summary>The active tab as the workspace names it, with its caret: a file's at its path, a diff's as a diff of its
     /// file, any other tab of no file (a tool window's, a table's) by its title alone, naming no file.</summary>
     private string ActiveNamed(OpenDocument active, TextPosition caret) =>
-        active is { Diff: null, OfNoFile: true } ? $"{active.Title} (a tab of no file)"
+        active is { Diff: null, OfNoFile: true } ? $"{active.Titled.English} (a tab of no file)"
         : string.Create(CultureInfo.InvariantCulture, $"{(active.Diff is null ? Relative(active.Path) : DiffNamed(active))}:{caret.Line + 1}:{caret.Column + 1}");
 
     /// <summary>The workspace as it stands; with <paramref name="inside"/>, a folder or file, only the projects, run
@@ -5141,6 +5242,13 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
     private string Resolve(string path, bool changes = false)
     {
         string full = Named(path);
+        // A call sent here for its worktree may name it whole, or a folder of it above the open one: what is open there is meant.
+        if (AgentCall.Current is { NamesInFull: true } sent && Session.Folder is { } open && PathNames.IsUnder(open, full)
+            && WorkspaceTrust.WorkTreeOf(open) is { } tree && PathNames.Within(full, tree))
+        {
+            sent.LeftOut = $"Of {full}, only {open} is open here, as it is in the folder this agent's Passenger has open: nothing outside it is in this answer.";
+            return open;
+        }
         return Reaches(full, changes) ? full
             : throw new RefusedException(changes && Reaches(full, changes: false) ? $"{ReadOnlyHere(full, Relative(full))}, so nothing changed"
                 : Refusals.OutOfReach(full, Session.Folder, changes));
@@ -5168,7 +5276,7 @@ public sealed partial class PassengerTools(MainWindow window, AgentConnection? c
 
     private string Relative(string path) => Relative(Session.Folder, path);
 
-    private static string Relative(string? folder, string path) => folder is not null && PathNames.IsUnder(path, folder)
+    private static string Relative(string? folder, string path) => folder is not null && AgentCall.Current is not { NamesInFull: true } && PathNames.IsUnder(path, folder)
         ? Path.GetRelativePath(folder, path)
         : path;
 

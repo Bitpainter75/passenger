@@ -227,7 +227,12 @@ public sealed class CompletionItem
     public string Label { get; init; } = string.Empty;
     public CompletionItemLabelDetails? LabelDetails { get; init; }
     public CompletionItemKind? Kind { get; init; }
-    public string? Detail { get; init; }
+
+    /// <summary>What a server says beside the label (a type, a namespace), which a server's answer alone sets: Passenger's own
+    /// items say theirs in <see cref="Said"/>.</summary>
+    [JsonInclude]
+    public string? Detail { get; internal init; }
+
     public JsonElement? Documentation { get; init; }
     public string? SortText { get; init; }
     public string? FilterText { get; init; }
@@ -274,6 +279,11 @@ public sealed class CompletionItem
     [JsonIgnore]
     public string? TypeShown { get; internal set; }
 
+    /// <summary>What an item no server gave is, in words: Passenger's own, said in the language in force as the list shows them,
+    /// or a name or code said as written (a type, a file). Never sent back.</summary>
+    [JsonIgnore]
+    public Words? Said { get; init; }
+
     private InsertTextFormat? insertTextFormat;
     private LspTextEdit? textEdit;
     private JsonElement? data;
@@ -285,7 +295,7 @@ public sealed class CompletionItem
     public static bool Same(CompletionItem? one, CompletionItem? other) =>
         ReferenceEquals(one, other)
         || (one is not null && other is not null && one.Label == other.Label && one.Kind == other.Kind
-            && one.LabelDetails == other.LabelDetails && one.Detail == other.Detail);
+            && one.LabelDetails == other.LabelDetails && one.Detail == other.Detail && Equals(one.Said, other.Said));
 
     /// <summary>What a list's defaults say of the item that it does not say itself: its edit over the default range,
     /// putting in its own edit text or its label, its text's format, its data, which resolving it sends back, and the
@@ -893,6 +903,13 @@ public sealed class DiagnosticConverter : JsonConverter<Diagnostic>
         return true;
     }
 
+    /// <summary>A report's findings without those known to be false (<see cref="ScopeAttributes"/>); null for a report of none.</summary>
+    internal static List<Diagnostic>? True(List<Diagnostic>? found)
+    {
+        found?.RemoveAll(static d => ScopeAttributes.IsFalse(d.Code, d.Message));
+        return found;
+    }
+
     /// <summary>A code's page, from its href when that is a string.</summary>
     private static CodeDescription? Description(ref Utf8JsonReader reader)
     {
@@ -960,7 +977,7 @@ public sealed class WorkspaceDocumentDiagnosticReport
 {
     public string Kind { get; init; } = "full";
     public string? ResultId { get; init; }
-    public List<Diagnostic>? Items { get; init; }
+    public List<Diagnostic>? Items { get; init => field = DiagnosticConverter.True(value); }
     public string Uri { get; init; } = string.Empty;
     public int? Version { get; init; }
 
@@ -973,7 +990,7 @@ public sealed class DocumentDiagnosticReport
 {
     public string Kind { get; init; } = "full";
     public string? ResultId { get; init; }
-    public List<Diagnostic>? Items { get; init; }
+    public List<Diagnostic>? Items { get; init => field = DiagnosticConverter.True(value); }
 }
 
 public sealed record PublishDiagnosticsParams(string Uri, int? Version, IReadOnlyList<Diagnostic> Diagnostics);

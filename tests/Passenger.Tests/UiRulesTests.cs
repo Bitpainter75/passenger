@@ -100,6 +100,21 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         static string Shown(TextBlock label) => string.Concat(label.TextLayout.TextLines.SelectMany(l => l.TextRuns).Select(r => r.Text.ToString()));
     }
 
+    /// <summary>A list of recent solutions takes them as <see cref="Passenger.App.Welcome.RecentRow"/> words and marks them:
+    /// the name kept with one is read only where the rows are made and the list is kept, so a list added later has no other
+    /// to word one by.</summary>
+    [Fact]
+    public void Recent_solutions_are_worded_only_where_their_rows_are_made()
+    {
+        System.Reflection.MethodInfo name = typeof(Passenger.App.Welcome.RecentSolution).GetProperty(nameof(Passenger.App.Welcome.RecentSolution.Name))!.GetMethod!;
+        Type[] own = [typeof(Passenger.App.Welcome.RecentRow), typeof(Passenger.App.Welcome.RecentSolutionsState), typeof(Passenger.App.Welcome.RecentSolution)];
+        List<string> readers = [.. typeof(Passenger.App.Welcome.RecentRow).Assembly.GetTypes()
+            .Where(type => BuiltCalls.Declared(type).Any(method => BuiltCalls.Of(method).Any(call => call.Called == name))).Select(type => BuiltCalls.Outermost(type)).Distinct().Select(type => type.Name)];
+        Assert.Contains(nameof(Passenger.App.Welcome.RecentRow), readers);
+        string[] elsewhere = [.. readers.Except(own.Select(type => type.Name))];
+        Assert.True(elsewhere.Length == 0, $"{string.Join(", ", elsewhere)} words a recent solution by the name kept with it, where RecentRow.Title tells it from the others in every list");
+    }
+
     /// <summary>The lines of src's C# giving a label cut at its end (ListRow's beside or detail words given no path, or one
     /// cut by a character's or a word's ellipsis) words the line shows to be a path: what Passenger shows a path by, a
     /// file's folder, or a value named a folder.</summary>
@@ -243,6 +258,11 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                 Flow.Step("Focus is Riders rounded ring centred on what has the keys a check boxs round its box alone", () =>
                 {
                     FocusRings(window, other);
+                    ResetWindow(window, 1200, 800);
+                });
+                Flow.Step("a drop-down the keys reach wears the ring and a popup taking the keys opens on what shows them", () =>
+                {
+                    DropDownsAndPopupsShowTheirKeys(window);
                     ResetWindow(window, 1200, 800);
                 });
                 Flow.Step("The status bars words are a link under the pointer only while they have a place to go", () =>
@@ -680,6 +700,24 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             Assert.True(close.Opacity == (open ? 1 : 0),
                 $"The {(open ? "open" : "other")} tab's × has an opacity of {close.Opacity}, where Rider shows it on the open tab alone until the pointer is over another");
         }
+        // Come to by Tab it shows too, in place of the dot of a file with unsaved changes.
+        window.EditorArea.CodeEditor.Focus();
+        Ui.Type(window, "X", "x");
+        window.OpenFile(project.PathOf("Program.cs"));
+        Ui.Settle();
+        Border changed = tabs.Single(tab => !tab.Classes.Contains(StyleClasses.Active));
+        Button keyed = changed.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains(StyleClasses.TabClose));
+        Avalonia.Controls.Shapes.Ellipse dot = changed.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Single(e => e.Classes.Contains(StyleClasses.Modified));
+        foreach (bool keys in (bool[])[true, false])
+        {
+            (keys ? keyed : (Control)window.EditorArea.CodeEditor).Focus(NavigationMethod.Tab);
+            Ui.Settle();
+            Assert.True(keyed.Opacity == (keys ? 1 : 0) && dot is { IsVisible: true } && dot.Opacity == (keys ? 0 : 1),
+                $"With the keys {(keys ? "on it" : "in the editor")} the × of a changed file's tab has an opacity of {keyed.Opacity} and its dot of {dot.Opacity}");
+        }
+        window.OpenFile(project.PathOf("Notes.txt"));
+        window.EditorArea.CodeEditor.Focus();
+        Ui.Run(window, EditorActions.Undo);
     }
 
     private static void ToolWindowTabs(MainWindow window)
@@ -947,29 +985,31 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         }, looks);
     }
 
-    /// <summary>The Explorer's place's tabs on the frame's ground, meeting the Explorer beside the tabs with no line between,
-    /// a band of the frame under them right above Build, and its open tab on the Explorer's own ground at the strip's top,
-    /// joined to it with no line or room between.</summary>
+    /// <summary>The Explorer's place's tabs on the frame's ground, meeting the Explorer beside the tabs with no line between but
+    /// the panels' own where a look stands them apart, a band of the frame under them, or the look's room between panels,
+    /// right above Build, and its open tab on the Explorer's own ground at the strip's top, joined to it with no line or room
+    /// between.</summary>
     private static void FootTabsJoined(MainWindow window, ThemeVariant variant)
     {
         Control pane = Pane(window.ExplorerView);
         Border strip = pane.GetVisualChildren().OfType<Border>().Single(b => b.Classes.Contains(StyleClasses.ToolTabStrip));
         Border band = pane.GetVisualChildren().OfType<Border>().Single(b => b.Classes.Contains(StyleClasses.ToolFootBand));
         Border open = strip.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains(StyleClasses.Tab) && b.Classes.Contains(StyleClasses.Active));
+        double gap = Panels.GetGap(pane);
         Rect at = Placed(window, strip);
-        Rect foot = Placed(window, band);
+        Rect foot = gap > 0 ? new Rect(at.BottomLeft, new Size(at.Width, gap)) : Placed(window, band);
         Rect tab = Placed(window, open);
         Point clear = new(at.Right - 12, at.Top);
         Rect[] panes = [.. window.DockHost.GetVisualDescendants().OfType<Control>().Where(c => c != pane && c.IsEffectivelyVisible && c.Classes.Contains(StyleClasses.ToolPane))
             .Select(c => Placed(window, c))];
         Rect[] below = [.. panes.Where(p => Math.Abs(p.Top - foot.Bottom) <= 2 && p.Left <= clear.X && p.Right >= clear.X)];
-        Assert.True(strip.IsEffectivelyVisible && band.IsEffectivelyVisible && Math.Abs(foot.Top - at.Bottom) < 0.5 && below.Length == 1,
-            $"{variant}: the Explorer's place shows {(strip.IsEffectivelyVisible ? "" : "no ")}tabs at its foot at {at}, the band under them at {foot}, "
+        Assert.True(strip.IsEffectivelyVisible && band.IsEffectivelyVisible == (gap == 0) && Math.Abs(foot.Top - at.Bottom) < 0.5 && below.Length == 1,
+            $"{variant}: the Explorer's place shows {(strip.IsEffectivelyVisible ? "" : "no ")}tabs at its foot at {at}, the frame under them at {foot}, its band {(band.IsEffectivelyVisible ? "shown" : "hidden")}, "
             + $"with {below.Length} windows right below them, the other windows at {string.Join("; ", panes)}");
         Color panel = Brush(window, TokenKeys.Panel);
         using (Picture picture = new(window))
         {
-            picture.Meets("the Explorer and its place's tabs", clear, across: false, panel, Brush(window, TokenKeys.Frame));
+            picture.Meets("the Explorer and its place's tabs", clear, across: false, panel, Brush(window, TokenKeys.Frame), line: gap > 0 ? Brush(window, TokenKeys.PanelEdge) : null);
             picture.Meets("the Explorer and its open tab", new Point(tab.Left + 4, at.Top), across: false, panel, panel);
         }
         Assert.True(Math.Abs(tab.Top - at.Top) < 0.5, $"{variant}: the Explorer's open tab stands {tab.Top - at.Top} below the top of its strip, where it meets the window it names");
@@ -996,6 +1036,8 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
     private static void ChoicesMarked(MainWindow window, ThemeVariant variant, string[] chosen, string[] unchosen)
     {
         Color ink = Brush(window, TokenKeys.ChosenMark);
+        // The edge of the open editor tab its look says.
+        Dock tabEdge = window.TryFindResource(TokenKeys.TabMark, variant, out object? edge) && edge is Thickness { Top: > 0 } ? Dock.Top : Dock.Bottom;
         ILookup<Control?, ChosenMark> marks = window.GetVisualDescendants().OfType<ChosenMark>()
             .ToLookup(m => m.TemplatedParent as Control ?? m.GetVisualParent()?.GetVisualParent() as Control);
         List<string> wrong = [];
@@ -1014,7 +1056,7 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                     { } tabs when tabs.Classes.Contains(StyleClasses.ToolTabStrip) => ("titled tab", tab.Classes.Contains(StyleClasses.Active), Dock.Bottom),
                     { } tabs when tabs.Classes.Contains(StyleClasses.EdgeTabsDown) => ("edge tab down a side", tab.Classes.Contains(StyleClasses.Active), Dock.Left),
                     { } tabs when tabs.Classes.Contains(StyleClasses.EdgeTabs) => ("edge tab across the foot", tab.Classes.Contains(StyleClasses.Active), Dock.Bottom),
-                    _ => ("editor tab", tab.Classes.Contains(StyleClasses.Active), Dock.Bottom),
+                    _ => ("editor tab", tab.Classes.Contains(StyleClasses.Active), tabEdge),
                 },
                 Border row when row.Classes.Contains(StyleClasses.Chosen) => ("row laid out by hand", true, Dock.Left),
                 _ => null,
@@ -1820,7 +1862,8 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         window.Perform(AppActions.Find);
         Ui.Settle();
 
-        List<string> unnamedButtons = [];
+        List<string> unheard = [];
+        HashSet<Control> seenParts = [];
         HashSet<Button> seenButtons = [];
         List<string> fieldFaults = [];
         HashSet<TextBox> seenFields = [];
@@ -1834,10 +1877,6 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             foreach (TextBox box in within.GetVisualDescendants().OfType<TextBox>().Where(b => b.IsEffectivelyVisible && b.Bounds.Width > 0 && b.TemplatedParent is null).Where(seenFields.Add))
             {
                 string shown = $"{where}'s {box.GetType().Name} {box.Name} \"{box.PlaceholderText}\" in {box.GetVisualParent()?.GetType().Name}";
-                if (string.IsNullOrWhiteSpace(Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(box).GetName()))
-                {
-                    fieldFaults.Add($"{shown}: nameless to a screen reader");
-                }
                 if (!box.AcceptsReturn && box is not ValueField && !box.Classes.Contains(StyleClasses.Cell) && Math.Abs(box.Bounds.Height - height) > 0.5)
                 {
                     fieldFaults.Add($"{shown}: {box.Bounds.Height:0.#} tall");
@@ -1856,19 +1895,14 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             }
         }
 
-        Flow.Step("No button in the window or a tool window goes unnamed and every tool window action runs through the registry", () =>
+        Flow.Step("Nothing to press choose or type in goes unnamed in the window or a tool window and every tool window action runs through the registry", () =>
         {
             foreach (Passenger.App.Docking.ToolWindow tool in window.DockHost.Windows.ToList())
             {
                 window.DockHost.Show(tool.Id);
                 Ui.Settle();
-                foreach (Button button in window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && b.Bounds.Width > 0).Where(seenButtons.Add))
-                {
-                    if (string.IsNullOrWhiteSpace(Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(button).GetName()))
-                    {
-                        unnamedButtons.Add($"{tool.Title}'s {button.GetType().Name} {button.Name} tip \"{ToolTip.GetTip(button)}\" in {button.GetVisualParent()?.GetType().Name}");
-                    }
-                }
+                seenButtons.UnionWith(window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && b.Bounds.Width > 0));
+                unheard.AddRange(HeardFaults.Of(window, $"The window with {tool.Title} shown", seenParts));
                 foreach (Button button in ToolWindowParts(window).OfType<Button>().Where(b => b.Classes.Contains(StyleClasses.Tool)))
                 {
                     if (ToolTip.GetTip(button) is not string tip || kinds.FirstOrDefault(k => tip.StartsWith(k, StringComparison.Ordinal)) is not { } kind)
@@ -1885,7 +1919,8 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                 CheckRows(tool.Title.English, window);
             }
             Assert.True(seenButtons.Count >= 40, $"Only {seenButtons.Count} buttons were found in the window and its tool windows");
-            Assert.True(unnamedButtons.Count == 0, $"{unnamedButtons.Count} buttons are nameless to a screen reader: give each ToolButtons.Tip or AutomationProperties.Name:\n{string.Join("\n", unnamedButtons)}");
+            Assert.True(unheard.Count == 0, $"{unheard.Count} controls are heard without a name that says what they are: give each its words (ToolButtons.Tip, FormRows, "
+                + $"SearchBox, ShownWords.SetName):\n{string.Join("\n", unheard)}");
             Assert.True(bareActions.Count == 0, $"These buttons run no action, so Find Action, the keymap and agents cannot reach them: {string.Join(", ", bareActions)}");
             Assert.True(seenKinds.Count == kinds.Length, $"Only {string.Join(", ", seenKinds)} were found among the tool windows' buttons");
         });
@@ -1905,6 +1940,7 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                     settings.Page = page;
                     Ui.Settle();
                     CheckFields($"Settings | {page}", settings);
+                    unheard.AddRange(HeardFaults.Of(settings, $"Settings | {page}", seenParts));
                     CheckRows($"Settings | {page}", settings);
                     foreach (OptionRow row in settings.GetVisualDescendants().OfType<OptionRow>())
                     {
@@ -1932,8 +1968,9 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                     }
                 }
                 Assert.True(seenFields.Count >= 20, $"Only {seenFields.Count} fields were found in the window, its tool windows and Settings");
-                Assert.True(fieldFaults.Count == 0, $"{fieldFaults.Count} fields are nameless or stand at a height of their own: give each a name (its label through "
-                    + $"FormRows or AutomationProperties.LabeledBy, a search through SearchBox) and leave its height the base TextBox's:\n{string.Join("\n", fieldFaults)}");
+                Assert.True(unheard.Count == 0, $"{unheard.Count} controls of Settings are heard without a name that says what they are: give each its label "
+                    + $"(FormRows, AutomationProperties.LabeledBy, SearchBox):\n{string.Join("\n", unheard)}");
+                Assert.True(fieldFaults.Count == 0, $"{fieldFaults.Count} fields stand at a height of their own: leave each the base TextBox's:\n{string.Join("\n", fieldFaults)}");
                 Assert.True(seenRows.Count >= 40, $"Only {seenRows.Count} list rows were found in the window, its tool windows and Settings");
                 Assert.True(rowFaults.Count == 0, $"{rowFaults.Count} list rows are heard by words they don't show: name a row by what it shows (ReusedRows.Names), never a label it hides:\n{string.Join("\n", rowFaults)}");
                 Assert.True(rows >= 100, $"Only {rows} rows of Settings were found: the search no longer reads them");
@@ -2045,6 +2082,7 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             engine: new Passenger.App.Containers.ContainerEngine(cli: Path.Combine(project.Folder, "no-docker")));
         Ui.ServeEveryWindow(window);
         SettingsDialog? settings = null;
+        string lists = TestFolders.Create("pseudo-lists-");
         Passenger.Core.UiLanguage.Put(Passenger.Core.UiLanguage.Of(Passenger.Core.UiLanguage.PseudoTag, LanguageSetting.Carried)!);
         try
         {
@@ -2065,6 +2103,7 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             {
                 english.Name(name);
             }
+            List<(string Words, Avalonia.Automation.AutomationLiveSetting Live)> heard = AccessibilityTests.Listen(window);
             foreach (Passenger.App.Docking.ToolWindow tool in window.DockHost.Windows.ToList())
             {
                 window.DockHost.Show(tool.Id);
@@ -2077,7 +2116,8 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             {
                 settings.Page = page;
                 Ui.Settle();
-                english.Read($"Settings | {page}", settings);
+                // A live template's row is heard by its abbreviation too, a keyword as often as not.
+                english.Read($"Settings | {page}", settings, page == SettingsDialog.LiveTemplatesPage ? Passenger.App.CSharp.LiveTemplates.BuiltIn.Select(t => t.Abbreviation) : []);
             }
             settings.Close();
             settings = null;
@@ -2119,6 +2159,9 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                     Ui.Settle();
                 }
             }
+            ReadCompletionLists(window, lists, english);
+            english.Hear(heard.Select(h => h.Words));
+            A_merged_logs_words_give_way_before_its_sources_toggles();
             Assert.True(dialogs == PseudoDialogs.Length, $"Only {dialogs} of the {PseudoDialogs.Length} dialogs opened");
             Assert.True(english.Found.Count == 0, $"{english.Found.Count} places show English in the pseudo-locale, where every word of Passenger's "
                 + $"reads accented and bracketed: say each through a resource's Words, or a name the code shows as written as Words.Verbatim:\n{string.Join("\n", english.Found)}");
@@ -2129,6 +2172,70 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             Passenger.Core.UiLanguage.Put(LanguageSetting.InForce(null));
             Ui.Settle();
             window.Close();
+            TestFolders.Delete(lists);
+        }
+    }
+
+    /// <summary>Reads for English what each completion list of Passenger's own items says beside every name, shown or
+    /// scrolled away, and its card: one list a language that needs no server, each file with where its list is asked for (<c>|</c>).</summary>
+    private static void ReadCompletionLists(MainWindow window, string folder, PseudoEnglish english)
+    {
+        // The types and the program a detail names as code writes them.
+        PseudoEnglish listed = new();
+        foreach (string code in (string[])["git", "bool", "int", "float", "void", "func", "String", "StringName", "Array", "Dictionary", "Signal", "Error"])
+        {
+            listed.Name(code);
+        }
+        TestFolders.Write(folder, "project.godot", "config_version=5\n");
+        foreach ((string name, string text) in ((string, string)[])
+        [
+            (".editorconfig", "root = true\n\n[*.md]\n|\n"), (".gitattributes", "[attr]drawn -text\n*.png |\n"), ("water.gdshader", "shader_type |;\n"),
+            ("plant.gdshader", "shader_type spatial;\nuniform float height = 1.0;\nvoid fragment() {\n    |\n}\n"), ("bench.gd", "extends Node\n\n|\n"), ("rack.gd", "extends Node\n\n@|\n"),
+            ("tray.gd", "extends Node\n\nvar held: |\n"), ("shelf.gd", "extends RefCounted\n\nfunc fill() -> void:\n\t|\n"),
+            ("Shed.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>|</OutputType>\n  </PropertyGroup>\n</Project>\n"),
+        ])
+        {
+            string path = TestFolders.Write(folder, name, text.Replace("|", string.Empty, StringComparison.Ordinal));
+            window.OpenFile(path);
+            Ui.Settle();
+            CodeEditor editor = window.EditorArea.CodeEditor;
+            editor.GoTo(editor.Document.Snapshot.GetPosition(text.IndexOf('|', StringComparison.Ordinal)));
+            Assert.True(window.Perform(AppActions.Complete), $"Complete did not run in {name}: {Ui.Said(window)}");
+            Ui.Landed(() => window.Assist.CompletionDetails.Count > 0, $"{name}'s completion list");
+            foreach ((string label, string detail) in window.Assist.CompletionDetails)
+            {
+                if (listed.English(detail) is { Length: > 0 } said)
+                {
+                    english.Found.Add($"{name}'s completion list: \"{detail}\" beside {label} ({said})");
+                }
+            }
+            Ui.Press(window, "ESCAPE");
+        }
+    }
+
+    /// <summary>Over a narrow log of several sources (an AppHost's resources, a Compose project's services) its words end in
+    /// an ellipsis before any source's toggle gives a letter, and toggles with no room in one row take another.</summary>
+    private static void A_merged_logs_words_give_way_before_its_sources_toggles()
+    {
+        TextBlock note = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, [ShownWords.TextProperty] = Passenger.App.Aspire.AspireWords.LiveBounded };
+        Passenger.App.ToolWindows.MergedLog log = new("pseudoLogFind", note);
+        Window shown = new() { Width = 310, Height = 300, Content = log };
+        shown.Show();
+        try
+        {
+            foreach (string[] sources in (string[][])[["api", "sensors"], ["api", "sensors", "messaging", "frontend", "warehouse", "scheduler"]])
+            {
+                log.Offer([.. sources.Select(source => (source, source))], forget: true);
+                Ui.Settle();
+                string[] cut = [.. log.Toggles.Where(t => t.GetVisualDescendants().OfType<TextBlock>().Any(w => w.Bounds.Width < 1 || w.TextLayout.TextLines.Any(line => line.HasCollapsed))
+                    || Placed(shown, t).Right > shown.Width || Placed(shown, t).Width < 1).Select(t => $"{t.Content} at {Placed(shown, t)}")];
+                Assert.True(cut.Length == 0 && log.Toggles.Count == sources.Length, $"Over a log {shown.Width} wide of {sources.Length} sources, their toggles are cut "
+                    + $"({string.Join("; ", cut)}), where its words ({note.Text}, given {note.Bounds.Width:0.#}) give way first and a row takes those with no room");
+            }
+        }
+        finally
+        {
+            shown.Close();
         }
     }
 
@@ -2929,6 +3036,40 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         return seen;
     }
 
+    /// <summary>A drop-down the keys reach wears the ring round itself, an editable one too where its text has them, and the
+    /// Breakpoints popup, which takes the keys, opens on a control showing them, by the rule a dialog's follow (#3439).</summary>
+    private static void DropDownsAndPopupsShowTheirKeys(MainWindow window)
+    {
+        ComboBox plain = new FormDropDown { ItemsSource = DropDown.Choices([SharedWords.Ok, SharedWords.Cancel]), SelectedIndex = 0 };
+        ComboBox editable = new() { IsEditable = true, ItemsSource = new[] { "Debug", "Release" } };
+        ConfirmDialog asked = new(SharedWords.Ok, SharedWords.Ok, SharedWords.Ok, detail: new StackPanel { Spacing = Gaps.Group, Children = { plain, editable } }) { Lasting = false };
+        Task<bool> answered = asked.ShowDialog<bool>(window);
+        Ui.WaitFor(() => asked.IsVisible, "the question holding the drop-downs");
+        foreach (Control keys in new Control[] { plain, editable.GetVisualDescendants().OfType<TextBox>().First() })
+        {
+            keys.Focus(NavigationMethod.Tab);
+            Ui.Settle();
+            ComboBox box = keys as ComboBox ?? (ComboBox)keys.TemplatedParent!;
+            FocusRing ring = AdornerLayer.GetAdornerLayer(keys)?.Children.OfType<FocusRing>().SingleOrDefault(r => r.IsVisible && AdornerLayer.GetAdornedElement(r) == keys)
+                ?? throw new Xunit.Sdk.XunitException($"A{(box.IsEditable ? "n editable" : string.Empty)} drop-down the keys reached wears no ring, only its edge, so the keys seem to vanish there");
+            (Rect edge, _) = ring.Surrounds();
+            Assert.True(Math.Abs(edge.Width - box.Bounds.Width) < 0.5 && Math.Abs(edge.Height - box.Bounds.Height) < 0.5,
+                $"A{(box.IsEditable ? "n editable" : string.Empty)} drop-down's ring surrounds {edge.Width:0.#} by {edge.Height:0.#}, not the drop-down's {box.Bounds.Width:0.#} by {box.Bounds.Height:0.#}");
+        }
+        asked.Close();
+        Ui.Await(answered, "the question to close");
+
+        Assert.True(window.Perform(AppActions.ViewBreakpoints), window.Status);
+        Ui.WaitFor(() => window.Popup is Passenger.App.Debugging.BreakpointsWindow, "the Breakpoints popup");
+        Ui.Settle();
+        Control popup = window.Popup!;
+        Assert.True(window.FocusManager?.GetFocusedElement() is Control taken && (ReferenceEquals(taken, popup) || taken.GetVisualAncestors().Contains(popup))
+            && (taken is TextBox || taken.Classes.Contains(":focus-visible")),
+            $"The Breakpoints popup opened with the keys on {window.FocusManager?.GetFocusedElement()}, showing nowhere in it where they are");
+        Ui.Press(window, "ESCAPE");
+        Ui.Settle();
+    }
+
     private static void FocusRings(MainWindow window, string other)
     {
         window.Open(other);
@@ -3194,7 +3335,6 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         try
         {
             Assert.False(stop.IsEnabled, "Stop can run with nothing running");
-            settings.IsEnabled = false;
             List<string> unlike = [];
             foreach (string look in (string[])[CarriedThemes.Own, .. CarriedThemes.BuiltInNames, .. CarriedThemes.ThemeNames])
             {
@@ -3202,6 +3342,9 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                 foreach (ThemeVariant variant in (ThemeVariant[])[ThemeVariant.Dark, ThemeVariant.Light])
                 {
                     window.RequestedThemeVariant = variant;
+                    Ui.Settle();
+                    // Greyed anew, as a look that moves the toolbar has each button stand as its action does.
+                    settings.IsEnabled = false;
                     Ui.Settle();
                     (Color, double) drawn = Drawn(stop);
                     if (drawn != Drawn(settings))
@@ -3331,6 +3474,11 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                 }
                 Color[] under = Colours(pair.Under, variant);
                 Color[] grounds = Colours(pair.Ground, variant);
+                // A ground a look gives none of is the one it follows, held as that one is.
+                if (Followed(pair.Fore) is null && Followed(pair.Ground) is { } from && grounds.SequenceEqual(Colours(from, variant)))
+                {
+                    continue;
+                }
                 double worst = pair.Apart
                     ? (from f in Colours(pair.Fore, variant) from g in grounds from u in under select Step(Over(f, Over(g, u)), Over(g, u))).Min()
                     : (from f in Colours(pair.Fore, variant) from g in grounds from u in under select Ratio(f, Over(g, u))).Min();
@@ -3344,8 +3492,11 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         Assert.True(below.Count == 0, $"In {look}, {below.Count} pairs fall below WCAG {(words > 4.5 ? "AAA" : "AA")}, so what they draw is hard to read or to find (text {words}:1, icons, focus rings, the caret and a field's edge 3:1, a tag's ground {MinimumStep} steps of lightness from its row's):\n" + string.Join("\n", below));
     }
 
+    /// <summary>The colour whose value one takes where a theme gives it none; null for one that follows no other.</summary>
+    private static string? Followed(string key) => ThemeFiles.Follows.FirstOrDefault(f => $"Passenger.{f.Token}" == key).From is { } from ? $"Passenger.{from}" : null;
+
     /// <summary>Passenger's themes repository and the source Passenger carries read whole: each theme an index lists reads
-    /// with no problem, named as its file, giving every token Tokens.axaml gives in Dark and Light, and each code colour
+    /// with no problem, named as its file, giving every token Tokens.axaml gives in Dark and Light but those a theme may leave out, and each code colour
     /// scheme every colour of the code but the editor's ground, and no other; the source Passenger carries lists the themes
     /// it names (<see cref="ThemeSource.Carried"/>), Passenger's own theme being Tokens.axaml.</summary>
     [Gate]
@@ -3353,9 +3504,9 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
     public void Every_theme_of_the_repository_reads_whole_and_gives_every_colour_in_Dark_and_Light_and_the_code_colour_scheme_only_the_codes()
     {
         ResourceDictionary passenger = Dictionary("Tokens.axaml");
-        string[] keys = Keys(passenger, ThemeVariant.Dark);
-        string[] shapes = [.. passenger.Keys.Select(k => k.ToString()!).Order(StringComparer.Ordinal)];
-        Assert.Equal(keys, Keys(passenger, ThemeVariant.Light));
+        Assert.Equal(Keys(passenger, ThemeVariant.Dark), Keys(passenger, ThemeVariant.Light));
+        string[] keys = Named(Keys(passenger, ThemeVariant.Dark));
+        string[] shapes = [.. Named(passenger.Keys).Order(StringComparer.Ordinal)];
         ThemeRead<ThemeIndex> builtIn = BuiltInThemes.Index;
         Assert.True(builtIn.Read is { CodeColours: [] } && builtIn.Problems.Count == 0, $"The built-in source does not read whole: {builtIn.Refused}");
         Assert.Equal([.. CarriedThemes.BuiltInNames.Select(n => $"{n}.json")], builtIn.Read.Themes);
@@ -3372,8 +3523,7 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             // A theme laid over a VS Code theme gives its colours through its base.
             ResourceDictionary theme = ThemeResources.Dictionary(CarriedThemes.Theme(look)!);
             files.Add(($"{look}.json", theme));
-            // A theme over a VS Code theme gives its base's colours for both; any may add ThemeFiles.Optional's tokens.
-            string[] Named(IEnumerable<object> held) => [.. held.Select(k => k.ToString()!).Where(k => k.StartsWith("Passenger.", StringComparison.Ordinal) && !ThemeFiles.Optional.ContainsKey(k["Passenger.".Length..]))];
+            // A theme over a VS Code theme gives its base's colours for both.
             string[] Given(ThemeVariant variant) => [.. Named(theme.Keys).Where(k => !shapes.Contains(k))
                 .Concat(theme.ThemeDictionaries.TryGetValue(variant, out IThemeVariantProvider? held) ? Named(((ResourceDictionary)held).Keys) : []).Distinct().Order(StringComparer.Ordinal)];
             Assert.True(keys.SequenceEqual(Given(ThemeVariant.Dark)) && keys.SequenceEqual(Given(ThemeVariant.Light)),
@@ -3401,6 +3551,9 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
                 .Where(k => !k.StartsWith("Passenger.", StringComparison.Ordinal)).Distinct().Order(StringComparer.Ordinal)];
             Assert.True(others.Length == 0, $"{file} gives {string.Join(", ", others)}, which are not Passenger's tokens: name Fluent's keys once for every theme in FluentKeys.axaml");
         }
+
+        // The tokens a theme must give: Passenger's but those it may leave out (ThemeFiles.Optional).
+        static string[] Named(IEnumerable<object> held) => [.. held.Select(k => k.ToString()!).Where(k => k.StartsWith("Passenger.", StringComparison.Ordinal) && !ThemeFiles.Optional.ContainsKey(k["Passenger.".Length..]))];
     }
 
     /// <summary>Every colour, brush and corner Fluent gives is the look's own token in either look, Dark and Light
@@ -3495,7 +3648,8 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         {
             if (key.StartsWith(prefix, StringComparison.Ordinal))
             {
-                string? shown = controls.FirstOrDefault(c => Regex.IsMatch(source, $@"\b{c}\b"));
+                // A role a control is met by to a screen reader is no control of that name.
+                string? shown = controls.FirstOrDefault(c => Regex.IsMatch(source, $@"(?<!AutomationControlType\.)\b{c}\b"));
                 return shown is null ? $"no {controls[0]}" : $"!Passenger shows a {shown}, whose {prefix} keys must be named in FluentKeys.axaml";
             }
         }
@@ -3996,13 +4150,14 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
         }
 
         /// <summary>Two grounds meet at an edge, read across it (left to right, or top to bottom): the first before it, the
-        /// second after it, and nothing else between, no rule.</summary>
-        public void Meets(string what, Point edge, bool across, Color before, Color after)
+        /// second after it, and nothing else between, no rule but the one said.</summary>
+        public void Meets(string what, Point edge, bool across, Color before, Color after, Color? line = null)
         {
             Point Off(double by) => across ? edge + new Point(by, 0) : edge + new Point(0, by);
             Color[] seen = [.. Enumerable.Range(-4, 9).Select(by => At(Off(by)))];
-            Assert.True(Near(seen[0], before) && Near(seen[^1], after) && seen.All(c => Near(c, before) || Near(c, after)),
-                $"Where {what} meet, the window draws {string.Join(" ", seen)} across the edge, where it would draw {before} then {after} and no rule between");
+            Assert.True(Near(seen[0], before) && Near(seen[^1], after) && seen.All(c => Near(c, before) || Near(c, after) || (line is { } rule && Near(c, rule)))
+                && (line is not { } drawn || seen.Any(c => Near(c, drawn))),
+                $"Where {what} meet, the window draws {string.Join(" ", seen)} across the edge, where it would draw {before} then {after} and {(line is null ? "no rule" : $"a line of {line}")} between");
         }
 
         /// <summary>Two panes of one ground meet at an edge, read top to bottom: the ground, a line of the divider's colour,
@@ -4544,16 +4699,16 @@ public sealed class UiRulesTestsSource
             + $"(ChosenMark.Hold), or the list its rows through the theme's template:\n{string.Join("\n", found)}");
     }
 
-    /// <summary>How Tab goes round a part is set only in PopupFrame (<see cref="PopupFrame.HoldKeys"/>): a popup or page that
-    /// set its own would keep the keys some other way.</summary>
+    /// <summary>How Tab goes round a part is set only in PopupFrame (<see cref="PopupFrame.HoldKeys"/>), a popup or page that
+    /// set its own keeping the keys some other way, and in PartsRow, which has Tab pass over what a part out of sight holds.</summary>
     [Fact]
     public void Nothing_but_PopupFrame_sets_how_Tab_goes_round_a_part()
     {
-        string[] found = [.. UiFiles().Where(f => !f.Path.EndsWith("/PopupFrame.cs", StringComparison.Ordinal))
+        string[] found = [.. UiFiles().Where(f => !f.Path.EndsWith("/PopupFrame.cs", StringComparison.Ordinal) && !f.Path.EndsWith("/PartsRow.cs", StringComparison.Ordinal))
             .SelectMany(f => f.Text.Split('\n').Select((line, at) => (f.Path, Line: at + 1, Text: line)))
             .Where(l => l.Text.Contains("TabNavigation", StringComparison.Ordinal))
             .Select(l => $"{l.Path}:{l.Line}: {l.Text.Trim()}")];
-        Assert.True(found.Length == 0, $"{found.Length} places set how Tab goes round a part of their own, where a popup keeps its keys through PopupFrame.HoldKeys:\n{string.Join("\n", found)}");
+        Assert.True(found.Length == 0, $"{found.Length} places set how Tab goes round a part of their own, where a popup keeps its keys through PopupFrame.HoldKeys and a row hides a part through PartsRow.Show:\n{string.Join("\n", found)}");
     }
 
     /// <summary>A card that gives way in height (IGivesWayInHeight) scrolls what gives way through PopupFrame.Scrolled, whose
@@ -6208,7 +6363,8 @@ public sealed class UiRulesTestsSource
 
     /// <summary>A tab of no file (a diff's, a tool window's, DB Deck's table or diagram) is told by OpenDocument.OfNoFile, and
     /// the file shown asked of EditorArea.ActiveFile, so every place asking for the file shown passes over the same tabs and
-    /// none takes a made-up path for one: those kinds listed by hand, two together, fail here, naming the line.</summary>
+    /// none takes a made-up path for one: those kinds listed by hand, two together, fail here, naming the line, as does the
+    /// shown tab's Path asked where OpenDocument.FilePath says whether it names a file.</summary>
     [Fact]
     public void Every_tab_of_no_file_is_told_by_OfNoFile()
     {
@@ -6219,6 +6375,11 @@ public sealed class UiRulesTestsSource
             + $"and name its made-up path: ask OfNoFile, or EditorArea.ActiveFile for the file shown:\n{string.Join("\n", found)}");
         Assert.Matches(byHand, "        Editors.Active is { Diff: null, Tool: null } shown");
         Assert.Matches(byHand, "        if (document.Tool is null && document.DatabaseTab is null)");
+        Regex pathOfShown = new(@"\bActive\?\.Path\b");
+        string[] asked = [.. UiFiles().SelectMany(f => pathOfShown.Matches(f.Text).Select(m => $"{f.Path}:{LineOf(f.Text, m.Index)}"))];
+        Assert.True(asked.Length == 0, $"{asked.Length} places take the path of whatever tab is shown for a file's, a table's made up one too: "
+            + $"ask Active?.FilePath, null where the tab is of no file and no diff, or EditorArea.ActiveFile:\n{string.Join("\n", asked)}");
+        Assert.Matches(pathOfShown, "        string? shown = Editors.Active?.Path;");
     }
 
     /// <summary>A handler of a session's parts acts only while that session is the window's through MainWindow.WhileBound,
@@ -7038,6 +7199,19 @@ public sealed class UiRulesTestsSource
             + string.Join("\n", found));
     }
 
+    /// <summary>A view saying words with no property to hold them (drawn, measured, or a row's) says them again one way as
+    /// the language changes, through ShownWords.Follow, which hears of a change made while the view was in no window too: a
+    /// tool window's tab not shown, a page of Settings. UiLanguage.Changed is heard only by what lives as long as the app,
+    /// its window or its server and is no part of a window's tree; heard anywhere else, it fails here, naming its line.</summary>
+    [Fact]
+    public void A_view_follows_the_language_in_force_through_ShownWords_alone()
+    {
+        List<string> found = SourceFiles.Lines(@"\bUiLanguage\.Changed\s*\+=", homes: ["src/Passenger.Editor/ShownWords.cs", "src/Passenger.App/MainWindow.Menu.cs",
+            "src/Passenger.App/IdeWindow.cs", "src/Passenger.App/App.axaml.cs", "src/Passenger.App/Templates/NewProjectDialog.cs", "src/Passenger.App/CSharp/CSharpService.cs"]);
+        Assert.True(found.Count == 0, "A view hearing UiLanguage.Changed itself, while it is in a window, keeps the words of the language before where the change comes "
+            + $"while it is hidden: take ShownWords.Follow:\n{string.Join('\n', found)}");
+    }
+
     /// <summary>A theme's colour the code takes follows the theme in force, one way, so a change of dark or light or of theme
     /// reaches every colour shown at once: a property takes a token by a binding to its resource (a style class,
     /// GetResourceObservable, ReusedRows.Resource), and code drawing for itself reads it through Tokens as it draws, from a
@@ -7637,8 +7811,8 @@ public sealed class UiRulesTestsSource
     [Fact]
     public void Every_folder_or_file_the_person_picks_is_asked_through_Pickers()
     {
-        Regex byHand = new(@"\b(?:OpenFolderPickerAsync|OpenFilePickerAsync|SaveFilePickerAsync|TryGetFolderFromPathAsync)\b|\bnew\s+FilePickerFileType\b");
-        string[] found = [.. UiFiles().Where(f => !f.Path.EndsWith("/Pickers.cs", StringComparison.Ordinal))
+        Regex byHand = new(@"\b(?:OpenFolderPickerAsync|OpenFilePickerAsync|OpenFilePickerWithResultAsync|SaveFilePickerAsync|SaveFilePickerWithResultAsync|TryGetFolderFromPathAsync)\b|\bnew\s+FilePickerFileType\b");
+        string[] found = [.. UiFiles().Where(f => !f.Path.EndsWith("/Pickers.cs", StringComparison.Ordinal) && !f.Path.EndsWith("/SavePanel.cs", StringComparison.Ordinal))
             .SelectMany(f => byHand.Matches(f.Text).Select(m => $"{f.Path}:{LineOf(f.Text, m.Index)}"))];
         Assert.True(found.Length == 0, $"{found.Length} panels are asked by hand, so their titles, start folders and answers drift apart: ask each through "
             + $"Pickers.FolderAsync, FileAsync, FilesAsync or SaveAsync, its kinds of file Pickers.Type:\n{string.Join("\n", found)}");
@@ -8273,6 +8447,7 @@ public sealed class UiRulesTestsSource
         [("/ToolWindows/DebugView.Calls.cs", "calls")] = "its titles plot a column as they are pressed, and its first and last rows stand for the calls read before and after, read as they are chosen",
         [("/Debugging/AttachToProcessDialog.cs", "rows")] = "its processes stand under headings, those attached to before and each container's",
         [("/Vcs/ConflictsDialog.cs", "list")] = "its files are chosen apart, any of them, where the grid chooses a run of rows",
+        [("/Settings/SettingsDialog.Keymap.cs", "keymapList")] = "its rows hold each shortcut in a box of its own, wrapping onto more lines, and a button, where the grid's cells are one line of words",
         [("/Profiling/MemoryView.cs", "snapshotList")] = "the kept snapshots stand under no titles",
     };
 
@@ -8887,8 +9062,9 @@ internal static class UiRuleSources
                 }
             }
         }
-        // The icons' tint is no colour drawn alone but a wash over each icon's own; a guide is a line behind the code.
-        foreach (string optional in ThemeFiles.Optional.Where(o => o.Value == ThemeTokenKind.Colour && o.Key != IconLook.TintToken && !ThemeFiles.Guides.Contains(o.Key)).Select(o => o.Key))
+        // The icons' tint is a wash over each icon's own colour, a guide a line behind the code; one Tokens.axaml gives says there what it is read on.
+        HashSet<string> declared = [.. SourceColours(TokensSource(), "Dark").Select(c => c.Key["Passenger.".Length..])];
+        foreach (string optional in ThemeFiles.Optional.Where(o => o.Value == ThemeTokenKind.Colour && o.Key != IconLook.TintToken && !ThemeFiles.Guides.Contains(o.Key) && !declared.Contains(o.Key)).Select(o => o.Key))
         {
             Assert.True(optional.StartsWith("Syntax.Brace", StringComparison.Ordinal), $"{optional} is a colour a theme may give that no rule says what it is read on");
             pairs.AddRange(pairs.Where(p => p.Fore == TokenKeys.Syntax_Brace1).ToArray().Select(p => p with { Fore = "Passenger." + optional }));

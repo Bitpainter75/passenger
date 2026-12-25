@@ -160,6 +160,16 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
                 A_Unity_messages_name_typed_in_a_script_offers_the_message_and_Enter_writes_it_whole_with_the_caret_in_its_body(window);
                 ResetWindow(window, defaults);
             });
+            Flow.Step("a template typed on before the server's list or its later part comes is offered first and written by Tab", () =>
+            {
+                A_template_typed_on_before_the_servers_list_or_its_later_part_comes_is_offered_first_and_written_by_tab(window);
+                ResetWindow(window, defaults);
+            });
+            Flow.Step("a list closes as Undo or Backspace takes back its word, so Enter breaks the line, and as the keys leave the editor", () =>
+            {
+                A_list_closes_as_Undo_or_Backspace_takes_back_its_word_and_as_the_keys_leave_the_editor(window);
+                ResetWindow(window, defaults);
+            });
             Flow.Step("a list still asked for is let go by an Escape or the caret moved out of its name", () =>
             {
                 A_list_still_asked_for_is_let_go_by_an_escape_or_the_caret_moved_out_of_its_name(window);
@@ -2191,7 +2201,8 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
             {
                 Rect[] runs = [.. ringed.TextLayout.HitTestTextRange(ringed.Stepped!.Value.Start, ringed.Stepped.Value.End - ringed.Stepped.Value.Start)];
                 Rect run = runs[0].Translate(new Vector(ringed.Padding.Left, ringed.Padding.Top));
-                Point[] sides = [new(run.Center.X, run.Top - 1), new(run.Center.X, run.Bottom + 1), new(run.Left - 1, run.Center.Y), new(run.Right + 1, run.Center.Y)];
+                Rect middle = run.Inflate(FocusRing.Gap + (FocusRing.RingWidth / 2));
+                Point[] sides = [new(run.Center.X, middle.Top), new(run.Center.X, middle.Bottom), new(middle.Left, run.Center.Y), new(middle.Right, run.Center.Y)];
                 Color[] drawn = Ui.Pixels(window, [.. sides.Select(side => ringed.TranslatePoint(side, window)!.Value)]);
                 Assert.True(runs.Length > 1 || drawn.All(colour => colour == focus),
                     $"The ring round {ringed.TextOf(ringed.Stepped.Value)}'s link, at {run} of words {ringed.Bounds.Width:0.#} wide, is drawn {string.Join(", ", drawn)} at its top, foot, start and end, not {focus} all round");
@@ -2355,6 +2366,94 @@ public sealed class CodeAssistTests : IClassFixture<CodeAssistTests.Project>
                 window.KeyTextInput(letter.ToString());
                 Ui.Settle();
             }
+        }
+    }
+
+    /// <summary>The templates are offered however quickly their name is typed: "prop" typed on between a type's members
+    /// before the server's list for its first letter comes, or before the list's later part does, is the template, which Tab
+    /// writes, where the list opened on PropertyInfo and Tab wrote that with its using (#3556).</summary>
+    private void A_template_typed_on_before_the_servers_list_or_its_later_part_comes_is_offered_first_and_written_by_tab(MainWindow window)
+    {
+        Open(window, "Point.cs");
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        Passenger.Lsp.LanguageServer server = window.CSharpService!.Session!.Server;
+        string[] parts = server.ExtensionProblem is null ? [Passenger.Roslyn.Extension.ExtensionMethods.Completion, Passenger.Roslyn.Extension.ExtensionMethods.LaterCompletion]
+            : [Passenger.Lsp.LspMethods.Completion];
+        string before = editor.Document.Snapshot.ToString();
+        foreach (string part in parts)
+        {
+            Ui.PlaceAfter(editor, "public int X { get; }");
+            editor.Focus();
+            Ui.Press(window, "ENTER");
+            TaskCompletionSource answered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task held = server.HoldNextAnswer(part, _ => true, answered.Task);
+            try
+            {
+                window.KeyTextInput("p");
+                Ui.AwaitPumped(held, $"{part}'s answer for the name's first letter, held");
+                foreach (char letter in "rop")
+                {
+                    window.KeyTextInput(letter.ToString());
+                }
+            }
+            finally
+            {
+                answered.SetResult();
+            }
+            Ui.WaitFor(() => window.Assist.CompletionLabels.Count > 0, $"the list of prop, once {part} is answered");
+            Ui.Settle();
+            Assert.True(window.Assist.CompletionLabels[0] == "prop", $"prop typed before {part} was answered lists [{string.Join(", ", window.Assist.CompletionLabels.Take(5))}], its template not first");
+            Ui.Press(window, "TAB");
+            Assert.True(editor.IsInSnippet && editor.Document.Snapshot.ToString() == before.Replace("public int X { get; }", "public int X { get; }\n    public int Name { get; set; }", StringComparison.Ordinal),
+                $"Tab on prop typed before {part} was answered wrote:\n{editor.Document.Snapshot}");
+            Ui.Press(window, "ESCAPE");
+            while (editor.Document.Snapshot.ToString() != before)
+            {
+                Assert.True(editor.Document.CanUndo, $"Undo did not bring the file back:\n{editor.Document.Snapshot}");
+                Ui.Run(window, EditorActions.Undo);
+            }
+        }
+    }
+
+    /// <summary>An Undo or a Backspace that takes back the word a list was opened for closes the list, so the Enter after it
+    /// breaks the line, where it wrote the template the list chose then (#3572), and a list opened at a dot stays as the
+    /// name after it is taken back; and a list goes as the keys leave the editor for a tool window.</summary>
+    private void A_list_closes_as_Undo_or_Backspace_takes_back_its_word_and_as_the_keys_leave_the_editor(MainWindow window)
+    {
+        Open(window, "Loop.cs");
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        Ui.PlaceAfter(editor, "int total = 0;");
+        editor.Focus();
+        Ui.Press(window, "ENTER");
+        foreach ((string by, Action takeBack) in ((string, Action)[])[("Undo", () => Ui.Run(window, EditorActions.Undo)), ("Backspace", () => Ui.Press(window, "BACK_SPACE"))])
+        {
+            TextSnapshot before = editor.Document.Snapshot;
+            TypeC();
+            takeBack();
+            Assert.False(window.Assist.IsCompletionOpen, $"{by} took back the c and left its list: {string.Join(", ", window.Assist.CompletionLabels.Take(5))}");
+            Assert.Equal(before.ToString(), editor.Document.Snapshot.ToString());
+            Ui.Press(window, "ENTER");
+            Assert.True(editor.Document.Snapshot.LineCount == before.LineCount + 1 && !editor.Document.Snapshot.ToString().Contains("Console", StringComparison.Ordinal),
+                $"Enter after {by} did not break the line alone:\n{editor.Document.Snapshot}");
+        }
+
+        window.KeyTextInput("total.");
+        Ui.WaitFor(() => window.Assist.CompletionLabels.Contains("CompareTo"), "an int's members after its dot");
+        window.KeyTextInput("C");
+        Ui.Press(window, "BACK_SPACE");
+        Assert.True(window.Assist.IsCompletionOpen, "The members listed at the dot went with a letter typed after it and taken back");
+        Ui.Press(window, "ESCAPE");
+        Ui.Press(window, "ENTER");
+
+        TypeC();
+        Ui.Run(window, AppActions.ShowStructure);
+        Assert.False(window.Assist.IsCompletionOpen, "The list stayed over the code once Structure had the keys");
+        Ui.Run(window, AppActions.HideToolWindow);
+
+        void TypeC()
+        {
+            window.KeyTextInput("c");
+            Ui.WaitFor(() => window.Assist.IsCompletionOpen && window.Assist.CompletionLabels.Count > 0, "the list for c");
         }
     }
 

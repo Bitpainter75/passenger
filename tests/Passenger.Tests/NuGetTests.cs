@@ -20,6 +20,14 @@ public sealed class NuGetFeedFixture : IAsyncDisposable
     public const string Id = "Passenger.Vulnerable";
     public const string Advisory = "https://github.com/advisories/GHSA-pass-nuget-test";
 
+    /// <summary>A package bringing in Passenger.Other 1.0.0, one bringing in 1.1.0, and one one of EF Core's.</summary>
+    public const string Kit = "Passenger.Kit";
+    public const string Gear = "Passenger.Gear";
+    public const string Store = "Passenger.Store";
+
+    /// <summary>A package of prereleases alone.</summary>
+    public const string Early = "Passenger.Early";
+
     public StandInFeed Feed { get; }
 
     public NuGetFeedFixture()
@@ -35,7 +43,12 @@ public sealed class NuGetFeedFixture : IAsyncDisposable
         Feed.Add("Passenger.Other", "1.2.0");
         Feed.Add("Passenger.Third", "1.0.0");
         Feed.Add("Passenger.Third", "1.5.0");
+        Feed.Add(Early, "1.0.0-beta.1");
+        Feed.Add(Early, "1.0.0-beta.2");
         Feed.Add("Passenger.Charts", "1.0.0", (Id, "1.0.0"));
+        Feed.Add(Kit, "1.0.0", ("Passenger.Other", "1.0.0"));
+        Feed.Add(Gear, "1.0.0", ("Passenger.Other", "1.1.0"));
+        Feed.Add(Store, "1.0.0", ("Microsoft.EntityFrameworkCore.Relational", "10.0.0"));
 
         foreach (string ef in (string[])["InMemory", "Relational", "Sqlite", "SqlServer"])
         {
@@ -298,6 +311,8 @@ public sealed class NuGetTests : IClassFixture<NuGetFeedFixture>, IDisposable
                 Make().Update_in_all_projects_moves_one_package_in_every_project_referencing_an_older_version_and_one_undo_restores_them(ref shared));
             Flow.Step("update selected moves the updates chosen alone in every project and one undo restores them", () =>
                 Make().Update_selected_moves_the_updates_chosen_alone_in_every_project_and_one_undo_restores_them(ref shared));
+            Flow.Step("a project with a prerelease of a package is offered its newer versions, a stable one first, with Prerelease off", () =>
+                Make(ownFeed: true).A_project_with_a_prerelease_of_a_package_is_offered_its_newer_versions_with_prerelease_off(ref shared));
             Flow.Step("updates reports partial feed failure instead of claiming every package is current", () =>
                 Make().Updates_reports_partial_feed_failure_instead_of_claiming_every_package_is_current(ref shared));
             Flow.Step("update all stops on a refused project and undo restores the earlier success", () =>
@@ -534,6 +549,210 @@ public sealed class NuGetTests : IClassFixture<NuGetFeedFixture>, IDisposable
             OpenWindows.CloseAll();
             DisposeAll(toDispose);
         }
+    }
+
+    /// <summary>Where projects pin what they get only through others to its central version (transitive pinning), that
+    /// version moves it: from any such project's line, by Update All, and from its file's own line where no project
+    /// references it, written once with every lock file it reaches, though the repository restores in locked mode, one
+    /// command of Undo; without pinning, Install stays.</summary>
+    [AvaloniaFact]
+    public void A_central_version_moves_the_packages_projects_get_only_through_others_with_every_lock_file_it_reaches()
+    {
+        List<NuGetTests> toDispose = [];
+        NuGetTests Make(bool pins, string version, string tool, params string[] central)
+        {
+            NuGetTests instance = new(sharedFeed);
+            toDispose.Add(instance);
+            instance.SetupPinned(pins, version, tool, central);
+            return instance;
+        }
+        MainWindow? shared = null;
+        try
+        {
+            NuGetTests pinned = Make(pins: true, "1.0.0", string.Empty, $"{NuGetFeedFixture.Early}\" Version=\"1.0.0-beta.1");
+            NuGetTests unpinned = Make(pins: false, "1.0.0", string.Empty);
+            NuGetTests held = Make(pins: true, "1.1.0", $"<PackageReference Include=\"{NuGetFeedFixture.Gear}\" />");
+            NuGetTests stored = Make(pins: true, "1.0.0", $"<PackageReference Include=\"{NuGetFeedFixture.Store}\" />",
+                $"{NuGetFeedFixture.Store}\" Version=\"1.0.0", "Microsoft.EntityFrameworkCore.InMemory\" Version=\"10.0.0", "Microsoft.EntityFrameworkCore.Relational\" Version=\"10.0.0");
+            RestoreGroupsParallel([.. toDispose.Select(t => new[] { Path.Combine(t.folder, "App", "App.csproj"), Path.Combine(t.folder, "Tool", "Tool.csproj") })]);
+            Flow.Step("a package projects are pinned to is updated from the line of one that references none of it and undone as one", () =>
+                pinned.A_pinned_package_is_updated_from_the_line_of_a_project_that_references_none_of_it(ref shared));
+            Flow.Step("update all moves a pinned package and one no project references each once", () =>
+                pinned.Update_all_moves_a_pinned_package_and_one_no_project_references_each_once(ref shared));
+            Flow.Step("a package taken out leaves the lock files of its project and those referencing it without it", () =>
+                pinned.A_package_taken_out_leaves_the_lock_files_of_its_project_and_those_referencing_it_without_it(ref shared));
+            Flow.Step("without transitive pinning install stays and the central version moves from its files own line", () =>
+                unpinned.Without_transitive_pinning_install_stays_and_the_central_version_moves_from_its_files_own_line(ref shared));
+            Flow.Step("a project a central version reaches that does not restore with it is named", () =>
+                held.A_project_a_central_version_reaches_that_does_not_restore_with_it_is_named(ref shared));
+            Flow.Step("one of EF Core's packages a project is pinned to moves with the others' central versions", () =>
+                stored.One_of_EF_Cores_packages_a_project_is_pinned_to_moves_with_the_others_central_versions(ref shared));
+        }
+        finally
+        {
+            shared?.Close();
+            OpenWindows.CloseAll();
+            DisposeAll(toDispose);
+        }
+    }
+
+    /// <summary>Central package management in locked mode, once a first restore made the lock files, by NuGet's static
+    /// graph: Lib references the kit that brings in Passenger.Other, App references Lib alone, Tool references
+    /// <paramref name="tool"/>, and Passenger.Other has a central version, as has Passenger.Third, which no project gets, and
+    /// each id with its version in <paramref name="central"/>.</summary>
+    private void SetupPinned(bool pins, string version, string tool, string[] central)
+    {
+        File.WriteAllText(CentralFile, $"""
+            <Project>
+              <PropertyGroup>
+                <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+                <CentralPackageTransitivePinningEnabled>{(pins ? "true" : "false")}</CentralPackageTransitivePinningEnabled>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageVersion Include="{NuGetFeedFixture.Gear}" Version="1.0.0" />
+                <PackageVersion Include="{NuGetFeedFixture.Kit}" Version="1.0.0" />
+                <PackageVersion Include="Passenger.Other" Version="{version}" />
+                <PackageVersion Include="Passenger.Third" Version="1.0.0" />
+                {string.Concat(central.Select(c => $"<PackageVersion Include=\"{c}\" />"))}
+              </ItemGroup>
+            </Project>
+
+            """);
+        File.WriteAllText(Path.Combine(folder, "Directory.Build.props"), """
+            <Project>
+              <PropertyGroup>
+                <RestoreUseStaticGraphEvaluation>true</RestoreUseStaticGraphEvaluation>
+                <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+                <RestoreLockedMode Condition="Exists('$(MSBuildProjectDirectory)/packages.lock.json')">true</RestoreLockedMode>
+              </PropertyGroup>
+            </Project>
+
+            """);
+        Project("Lib", Restorable, $"  <ItemGroup>\n    <PackageReference Include=\"{NuGetFeedFixture.Kit}\" />\n  </ItemGroup>\n");
+        Project("App", Restorable, "  <ItemGroup>\n    <ProjectReference Include=\"../Lib/Lib.csproj\" />\n  </ItemGroup>\n");
+        Project("Tool", Restorable, $"  <ItemGroup>{tool}</ItemGroup>\n");
+    }
+
+    private string CentralFile => Path.Combine(folder, "Directory.Packages.props");
+
+    /// <summary>The files a package change may write in <see cref="SetupPinned"/>'s folder, with their texts.</summary>
+    private Dictionary<string, string> PackageTexts() => new[] { "Lib", "App", "Tool" }
+        .SelectMany(p => new[] { Path.Combine(folder, p, $"{p}.csproj"), Path.Combine(folder, p, "packages.lock.json") }).Append(CentralFile)
+        .ToDictionary(p => PathNames.Relative(p, folder)!, File.ReadAllText);
+
+    /// <summary>The names of the files whose texts are not those read before.</summary>
+    private string[] Changed(Dictionary<string, string> before) => [.. PackageTexts().Where(f => before[f.Key] != f.Value).Select(f => f.Key).Order(StringComparer.Ordinal)];
+
+    /// <summary>Whether a project's lock file holds a package at a version.</summary>
+    private bool Locks(string project, string id, string version) =>
+        Assets(project).Of(null, id) == version && File.ReadAllText(Path.Combine(folder, project, "packages.lock.json")) is { } locked
+            && locked.Contains($"\"{id}\"", StringComparison.Ordinal) && locked.Contains($"\"resolved\": \"{version}\"", StringComparison.Ordinal);
+
+    private void A_pinned_package_is_updated_from_the_line_of_a_project_that_references_none_of_it(ref MainWindow? shared)
+    {
+        const string Other = "Passenger.Other";
+        Dictionary<string, string> before = PackageTexts();
+        MainWindow window = OpenOrSwitch(ref shared);
+        NuGetView nuget = window.NuGet;
+        ChoosePackage(nuget, Other);
+        string update = ToolWindowWords.UpdatePackage.English;
+        Ui.WaitFor(() => Action(nuget, "App", update) is { IsEnabled: true }, () => $"App's Update of {Other}: [{string.Join(", ", Labels(nuget, "App"))}] {nuget.Status}");
+        Assert.True(Labels(nuget, "Lib").SequenceEqual([update]) && Labels(nuget, "App").SequenceEqual([update]) && Labels(nuget, "Tool").SequenceEqual([ToolWindowWords.InstallPackage.English])
+            && ShownVersion(nuget, "App") == "1.0.0" && Tag(Line(nuget, "App")!, "Directory.Packages.props") is not null,
+            $"Lib, App and Tool offer [{string.Join(", ", Labels(nuget, "Lib"))}], [{string.Join(", ", Labels(nuget, "App"))}] and [{string.Join(", ", Labels(nuget, "Tool"))}], App at "
+            + $"\"{ShownVersion(nuget, "App")}\": the two that get {Other} only through others, pinned to Directory.Packages.props, move it by Update alone, and only Tool, which gets none, by Install");
+        Ui.Click(Action(nuget, "App", update)!, settle: false);
+        Ui.Landed(() => !nuget.IsBusy && Changed(before).Length > 0, $"the update of {Other}: {nuget.Status}\n{nuget.Log}");
+        Assert.True(Changed(before).SequenceEqual(["App/packages.lock.json", "Directory.Packages.props", "Lib/packages.lock.json"]),
+            $"The update changed [{string.Join(", ", Changed(before))}], not the central version with the lock files of the two projects that get it: {nuget.Status}\n{nuget.Log}");
+        Assert.Equal(before["Directory.Packages.props"].Replace($"\"{Other}\" Version=\"1.0.0\"", $"\"{Other}\" Version=\"1.2.0\"", StringComparison.Ordinal), File.ReadAllText(CentralFile));
+        Assert.True(Locks("Lib", Other, "1.2.0") && Locks("App", Other, "1.2.0"), $"A lock file or a restore is left at the version before, so the next build in locked mode fails (NU1004):\n{nuget.Log}");
+        Restore.Run(Path.Combine(folder, "App", "App.csproj"));
+        Ui.WaitFor(() => ShownVersion(nuget, "App") == "1.2.0" && Action(nuget, "App", update) is null, () => $"App's line once updated: \"{ShownVersion(nuget, "App")}\" [{string.Join(", ", Labels(nuget, "App"))}]");
+        MigrationsTests.UndoFromExplorer(window, lib);
+        Assert.True(Changed(before).Length == 0, $"One Undo of the update left [{string.Join(", ", Changed(before))}] changed");
+    }
+
+    private void Update_all_moves_a_pinned_package_and_one_no_project_references_each_once(ref MainWindow? shared)
+    {
+        Dictionary<string, string> before = PackageTexts();
+        MainWindow window = OpenOrSwitch(ref shared);
+        NuGetView nuget = window.NuGet;
+        PackageRow alone = nuget.Rows.Single(r => r.Id == "Passenger.Third");
+        Assert.True(alone is { Version: "1.0.0", IsUnused: true } && Tag(Ui.Row(nuget.PackageList, alone), ToolWindowWords.NotReferencedTag.English) is { IsVisible: true },
+            $"Passenger.Third, which only Directory.Packages.props names, is listed as {alone.Version}, not tagged as one no project references");
+        ShowTab(nuget, ToolWindowWords.UpdatesTab.English);
+        Ui.WaitFor(() => nuget.CanUpdateAll, () => $"the Updates tab's check: [{string.Join(", ", nuget.Rows.Select(r => r.Id))}] {nuget.Status}");
+        Assert.Equal(["Passenger.Early 1.0.0-beta.2", "Passenger.Other 1.2.0", "Passenger.Third 1.5.0"], nuget.Rows.Select(r => $"{r.Id} {r.MovesTo}"));
+        Ui.Click(nuget.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, ToolWindowWords.UpdateAll.English)));
+        Assert.True(Changed(before).SequenceEqual(["App/packages.lock.json", "Directory.Packages.props", "Lib/packages.lock.json"]) && nuget.Rows.Count == 0
+            && File.ReadAllText(CentralFile) == before["Directory.Packages.props"].Replace("\"Passenger.Other\" Version=\"1.0.0\"", "\"Passenger.Other\" Version=\"1.2.0\"", StringComparison.Ordinal)
+                .Replace("\"Passenger.Third\" Version=\"1.0.0\"", "\"Passenger.Third\" Version=\"1.5.0\"", StringComparison.Ordinal)
+                .Replace("1.0.0-beta.1", "1.0.0-beta.2", StringComparison.Ordinal) && Locks("App", "Passenger.Other", "1.2.0"),
+            $"Update All changed [{string.Join(", ", Changed(before))}] and left [{string.Join(", ", nuget.Rows.Select(r => r.Id))}] to update: {nuget.Status}\n{nuget.Log}\n{File.ReadAllText(CentralFile)}");
+        MigrationsTests.UndoFromExplorer(window, lib);
+        Assert.True(Changed(before).Length == 0, $"One Undo of Update All left [{string.Join(", ", Changed(before))}] changed");
+    }
+
+    private void A_package_taken_out_leaves_the_lock_files_of_its_project_and_those_referencing_it_without_it(ref MainWindow? shared)
+    {
+        MainWindow window = OpenOrSwitch(ref shared);
+        NuGetView nuget = window.NuGet;
+        PackageOutcome outcome = Ui.Landed(nuget.Packages.RemoveAsync(Named(window, "Lib"), NuGetFeedFixture.Kit), $"{NuGetFeedFixture.Kit} taken out of Lib");
+        Assert.True(outcome is { Done: true, Unrestored: null }, $"The removal came to: {outcome.Failure(Words.Verbatim("failed")) ?? outcome.Unrestored}\n{nuget.Log}");
+        Assert.True(!new[] { "Lib", "App" }.Any(p => File.ReadAllText(Path.Combine(folder, p, "packages.lock.json")).Contains(NuGetFeedFixture.Kit, StringComparison.Ordinal)),
+            $"A lock file still holds the package taken out, so the next build in locked mode fails (NU1004):\n{nuget.Log}");
+        Restore.Run(Path.Combine(folder, "App", "App.csproj"));
+    }
+
+    private void Without_transitive_pinning_install_stays_and_the_central_version_moves_from_its_files_own_line(ref MainWindow? shared)
+    {
+        const string Other = "Passenger.Other";
+        Dictionary<string, string> before = PackageTexts();
+        MainWindow window = OpenOrSwitch(ref shared);
+        NuGetView nuget = window.NuGet;
+        ChoosePackage(nuget, Other);
+        string update = ToolWindowWords.UpdatePackage.English;
+        Ui.WaitFor(() => Action(nuget, "Directory.Packages.props", update) is { IsEnabled: true }, () => $"the lines of {Other}: [{string.Join(", ", nuget.ProjectNames)}] {nuget.Status}");
+        Assert.True(Labels(nuget, "Lib").SequenceEqual([ToolWindowWords.InstallPackage.English]) && Labels(nuget, "App").SequenceEqual([ToolWindowWords.InstallPackage.English]),
+            $"Lib and App offer [{string.Join(", ", Labels(nuget, "Lib"))}] and [{string.Join(", ", Labels(nuget, "App"))}], though no central version moves what they get only through others");
+        Ui.Click(Action(nuget, "Directory.Packages.props", update)!, settle: false);
+        Ui.Landed(() => !nuget.IsBusy && Changed(before).Length > 0, $"the update of {Other}'s central version: {nuget.Status}\n{nuget.Log}");
+        Assert.True(Changed(before).SequenceEqual(["App/packages.lock.json", "Directory.Packages.props", "Lib/packages.lock.json"]) && Assets("App").Of(null, Other) == "1.0.0",
+            $"The update changed [{string.Join(", ", Changed(before))}], App getting {Other} {Assets("App").Of(null, Other)}: {nuget.Status}\n{nuget.Log}");
+        Restore.Run(Path.Combine(folder, "App", "App.csproj"));
+    }
+
+    private void A_project_a_central_version_reaches_that_does_not_restore_with_it_is_named(ref MainWindow? shared)
+    {
+        const string Other = "Passenger.Other";
+        Dictionary<string, string> before = PackageTexts();
+        MainWindow window = OpenOrSwitch(ref shared);
+        NuGetView nuget = window.NuGet;
+        ChoosePackage(nuget, Other);
+        Ui.WaitFor(() => Line(nuget, "Lib") is not null && nuget.Versions.Count > 0, () => $"{Other}'s versions: {nuget.Status}");
+        Choose(nuget, "1.0.0");
+        Ui.Click(Action(nuget, "Lib", ToolWindowWords.DowngradePackage.English)!, settle: false);
+        Ui.Landed(() => !nuget.IsBusy && nuget.Status.Contains(Unrestored("Tool"), StringComparison.Ordinal), $"Tool, whose {NuGetFeedFixture.Gear} asks for {Other} 1.1.0, named: {nuget.Status}\n{nuget.Log}");
+        Assert.True(Locks("Lib", Other, "1.0.0") && Locks("App", Other, "1.0.0"), $"The projects that do restore with {Other} 1.0.0 were not left with it:\n{nuget.Log}");
+        MigrationsTests.UndoFromExplorer(window, lib);
+        Assert.True(Changed(before).Length == 0, $"One Undo of the change left [{string.Join(", ", Changed(before))}] changed");
+    }
+
+    private void One_of_EF_Cores_packages_a_project_is_pinned_to_moves_with_the_others_central_versions(ref MainWindow? shared)
+    {
+        const string Relational = "Microsoft.EntityFrameworkCore.Relational";
+        string before = File.ReadAllText(CentralFile);
+        MainWindow window = OpenOrSwitch(ref shared);
+        NuGetView nuget = window.NuGet;
+        nuget.BeforeInstall = window.Migrations.WeighUpdateAsync;
+        ChoosePackage(nuget, Relational);
+        string update = ToolWindowWords.UpdatePackage.English;
+        Ui.WaitFor(() => Action(nuget, "Tool", update) is { IsEnabled: true }, () => $"Tool's Update of {Relational}: [{string.Join(", ", Labels(nuget, "Tool"))}] {nuget.Status}");
+        Ui.Click(Action(nuget, "Tool", update)!, settle: false);
+        Ui.Landed(() => !nuget.IsBusy && File.ReadAllText(CentralFile) != before, $"the update of {Relational}: {nuget.Status}\n{nuget.Log}");
+        Assert.True(File.ReadAllText(CentralFile) == before.Replace("10.0.0", "11.0.0", StringComparison.Ordinal) && Locks("Tool", Relational, "11.0.0"),
+            $"EF Core's packages were left at two versions, which do not build together:\n{File.ReadAllText(CentralFile)}\n{nuget.Log}");
     }
 
     private void Updates_checks_on_entry_filters_locally_and_selects_the_latest_version(ref MainWindow? shared)
@@ -936,6 +1155,91 @@ public sealed class NuGetTests : IClassFixture<NuGetFeedFixture>, IDisposable
         Assert.Equal((before.Lib, before.App), (File.ReadAllText(lib), File.ReadAllText(app)));
     }
 
+    /// <summary>With Prerelease off, a project's prerelease is offered the newest stable version above it, else its newest
+    /// prerelease, by Update All, its line, the versions to pick from and Update in All Projects; a project with a stable
+    /// version of the same package stays on it until the person picks a prerelease for it; a package of prereleases alone
+    /// already at its newest says nothing, and one the feed has no version of still leaves the check incomplete.</summary>
+    private void A_project_with_a_prerelease_of_a_package_is_offered_its_newer_versions_with_prerelease_off(ref MainWindow? shared)
+    {
+        const string Early = "Passenger.Early";
+        const string Gone = "Passenger.Gone";
+        const string Mixed = "Passenger.Mixed.Extensions.DependencyInjection.Abstractions";
+        const string Newest = "Passenger.Newest";
+        const string Released = "Passenger.Released";
+        const string Steady = "Passenger.Steady";
+        foreach ((string id, string[] versions) in (ReadOnlySpan<(string, string[])>)[(Early, ["1.0.0-beta.1", "1.0.0-beta.2"]), (Mixed, ["1.0.0", "1.1.0-beta.1", "1.1.0-beta.2"]),
+            (Newest, ["1.0.0-beta.2", "1.0.0-beta.3"]), (Released, ["1.0.0-rc.1", "1.0.0", "1.1.0-beta.1"]), (Steady, ["1.0.0", "2.0.0-beta.1"])])
+        {
+            foreach (string version in versions)
+            {
+                feed.Add(id, version);
+            }
+        }
+        static string Items(params (string Id, string Version)[] packages) =>
+            $"<ItemGroup>{string.Concat(packages.Select(p => $"<PackageReference Include=\"{p.Id}\" Version=\"{p.Version}\" />"))}</ItemGroup>";
+        Project("Lib", Restorable, Items((Early, "1.0.0-beta.1"), (Mixed, "1.1.0-beta.1"), (Newest, "1.0.0-beta.3"), (Released, "1.0.0-rc.1")));
+        string app = Project("App", Restorable, Items((Mixed, "1.0.0"), (Steady, "1.0.0")));
+        Project("Tool", Restorable, Items((Gone, "1.0.0-beta.1")));
+        Project("Kit", Restorable, Items((Gone, "1.0.0-beta.2")));
+        (string Lib, string App) before = (File.ReadAllText(lib), File.ReadAllText(app));
+        MainWindow window = OpenOrSwitch(ref shared);
+        NuGetView nuget = window.NuGet;
+        ShowTab(nuget, ToolWindowWords.UpdatesTab.English);
+        Ui.WaitFor(() => nuget.CanUpdateAll, () => $"the Updates tab's check: [{string.Join(", ", nuget.Rows.Select(r => r.Id))}] {nuget.Status}");
+        Assert.Equal([$"{Early} Lib 1.0.0-beta.2", $"{Mixed} Lib 1.1.0-beta.2", $"{Released} Lib 1.0.0"],
+            nuget.Rows.Select(r => $"{r.Id} {string.Join(", ", r.Moves.Select(m => $"{Path.GetFileNameWithoutExtension(m.Key)} {m.Value}"))}"));
+        Words incomplete = ToolWindowWords.CheckIncomplete(ToolWindowWords.NoVersionsFrom(Words.Verbatim(Gone), Words.Verbatim(nuget.Feed.Name)));
+        Assert.Equal(Clauses.Then(ToolWindowWords.UpdatesFound(3), incomplete).Shown, nuget.Status);
+        TextBlock shown = VersionsLabel(nuget, Mixed);
+        Assert.True(shown.Text!.Contains("1.0.0", StringComparison.Ordinal) && shown.Text.Contains("1.1.0-beta.1", StringComparison.Ordinal),
+            $"{Mixed}'s row in Updates shows {shown.Text}, not both projects' versions");
+        double wide = window.Width;
+        window.Width = MainWindow.SmallestWidth;
+        Ui.Settle();
+        Assert.True(TrimmedTip.IsCutShort(VersionsLabel(nuget, Mixed)), $"At {window.Width} wide {Mixed}'s versions stand whole, its name alone giving way to them");
+        window.Width = wide;
+        Ui.Settle();
+
+        // App, on a stable version, is offered no move to the prerelease Lib's update chose, until the person picks one.
+        string update = ToolWindowWords.UpdatePackage.English;
+        string remove = ToolWindowWords.RemovePackage.English;
+        ChoosePackage(nuget, Mixed);
+        Assert.Equal(("1.1.0-beta.2", "1.1.0-beta.2, 1.1.0-beta.1, 1.0.0"), (nuget.ChosenVersion, string.Join(", ", nuget.Versions)));
+        Assert.True(Labels(nuget, "Lib").SequenceEqual([update, remove]) && Labels(nuget, "App").SequenceEqual([remove]),
+            $"At {nuget.ChosenVersion}, Lib offers [{string.Join(", ", Labels(nuget, "Lib"))}] and App, on 1.0.0, [{string.Join(", ", Labels(nuget, "App"))}]");
+        Button everywhere = nuget.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, ToolWindowWords.UpdateInAllProjects.English));
+        Words kept = ToolWindowWords.KeptStable(1, Words.Verbatim("App"), ToolWindowWords.Prerelease);
+        Assert.True(everywhere.IsEnabled && ToolTip.GetTip(everywhere) is string tip && tip.EndsWith(kept.Shown, StringComparison.Ordinal),
+            $"Update in All Projects is {(everywhere.IsEnabled ? "enabled" : "greyed")}, saying {ToolTip.GetTip(everywhere)}, not that App stays on stable versions");
+        Choose(nuget, "1.1.0-beta.1");
+        Assert.True(Labels(nuget, "App").SequenceEqual([update, remove]), $"With 1.1.0-beta.1 picked, App offers [{string.Join(", ", Labels(nuget, "App"))}]");
+
+        Ui.Click(nuget.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, ToolWindowWords.UpdateAll.English)));
+        Ui.Landed(() => !nuget.IsBusy && nuget.Rows.Count == 0, $"Update All: {nuget.Status}\n{nuget.Log}");
+        Assert.True(File.ReadAllText(lib) == Moved(before.Lib, ("1.0.0-beta.1", "1.0.0-beta.2"), ("1.1.0-beta.1", "1.1.0-beta.2"), ("1.0.0-rc.1", "1.0.0")) && File.ReadAllText(app) == before.App,
+            $"Update All left Lib and App as\n{File.ReadAllText(lib)}\n{File.ReadAllText(app)}\nsaying {nuget.Status}\n{nuget.Log}");
+
+        // Every project at its newest, the Packages tab's row shows each version, and its details choose Lib's prerelease and say why App keeps its own.
+        ShowTab(nuget, ToolWindowWords.PackagesTab.English);
+        Ui.Settle();
+        Assert.Equal(["1.0.0", "1.1.0-beta.2"], VersionsLabel(nuget, Mixed).Text!.Split(PackageRow.Between).Order(StringComparer.Ordinal));
+        Assert.Equal("1.0.0", VersionsLabel(nuget, Steady).Text);
+        ChoosePackage(nuget, Mixed);
+        everywhere = nuget.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, ToolWindowWords.UpdateInAllProjects.English));
+        Assert.True(nuget.ChosenVersion == "1.1.0-beta.2" && Labels(nuget, "Lib").SequenceEqual([remove]) && Labels(nuget, "App").SequenceEqual([remove])
+            && !everywhere.IsEnabled && Equals(ToolTip.GetTip(everywhere), kept.Shown),
+            $"{Mixed} at its newest in both chooses {nuget.ChosenVersion}, Lib offering [{string.Join(", ", Labels(nuget, "Lib"))}], App [{string.Join(", ", Labels(nuget, "App"))}] "
+            + $"and Update in All Projects {(everywhere.IsEnabled ? "enabled" : "greyed")}, saying {ToolTip.GetTip(everywhere)}");
+        ChoosePackage(nuget, Steady);
+        Assert.Equal(("1.0.0", "1.0.0"), (nuget.ChosenVersion, string.Join(", ", nuget.Versions)));
+
+        // No feed gives a version of it: the one chosen is the newest a project has, never the row's whole list.
+        ChoosePackage(nuget, Gone);
+        Assert.Equal("1.0.0-beta.2", nuget.ChosenVersion);
+        MigrationsTests.UndoFromExplorer(window, lib);
+        Assert.Equal((before.Lib, before.App), (File.ReadAllText(lib), File.ReadAllText(app)));
+    }
+
     private void Updates_reports_partial_feed_failure_instead_of_claiming_every_package_is_current(ref MainWindow? shared)
     {
         Project("Lib", TestProjects.Framework, $"<ItemGroup><PackageReference Include=\"{Id}\" Version=\"1.1.0\" /></ItemGroup>");
@@ -1211,7 +1515,7 @@ public sealed class NuGetTests : IClassFixture<NuGetFeedFixture>, IDisposable
         NuGetView nuget = window.NuGet;
         Ui.Click(nuget.Tabs.GetLogicalDescendants().OfType<ToggleButton>().Single(b => Equals(b.Content, "Updates")));
         Ui.Click(nuget.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, "Update All")));
-        Assert.True(nuget.Status.Contains("Three does not restore with the versions the run moved", StringComparison.Ordinal),
+        Assert.True(nuget.Status.Contains(Unrestored("Three"), StringComparison.Ordinal),
             $"Update All, having moved Linq2DbVersion to a version Passenger.Linq2Db.SqlServer lacks, says \"{nuget.Status}\", not that Three does not restore:\n{nuget.Log}");
     }
 
@@ -2128,6 +2432,10 @@ public sealed class NuGetTests : IClassFixture<NuGetFeedFixture>, IDisposable
             $"Updates lists [{string.Join(", ", nuget.Rows.Select(r => r.Id))}], {DoomedParent}'s {Doomed} fixed by no version and {Shared} fixed already, so neither leaves anything to update");
     }
 
+    /// <summary>The label after a package's id in its row: its versions, and in Updates the one it moves to.</summary>
+    private static TextBlock VersionsLabel(NuGetView nuget, string id) =>
+        Ui.Row(nuget.PackageList, nuget.Rows.Single(r => r.Id == id)).GetLogicalDescendants().OfType<ShrinkingRow>().Single().Children.OfType<TextBlock>().ElementAt(1);
+
     private static string? WarningTip(NuGetView nuget, string id)
     {
         PackageRow? row = nuget.Rows.FirstOrDefault(r => r.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
@@ -2214,6 +2522,9 @@ public sealed class NuGetTests : IClassFixture<NuGetFeedFixture>, IDisposable
 
         static string References(params string[] ids) => $"  <ItemGroup>\n{string.Concat(ids.Select(id => $"    <PackageReference Include=\"{id}\" />\n"))}  </ItemGroup>\n";
     }
+
+    /// <summary>What a change says of one project it reached that does not restore with it, but why.</summary>
+    private static string Unrestored(string project) => PackagesWords.DoNotRestore(Words.Verbatim(project), 1, Words.Verbatim(string.Empty)).English.TrimEnd();
 
     /// <summary>A file's text with each of its versions moved, every other character as it was.</summary>
     private static string Moved(string text, params (string From, string To)[] moves) =>

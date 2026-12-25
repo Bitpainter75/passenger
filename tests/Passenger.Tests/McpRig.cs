@@ -311,6 +311,20 @@ public abstract class McpRig : IDisposable
         }
     }
 
+    /// <summary>What a server tells its agent as it connects, held to what an agent reads of it: whole within the characters
+    /// Claude Code keeps, and naming the tools that mean something only beside a person (<see cref="McpTools.AttachedOnly"/>)
+    /// where <paramref name="attached"/> alone.</summary>
+    protected static string Told(McpClient client, bool attached)
+    {
+        const int Kept = 4096;
+        string told = client.ServerInstructions ?? string.Empty;
+        Assert.True(told.Length is > 0 and <= Kept, $"The instructions of an agent {(attached ? "beside a person" : "with a Passenger of its own")} are {told.Length} characters, "
+            + $"of which Claude Code keeps {Kept}, so its agent never reads: {(told.Length > Kept ? told[Kept..] : "any, as there are none")}");
+        Assert.True(McpTools.AttachedOnly.All(tool => told.Contains(tool, StringComparison.Ordinal) == attached),
+            $"The instructions of an agent {(attached ? "beside a person leave out" : "with a Passenger of its own name")} a tool only a person's window has: {told}");
+        return told;
+    }
+
     /// <summary>A window over a folder whose person has let agents in; with no C# language server for a test whose agent
     /// asks nothing of C# code.</summary>
     protected static MainWindow AgentsWindow(string at, bool languageServer = true)
@@ -419,7 +433,7 @@ public abstract class McpRig : IDisposable
         Ui.Click(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(dialog).OfType<Avalonia.Controls.Button>().First(b => (string?)b.Content == button));
     }
 
-    /// <summary>A tool's answer, read as the JSON it is (a list's, before the words saying what it left out); a tool's
+    /// <summary>A tool's answer, read as the JSON it is, before the words saying what it left out or is not of; a tool's
     /// error fails the test with its words and what Passenger said meanwhile.</summary>
     protected async Task<JsonElement> Call(McpClient client, [IdentifierOf(typeof(McpTools))] string tool, Dictionary<string, object?>? arguments = null)
     {
@@ -429,16 +443,16 @@ public abstract class McpRig : IDisposable
         {
             Assert.Fail($"{tool} failed: {text}{Said()}");
         }
-        if (result.Content is [TextContentBlock { Text: ['[', ..] list }, TextContentBlock, ..])
+        if (result.Content is [TextContentBlock { Text: ['[' or '{', ..] json }, TextContentBlock, ..])
         {
-            text = list;
+            text = json;
         }
         if (text.StartsWith('[') || text.StartsWith('{'))
         {
             try
             {
-                using JsonDocument json = JsonDocument.Parse(text);
-                return json.RootElement.Clone();
+                using JsonDocument read = JsonDocument.Parse(text);
+                return read.RootElement.Clone();
             }
             catch (JsonException)
             {
@@ -690,6 +704,25 @@ public abstract class McpRig : IDisposable
         File.WriteAllText(Path.Combine(made, "Notes.txt"), "notes\n");
         DeleteAtEnd(made);
         return made;
+    }
+
+    /// <summary>The Passengers a process has started, as the system lists them now: those it started, at any depth, that are
+    /// its own program.</summary>
+    protected static int[] Started(Process proxy)
+    {
+        string name = proxy.ProcessName;
+        return [.. Processes.Descendants(proxy.Id).Where(id =>
+        {
+            try
+            {
+                using Process child = Process.GetProcessById(id);
+                return child.ProcessName == name;
+            }
+            catch (Exception gone) when (gone is ArgumentException or InvalidOperationException)
+            {
+                return false;
+            }
+        })];
     }
 
     /// <summary>The window's question whether an agent may work there, once asked, held to the dialogs' rules.</summary>

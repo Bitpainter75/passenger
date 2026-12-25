@@ -11,7 +11,9 @@ using Microsoft.Data.Sqlite;
 using Passenger.App;
 using Passenger.App.Containers;
 using Passenger.App.Database;
+using Passenger.App.Docking;
 using Passenger.App.Tables;
+using Passenger.App.Workspace;
 using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Text;
@@ -764,6 +766,8 @@ public sealed partial class DatabaseTests
                 ActionContext shown = window.Actions.Context();
                 Assert.True((window.Actions.WhyNot(AppActions.ShowFilePath, shown)?.Shown, window.Actions.WhyNot(AppActions.CloseTab, shown)?.Shown) == (Refusals.NoFile.Shown, null),
                     $"With the table's tab shown, File Path says {window.Actions.WhyNot(AppActions.ShowFilePath, shown)?.Shown ?? "nothing"} and Close Tab {window.Actions.WhyNot(AppActions.CloseTab, shown)?.Shown ?? "nothing"}");
+                NamesNoMadeUpFile(window, folder);
+                Tab<CellGrid>(window, "DatabaseTabResults").Focus();
                 Assert.True(window.Perform(AppActions.DatabaseExport), "Export Data did not run from the table");
                 dialog = Dialog<DatabaseExportDialog>(window);
                 Field<ComboBox>(dialog, "ExportFormat").SelectedIndex = (int)ExportFormat.Json;
@@ -777,6 +781,25 @@ public sealed partial class DatabaseTests
                 }
                 Filter(window, string.Empty);
 
+                // A file there now that the dialog offers: it says the export replaces it, and opens on its File field.
+                Assert.True(window.Perform(AppActions.DatabaseExport), "Export Data did not run from the table again");
+                DatabaseExportDialog offering = Dialog<DatabaseExportDialog>(window);
+                string offered = Path.GetFullPath(Field<TextBox>(offering, "ExportFile").Text!, folder);
+                if (!File.Exists(offered))
+                {
+                    offering.Close();
+                    Ui.Settle();
+                    File.WriteAllText(offered, "Id\n");
+                    Assert.True(window.Perform(AppActions.DatabaseExport), "Export Data did not run from the table again");
+                    offering = Dialog<DatabaseExportDialog>(window);
+                }
+                Ui.Settle();
+                Assert.True(ReferenceEquals(DialogButtonsTests.Keyed(offering).FocusManager?.GetFocusedElement(), Field<TextBox>(offering, "ExportFile")),
+                    $"Export Data offering {offered}, there now, opened on {offering.FocusManager?.GetFocusedElement()}, not its File field, so Enter writes over it unseen");
+                Assert.Equal(DatabaseWords.ExportReplaces(Words.Verbatim(Path.GetFileName(offered))).Shown, offering.Replaces);
+                offering.Close();
+                Ui.Settle();
+
                 // Over a CSV of the folder: one command of Undo, Local History keeping what the file held.
                 string over = PathNames.Canonical(Path.Combine(folder, "products.csv"));
                 const string HeldBefore = "Id,Name\r\n1,Kept by hand\r\n";
@@ -786,6 +809,7 @@ public sealed partial class DatabaseTests
                 dialog = Dialog<DatabaseExportDialog>(window);
                 Field<ComboBox>(dialog, "ExportFormat").SelectedIndex = (int)ExportFormat.Csv;
                 Field<TextBox>(dialog, "ExportFile").Text = over;
+                Ui.WaitFor(() => dialog.Replaces == DatabaseWords.ExportReplaces(Words.Verbatim("products.csv")).Shown, () => $"Export Data to say it replaces products.csv, where it says \"{dialog.Replaces}\"");
                 Ui.ClickButton(dialog, "Export");
                 Ui.WaitFor(() => told.Any(t => t.StartsWith("Exported 105 rows of Products to products.csv", StringComparison.Ordinal)), () => string.Join("; ", told));
                 Assert.Equal("Id,Name,Note", File.ReadLines(over).First());
@@ -2057,6 +2081,55 @@ public sealed partial class DatabaseTests
         Guid id = window.Database.Sources.Single(s => s.Name == connection).Id;
         Ui.WaitFor(() => window.EditorArea.ActiveGroup.Console?.Console?.Connection == id, $"{connection}'s console");
         return window.EditorArea.ActiveGroup.Console!.Console!;
+    }
+
+    /// <summary>With a table's tab brought to the front after a file's, no words name the path made up for it: the window's
+    /// words and tips, Structure's among them, and what each greyed action says name the tab by its title or not at all.
+    /// Problems' File tab keeps the file it listed until that is closed, the status bar counts no file's problems, and
+    /// Recent Files lists the file, which is not the one shown.</summary>
+    private static void NamesNoMadeUpFile(MainWindow window, string folder)
+    {
+        DockHost dock = window.DockHost;
+        string[] before = [.. dock.Windows.Where(w => w.IsShown).Select(w => w.Id)];
+        OpenDocument table = window.EditorArea.Active!;
+        Assert.True(table.DatabaseTable is not null, $"{table.Title} is no table's tab");
+        dock.Show(ToolWindowIds.Problems);
+        dock.Show(ToolWindowIds.Structure);
+        string file = Path.Combine(folder, "Listed.txt");
+        File.WriteAllText(file, "listed\n");
+        window.OpenFile(file);
+        Ui.Settle();
+        string? listed = Ui.ProblemsFileTab(window);
+        window.EditorArea.Activate(table);
+        Ui.Settle();
+
+        ActionContext context = window.Actions.Context();
+        string madeUp = Path.GetFileName(table.Path);
+        string[] said = [.. window.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible)
+            .SelectMany(c => (string?[])[(c as TextBlock)?.Text, ToolTip.GetTip(c) as string, AutomationProperties.GetName(c)]).OfType<string>(),
+            .. window.Actions.All.Select(a => window.Actions.WhyNot(a.Id, context)?.Shown).OfType<string>()];
+        string[] named = [.. said.Where(words => words.Contains(madeUp, StringComparison.Ordinal)).Distinct()];
+        Assert.True(named.Length == 0, $"{table.Title}'s tab shown is named by the path made up for it: {string.Join("; ", named)}");
+        Assert.Equal(listed, Ui.ProblemsFileTab(window));
+        Assert.False(window.FindControl<Button>("FileProblemsButton")!.IsVisible, "The status bar counts a file's problems with a table's tab shown");
+        Passenger.App.Navigation.SymbolPopup recent = window.ShowRecentFiles();
+        Ui.WaitFor(() => recent.Rows.FirstOrDefault()?.Name == Path.GetFileName(file),
+            () => $"the file shown before the table first among Recent Files ({string.Join(", ", recent.Rows.Select(r => r.Name))})");
+        Ui.Press(window, "ESCAPE");
+
+        window.EditorArea.Close(window.EditorArea.Documents.Single(d => PathNames.Same(d.Path, file)));
+        Ui.Settle();
+        Assert.NotEqual(listed, Ui.ProblemsFileTab(window));
+        File.Delete(file);
+        foreach (ToolWindow opened in dock.Windows.Where(w => w.IsShown && !before.Contains(w.Id)).ToList())
+        {
+            dock.Hide(opened.Id);
+        }
+        foreach (string id in before)
+        {
+            dock.Show(id);
+        }
+        Ui.Settle();
     }
 
     /// <summary>What each work of the window's tells it came to from now on, in turn.</summary>

@@ -1,10 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Passenger.App.Run;
 using Passenger.App.Workspace;
 using Passenger.Core;
 using Passenger.Editor;
+using Passenger.Text;
 using E = Passenger.Editor.EditorActions;
 using A = Passenger.App.AppActions;
 
@@ -72,14 +74,16 @@ public partial class MainWindow
     }
 
     /// <summary>Runs an action's work held under its id: begun at once with its first stage, ended with the task, telling
-    /// what <paramref name="run"/> says it came to; asked for again while it works, it says what is under way.</summary>
-    private async Task WorkingAsync(string id, Words stage, Func<Task<(bool Succeeded, Words Said)>> run, bool stoppable = false)
+    /// what <paramref name="run"/> says it came to; asked for again while it works, it says what is under way, or runs again
+    /// while <paramref name="takesAgain"/> says so (<see cref="Working.TakesAgain"/>).</summary>
+    private async Task WorkingAsync(string id, Words stage, Func<Task<(bool Succeeded, Words Said)>> run, bool stoppable = false, Func<bool>? takesAgain = null)
     {
         if (work.Begin(id, stage, stoppable) is not { } working)
         {
             status.Text = work.Busy(id);
             return;
         }
+        working.TakesAgain = takesAgain;
         using (working)
         {
             (bool succeeded, Words said) = await run();
@@ -250,12 +254,16 @@ public partial class MainWindow
         followCaret = new FrameApart(this, FollowActionButtons);
         Editors.CaretMoved += (_, _) => followCaret.Ask();
         Editors.ActiveChanged += (_, _) => followCaret.Ask();
+        // Undo and Redo as well, which go where the keys are, a field whose text changes too, and take back the window's commands.
+        Editors.Commands.Ended += (_, _) => followCaret.Ask();
+        AddHandler(GotFocusEvent, (_, _) => followCaret.Ask(), RoutingStrategies.Bubble, handledEventsToo: true);
+        TypedText.HearAny(this, followCaret.Ask);
         work.Changed += (_, change) =>
         {
             status.ShowWork(change, work.Latest);
             ShowStop();
         };
-        work.Told += (_, told) => announcer.Tell(told.Said.Shown, told.Succeeded ? Urgency.Polite : Urgency.Assertive);
+        work.Told += (_, told) => announcer.Tell(told.Said, told.Succeeded ? Urgency.Polite : Urgency.Assertive);
         AddEditing();
         actions.Add(new IdeAction(A.ShowDebugMemory, ActionTitles.ShowDebugMemory, ActionGroups.ToolWindows, context =>
         {
@@ -490,7 +498,7 @@ public partial class MainWindow
                     : context.Focused is SelectableWords words && WordsEdits.ContainsKey(id) ? WhyNotInWords(words, id)
                     : context.Shown is null && context.Focused is not (TextBox or CodeEditor) ? Refusals.NoFile
                     : id is E.Undo or E.Redo && TableSteps(context) is { } table ? table.WhyNotStep(id == E.Redo)
-                    : E.IsChange(id) ? ChangeRefused(id, context) : null,
+                    : E.IsChange(id) ? ChangeRefused(id, context) ?? (id is E.Undo or E.Redo ? NothingToStep(id == E.Redo, context) : null) : null,
                 TitleIn = id == E.Delete ? context => DeleteTitle(context) ?? title : null,
                 IsChecked = id switch
                 {
@@ -512,6 +520,26 @@ public partial class MainWindow
         : context.Focused is CodeEditor other && other != context.Editor
             ? (other.IsReadOnly && other.FindAncestorOfType<ToolWindows.OutputView>()?.TakesEdit(other, action) != true ? other.ReadOnlyWhy : null)
         : context.ReadOnlyWhy)?.Shown;
+
+    /// <summary>Why Undo (Redo, given true) greys with nothing to take back where it goes: the text box with the keys, another
+    /// editor with them (a diff's side the window's commands too), else those commands and the file shown, where one is. Null
+    /// where there is any, one being made or one that can't be taken back now included, which it says itself; and in a
+    /// console or a form's design, whose Undo is their own.</summary>
+    private string? NothingToStep(bool redo, ActionContext context)
+    {
+        bool commands = !undoing.IsCompleted || Editors.Commands.IsMaking || (redo ? Editors.Commands.ToRedo(null) : Editors.Commands.ToUndo(null)) is not null;
+        bool any = context.Focused switch
+        {
+            TextBox box => redo ? box.CanRedo : box.CanUndo,
+            CodeEditor other when other != context.Editor => other.FindAncestorOfType<ToolWindows.OutputView>() is not null
+                || Has(other.Document) || (commands && other.FindAncestorOfType<Vcs.DiffView>() is not null),
+            Visual inside when inside.FindAncestorOfType<WinForms.FormDesignPane>(includeSelf: true) is not null => true,
+            _ => commands || Has(Editors.Active?.Text),
+        };
+        return any ? null : (redo ? Refusals.NothingToRedo : Refusals.NothingToUndo).Shown;
+
+        bool Has(TextDocument? text) => text is not null && (redo ? text.CanRedo : text.CanUndo);
+    }
 
     /// <summary>The table whose changes not yet written Undo and Redo step through: the one shown, unless a box of its has the keys.</summary>
     private static Database.DatabaseTableTab? TableSteps(ActionContext context) => context.Focused is TextBox ? null : context.Shown?.DatabaseTable;
@@ -723,7 +751,7 @@ public partial class MainWindow
 
     /// <summary>The test a file's line is in, as its code declares it or a runner found it; null where there is none.</summary>
     private Testing.DeclaredPlace? TestAt(OpenDocument file, int line) =>
-        file.Syntax is { } syntax ? Testing.TestsAtCaret.At(syntax.Current, line, testGutter.Knows) : testGutter.ScriptTestAt(file, line) ?? testGutter.FeatureTestAt(file, line);
+        file.Syntax is { } syntax ? Testing.TestsAtCaret.At(syntax.Current, line, testGutter.Knows) : testGutter.ScriptTestAt(file, line) ?? testGutter.WrittenTestAt(file, line);
 
     /// <summary>A key the keymap gives one action where another takes it by place (<see cref="AppActions.KeysIn"/>): New
     /// Item in the Explorer, Rerun in the Run window, Edit Breakpoint on a breakpoint's line, Stop Statement in a console

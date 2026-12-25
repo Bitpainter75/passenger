@@ -38,7 +38,7 @@ public sealed record SessionSetup(
     WarmServer? WarmServer,
     ToolViews Views,
     Func<IReadOnlyList<string>, CancellationToken, Task<BuildOutcome>> BuildForTests,
-    Func<string, Dap.RunInTerminalArguments, Task<TerminalRun>> RunForDebugger,
+    Func<LaunchPlan, Dap.RunInTerminalArguments, Task<TerminalRun>> RunForDebugger,
     Func<Settings.AppSettings> Settings,
     ActionWork Work,
     Func<Containers.ContainerEngine> Engine)
@@ -483,8 +483,10 @@ public sealed class ProjectSession : IAsyncDisposable
         if (Folder is not { } open || workspace is not { } now)
         {
             beside = [];
+            reachedFrom = null;
             return;
         }
+        reachedFrom = (now.Projects, now.ReadFrom, AspireFiles.Named);
         bool agentsSolution = now.ReadFrom.Any(r => Mcp.AgentReach.WroteFor(PathNames.Canonical(r.Path)));
         string[] solution = [.. now.Projects.Select(p => p.Path)];
         NamedServices[] hosts = [.. OwnAppHosts(open)];
@@ -493,12 +495,23 @@ public sealed class ProjectSession : IAsyncDisposable
         IReadOnlyList<string> before = beside;
         beside = [.. Folders(persons).Union(Folders(agents).Where(f => before.Contains(f, PathNames.Comparer)), PathNames.Comparer)];
 
-        IEnumerable<string> Folders(IEnumerable<string> projects) => projects.Where(p => IsProjectFile(p) && File.Exists(p)).Select(p => Path.GetDirectoryName(p)!)
-            .Where(f => !PathNames.Within(f, open) && WorkspaceTrust.Lends(f, open)).Distinct(PathNames.Comparer);
+        // Only a project outside the folder is named by its folder, and asks the disk whether its file is there.
+        IEnumerable<string> Folders(IEnumerable<string> projects) => projects.Where(p => IsProjectFile(p) && !PathNames.IsUnder(p, open)).Select(p => (Project: p, Folder: Path.GetDirectoryName(p)!))
+            .Where(p => !PathNames.Within(p.Folder, open) && File.Exists(p.Project) && WorkspaceTrust.Lends(p.Folder, open)).Select(p => p.Folder).Distinct(PathNames.Comparer);
 
         // Any of MSBuild's project files (.csproj, .esproj, .sqlproj), never another file a solution names as one.
         static bool IsProjectFile(string path) => Path.GetExtension(path) is { Length: > 5 } extension && extension.EndsWith("proj", StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>What <see cref="FollowReach"/> last worked from: the workspace's projects, the files it was read from and the
+    /// AppHosts' names; null before it has.</summary>
+    private (IReadOnlyList<ProjectModel> Projects, IReadOnlyList<Passenger.Host.Stamp> Read, IReadOnlyDictionary<string, NamedServices> Hosts)? reachedFrom;
+
+    /// <summary>Whether the workspace reaches as when <see cref="FollowReach"/> last worked it out: the same projects by path,
+    /// read from the same files, with the AppHosts naming the same, as a batch of evaluations landing leaves it.</summary>
+    private bool ReachesAsBefore() =>
+        workspace is { } now && reachedFrom is { } before && ReferenceEquals(before.Read, now.ReadFrom) && ReferenceEquals(before.Hosts, AspireFiles.Named)
+        && ProjectModel.SamePaths(before.Projects, now.Projects);
 
     /// <summary>What the AppHosts in the open folder name as their services by path, as last read (<see cref="AspireFiles.Named"/>):
     /// an AppHost lent beside the folder lends nothing further.</summary>
@@ -684,8 +697,11 @@ public sealed class ProjectSession : IAsyncDisposable
                 Unity.UnityPackageCache.Learn(unity);
             }
             FollowEvaluations();
-            FollowReach();
-            LendTrust();
+            if (!ReachesAsBefore())
+            {
+                FollowReach();
+                LendTrust();
+            }
         }
     }
 
@@ -697,37 +713,64 @@ public sealed class ProjectSession : IAsyncDisposable
 
     /// <summary>What each evaluated project says of where its restore and build put things and what its C# is parsed with,
     /// by its path, replaced whole, so the XAML service reads it from any thread.</summary>
-    private volatile IReadOnlyDictionary<string, ProjectEvaluation> evaluations =
-        new Dictionary<string, ProjectEvaluation>(PathNames.Comparer);
+    private volatile System.Collections.Immutable.ImmutableDictionary<string, ProjectEvaluation> evaluations =
+        System.Collections.Immutable.ImmutableDictionary.Create<string, ProjectEvaluation>(PathNames.Comparer);
+
+    /// <summary>The model and framework each project's entry in <see cref="evaluations"/> was made from, by its path: a
+    /// project still the same model, in the same framework, keeps its entry, so a batch of evaluations makes its own alone.</summary>
+    private readonly Dictionary<string, (ProjectModel Model, string? Framework)> evaluatedFrom = new(PathNames.Comparer);
+
+    /// <summary>The projects <see cref="FollowEvaluations"/> last walked, each followed as it stood there.</summary>
+    private IReadOnlyList<ProjectModel>? followedProjects;
 
     /// <summary>The projects' evaluations taken anew, an open file in a package folder they name made read-only, and the
     /// XAML of a project whose evaluation moved something, changed what its C# is parsed with, or whose framework chosen
     /// changed, read again. A multi-targeted project's is the framework chosen's (<see cref="Frameworks"/>).</summary>
-    private void FollowEvaluations()
+    private void FollowEvaluations(bool frameworksChosen = false)
     {
-        Dictionary<string, ProjectEvaluation> now = new(PathNames.Comparer);
+        System.Collections.Immutable.ImmutableDictionary<string, ProjectEvaluation> was = evaluations;
+        System.Collections.Immutable.ImmutableDictionary<string, ProjectEvaluation>.Builder? now = null;
+        List<string>? changed = null;
         bool packageFolders = false;
-        foreach (ProjectModel project in workspace?.Projects ?? [])
+        int seen = 0;
+        IReadOnlyList<ProjectModel> projects = workspace?.Projects ?? [];
+        // The list followed last, whose models at the same places stand followed but where a framework was chosen since.
+        IReadOnlyList<ProjectModel>? last = frameworksChosen ? null : followedProjects;
+        followedProjects = projects;
+        for (int i = 0; i < projects.Count; i++)
         {
-            if (project.Evaluated is { } evaluated)
+            ProjectModel project = projects[i];
+            if (project.Evaluated is not { } evaluated)
             {
-                packageFolders |= PackageFolders.Learn(project);
-                string? framework = Frameworks.Of(project);
-                string? built = BuildOutputOf(project, framework);
-                Passenger.Host.FrameworkDependencies? chosen = framework is null ? evaluated.Dependencies.FirstOrDefault()
-                    : evaluated.Dependencies.FirstOrDefault(d => string.Equals(d.Framework, framework, StringComparison.OrdinalIgnoreCase));
-                now[project.Path] = new ProjectEvaluation(
-                    evaluated.Properties.GetValueOrDefault(Passenger.Host.CarriedProperties.ProjectAssetsFile)?.Value,
-                    evaluated.Properties.GetValueOrDefault(Passenger.Host.CarriedProperties.NuGetPackageRoot)?.Value,
-                    project.Packages.Where(p => p.Version is { Length: > 0 }).DistinctBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(p => p.Name, p => p.Version!, StringComparer.OrdinalIgnoreCase),
-                    built)
-                {
-                    Parsing = CompilationSymbols.Of(project, framework),
-                    TargetFramework = framework,
-                    Packs = [.. chosen?.TargetingPacks.Select(p => new ReferencePack(p.Framework, p.Name, p.Version)) ?? []],
-                    Made = [.. project.Made.Where(m => m.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)).Select(m => m.Path)],
-                };
+                continue;
+            }
+            seen++;
+            if (last is not null && i < last.Count && ReferenceEquals(last[i], project))
+            {
+                continue;
+            }
+            string? framework = Frameworks.Of(project);
+            if (evaluatedFrom.TryGetValue(project.Path, out (ProjectModel Model, string? Framework) from) && ReferenceEquals(from.Model, project) && from.Framework == framework)
+            {
+                continue;
+            }
+            evaluatedFrom[project.Path] = (project, framework);
+            packageFolders |= PackageFolders.Learn(project);
+            ProjectEvaluation made = EvaluationOf(project, evaluated, framework);
+            if (!was.TryGetValue(project.Path, out ProjectEvaluation? before) || !Same(before, made))
+            {
+                (now ??= was.ToBuilder())[project.Path] = made;
+                (changed ??= []).Add(project.Path);
+            }
+        }
+        if (seen != evaluatedFrom.Count && (last is null || !ProjectModel.SamePaths(last, projects)))
+        {
+            // A project gone, or no longer evaluated, takes its entry with it.
+            HashSet<string> standing = new(workspace?.Projects.Where(p => p.Evaluated is not null).Select(p => p.Path) ?? [], PathNames.Comparer);
+            foreach (string gone in evaluatedFrom.Keys.Where(p => !standing.Contains(p)).ToList())
+            {
+                evaluatedFrom.Remove(gone);
+                (now ??= was.ToBuilder()).Remove(gone);
             }
         }
         if (packageFolders)
@@ -737,16 +780,36 @@ public sealed class ProjectSession : IAsyncDisposable
                 document.FollowWhereItLies();
             }
         }
-        IReadOnlyDictionary<string, ProjectEvaluation> was = evaluations;
-        evaluations = now;
-        string[] changed = [.. now.Where(p => !was.TryGetValue(p.Key, out ProjectEvaluation? before) || !Same(before, p.Value)).Select(p => p.Key)];
-        if (changed.Length > 0)
+        if (now is not null)
+        {
+            evaluations = now.ToImmutable();
+        }
+        if (changed is not null)
         {
             Xaml.EvaluationsChanged(changed);
         }
         // A Godot project's C# is read against its scenes once its evaluation says which folder they are in.
         CSharp?.GodotProjectsChanged();
         GodotFilesChanged();
+
+        // Made apart from the walk, whose every project would otherwise make the closure of a project's framework.
+        static ProjectEvaluation EvaluationOf(ProjectModel project, Passenger.Host.EvaluatedProject evaluated, string? framework)
+        {
+            Passenger.Host.FrameworkDependencies? chosen = framework is null ? evaluated.Dependencies.FirstOrDefault()
+                : evaluated.Dependencies.FirstOrDefault(d => string.Equals(d.Framework, framework, StringComparison.OrdinalIgnoreCase));
+            return new(
+                evaluated.Properties.GetValueOrDefault(Passenger.Host.CarriedProperties.ProjectAssetsFile)?.Value,
+                evaluated.Properties.GetValueOrDefault(Passenger.Host.CarriedProperties.NuGetPackageRoot)?.Value,
+                project.Packages.Where(p => p.Version is { Length: > 0 }).DistinctBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(p => p.Name, p => p.Version!, StringComparer.OrdinalIgnoreCase),
+                BuildOutputOf(project, framework))
+            {
+                Parsing = CompilationSymbols.Of(project, framework),
+                TargetFramework = framework,
+                Packs = [.. chosen?.TargetingPacks.Select(p => new ReferencePack(p.Framework, p.Name, p.Version)) ?? []],
+                Made = [.. project.Made.Where(m => m.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)).Select(m => m.Path)],
+            };
+        }
 
         static bool Same(ProjectEvaluation a, ProjectEvaluation b) =>
             a.AssetsFile == b.AssetsFile && a.PackageRoot == b.PackageRoot && a.TargetPath == b.TargetPath && ReferenceEquals(a.Parsing, b.Parsing)
@@ -809,7 +872,28 @@ public sealed class ProjectSession : IAsyncDisposable
     }
 
     /// <summary>The workspace's projects, but those unloaded.</summary>
-    public IReadOnlyList<ProjectModel> Projects => Workspace is null ? [] : [.. Workspace.Projects.Where(p => !Unloaded.Contains(p.Path))];
+    public IReadOnlyList<ProjectModel> Projects
+    {
+        get
+        {
+            if (Workspace is not { } now)
+            {
+                return [];
+            }
+            if (Unloaded.Count == 0)
+            {
+                return now.Projects;
+            }
+            // Kept while the workspace and what is unloaded stand: every follower of a batch of evaluations reads it.
+            if (loadedProjects is not { } kept || !ReferenceEquals(kept.Of, now) || !kept.Unloaded.SetEquals(Unloaded))
+            {
+                loadedProjects = kept = (now, [.. Unloaded], [.. now.Projects.Where(p => !Unloaded.Contains(p.Path))]);
+            }
+            return kept.Projects;
+        }
+    }
+
+    private (WorkspaceModel Of, HashSet<string> Unloaded, IReadOnlyList<ProjectModel> Projects)? loadedProjects;
 
     /// <summary>The loaded project a file or folder (a canonical path) belongs to, the nearest one holding it; null outside
     /// them all.</summary>
@@ -1109,7 +1193,7 @@ public sealed class ProjectSession : IAsyncDisposable
     /// <summary>The XAML read again against the framework chosen and the open C# files answered for in it, then the window told.</summary>
     private void FollowFramework(string? project)
     {
-        FollowEvaluations();
+        FollowEvaluations(frameworksChosen: true);
         CSharp?.FrameworkChosen();
         FrameworkChosen?.Invoke(this, project);
     }
@@ -1288,6 +1372,13 @@ public sealed class ProjectSession : IAsyncDisposable
 
     /// <summary>The errors and warnings the last build found, each once.</summary>
     public List<Problem> Problems { get; } = [];
+
+    /// <summary>The parts of runs of several parts and the copies of games Run runs (<see cref="PartRun.Copy"/>), in tabs of
+    /// the Run window, in the order they were started, those of a run started since gone.</summary>
+    public List<PartRun> PartRuns { get; } = [];
+
+    /// <summary>Those of <see cref="PartRuns"/> that run in a console of their own, beside the Run console's program.</summary>
+    private IEnumerable<PartRun> OwnParts => PartRuns.Where(part => part.Runner != Runner && part.IsRunning);
 
     /// <summary>The program Run last started in a tab of the Terminal window, until a run in the Run console comes after it.</summary>
     public TerminalRun? InTerminal { get; set; }
@@ -2049,7 +2140,7 @@ public sealed class ProjectSession : IAsyncDisposable
             }
             return;
         }
-        Models.Follow(following, setup.Editors.Active?.Path);
+        Models.Follow(following, setup.Editors.Active?.FilePath);
     }
 
     /// <summary>Evaluates once the configuration the folder opens on is read, however that read ended.</summary>
@@ -2191,7 +2282,7 @@ public sealed class ProjectSession : IAsyncDisposable
     private IReadOnlyList<string>? ActiveProjects(bool evaluated = false)
     {
         IReadOnlyList<ProjectModel> loaded = Projects;
-        if (setup.Editors.Active?.Path is not { } shown || ProjectModel.Owning(loaded, shown) is not { } owner)
+        if (setup.Editors.Active?.FilePath is not { } shown || ProjectModel.Owning(loaded, shown) is not { } owner)
         {
             return [];
         }
@@ -2225,29 +2316,29 @@ public sealed class ProjectSession : IAsyncDisposable
         {
             return;
         }
-        Workspace = Models.Apply(before);
+        Workspace = Models.Apply(before, changed);
+        // The batch's projects as they were and are: every other keeps its model, so what follows reads these alone.
+        (ProjectModel First, ProjectModel Second)[] landed = Landed(before.Projects, Workspace.Projects);
         Configurations.ConfigureAsKept(Projects);
         // A project evaluated again is loaded again by the language server too, which watches only some imports.
-        CSharp?.Reload([.. before.Projects.Where(p => changed.Contains(p.Path) && !Unloaded.Contains(p.Path) && p.Evaluated is { Complete: true }).Select(p => p.Path).Distinct(StringComparer.Ordinal)]);
-        bool features = before.Projects
-            .Zip(Workspace.Projects)
-            .Any(p => changed.Contains(p.First.Path) && (p.First.FeatureFiles is { Count: > 0 } known
-                ? p.Second.FeatureFiles is null || !known.SetEquals(p.Second.FeatureFiles)
-                : p.Second.FeatureFiles is { Count: > 0 }));
+        CSharp?.Reload([.. landed.Select(p => p.First).Where(p => !Unloaded.Contains(p.Path) && p.Evaluated is { Complete: true }).Select(p => p.Path).Distinct(StringComparer.Ordinal)]);
+        bool features = landed.Any(p => p.First.FeatureFiles is { Count: > 0 } known
+            ? p.Second.FeatureFiles is null || !known.SetEquals(p.Second.FeatureFiles)
+            : p.Second.FeatureFiles is { Count: > 0 });
         if (features)
         {
             Steps.FeaturesChanged();
         }
-        bool tests = features || !before.Projects.Where(p => p.IsTestProject).Select(p => p.Path).SequenceEqual(Workspace.Projects.Where(p => p.IsTestProject).Select(p => p.Path))
-            || before.Projects.Zip(Workspace.Projects).Any(p => changed.Contains(p.First.Path) && TestFinder.HoldsTests(p.Second)
+        bool tests = features || Moved(landed, static p => p.IsTestProject)
+            || landed.Any(p => TestFinder.HoldsTests(p.Second)
                 && (!ReferenceEquals(CompilationSymbols.Of(p.First), CompilationSymbols.Of(p.Second))
                     || !TestFinder.Elsewhere(p.First).SequenceEqual(TestFinder.Elsewhere(p.Second), PathNames.Comparer)))
             // A Godot project's folder, whose GDScript GUT's tests may be in, is known once its C# project is evaluated.
-            || !before.Projects.Select(p => p.NamedGodotFolder).SequenceEqual(Workspace.Projects.Select(p => p.NamedGodotFolder));
+            || Moved(landed, static p => p.NamedGodotFolder);
         // A multi-targeted project's outer evaluation lacks its frameworks' own references: told once they are in.
-        bool packages = before.Projects.Zip(Workspace.Projects).Any(p => changed.Contains(p.First.Path) && p.Second.Evaluated is not { Complete: false }
-            && (p.First.Evaluated is { Complete: false } || !FrameworkPackages(p.First).SequenceEqual(FrameworkPackages(p.Second))));
-        ProjectsEvaluated?.Invoke(this, new EvaluatedProjects([.. Workspace.Projects.Where(p => changed.Contains(p.Path))], tests, packages));
+        bool packages = landed.Any(p => p.Second.Evaluated is not { Complete: false }
+            && (p.First.Evaluated is { Complete: false } || !FrameworkPackages(p.First).SequenceEqual(FrameworkPackages(p.Second)) || MovedCentrally(p.First, p.Second)));
+        ProjectsEvaluated?.Invoke(this, new EvaluatedProjects([.. landed.Select(p => p.Second)], tests, packages));
         StaleAnalyzers.LookAgain();
         if (Workspace.Solution is null)
         {
@@ -2256,13 +2347,16 @@ public sealed class ProjectSession : IAsyncDisposable
         }
         Web?.Checks.CodeChanged();
         // The programs a file's code runs in, and what configures them, are known only as their projects are evaluated.
-        if (!before.Projects.Select(ConfiguresAs).SequenceEqual(Workspace.Projects.Select(ConfiguresAs)))
+        if (Moved(landed, ConfiguresAs))
         {
             CSharp?.ConfigurationChanged();
+        }
+        if (Moved(landed, SecretsOf))
+        {
             FollowSecrets();
         }
         // A server ready before the programs were known (one taken up warm, say) read which files none of them adds.
-        if (!ConfigurationOwners(before).SequenceEqual(ConfigurationOwners(Workspace), PathNames.Comparer))
+        if (Moved(landed, static p => p.OwnsConfiguration))
         {
             IdeErrors.Observe(ReadSettingsLoadedAsync());
         }
@@ -2270,8 +2364,29 @@ public sealed class ProjectSession : IAsyncDisposable
         TimeSolutionView();
     }
 
-    /// <summary>The projects owning a configuration, whose code <see cref="ReadSettingsLoadedAsync"/> reads for the files it adds.</summary>
-    private static IEnumerable<string> ConfigurationOwners(WorkspaceModel workspace) => workspace.Projects.Where(p => p.OwnsConfiguration).Select(p => p.Path);
+    /// <summary>The projects whose models differ at the same places of two lists, as they were and are: a batch's own, found
+    /// by place, as every landing asks it of the whole solution.</summary>
+    private static (ProjectModel First, ProjectModel Second)[] Landed(IReadOnlyList<ProjectModel> before, IReadOnlyList<ProjectModel> now)
+    {
+        List<(ProjectModel, ProjectModel)> landed = [];
+        for (int i = 0; i < Math.Min(before.Count, now.Count); i++)
+        {
+            if (!ReferenceEquals(before[i], now[i]))
+            {
+                landed.Add((before[i], now[i]));
+            }
+        }
+        return [.. landed];
+    }
+
+    /// <summary>Whether what <paramref name="of"/> reads of a project moved in any of a batch's, as it was and is.</summary>
+    private static bool Moved<T>((ProjectModel First, ProjectModel Second)[] landed, Func<ProjectModel, T> of) =>
+        landed.Any(p => !EqualityComparer<T>.Default.Equals(of(p.First), of(p.Second)));
+
+    /// <summary>What of a project <see cref="FollowSecrets"/> reads: a program's, or an owner's of a configuration, or an
+    /// AppHost's UserSecretsId; nothing of any other.</summary>
+    private static (bool Reads, string? Id, bool Host) SecretsOf(ProjectModel project) =>
+        project.OwnsConfiguration || project.IsAspireHost ? (true, project.Property(Passenger.Host.CarriedProperties.UserSecretsId), project.IsAspireHost) : default;
 
     /// <summary>What of a project the configuration its code runs with is found from (<see cref="ConfiguredCodeOf"/>): whether
     /// it runs as a program or owns a configuration, what it references, its UserSecretsId and whether it is an AppHost.</summary>
@@ -2284,6 +2399,11 @@ public sealed class ProjectSession : IAsyncDisposable
         project.Evaluated is { Dependencies.Count: > 0 } evaluated
             ? evaluated.Dependencies.SelectMany(d => d.Packages.Select(r => (d.Framework, r.Name, r.Version)))
             : project.Packages.Select(r => ((string?)null, r.Name, r.Version));
+
+    /// <summary>Whether a project's central versions, or whether it pins what it gets only through others to them, are not as
+    /// they were.</summary>
+    private static bool MovedCentrally(ProjectModel before, ProjectModel after) => Passenger.App.MSBuild.CentralPackages.Pins(before) != Passenger.App.MSBuild.CentralPackages.Pins(after)
+        || !(before.Evaluated?.Dependencies ?? []).SelectMany(d => d.Central).SequenceEqual((after.Evaluated?.Dependencies ?? []).SelectMany(d => d.Central));
 
     /// <summary>The log's phase of a folder's opening: the Solution view with every project as MSBuild evaluates it.</summary>
     private void TimeSolutionView()
@@ -2471,6 +2591,54 @@ public sealed class ProjectSession : IAsyncDisposable
         yield return (AppHostChecks.Attach, AppHostChecks.Detach);
     }
 
+    /// <summary>What the folder's watcher heard may change the folder's read: a solution, an import or a program written, or
+    /// changes it <paramref name="lost"/>. Where the solution it was read from stands as read (asked off the window's thread),
+    /// what it holds is as it was: its programs are walked for, its projects' evaluations weighed again (<see cref="Evaluate"/>),
+    /// and for changes lost what the window shows and the run configurations taken again as they are kept, so the read costs
+    /// what changed; else it is read again whole (<see cref="ReadAgain"/>).</summary>
+    public void ReadAgainHeard(IReadOnlyCollection<string> paths, bool lost)
+    {
+        if (IsEnded || Folder is not { } folder || Workspace is not { } before)
+        {
+            return;
+        }
+        FilesCameOrWent?.Invoke(this, paths);
+        Models.Came(paths);
+        string? named = NamedSolution;
+        int read = ++reads;
+        IdeErrors.Observe(ReadAsync());
+
+        async Task ReadAsync()
+        {
+            (bool stands, WorkspaceModel? solution, UnreadSolution? unread, string? none) = await BackgroundWork.Run(() =>
+            {
+                if (before.Solution is not null && before.ReadFrom.Count > 0 && before.ReadFrom.All(Passenger.Host.Stamps.Holds))
+                {
+                    return (true, (WorkspaceModel?)null, (UnreadSolution?)null, (string?)null);
+                }
+                WorkspaceModel? found = WorkspaceModel.ReadSolution(folder, named, out UnreadSolution? notRead, out string? why);
+                return (false, found, notRead, why);
+            });
+            if (IsEnded || read != reads || !ReferenceEquals(Workspace?.ReadFrom, before.ReadFrom))
+            {
+                return;
+            }
+            if (!stands)
+            {
+                Read(solution, unread, none);
+                return;
+            }
+            if (lost)
+            {
+                Configurations.ConfigureAsKept(Projects, filesMoved: true);
+                WorkspaceChanged?.Invoke(this, EventArgs.Empty);
+            }
+            StaleAnalyzers.LookAgain();
+            WalkForProjects();
+            Evaluate();
+        }
+    }
+
     /// <summary>Reads the folder's solution again (after a package or project change, here or on disk), keeping the run
     /// configuration chosen when it is still there.</summary>
     public void ReadAgain()
@@ -2590,7 +2758,15 @@ public sealed class ProjectSession : IAsyncDisposable
         IReadOnlyList<string>? programs = loaded ? null : Workspace?.ProgramsAddedIn(read);
         TakeFilter(read);
         Workspace = Models.Apply(read);
-        Configurations.Configure(Projects);
+        if (loaded)
+        {
+            // The same projects: what each made stands while it is the same model, every file it was read from asked again apart.
+            Configurations.ConfigureAsKept(Projects, filesMoved: true);
+        }
+        else
+        {
+            Configurations.Configure(Projects);
+        }
         FollowSecrets();
         Xaml.ProjectsListed();
         // Programs found beside what it loaded are loaded beside them, where a server fed its projects can take them.
@@ -2656,6 +2832,7 @@ public sealed class ProjectSession : IAsyncDisposable
         IdeErrors.Observe(CSharp?.DisposeAsync().AsTask() ?? Task.CompletedTask);
         CSharp = null;
         Tests.Finder.ServerLoading = false;
+        Tests.Finder.Components = null;
         if (!IsEnded && Trusted && setup.StartsLanguageServer && Workspace is { } opening && (opening.Solution is not null || opening.Projects.Count > 0))
         {
             Settings.AppSettings shown = setup.Settings();
@@ -2692,6 +2869,8 @@ public sealed class ProjectSession : IAsyncDisposable
             CSharpChanged?.Invoke(this, EventArgs.Empty);
             CSharpService started = CSharp;
             Tests.Finder.ServerLoading = true;
+            // The test projects' tests written in Razor components are read from what Razor's generator makes of them in the server.
+            Tests.Finder.Components = started.ComponentsCodeAsync;
             bool loaded = false;
             started.StateChanged += (_, _) =>
             {
@@ -2719,6 +2898,7 @@ public sealed class ProjectSession : IAsyncDisposable
                     }
                     // The test projects' files are read at full pace once the server says the whole solution loaded.
                     Tests.Finder.ServerLoading = !started.IsReady;
+                    Tests.Finder.ComponentsMayHaveMoved();
                 }
             };
             started.PackagesRestored += (_, _) =>
@@ -2765,6 +2945,7 @@ public sealed class ProjectSession : IAsyncDisposable
         {
             parts.Add((RunProgram == InTerminal ? "the program in the terminal" : "the program", RunProgram.Ended));
         }
+        parts.AddRange(OwnParts.Select(part => (part.Name, (Task)part.Ended)));
         if (Profiled is { } program)
         {
             parts.Add(("the profiled program", program.Landed));
@@ -2822,7 +3003,11 @@ public sealed class ProjectSession : IAsyncDisposable
         Problems.Clear();
         parts.Add(("the Aspire applications", Aspire.DisposeAsync().AsTask()));
         parts.Add(("git", Vcs.EndGitAsync()));
-        RunProgram.Stop();
+        RunProgram.End();
+        foreach (PartRun part in OwnParts.ToList())
+        {
+            part.End();
+        }
         Builder.Stop();
         parts.Add(("the builds' MSBuild nodes", Builder.EndNodesAsync()));
         Packages.Stop();

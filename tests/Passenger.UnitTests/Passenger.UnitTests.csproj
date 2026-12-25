@@ -55,6 +55,8 @@
     <Compile Include="../../src/Passenger.App/Unity/UnityValues.cs" Link="App/UnityValues.cs" />
     <!-- Open Worktree's rows, their order and each worktree's last opening, compiled in since their project is the app's. -->
     <Compile Include="../../src/Passenger.App/Vcs/WorktreeRow.cs" Link="App/WorktreeRow.cs" />
+    <!-- Where a recent solution stands on disk, its worktree let go of by Git or its drive away, compiled in as those are. -->
+    <Compile Include="../../src/Passenger.App/Welcome/RecentPlaces.cs" Link="App/RecentPlaces.cs" />
     <!-- The suppressors Passenger's extension gives a Unity project, held to what they suppress in code compiled in memory. -->
     <ProjectReference Include="../../src/Passenger.Unity.Analyzers/Passenger.Unity.Analyzers.csproj" />
     <!-- Where completion offers Unity's messages in a script and how it writes one, from the extension's own reading. -->
@@ -172,13 +174,16 @@
   </ItemGroup>
 
   <!-- Which projects the Migrations window offers dotnet ef, from the projects and their C# files' text alone, the folders it
-       offers Add Migration, the names of EF Core's packages it reads, and where it finds dotnet-ef's package, compiled in
-       since their project is the app's. -->
+       offers Add Migration, the names of EF Core's packages it reads, where it finds dotnet-ef's package, and the version it
+       offers another maker's provider, compiled in since their project is the app's. -->
   <ItemGroup>
     <Compile Include="../../src/Passenger.App/Migrations/EfTargets.cs" Link="App/EfTargets.cs" />
     <Compile Include="../../src/Passenger.App/Migrations/EfOutputFolders.cs" Link="App/EfOutputFolders.cs" />
     <Compile Include="../../src/Passenger.App/Migrations/EfRestore.cs" Link="App/EfRestore.cs" />
     <Compile Include="../../src/Passenger.App/Migrations/EfTools.cs" Link="App/EfTools.cs" />
+    <Compile Include="../../src/Passenger.App/Migrations/EfProviders.cs" Link="App/EfProviders.cs" />
+    <AdditionalFiles Include="../../src/Passenger.App/Migrations/MigrationsWords.resx" WordsNamespace="Passenger.App.Migrations" />
+    <EmbeddedResource Include="../../src/Passenger.App/Migrations/MigrationsWords.resx" LogicalName="Passenger.App.Migrations.MigrationsWords.resources" WordsNamespace="Passenger.App.Migrations" />
   </ItemGroup>
 
   <!-- What a theme file says, read from its JSON alone against a table of tokens, a theme source as its words name it, a
@@ -225,10 +230,9 @@
     <EmbeddedResource Include="../../src/Passenger.App/CrashText.resx" LogicalName="Passenger.App.CrashText.resources" WordsNamespace="Passenger.App" />
   </ItemGroup>
 
-  <!-- The recent ones as the taskbar's jump list and the Dock's menu list them, a mapping alone, and freedesktop's
-       recently used list as Passenger changes it, as XML. -->
+  <!-- What tells the entries of a list apart that share a name, from names and paths alone, and freedesktop's recently used
+       list as Passenger changes it, as XML. -->
   <ItemGroup>
-    <Compile Include="../../src/Passenger.App/Welcome/RecentShortcut.cs" Link="App/RecentShortcut.cs" />
     <Compile Include="../../src/Passenger.App/Workspace/NamesApart.cs" Link="App/NamesApart.cs" />
     <Compile Include="../../src/Passenger.App/Welcome/RecentlyUsed.cs" Link="App/RecentlyUsed.cs" />
   </ItemGroup>
@@ -277,6 +281,7 @@
     <Compile Include="../../src/Passenger.Inspector/InspectorSays.cs" Link="Inspector/InspectorSays.cs" />
     <Compile Include="../../src/Passenger.Inspector/ElementTrees.cs" Link="Inspector/ElementTrees.cs" />
     <Compile Include="../../src/Passenger.App/LiveTree/AppQuery.cs" Link="App/AppQuery.cs" />
+    <Compile Include="../../src/Passenger.App/LiveTree/AwaitedElement.cs" Link="App/AwaitedElement.cs" />
     <Compile Include="../../src/Passenger.App/LiveTree/InspectorSaid.cs" Link="App/InspectorSaid.cs" />
     <AdditionalFiles Include="../../src/Passenger.App/LiveTree/InspectorWords.resx" WordsNamespace="Passenger.App.LiveTree" />
     <EmbeddedResource Include="../../src/Passenger.App/LiveTree/InspectorWords.resx" LogicalName="Passenger.App.LiveTree.InspectorWords.resources" WordsNamespace="Passenger.App.LiveTree" />
@@ -465,6 +470,7 @@
        their project carries the servers. -->
   <ItemGroup>
     <Compile Include="../../src/Passenger.Lsp/TracedStream.cs" Link="Lsp/TracedStream.cs" />
+    <Compile Include="../../src/Passenger.Lsp/ScopeAttributes.cs" Link="Lsp/ScopeAttributes.cs" />
     <Compile Include="../../src/Passenger.Lsp/EnvelopeFormatter.cs" Link="Lsp/EnvelopeFormatter.cs" />
     <Compile Include="../../src/Passenger.Lsp/ContiguousWriter.cs" Link="Lsp/ContiguousWriter.cs" />
     <Compile Include="../../src/Passenger.Lsp/DocumentUris.cs" Link="Lsp/DocumentUris.cs" />
@@ -761,6 +767,12 @@
        the app's. -->
   <ItemGroup>
     <Compile Include="../../src/Passenger.App/Mcp/AskedArguments.cs" Link="App/AskedArguments.cs" />
+  </ItemGroup>
+
+  <!-- How many Passengers answer an agent about other worktrees at once, and which makes room, compiled in since its
+       project is the app's. -->
+  <ItemGroup>
+    <Compile Include="../../src/Passenger.App/Mcp/WorktreeRoom.cs" Link="App/WorktreeRoom.cs" />
   </ItemGroup>
 
   <!-- The command lines Settings give an agent to add Passenger with, from the executable's path and the shell alone, and

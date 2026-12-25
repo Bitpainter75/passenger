@@ -28,6 +28,102 @@ the gate until it is rewritten, and a report-lane failure is an issue (`ci-repor
   - Outside the code: 7 (the runner, GitHub, xunit, Rosetta).
   - Unlabelled: 7.
 
+## 2026-12-22
+
+- `MauiSimulatorTests`' `A_maui_apps_ios_head_debugged_on_a_simulator_stops_in_its_page_and_its_xaml_steps_evaluates_and_takes_a_hot_reload_edit_its_update_handler_called`,
+  CI 49009087803 at dce36ba7c and 49635237319 at b0f506810 (macOS report shard 1), and, by its like alone, no report
+  having been kept, `DebuggerTests`' `Stop_and_the_windows_close_on_a_program_the_debugger_cannot_end_leave_no_failed_request_once_the_windows_loop_is_gone`,
+  CI 51193032695 at 466e6dce2 (macOS report shard 2): "Test process crashed with exit code 139", within some two seconds
+  of the test's start (xunit's adapter says so 60 s late). **A fault of the IDE that only the tests' process could die
+  of**: an editor whose window had closed still asked for a frame when its text or marks changed; the frame ran in the
+  next test's app, after the headless session had disposed the last one's fonts, and HarfBuzz was given a null one
+  (1b1018c39). With the click handler's test failed on purpose as it had failed in both Maui runs, it came in 3 rounds of
+  3 on CI's Mac (51224082748, 51226659760), each with that stack.
+- `VcsTests`' `Commits_and_branch_switches_made_outside_are_followed_by_the_bars_colours_log_and_branch`, step 6, CI
+  51193032695 (Windows report shard 3), at 466e6dce2: "Waited 225 s for its end to be shown". **A race in the IDE**: a
+  read took Git's state for known as it stood when it began, before the merge it then showed, so once that was aborted
+  the state was as noted and its end was taken for already read (2 rounds in 40 of the same on the Windows VM, none in
+  120 since; 5af70967f).
+- `McpLongAnswersTests`' `An_agents_answers_hold_to_their_limit_however_large_the_code_saying_what_they_left_out_and_how_to_read_on`,
+  the same run (Linux report shard 6, Windows report shard 3): "saying: 4,772 more symbols left out: kind, within or a
+  longer query narrows them". **The test itself**: it held the exact words, which named find_symbol's new within
+  (d0f3e6ce7); it holds the numbers and the arguments named (339fc2c22).
+- `AboutMacOSRulesTests`' `A_report_class_that_reaches_macOSs_own_behaviour_is_marked_to_run_there_and_a_marked_one_reaches_it`,
+  the same run (Linux report shard 4, Windows report shard 1): "LiveChangesTests reaches macOS's own behaviour, yet
+  macOS's report lane passes it over". **The test itself**: LiveChangesTests asked which system it ran on only to put
+  the menus' place back (5da5222a8); it puts back what it found (fc749f14e).
+- `HotReloadEditsTests`' `Hot_Reload_applies_each_kind_of_edit_as_the_runtime_allows_and_frames_part_way_finish_in_their_old_code`,
+  CI 51193032695 (Windows report shard 4), at 466e6dce2: "No test of the test host 3216 began or ended for 9 minutes",
+  ended by blame, 31 classes after it unreached. **A fault of the IDE**, no hang: each of its steps stops the program
+  before it, and each Stop took its whole limit, 87.5 s on that runner, as a debugged program with no Ctrl+C handler
+  never heard the key on Windows: the debugger's callback told the runtime it handles it. The same waits lengthened the
+  run's other Windows classes that stop such a program, whose shard 2 ran out of its 60 minutes with five classes left
+  (6c23671b8, #3467). On the Windows VM each Stop took 87.7 s before it and 0.1 to 0.3 s after.
+
+- `VimTests`' `Vim_mode_leaves_the_text_cursor_registers_and_visual_stretch_vim_leaves_after_the_same_keys`, CI
+  51071533273 (Linux report shard 5), at c7fa6e4cb: "keys V}jxJ. on "wo\noo\n|oo\n", the cursor: Vim's at (1, 2),
+  Passenger's at (1, 1)", at the seed 1825595580. **A fault of the IDE**: . after a visual delete or shift that took
+  lines put the caret in the line's first column, where Vim keeps the column j and k aim at. The J, with nothing below
+  to join, fails in both and plays no part: the random cases press . after such a change only behind a J that fails, so
+  few seeds meet it (38ef3ee16).
+- `HomeDotnetTests`' `The_dotnet_a_global_json_asks_for_in_the_home_folder_or_its_paths_is_the_one_a_folder_uses`, step
+  6, the same run (Linux report shard 6): "Before the bootstrapper made its installation, workspace said no SDK was
+  missing". **The test**, on CI for the first time and bound to fail on every Linux runner: its global.json named
+  "$host$", any .NET installed, and the runner's own in /usr/share/dotnet holds the SDK, so none was missing. Its step 7
+  read the log before the 3 s pause it waits on was out, met on a loaded Mac (bc8d4970d, #3423).
+
+## 2026-12-21
+
+- Seven classes the release's own changes broke, CI 50892064217 at 431a39286, each fixed at what broke it (#3429):
+  - `ActionWorkRulesTests` (Linux): "app.vcs.commitAndPush: begins its work in VcsController.Busy after an await". **A
+    fault of the IDE**: a commit waited for what is held back (fcdc6ee3f), and for git's remotes, before its work began
+    (a92995f50).
+  - `SameOnEverySystemRulesTests` (Linux and Windows): every class that waits "starts or reads a process" through
+    `Ui.BuildsUnderWay`. **The rig**: a wait's words once it gave up (431a39286) stood outside the mark's list of such
+    (1d2813cd8).
+  - `AboutMacOSRulesTests` (Linux and Windows): "WhatsNewTests reaches macOS's own behaviour". **The test** its wheel step
+    came to (89ff5d80c) had no mark (95a23bf95).
+  - `MSBuildNamesTests` (Linux): `CreateFromUsage.cs` wrote "ImplicitUsings" (62877ce8b; f44ce2452).
+  - `SaidCountsTests` (Linux): `$"SELECT {count} {from}"` in `DatabaseClient`, a local named count holding SQL
+    (a62b6cd1c; 56734e313).
+  - `CommandLineRunTests` (Linux and Windows): a German sentence held as written before a person's review of it reworded
+    it (30f0a67a9). **The test**, which compares with the resource now (cb2ff1f2e).
+  - `WindowsOnlyProjectsTests` (Linux): "Expected: Forms cannot run here", actual Gallery's. **The test**: a solution's
+    first program is the one chosen since 03c2490a6 (e4c39d167).
+- `McpAttachTests`' agent's server the system asks to end, CI 50892064217 (Linux gate shard 1): "Collection:
+  [/run/user/1001/passenger-932d55a1e5/21091-1.sock]". **A race in the IDE**: the headless Passenger the server had
+  started had not ended when the 3 s its end has ran out, so it was killed, and nothing took its socket away. One stopped
+  where it stands as its agent goes is ended so every time (31534c918, #3433).
+- `AssistAccessibilityTests`' step of the fixes' list, CI 50892064217 (Linux report shard 3): "Quick-fix, item 1 of 5"
+  heard, then "Quick-fix, item 1 of 6". **A fault of the IDE**: each part of the server's fixes that joined the open list
+  said its choice again (e1e17cc67), heard where it came after the 150 ms words are gathered in (0058440bf, #3433).
+- `PauseTests`' parallel loop whose evaluations hold no other thread, CI 50892064217 (Windows gate shard 2): "No stopped
+  event came in 150 s". **The test waited wrong**: beside other test processes each turn's condition took a second,
+  four calls run in the program, every one answered, so the time held about half the 300 turns before 377. Eight busy
+  loops on the Windows VM gave the same at 1.4 s a turn, where it takes 45 ms unloaded. A condition comparing a string
+  runs two calls fewer now (db0ccf27c) and the wait goes on while turns are tried
+  (4eaaa3295, #3433): beside the same loops the step passes, after 4.1 minutes.
+- `AttachToProcessTests`' flow, CI 50892064217 (Windows report shard 2): "A Task's exception(s) were not observed", eight
+  times "corp refused the credentials". **Another test**: `FeedAccountTests` waited for its requests through a WhenAll,
+  whose own fault no one read (b96aeaea6; 1c75cc631, #3433).
+- `DockerFilesTests`' `Add_docker_compose_says_what_sql_server_runs_through_on_an_arm_engine_…`, CI 50892064217 (Linux and
+  macOS report lanes), at 431a39286: "Waited 180 s for compose.yaml's run configuration: [Orders, Orders: Dockerfile]".
+  **The IDE**: a list of run configurations made again kept what the folder's compose files made before (7598abd53), as
+  one of a solution read again with the same projects did since 1c45f4172, and the watcher left the list alone where the
+  solution was written in the same batch, so the compose file Add Docker Compose wrote with the solution was looked for
+  by no one. The files a kept list was read from are asked again now, off the window's thread (2c0fafa03, #3432).
+- `AspireTests`' `A_real_AppHost_runs_reruns_and_hot_reloads_through_the_window_restarting_only_what_changed`, step 3, the
+  same run and CI 50821907288 (Linux report lane): "Filter not matched in collection. Collection: []". **The test**: it
+  looked for a console holding the chosen log's JSON, where a log's details read as tables since 3ae24d4b1 (#3365); it
+  reads the tables (cd14d6f0d, #3432).
+- `GodotStringsTests`' `A_projects_names_complete_check_lead_and_rename_in_its_strings`, step 1 (Linux and Windows report
+  lanes: "Waited 180 s for jump, ui_accept to be offered"), `NewGodotGameTests`' `A_new_godot_game_is_made_opens_builds_and_runs`,
+  step 2 (Linux: "Index was out of range") and `StagingTests`' `Changes_files_and_lines_staged_and_unstaged_are_what_git_holds_…`,
+  step 1 (Windows: "Stage has no keys in the keymap in force"), the same run. **The test before them**: VimModeTests' step
+  of Ctrl+D under every keymap (db97ca4fc) left Emacs' keymap in force for the process, and the shards had dealt it to
+  the same process ahead of them. The four classes run in that order fail alike on Windows, and pass with the process's
+  settings put back after each window test (dcddbdbc6, #3431).
+
 ## 2026-12-19
 
 - `ThemeBackgroundTests`' step of a key under a theme's picture, CI 49614365457 (Windows x64), at 51492606f, as written

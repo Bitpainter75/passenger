@@ -143,10 +143,11 @@ public sealed class RunConfigurationsTests : IClassFixture<RestoredFolders>, ICl
     public void Run_configurations_are_chosen_and_run_as_their_projects_and_launch_profiles_make_them()
     {
         Flow.Step("in a solution with an AppHost Runs first choice is the AppHosts configuration", In_a_solution_with_an_AppHost_Runs_first_choice_is_the_AppHosts_configuration);
-        Flow.StepApart("the configurations are listed by their projects names each projects together in its own order", () => new RunConfigurationsTests(folders, built), t => t.The_configurations_are_listed_by_their_projects_names_each_projects_together_in_its_own_order());
+        Flow.StepApart("the configurations are listed by their projects names each projects together in its own order and the first program the solution lists is chosen", () => new RunConfigurationsTests(folders, built), t => t.The_configurations_are_listed_by_their_projects_names_each_projects_together_in_its_own_order_and_the_first_program_the_solution_lists_is_chosen());
         Flow.StepApart("a launch profile runs in the projects RunWorkingDirectory else its output folder told its name and given RunArguments when it names none", () => new RunConfigurationsTests(folders, built), t => t.A_launch_profile_runs_in_the_projects_RunWorkingDirectory_else_its_output_folder_told_its_name_and_given_RunArguments_when_it_names_none());
         Flow.StepApart("a generated configurations logs and traces turned on for an agent are kept with the folder", () => new RunConfigurationsTests(folders, built), t => t.A_generated_configurations_logs_and_traces_turned_on_for_an_agent_are_kept_with_the_folder());
         Flow.StepApart("save as launch profile making launchSettings json follows it without the folders watcher", () => new RunConfigurationsTests(folders, built), t => t.Save_as_launch_profile_making_launchSettings_json_follows_it_without_the_folders_watcher());
+        Flow.StepApart("a compose file and a launch profile that come while the solutions projects stay as they were reach the configurations", () => new RunConfigurationsTests(folders, built), t => t.A_compose_file_and_a_launch_profile_that_come_while_the_solutions_projects_stay_as_they_were_reach_the_configurations());
         Flow.StepApart("a program drawing with a terminal package is generated running in the terminal and the person may turn it off", () => new RunConfigurationsTests(folders, built), t => t.A_program_drawing_with_a_terminal_package_is_generated_running_in_the_terminal_and_the_person_may_turn_it_off());
         Flow.StepApart("a web apps page opens in the browser Settings names with its arguments and in its run configurations own over it", () => new RunConfigurationsTests(folders, built), t => t.A_web_apps_page_opens_in_the_browser_Settings_names_with_its_arguments_and_in_its_run_configurations_own_over_it());
         Flow.StepApart("a plain dotnet project naming its godot games folder runs as itself and its configurations are dotnet ones", () => new RunConfigurationsTests(folders, built), t => t.A_plain_dotnet_project_naming_its_godot_games_folder_runs_as_itself_and_its_configurations_are_dotnet_ones());
@@ -253,8 +254,9 @@ public sealed class RunConfigurationsTests : IClassFixture<RestoredFolders>, ICl
 
     /// <summary>The chooser lists the projects' configurations in the order their names read, whatever order the solution
     /// lists the projects in, each project's together in its own order: itself where no profile runs it, else its launch
-    /// profiles as its launchSettings.json lists them (#3233).</summary>
-    private void The_configurations_are_listed_by_their_projects_names_each_projects_together_in_its_own_order()
+    /// profiles as its launchSettings.json lists them (#3233); with none picked, the first program the solution lists is the
+    /// one chosen, as Visual Studio starts it, not the first by name (#3413).</summary>
+    private void The_configurations_are_listed_by_their_projects_names_each_projects_together_in_its_own_order_and_the_first_program_the_solution_lists_is_chosen()
     {
         foreach (string name in (string[])["Zeta", "Alpha"])
         {
@@ -268,6 +270,7 @@ public sealed class RunConfigurationsTests : IClassFixture<RestoredFolders>, ICl
         {
             string[] listed = ["Alpha: https", "Alpha: http", "Hello", "Zeta"];
             Ui.WaitFor(() => window.Configurations.Count == listed.Length, () => $"each project's configurations: {string.Join(", ", window.Configurations.Select(c => c.Name))}");
+            Assert.True(window.Configuration?.Name == "Zeta", $"With none picked, {window.Configuration?.Name} is chosen, not Zeta, the first program the solution lists");
             Ui.Click(window.FindControl<Button>("RunConfigButton")!);
             ContextMenu chooser = Assert.IsType<ContextMenu>(window.OpenContextMenu);
             Assert.Equal([.. listed, "Edit Configurations…"], chooser.Items.OfType<MenuItem>().Select(i => i.Header as string));
@@ -952,6 +955,51 @@ public sealed class RunConfigurationsTests : IClassFixture<RestoredFolders>, ICl
         {
             window.Close();
         }
+    }
+
+    /// <summary>What the configurations are read from reaches them where the solution's projects stay as they were, each model
+    /// keeping what it made: a compose file Passenger adds to the solution, its watcher silent; a launch profile among
+    /// changes the watcher lost; and one another program writes at once with the solution, or with an import no project
+    /// reads, so none is evaluated again.</summary>
+    private void A_compose_file_and_a_launch_profile_that_come_while_the_solutions_projects_stay_as_they_were_reach_the_configurations()
+    {
+        const string Project = "  <Project Path=\"Hello/Hello.csproj\" />\n";
+        Write("Hello.slnx", $"<Solution>\n{Project}</Solution>\n");
+        Write("Unread.props", "<Project>\n</Project>\n");
+        Write("Hello/Properties/launchSettings.json", Greet("Hi"));
+        MainWindow window = Keeping();
+        try
+        {
+            Ui.WaitFor(() => window.Session.Models.IsComplete && Greeted("Hi"), () => $"Hello evaluated with its launch profile's configuration: {Listed()}", TimeSpan.FromMinutes(1));
+            Ui.Settle();
+            using (window.FolderWatcher!.Deaf())
+            {
+                Write("compose.yaml", "services:\n  db:\n    image: postgres\n");
+                Write("Hello.slnx", $"<Solution>\n  <Folder Name=\"/Solution Items/\">\n    <File Path=\"compose.yaml\" />\n  </Folder>\n{Project}</Solution>\n");
+                window.ReloadSolution();
+                Ui.WaitFor(() => Greeted("Hi") && window.Configurations.Any(c => c.Kind == RunKind.Compose), () => $"the compose file added to the solution to have a configuration: {Listed()}");
+
+                Write("Hello/Properties/launchSettings.json", Greet("Lost"));
+                window.FolderWatcher.Fail(PathNames.Canonical(folder), new InternalBufferOverflowException("Too many changes at once in the folder"));
+                Ui.WaitFor(() => Greeted("Lost"), () => $"the launch profile written among the changes the watcher lost: {Listed()}");
+            }
+            Ui.Settle();
+            Write("Hello/Properties/launchSettings.json", Greet("Hello"));
+            Write("Hello.slnx", $"<Solution>\n{Project}</Solution>\n");
+            Ui.WaitFor(() => Greeted("Hello"), () => $"the launch profile written with the solution to reach its configuration: {Listed()}");
+            Ui.Settle();
+            Write("Hello/Properties/launchSettings.json", Greet("Hey"));
+            Write("Unread.props", "<Project>\n  <PropertyGroup>\n    <Nullable>enable</Nullable>\n  </PropertyGroup>\n</Project>\n");
+            Ui.WaitFor(() => Greeted("Hey"), () => $"the launch profile written with an import no project reads to reach its configuration: {Listed()}");
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        bool Greeted(string greeting) => window.Configurations.Any(c => c.Kind == RunKind.Project && c.Environment.GetValueOrDefault("GREETING") == greeting);
+
+        string Listed() => string.Join(", ", window.Configurations.Select(c => $"{c.Name} [{c.Environment.GetValueOrDefault("GREETING")}]"));
     }
 
     /// <summary>A file-based program's launch profiles, in its app.run.json, changed on disk reach its run configuration as

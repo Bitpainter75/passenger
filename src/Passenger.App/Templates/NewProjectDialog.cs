@@ -3,7 +3,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Threading;
 using Passenger.App.MSBuild;
 using Passenger.App.Mobile;
 using Passenger.App.Run;
@@ -235,7 +234,7 @@ public sealed class NewProjectDialog : IdeWindow
         MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-        list = new ListBox
+        list = new RowList
         {
             Classes = { StyleClasses.Tree },
             // The chosen family's band as wide as the search field above, its name in line with the field's magnifier.
@@ -406,19 +405,8 @@ public sealed class NewProjectDialog : IdeWindow
             IdeErrors.Observe(AskGitAsync());
             IdeErrors.Observe(FollowRepositoryAsync());
         }
-        // The name has the keys as the dialog opens, its default chosen to be typed over; again once laid out.
-        void FocusName()
-        {
-            TextBox first = target is null ? solutionName : projectName;
-            first.Focus();
-            first.SelectAll();
-        }
-        Opened += (_, _) =>
-        {
-            FocusName();
-            Dispatcher.UIThread.Post(FocusName, DispatcherPriority.Loaded);
-            IdeErrors.Observe(AskWorkloadPlaceAsync());
-        };
+        FirstKeys = target is null ? solutionName : projectName;
+        Opened += (_, _) => IdeErrors.Observe(AskWorkloadPlaceAsync());
     }
 
     /// <summary>Where Install puts a workload, said in the offer of one shown once known.</summary>
@@ -1100,7 +1088,7 @@ public sealed class NewProjectDialog : IdeWindow
         }
         BackgroundWork.Track(runner.Ended);
         int code;
-        using (cancel.Register(runner.Stop))
+        using (cancel.Register(() => runner.Stop()))
         {
             code = await runner.Ended;
         }
@@ -1305,7 +1293,7 @@ public sealed class NewProjectDialog : IdeWindow
             List<string> ours = [.. made];
             List<(string Path, FileText? Before)> above = [.. outside];
             (HashSet<string> Before, string? Within, FilesAbove? Above)? open = running;
-            return BackgroundWork.Run(() =>
+            return BackgroundWork.Run(async () =>
             {
                 if (open is { } step)
                 {
@@ -1318,7 +1306,8 @@ public sealed class NewProjectDialog : IdeWindow
                     {
                         if (before is null)
                         {
-                            File.Delete(path);
+                            // A file just made may be read a moment by another program (a scan, the SDK) that Windows lets no delete pass.
+                            await FileText.WhileHeldAsync(() => File.Delete(path));
                         }
                         else
                         {
@@ -1343,7 +1332,7 @@ public sealed class NewProjectDialog : IdeWindow
                         }
                         else
                         {
-                            File.Delete(entry);
+                            await FileText.WhileHeldAsync(() => File.Delete(entry));
                         }
                     }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException)

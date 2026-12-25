@@ -11,6 +11,7 @@ using Passenger.App.Explorer;
 using Passenger.App.Run;
 using Passenger.App.Settings;
 using Passenger.App.ToolWindows;
+using Passenger.App.Welcome;
 using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Text;
@@ -1025,15 +1026,16 @@ public sealed class BuildRunTests : IClassFixture<RestoredFolders>, IDisposable
         }
     }
 
-    /// <summary>A program under dotnet watch writing a log in its project folder every 100 ms, as a file logger does, which
-    /// dotnet watch reports, once it no longer takes the file for one just made (macOS's watcher says so for a while), as a
-    /// file updated with no code changes to apply: the Run window shows none of those reports, which drew it again for as
-    /// long as the program wrote, but says once that writes changing no code are not listed; then an edit saved, which
-    /// dotnet watch applies, still shows its report of the file and the changes applied.</summary>
+    /// <summary>A program under dotnet watch writing a log of an earlier run on, every 100 ms, in its project folder, as a
+    /// file logger does, which dotnet watch reports as a file updated with no code changes to apply: the Run window shows
+    /// none of those reports, which drew it again for as long as the program wrote, but says once that writes changing no
+    /// code are not listed; then an edit saved, which dotnet watch applies, still shows its report of the file and the
+    /// changes applied.</summary>
     private void Under_dotnet_watch_a_program_writing_a_log_in_its_folder_leaves_no_report_of_it_in_the_run_window_but_a_note_while_a_code_change_still_shows()
     {
         // Beside the project's code, whose folder dotnet watch watches whatever kind of project it is.
-        string log = Path.Combine(Folder, "src", "Hello", "app.log");
+        string logs = Path.Combine(Folder, "src", "Hello", "logs");
+        string log = Path.Combine(logs, "app.log");
         string stop = Path.Combine(Folder, "stop");
         Write("src/Hello/Program.cs", $$"""
             bool said = false;
@@ -1061,6 +1063,9 @@ public sealed class BuildRunTests : IClassFixture<RestoredFolders>, IDisposable
             }
 
             """);
+        // Moved in with its folder: macOS can call a file made here just made for minutes while it is written without rest.
+        Write("src/Hello/made/app.log", "an earlier run\n");
+        Directory.Move(Path.Combine(Folder, "src", "Hello", "made"), logs);
         MainWindow window = Open();
         window.ApplySettings(window.Settings with { HotReload = true });
         // What dotnet watch writes as it writes it, before the console passes over anything.
@@ -1702,7 +1707,9 @@ public sealed class BuildRunTests : IClassFixture<RestoredFolders>, IDisposable
             Assert.DoesNotContain("Name?", output, StringComparison.Ordinal);
             Assert.DoesNotContain("\u001b", output, StringComparison.Ordinal);
             Assert.DoesNotContain("[3", output, StringComparison.Ordinal);
-            Assert.DoesNotContain("1m", output, StringComparison.Ordinal);
+            // A split code's second half before its words, never two letters the run's paths may hold.
+            Assert.DoesNotContain("1mred", output, StringComparison.Ordinal);
+            Assert.DoesNotContain("1mbold", output, StringComparison.Ordinal);
             Assert.DoesNotContain("\r", output, StringComparison.Ordinal);
             Assert.Contains(new string('x', 8190) + "green\n", output, StringComparison.Ordinal);
             Assert.Contains("\nbefore red after\n", output, StringComparison.Ordinal);
@@ -2480,18 +2487,24 @@ public sealed class BuildRunTests : IClassFixture<RestoredFolders>, IDisposable
     private void A_build_that_cannot_start_says_why_and_leaves_nothing_waiting()
     {
         MainWindow window = Open();
+        // Named as given or as the disk names it, which on a Mac is another path: its temporary folder lies through a link.
+        string[] spelled = [Folder, PathNames.Canonical(Folder)];
         TestFolders.Delete(Folder);
         try
         {
-            // Read before Build is pressed: the watcher's notice of its root going is not always given.
             window.ReloadSolution();
             Assert.Empty(window.Configurations);
             Task<BuildOutcome> built = window.BuildAsync();
+            // Read as the build ends, by when a window on a slow machine may have left the folder, saying so in the build's place.
+            Ui.PumpUntil(() => built.IsCompleted, "the build to end");
+            (string said, string told) = (window.Status ?? string.Empty, window.BottomPanel.Build.Document.Snapshot.ToString());
+            Assert.False(window.IsBuilding);
+            // As the program's name is followed, whatever file dotnet is started by.
+            bool Tells(string words) => spelled.Any(at => words.Contains(LaunchWords.ProgramFolderGone("dotnet", at).English.Split("dotnet", 2)[1], StringComparison.Ordinal));
+            Assert.True(Tells(said) ? Tells(told) : spelled.Any(at => said == WindowWords.RecentGone(RecentRow.Home(at)).English),
+                $"Neither the build nor the window said that the folder is gone: the status bar says \"{said}\", the Build window \"{told}\"");
             // Landing fails if the build left background work held.
             Assert.Equal(BuildStatus.NotStarted, Ui.Landed(built, "the build's outcome, told to its caller").Status);
-            Assert.False(window.IsBuilding);
-            Assert.Contains("is gone", window.Status, StringComparison.Ordinal);
-            Assert.Contains("is gone", window.BottomPanel.Build.Document.Snapshot.ToString(), StringComparison.Ordinal);
         }
         finally
         {

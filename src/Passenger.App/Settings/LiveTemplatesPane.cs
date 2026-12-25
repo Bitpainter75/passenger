@@ -33,7 +33,7 @@ public sealed class LiveTemplatesPane : ListPane
 
     private readonly Action<IReadOnlyList<LiveTemplate>> changed;
     private readonly List<LiveTemplate> templates;
-    private readonly ListBox list = new() { Classes = { StyleClasses.Tree } };
+    private readonly RowList list = new() { Classes = { StyleClasses.Tree } };
     private readonly Control form;
     private readonly EmptyState nothing = new(SettingsWords.NoTemplateChosen);
     private readonly TextBlock mnemonicSaid = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(Gaps.Normal, 0, 0, 0) };
@@ -53,6 +53,7 @@ public sealed class LiveTemplatesPane : ListPane
         RestoreButton = ToolButtons.Of(IconKeys.Rollback, SettingsWords.RestoreDefault, () => Restore());
         ReusedRows.Use(list, RowView);
         list.SelectionChanged += (_, _) => ShowChosen();
+        ShownWords.Follow(this, ShowChosen);
 
         ShortcutBox = new TextBox();
         DescriptionBox = new TextBox();
@@ -414,6 +415,7 @@ public sealed class LiveTemplatesPane : ListPane
         CheckBox enabled = new() { VerticalAlignment = VerticalAlignment.Center };
         TextBlock name = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         ShrinkingRow line = new() { Spacing = Gaps.Small, Children = { enabled, name } };
+        RowPeer.Ticks(line, enabled);
         bool setting = false;
         enabled.IsCheckedChanged += (_, _) =>
         {

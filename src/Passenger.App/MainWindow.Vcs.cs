@@ -73,7 +73,6 @@ public partial class MainWindow
     {
         TextBox box = new() { Name = "AskedValue", PasswordChar = secret ? '•' : default, RevealPassword = false };
         ConfirmDialog dialog = new(title, text, WindowWords.SetAnswer, detail: box) { Lasting = false };
-        dialog.Opened += (_, _) => box.Focus();
         return await dialog.ShowDialog<bool>(this) && box.Text is { Length: > 0 } value ? value : null;
     }
 
@@ -137,6 +136,7 @@ public partial class MainWindow
         view.IgnoreRequested += (_, path) => IdeErrors.Observe(IgnoreAsync(path));
         view.ResolveRequested += (_, _) => ShowConflicts();
         view.MergeRequested += (_, path) => IdeErrors.Observe(MergeAsync(path));
+        view.ReopenRequested += (_, path) => IdeErrors.Observe(ReopenConflictAsync(path));
         view.StageRequested += (_, asked) => IdeErrors.Observe(StageFilesAsync(asked.Changes, asked.Stage));
         view.RepositoryChosen += (_, _) => ShowGitStatus();
         view.PushRequested += (_, repository) => IdeErrors.Observe(ShowPushAsync(null, elsewhere: false, repository));
@@ -204,6 +204,13 @@ public partial class MainWindow
             next.FileChecks.WorkingTreeChanged();
         });
         vcs.ConflictsFound += (_, _) => WhileBound(next, () => ShowConflicts());
+        vcs.RemovalsChanged += (_, _) => WhileBound(next, () =>
+        {
+            gitView?.Log.Branches?.FollowRemovals();
+            (Popup as WorktreesPopup)?.Follow(vcs.RemovalOf);
+        });
+        // A worktree made or removed: a recent one in it is kept with its repository, or forgotten.
+        vcs.HistoryChanged += (_, _) => WhileBound(next, () => IdeErrors.Observe(LookAtRecentAsync()));
         next.RepositoriesChanged += (_, _) => WhileBound(next, () => FollowOthers(next));
         OnVcsChanged();
     }
@@ -213,6 +220,7 @@ public partial class MainWindow
         VcsController vcs = session.Vcs;
         BranchName[ShownWords.TextProperty] = vcs.Repository is null ? VcsWords.VersionControl : BranchWords;
         BranchButton[ShownWords.TipProperty] = vcs.Repository is null ? vcs.Refused ?? VcsWords.VersionControl : VcsWords.ToolbarBranchTip(BranchWords);
+        BranchButton[ShownWords.NameProperty] = vcs.Repository is null ? VcsWords.VersionControl : VcsWords.ToolbarBranchTip(BranchWords);
         // Every repository's files take their colours, each file's from the innermost holding it.
         Dictionary<string, ChangeKind> changed = new(PathNames.Comparer);
         foreach (VcsController each in (VcsController[])[vcs, .. session.Others])
@@ -256,7 +264,7 @@ public partial class MainWindow
     /// <summary>The branch popup: new branch, commit, push, then the local branches (the current, favourites and last
     /// committed to, at most <see cref="BranchesListed"/>), each with its own menu and what it tracks, More Branches… for the
     /// rest, and each remote's branches in a menu of its own; letters typed search the locals and the remotes' together.</summary>
-    private void OnBranchClicked(object? sender, RoutedEventArgs e) => ShowBranches(BranchButton);
+    private void OnBranchClicked(object? sender, RoutedEventArgs e) => ShowBranches(Standing(BranchButton, BranchButton));
 
     /// <summary>The branch popup from the status bar's branch, as from the toolbar's Git widget.</summary>
     private void OnGitBranchClicked(object? sender, RoutedEventArgs e) => ShowBranches(GitBranchButton);
@@ -583,7 +591,7 @@ public partial class MainWindow
         }
         if (vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, path))?.Moved is { } moved)
         {
-            return show(SubmoduleDiff(path, moved, "HEAD", VcsWords.HeadAndYours(Path.GetFileName(path)).Shown, (Words.Verbatim("HEAD"), VcsWords.YourVersionReadOnly)));
+            return show(SubmoduleDiff(path, moved, "HEAD", VcsWords.HeadAndYours(Path.GetFileName(path)), (Words.Verbatim("HEAD"), VcsWords.YourVersionReadOnly)));
         }
         ModeChange? mode = vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, path))?.Mode;
         if (await vcs.BinaryChangeAsync(path) is { } binary)
@@ -606,8 +614,8 @@ public partial class MainWindow
             diff = await BackgroundWork.Run(() => FileDiff.Compare(head ?? string.Empty, text));
         }
         diff = diff.StoringBreaksAlike(await breaksAlike);
-        string[] besides = [.. new[] { (await encoding)?.Shown, mode?.Said.Shown }.OfType<string>()];
-        return show(LocalDiff(path, open, mine, diff, "HEAD", note: besides.Length == 0 ? null : string.Join("; ", besides), again: () => ShowDiffAsync(path), noFile: noFile,
+        Words[] besides = [.. new[] { await encoding, mode?.Said }.OfType<Words>()];
+        return show(LocalDiff(path, open, mine, diff, "HEAD", note: besides.Length == 0 ? null : besides.Aggregate((first, then) => Clauses.Then(first, then)), again: () => ShowDiffAsync(path), noFile: noFile,
             leftPlace: noFile == MergeSide.Left ? null : VersionPlace("HEAD", path)));
     }
 
@@ -625,7 +633,7 @@ public partial class MainWindow
 
     /// <summary>A version's text (the last commit's, a branch's, a revision's), or another file's (Compare With, named by
     /// <paramref name="other"/>), beside the file's where Settings opens diffs (<see cref="LocalDiff"/>).</summary>
-    private IDiffHost OpenLocalDiff(string path, OpenDocument? open, TextDocument mine, FileDiff diff, string version, string? other = null, string? note = null,
+    private IDiffHost OpenLocalDiff(string path, OpenDocument? open, TextDocument mine, FileDiff diff, string version, string? other = null, Words? note = null,
         Func<Task<IDiffHost?>>? again = null, MergeSide? noFile = null, string? leftPlace = null) =>
         ShowDiff(LocalDiff(path, open, mine, diff, version, other, note, again, noFile, leftPlace));
 
@@ -633,7 +641,7 @@ public partial class MainWindow
     /// <paramref name="note"/> said after the differences, <paramref name="again"/> how it is asked for afresh,
     /// <paramref name="noFile"/> the side whose version has no such file, <paramref name="leftPlace"/> where the left
     /// side's lines are (<see cref="DiffView.Places"/>).</summary>
-    private DiffContent LocalDiff(string path, OpenDocument? open, TextDocument mine, FileDiff diff, string version, string? other = null, string? note = null,
+    private DiffContent LocalDiff(string path, OpenDocument? open, TextDocument mine, FileDiff diff, string version, string? other = null, Words? note = null,
         Func<Task<IDiffHost?>>? again = null, MergeSide? noFile = null, string? leftPlace = null)
     {
         // Closed while the differences were read, the file's text is one nothing would save: it is shown, not edited.
@@ -642,7 +650,7 @@ public partial class MainWindow
             open = null;
         }
         Words mineTitle = other is null ? VcsWords.YourVersion : Words.Verbatim(InFolder(path));
-        string title = (other is null ? VcsWords.VersionAndYours(Path.GetFileName(path), version) : VcsWords.FilesCompared(Path.GetFileName(other), Path.GetFileName(path))).Shown;
+        Words title = other is null ? VcsWords.VersionAndYours(Path.GetFileName(path), version) : VcsWords.FilesCompared(Path.GetFileName(other), Path.GetFileName(path));
         (Words Left, Words Right) titles = (Words.Verbatim(version), open is not null ? mineTitle : VcsWords.ReadOnlySide(mineTitle));
         return new DiffContent(title, $"{version}\n{other ?? path}\n{path}", path, open, () =>
         {
@@ -670,7 +678,7 @@ public partial class MainWindow
 
     /// <summary>A submodule's move as its diff shows it, read-only: the commit recorded beside the one it moved to, each as
     /// git writes a submodule's line, the commits it moved past below the latter as git's submodule log lists them.</summary>
-    private DiffContent SubmoduleDiff(string path, SubmoduleMove moved, string version, string title, (Words Left, Words Right) titles)
+    private DiffContent SubmoduleDiff(string path, SubmoduleMove moved, string version, Words title, (Words Left, Words Right) titles)
     {
         string before = moved.From is { } from ? $"Subproject commit {from}\n" : string.Empty;
         string after = moved.To is { } to ? $"Subproject commit {to}\n" + string.Concat(moved.Commits.Select(c => $"  {(c.Back ? '<' : '>')} {c.Subject}\n")) : string.Empty;
@@ -707,7 +715,7 @@ public partial class MainWindow
         string? parent = commit.Parents.Count > 0 ? commit.Parents[0] : null;
         if (file.Moved is { } moved)
         {
-            return ShowDiff(SubmoduleDiff(file.Path, moved, commit.Hash, VcsWords.CommitDiffTitle(file.Name, commit.Short, commit.Subject).Shown,
+            return ShowDiff(SubmoduleDiff(file.Path, moved, commit.Hash, VcsWords.CommitDiffTitle(file.Name, commit.Short, commit.Subject),
                 (parent is null ? VcsWords.BeforeFirstCommit : GitHashes.Short(parent), commit.Short)));
         }
         string before = parent is null || file.Kind is ChangeKind.Added ? string.Empty : (await session.Vcs.VersionAsync(parent, file.From ?? file.Path, file.Path))?.Text ?? string.Empty;
@@ -717,7 +725,7 @@ public partial class MainWindow
         TextDocument mine = new(after);
         TextSnapshot text = mine.Snapshot;
         FileDiff diff = await BackgroundWork.Run(() => FileDiff.Compare(before, text));
-        return ShowDiff(new DiffContent($"{file.Name}: {commit.Short} {commit.Subject}", $"{commit.Hash}\n{file.From ?? file.Path}\n{file.Path}", file.Path, null,
+        return ShowDiff(new DiffContent(VcsWords.CommitDiffTitle(file.Name, commit.Short, commit.Subject), $"{commit.Hash}\n{file.From ?? file.Path}\n{file.Path}", file.Path, null,
             () => Diffs.ForFile(file.Name, diff, mine, null, (leftTitle, commit.Short), file.From ?? file.Path, file.Path,
                 (noFile == MergeSide.Left ? null : VersionPlace(GitHashes.Short(parent)!, file.From ?? file.Path), noFile == MergeSide.Right ? null : VersionPlace(commit.Short, file.Path)),
                 noFile)));
@@ -977,7 +985,7 @@ public partial class MainWindow
         ShowToolWindow(ToolWindowIds.Git);
         GitWindow.ShowLog();
         await GitLog.SelectHashAsync(lines[line].Hash);
-        status.Text = $"{lines[line].Short} {lines[line].Summary} ({lines[line].Author}, {Moments.Words(lines[line].Time, MomentParts.Long).Shown})";
+        status.Text = Clauses.Then(Words.Verbatim($"{lines[line].Short} {lines[line].Summary}"), Clauses.Beside(Words.Verbatim(lines[line].Author), Moments.Words(lines[line].Time, MomentParts.Long)));
     }
 
     /// <summary>The gutter menu where no breakpoint is, or on a line holding lambdas: the line's breakpoints given first, a
@@ -1041,7 +1049,7 @@ public partial class MainWindow
                 ShowNewBranch();
             }
         }, new("Git", 0, 8));
-        Add(AppActions.Branches, ActionTitles.Branches, _ => ShowBranches(BranchButton), new("Git", 0, 9));
+        Add(AppActions.Branches, ActionTitles.Branches, _ => ShowBranches(Standing(BranchButton, BranchButton)), new("Git", 0, 9));
         actions!.Add(new IdeAction(AppActions.VcsOperations, ActionTitles.VcsOperations, ActionGroups.Git, context => ShowVcsOperations(context))
         {
             WhyNot = NeedsFolder,
@@ -1051,7 +1059,11 @@ public partial class MainWindow
         Add(AppActions.NewTag, ActionTitles.NewTag, context => IdeErrors.Observe(ShowNewTagAsync(
             (context.Focused as Visual)?.FindAncestorOfType<ToolWindows.GitLogView>(includeSelf: true)?.Selected?.Hash ?? "HEAD")), new("Git", 0, 10));
         Add(AppActions.NewWorktree, ActionTitles.NewWorktree, _ => IdeErrors.Observe(ShowNewWorktreeAsync(null)), new("Git", 0, 11), whyNot: () => session.Vcs.WhyNotNewWorktree);
-        Add(AppActions.Worktrees, ActionTitles.Worktrees, _ => IdeErrors.Observe(ShowWorktreesAsync()), new("Git", 0, 12), whyNot: () => session.Vcs.WhyNotOpenWorktree);
+        actions!.Add(new IdeAction(AppActions.Worktrees, ActionTitles.Worktrees, ActionGroups.Git, _ => IdeErrors.Observe(ShowWorktreesAsync()))
+        {
+            WhyNot = _ => WhyNotOpenWorktree(),
+            Menus = [new MenuPlace("Git", 0, 12)],
+        });
         AddRemoteActions();
         Add(AppActions.Stash, ActionTitles.Stash, _ => ShowStash(), new("Git", 1, 0), whyNot: () => session.Vcs.WhyNotStash);
         Add(AppActions.Unstash, ActionTitles.Unstash, context => IdeErrors.Observe(ShowUnstashAsync()), new("Git", 1, 1));

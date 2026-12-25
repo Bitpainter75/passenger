@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Passenger.Core;
@@ -59,7 +61,7 @@ public static class DialogFooter
     {
         Button cancel = new() { [ShownWords.ContentProperty] = SharedWords.Cancel };
         cancel.Click += (_, _) => cancelled();
-        StackPanel answers = new() { Orientation = Orientation.Horizontal, Spacing = Gaps.Normal };
+        StackPanel answers = new FittingRow { Spacing = Gaps.Normal };
         answers.Children.AddRange(Ordered(chosen, cancel, []));
         return answers;
     }
@@ -145,8 +147,14 @@ public static class DialogFooter
         ShownWords.Set(dialog, Window.TitleProperty, title);
         DialogWidths.Fix(dialog, width);
         StackPanel page = new() { [InsetProperty] = true, Spacing = Gaps.Wide };
-        page.Children.Add(new WrappingWords { Classes = { StyleClasses.DialogTitle }, [ShownWords.TextProperty] = title });
+        TextBlock titled = new WrappingWords { Classes = { StyleClasses.DialogTitle }, [ShownWords.TextProperty] = title };
+        page.Children.Add(titled);
         page.Children.AddRange(said);
+        // A field it asks for with no label of its own is what the title asks.
+        foreach (Control field in said.Where(part => part is not TextBlock))
+        {
+            FormRows.Label(field, titled);
+        }
         // On a screen too short for its words, they scroll above the answers, which stay in reach.
         dialog.Content = Page(new ScrollViewer { Content = page }, Bar(answers, left, holdsLeft: true));
     }
@@ -180,6 +188,8 @@ public static class DialogFooter
     private sealed class FittingRow : StackPanel
     {
         private bool stacked;
+
+        public FittingRow() => AddHandler(KeyDownEvent, (_, e) => RowKeys.Step(this, Children.OfType<Button>(), e, stacked), RoutingStrategies.Bubble);
 
         /// <summary>Styled as the row it is (Shell.axaml's <c>StackPanel.footer</c>).</summary>
         protected override Type StyleKeyOverride => typeof(StackPanel);

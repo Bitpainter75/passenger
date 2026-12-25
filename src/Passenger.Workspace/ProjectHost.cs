@@ -66,10 +66,11 @@ public sealed class ProjectHost : IAsyncDisposable
     /// <summary>The watch on what the host holds of the machine's memory, which ends it past a helper's bound.</summary>
     private readonly IDisposable memory;
 
-    /// <summary>The folder the host was started for, with the global.json over it as it stood (<see cref="Dotnet.GlobalJsonOver"/>).</summary>
-    private readonly (string Folder, string GlobalJson) startedFor;
+    /// <summary>The folder the host was started for, with the global.json over it as it stood (<see cref="Dotnet.GlobalJsonOver"/>)
+    /// and the installation it took (<see cref="Dotnet.Find(string?)"/>).</summary>
+    private readonly (string Folder, string GlobalJson, string Installation) startedFor;
 
-    private ProjectHost(Process process, Utf8Lines lines, Task errorsHeard, HostReady ready, string folder, string globalJson)
+    private ProjectHost(Process process, Utf8Lines lines, Task errorsHeard, HostReady ready, string folder, string globalJson, string installation)
     {
         this.process = process;
         this.lines = lines;
@@ -77,7 +78,7 @@ public sealed class ProjectHost : IAsyncDisposable
         ProcessId = process.Id;
         Sdk = ready.Sdk;
         Version = ready.Version;
-        startedFor = (folder, globalJson);
+        startedFor = (folder, globalJson, installation);
         memory = HelperMemory.Watch(process, () => HelperMemory.Bound, held =>
         {
             UnawaitedWork.Observe(ProjectHosts.EndHeldTooMuchAsync(this, held));
@@ -90,8 +91,14 @@ public sealed class ProjectHost : IAsyncDisposable
     internal HashSet<string> Served { get; } = new(PathNames.Comparer);
 
     /// <summary>Whether its SDK is the one a folder picks, known without asking dotnet: the host was started for that folder,
-    /// whose global.json stands as it did, and found the SDK as dotnet does there.</summary>
-    public bool StartedFor(string folder) => PathNames.Same(startedFor.Folder, folder) && Dotnet.GlobalJsonOver(folder) == startedFor.GlobalJson;
+    /// whose global.json stands as it did and whose projects take the installation they did, and found the SDK as dotnet
+    /// does there.</summary>
+    public bool StartedFor(string folder) => PathNames.Same(startedFor.Folder, folder) && Dotnet.GlobalJsonOver(folder) == startedFor.GlobalJson
+        && Dotnet.Find(folder)?.Root is { } installation && PathNames.Same(installation, startedFor.Installation);
+
+    /// <summary>Whether it was started for a folder whose projects take another installation since (<see cref="Dotnet.Target"/>),
+    /// and serves no folder but those within it: no one asks it again.</summary>
+    internal bool LeftBy(string folder) => PathNames.Same(startedFor.Folder, folder) && !StartedFor(folder) && Served.All(f => PathNames.Within(f, folder));
 
     /// <summary>The global.json the host's SDK was chosen by, as it stood when the host started; null for none.</summary>
     public string? GlobalJson => startedFor.GlobalJson.Split('\n')[0] is { Length: > 0 } path ? path : null;
@@ -122,6 +129,10 @@ public sealed class ProjectHost : IAsyncDisposable
             return await StartOnAsync(folder, onMachine: true, cancel).ConfigureAwait(false);
         }
     }
+
+    /// <summary>The milliseconds a node of the host's waits for MSBuild to connect the first time, well past the 30 s MSBuild
+    /// tries for: a round that reaches none leaves none for long, and a node once reached waits for its work without end.</summary>
+    private const string NodeWaits = "120000";
 
     /// <summary>A host on the runtime Passenger runs on (<see cref="ChildProcesses.HelperCommand"/>), or on the machine's
     /// newest, a prerelease too (<paramref name="onMachine"/>).</summary>
@@ -155,13 +166,17 @@ public sealed class ProjectHost : IAsyncDisposable
             Words said = ProjectHostWords.SystemsOwnSdk(Path.GetDirectoryName(PathNames.Canonical(dotnet)) ?? string.Empty, own.NewestSdk ?? string.Empty, own.Root);
             throw new ProjectHostFailed(said) { MissingSdk = MissingSdk.OtherProcessor(said.English) };
         }
+        string installation = Dotnet.Root(folder);
+        string[] arguments = await PathsSdkAsync(folder, installation, cancel).ConfigureAwait(false) is { } named
+            ? [Assembly, "--folder", folder, "--sdk", named]
+            : [Assembly, "--folder", folder];
         ProcessStartInfo start;
         try
         {
             // Run in the IDE's folder, not the one it evaluates for, which may be deleted under it.
             start = ChildProcesses.ConservingMemory(onMachine
-                ? ChildProcesses.DotnetCommand(dotnet, [Assembly, "--folder", folder], null)
-                : ChildProcesses.HelperCommand(Assembly, ["--folder", folder]));
+                ? ChildProcesses.DotnetCommand(dotnet, arguments, null)
+                : ChildProcesses.HelperCommand(Assembly, arguments[1..]));
         }
         catch (FileNotFoundException missing)
         {
@@ -171,13 +186,12 @@ public sealed class ProjectHost : IAsyncDisposable
         ChildProcesses.NamingDotnet(start, folder);
         // MSBuild's temporary folder in each of its processes, which one ended with the IDE has no time to take away.
         SdkTemporary.GiveHost(start);
-        if (Dotnet.Translated)
-        {
-            // The locator finds its SDK where DOTNET_ROOT says, which may name the system's own rather than the x64 one chosen.
-            start.Environment[RuntimeVariables.Root] = Path.GetDirectoryName(PathNames.Canonical(dotnet));
-        }
+        // The locator takes its SDK where DOTNET_ROOT says, before the dotnet running the host or the folder's own.
+        start.Environment[RuntimeVariables.Root] = installation;
         // The newest runtime there is, a prerelease too, for a host on the machine's and for what MSBuild starts.
         start.Environment[RuntimeVariables.RollForwardToPrerelease] = "1";
+        // A node MSBuild can't reach ends by itself: the host can't end one that runs with more rights than its own.
+        start.Environment.TryAdd(MSBuildNames.NodeConnectionTimeout, NodeWaits);
         start.RedirectStandardInput = true;
         start.RedirectStandardOutput = true;
         start.RedirectStandardError = true;
@@ -210,7 +224,7 @@ public sealed class ProjectHost : IAsyncDisposable
             ReadOnlyMemory<byte> first = await lines.NextAsync(cancel).AsTask().WaitAsync(TimeSpan.FromMinutes(1), cancel)
                 ?? throw new ProjectHostFailed(ProjectHostWords.EndedAsStarted(Ended(process)));
             HostReady ready = Ready(first.Span);
-            ProjectHost host = started = new(process, lines, errorsHeard, ready, folder, globalJson);
+            ProjectHost host = started = new(process, lines, errorsHeard, ready, folder, globalJson, installation);
             // Not held: it reads the host's answers for as long as the host lives.
             UnawaitedWork.Observe(BackgroundWork.Unheld(host.ReadAsync));
             return host;
@@ -238,6 +252,33 @@ public sealed class ProjectHost : IAsyncDisposable
             : reply.Value.IsEmpty || reply.Partial || JsonSerializer.Deserialize<HostReady>(reply.Value, PeerJson.Options) is not { } ready
                 ? throw new ProjectHostFailed(ProjectHostWords.NoSdkSaid)
             : ready;
+    }
+
+    /// <summary>The SDK the folder's dotnet names there (<see cref="Dotnet.SdkAsync"/>), in the installation its projects take,
+    /// where a trusted global.json over it names sdk paths: MSBuild's locator lists only a dotnet's own SDKs, so one in a
+    /// folder of those paths with no dotnet of its own is the host's only as named. Where dotnet finds none it takes, or
+    /// one it cannot run, the host is refused in dotnet's words; null elsewhere, the host's own search then deciding.</summary>
+    private static async Task<string?> PathsSdkAsync(string folder, string installation, CancellationToken cancel)
+    {
+        if (!Dotnet.TakesOnlyTrusted(folder) || GlobalJsonSdk.Read(Dotnet.GlobalJsonIn(folder)?.FullName) is not { Paths: not null })
+        {
+            return null;
+        }
+        string version;
+        try
+        {
+            version = await Dotnet.SdkAsync(folder, cancel).ConfigureAwait(false);
+        }
+        catch (SdkUnnamedException failed) when (MissingSdk.From(failed.Said) is var missing && (missing.Asked is not null || missing.CannotRunIn is not null))
+        {
+            throw new ProjectHostFailed(failed.Why, failed) { MissingSdk = missing };
+        }
+        catch (Exception unnamed) when (unnamed is InvalidOperationException or IOException or TimeoutException)
+        {
+            return null;
+        }
+        string named = Path.Combine(installation, "sdk", version);
+        return File.Exists(Path.Combine(named, "Microsoft.Build.dll")) ? named : null;
     }
 
     private static Words Ended(Process process)
@@ -323,12 +364,14 @@ public sealed class ProjectHost : IAsyncDisposable
         try
         {
             await GiveProgramsAsync(projects, cancel).ConfigureAwait(false);
-            return await AskAsync<BuildDone>(
+            BuildDone done = await AskAsync<BuildDone>(
                 HostMethods.Build,
-                new BuildParams(projects, properties) { Each = each, First = first },
+                new BuildParams(projects, properties) { Each = each, First = first, Alone = ProjectHosts.Nodes != NodeReach.Reached },
                 partial => built(BuiltProject.Read(partial)),
                 cancel).ConfigureAwait(false)
                 ?? throw new ProjectHostFailed(ProjectHostWords.NoAnswerBuilds);
+            ProjectHosts.Told(done.Nodes);
+            return done;
         }
         finally
         {
@@ -682,6 +725,24 @@ public static class ProjectHosts
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly List<ProjectHost> Running = [];
 
+    private static int nodes;
+
+    /// <summary>Whether the hosts' MSBuild reaches the nodes it starts, as the first host whose MSBuild did not said: what
+    /// stops one stops each, which has this process's rights, so each is asked to build alone from then on.</summary>
+    public static NodeReach Nodes => (NodeReach)Volatile.Read(ref nodes);
+
+    /// <summary>A host's MSBuild did not reach a node it started (<see cref="Nodes"/>). Raised once, on any thread.</summary>
+    public static event Action? NodesUnreached;
+
+    /// <summary>Takes what a host says of its nodes as it ends a round.</summary>
+    internal static void Told(NodeReach said)
+    {
+        if (said != NodeReach.Reached && Interlocked.CompareExchange(ref nodes, (int)said, (int)NodeReach.Reached) == (int)NodeReach.Reached)
+        {
+            NodesUnreached?.Invoke();
+        }
+    }
+
     /// <summary>The host for a folder's SDK: one running already, else one started for it, which a folder deleted since,
     /// or one not trusted (<see cref="WorkspaceTrust"/>), whose projects MSBuild would run, is refused
     /// (<see cref="ProjectHostFailed"/>). Found on the thread pool, whoever asks: what the gate is held over (the SDK asked,
@@ -700,6 +761,12 @@ public static class ProjectHosts
         try
         {
             Running.RemoveAll(h => h.HasExited);
+            // One started for the folder before its projects took another installation is asked no more.
+            foreach (ProjectHost left in Running.Where(h => h.LeftBy(folder)).ToList())
+            {
+                Running.Remove(left);
+                UnawaitedWork.Observe(left.DisposeAsync().AsTask());
+            }
             if (Running.FirstOrDefault(h => h.StartedFor(folder)) is { } own)
             {
                 own.Served.Add(folder);

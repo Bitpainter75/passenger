@@ -423,7 +423,7 @@ public sealed partial class PassengerTools
     private const int MostCommitFiles = 20;
 
     [McpServerTool(Name = McpTools.VcsCheckout, Title = "Check out a branch", Destructive = true), Description(
-        "Checks out a branch (with create, a new one from the head), as the branch menu does; open files take what is on disk after. " +
+        "Checks out a branch (with create, a new one from the head); open files take what is on disk after. " +
         "changes: bring (uncommitted changes go along, as git carries them) or stash (put away first, new files too; vcs_stash pops them).")]
     public Task<string> VcsCheckout(string branch, bool create = false, string changes = "bring", CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
@@ -619,14 +619,13 @@ public sealed partial class PassengerTools
     }
 
     [McpServerTool(Name = McpTools.NugetInstall, Title = "Install or remove a package", Destructive = true), Description(
-        "Adds a package to project at a version (else the newest on the folder's enabled feeds their minimum publish age lets be chosen), or " +
-        "moves it to that version, as the NuGet window does, restoring from the folder's nuget.config feeds; with remove, takes " +
-        "it out. Answers the version installed, the " +
-        "files it changed (the project, its packages.lock.json, and Directory.Packages.props under central package management), " +
+        "Adds a package to project at a version (else the newest the feeds' minimum publish age lets be chosen, a prerelease only " +
+        "where project has one), or moves it to that version, from the folder's enabled nuget.config feeds, and restores; with remove, takes " +
+        "it out. Answers the version installed, the files it changed (each packages.lock.json and Directory.Packages.props among them), " +
         "and as nuget_search says them whether that version is vulnerable, with the version that fixes it, or deprecated. " +
         "Moving one of EF Core's packages moves the project's others with it (with); another maker's provider it leaves behind " +
-        "stays as it is, said with the version that fits. With framework, a reference in that framework alone, as fixing a " +
-        "vulnerable version it gets through other packages does, the others' references as they were.")]
+        "stays as it is, said with the version that fits. With framework, a reference in that framework alone, as fixes a " +
+        "vulnerable version it gets through other packages; the others' references stay.")]
     public Task<PackageChange> NuGetInstall(string project, string id, string? version = null, bool remove = false,
         [Description("A framework the project builds for, or several separated by ;")] string? framework = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
@@ -639,33 +638,55 @@ public sealed partial class PassengerTools
         if (remove)
         {
             AgentCall.Follow(window.Actions.Work, FolderPackages.Changing);
-            return new PackageChange(id, null, chosen.Name, Changed(await Session.Packages.RemoveAsync(chosen, id)));
+            PackageOutcome removed = await Session.Packages.RemoveAsync(chosen, id);
+            return new PackageChange(id, null, chosen.Name, Changed(removed)) { Said = SaidOf(removed, chosen, id) };
         }
         AgentCall.Say($"Finding {id} on the folder's feeds");
         IPackageFeed feeds = await Session.Packages.FeedAsync(null);
-        FeedVersions? found = version is not null ? null : (await feeds.VersionsEachAsync(id, prerelease: false, cancel)).Answered();
-        IReadOnlyList<string>? offered = found?.Chosen;
-        string at = version ?? offered?.FirstOrDefault()
-            ?? (found?.Versions.FirstOrDefault() is { } young
-                ? throw new ArgumentException($"{id} {young} {found.TooNew[young].English}, and so is every version of it: name the version to take it")
-                : throw new ArgumentException($"{feeds.Name} has no package {id}"));
+        FeedVersions? found = version is not null ? null : (await feeds.VersionsEachAsync(id, prerelease: true, cancel)).Answered();
+        string at = version ?? Newest(id, found!, await Session.Packages.HadAsync(chosen, id), feeds.Name);
         AgentCall.Say(null);
         AgentCall.Follow(window.Actions.Work, FolderPackages.Changing);
         if (frameworks.Length > 0)
         {
-            return await WarnedAsync(new PackageChange(id, at, chosen.Name, Changed(await Session.Packages.InstallAsync(chosen, id, at, frameworks: frameworks))), feeds, offered, cancel);
+            PackageOutcome fixing = await Session.Packages.InstallAsync(chosen, id, at, frameworks: frameworks);
+            return await WarnedAsync(new PackageChange(id, at, chosen.Name, Changed(fixing)) { Said = SaidOf(fixing, chosen, id) }, feeds, found, cancel);
         }
         EfUpdate weighed = await window.Migrations.UpdateAsync(chosen, id, at, null, cancel);
-        PackageChange done = weighed.AsAsked
-            ? new PackageChange(id, at, chosen.Name, Changed(await Session.Packages.InstallAsync(chosen, id, at))) { Said = weighed.Said?.English }
+        PackageOutcome? put = weighed.AsAsked ? await Session.Packages.InstallAsync(chosen, id, at) : null;
+        PackageChange done = put is not null
+            ? new PackageChange(id, at, chosen.Name, Changed(put)) { Said = SaidOf(put, chosen, id, weighed.Said?.English) }
             : weighed.Outcome is { } made ? new PackageChange(id, at, chosen.Name, Changed(made)) { With = weighed.With.Count > 0 ? weighed.With : null, Said = weighed.Said?.English }
             : throw new RefusedException(weighed.Said ?? Refusals.SolutionClosed);
-        return await WarnedAsync(done, feeds, offered, cancel);
+        return await WarnedAsync(done, feeds, found, cancel);
     });
+
+    /// <summary>The version of a package nuget_install takes where none is named, as the project is offered them for what it
+    /// has of it; refused, saying why, where every one is a prerelease or too new to be chosen, or there is none.</summary>
+    private static string Newest(string id, FeedVersions found, IReadOnlyList<InstalledVersion> had, string feed)
+    {
+        if (found.Offered(prereleases: false).For(had).FirstOrDefault() is { } offered)
+        {
+            return offered;
+        }
+        throw new ArgumentException(new OfferedVersions(found.Versions, Prereleases: false).For(had).FirstOrDefault() is { } young
+            ? $"{id} {young} {found.TooNew[young].English}, and so is every version of it: name the version to take it"
+            : found.Versions.FirstOrDefault() is { } newest ? $"Every version of {id} is a prerelease, the newest {newest}: name the version to take it"
+            : $"{feed} has no package {id}");
+    }
+
+    /// <summary>What a package change says beyond its files, after <paramref name="said"/>: that it moved the package by its
+    /// central version alone, and the projects it reached that do not restore with it; null for nothing.</summary>
+    private static string? SaidOf(PackageOutcome outcome, ProjectModel project, string id, string? said = null)
+    {
+        string? central = outcome is { Done: true, Central: { } file }
+            ? $"{project.Name} gets {id} only through others, pinned to its version in {file.English}: that version moved, for every project that gets it, and no reference was added" : null;
+        return string.Join("; ", ((string?[])[said, central, outcome.Unrestored?.English]).OfType<string>()) is { Length: > 0 } beside ? beside : null;
+    }
 
     /// <summary>A package put in, with what nuget_search says of its version: its gravest known advisory and the least
     /// version above it that none affects, why its owner deprecated it, and the feeds that could not say.</summary>
-    private async Task<PackageChange> WarnedAsync(PackageChange done, IPackageFeed feeds, IReadOnlyList<string>? offered, CancellationToken cancel)
+    private async Task<PackageChange> WarnedAsync(PackageChange done, IPackageFeed feeds, FeedVersions? found, CancellationToken cancel)
     {
         FolderPackages packages = Session.Packages;
         (string Id, string Version)[] put = [(done.Package, done.Version!)];
@@ -678,7 +699,8 @@ public sealed partial class PassengerTools
             string fixedIn;
             try
             {
-                fixedIn = known.FixedVersion(done.Package, done.Version!, offered ?? await feeds.VersionsAsync(done.Package, prerelease: false, cancel)) is { } fix
+                found ??= await feeds.VersionsEachAsync(done.Package, prerelease: true, cancel);
+                fixedIn = known.FixedVersion(done.Package, done.Version!, found.Answered().Offered(prereleases: false)) is { } fix
                     ? $"fixed in {fix}" : "no version without a known vulnerability is offered";
             }
             catch (Exception failed) when (FeedSet.IsFeedFailure(failed))
@@ -739,7 +761,7 @@ public sealed partial class PassengerTools
         + "without seconds the profile lasts until the program ends, when there is no heap to read: give seconds with memory";
 
     [McpServerTool(Name = McpTools.Profile, Title = "Profile a configuration", Destructive = true), Description(
-        "Profiles a configuration from its start, as Profile does, until it ends or for seconds (then the snapshot; it runs on " +
+        "Profiles a configuration from its start until it ends or for seconds (then the snapshot; it runs on " +
         "until stop). Returns its length, the hot spots by own time (the folder's with source, path:line), the busiest " +
         "thread's hot path, the async operations and what each awaited, and for an Avalonia app its frames: the UI thread's " +
         "median and longest, measure, arrange, render and compositor totals, the layout table by control type with the " +
@@ -988,21 +1010,18 @@ public sealed partial class PassengerTools
             [.. joined.CSharp.Take(top).Select(m => new ProfileFrame(m.NameSaid, (int)Math.Round(m.Total * joined.SampleMs), (int)Math.Round(m.Self * joined.SampleMs)))])
         {
             Drawn = game.Draws ? null : "The game ran headless, so Godot drew nothing: no render stages",
-            Slowest = SlowestOf(snapshot, game, frames.MaxBy(f => f.FrameMs)!),
+            Slowest = SlowestOf(snapshot, frames.MaxBy(f => f.FrameMs)!),
         };
     }
 
     /// <summary>A game's slowest frame as the Frames page's link opens it: its number and time, and the function that spent
     /// the most time in itself in it, GDScript's or C#'s, as the call tree of the frame alone chooses it.</summary>
-    private static SlowFrameInfo SlowestOf(Passenger.Profiler.Snapshot snapshot, Passenger.Profiler.GameProfile game, Passenger.Profiler.GameFrame frame)
+    private static SlowFrameInfo SlowestOf(Passenger.Profiler.Snapshot snapshot, Passenger.Profiler.GameFrame frame)
     {
         Passenger.Profiler.Snapshot within = snapshot.Within(frame.StartMs, frame.EndMs);
-        double period = within.SampleMs > 0 ? within.SampleMs : 1;
-        IReadOnlyList<Passenger.Profiler.CallNode> roots = [.. within.Threads,
-            .. game.CallRoots(within.GameFrames, within.Samples > 0 ? within.Joined(within.GameFrames).FrameMs : [], period)];
-        Passenger.Profiler.CallNode? costliest = Profiling.ProfilerView.Costliest(roots);
+        Passenger.Profiler.CallNode? costliest = Profiling.ProfilerView.Costliest(within.Calls().Tops);
         return new SlowFrameInfo(frame.Number, Math.Round(frame.FrameMs, 2), costliest?.NameSaid, costliest is null ? null : costliest.Script is not null ? "GDScript" : "C#",
-            costliest is null ? 0 : Math.Round(costliest.Self * period, 2), costliest?.Script is { } function ? string.Create(CultureInfo.InvariantCulture, $"{function.File}:{function.Line}") : null);
+            costliest is null ? 0 : Math.Round(within.Milliseconds(costliest.Self), 2), costliest?.Script is { } function ? string.Create(CultureInfo.InvariantCulture, $"{function.File}:{function.Line}") : null);
     }
 
     /// <summary>An Avalonia app's frames as the profile tool says them, the heaviest controls first; for an app the

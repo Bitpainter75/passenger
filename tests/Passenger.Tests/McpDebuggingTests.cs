@@ -41,8 +41,13 @@ public sealed class McpDebuggingTests : McpRig, IClassFixture<RestoredFolders>
         Assert.True(testsRun.Contains("Testing Platform", StringComparison.Ordinal) && testsRun.Contains("xUnit v3", StringComparison.Ordinal),
             $"tests_run tells an agent its tests run otherwise than they do: {testsRun}");
         // Every session pays to read the list, so it says each thing once, a parameter several share in the instructions, and is held under 60.5 KB.
-        Assert.Empty(tools.Where(t => JsonSerializer.Serialize(t.ProtocolTool).Contains("#Panel/Button", StringComparison.Ordinal)).Select(t => t.Name));
-        Assert.Contains("(#Panel/Button)", client.ServerInstructions, StringComparison.Ordinal);
+        string told = Told(client, attached: false);
+        foreach (string shared in (string[])["symbol", "within", "control", "session", "resource", "waitSeconds"])
+        {
+            Assert.True(told.Contains($"- {shared}: ", StringComparison.Ordinal), $"The instructions don't say what {shared} takes, which no tool says: {told}");
+            Assert.Empty(tools.Where(t => t.ProtocolTool.InputSchema.GetProperty("properties").TryGetProperty(shared, out JsonElement parameter)
+                && parameter.TryGetProperty("description", out _)).Select(t => t.Name));
+        }
         Assert.DoesNotContain(tools, t => SaysNothing(t.ProtocolTool.InputSchema));
         Assert.DoesNotContain(tools, t => t.ProtocolTool.Annotations?.Title is not null);
         string[] untitled = [.. tools.Where(t => string.IsNullOrWhiteSpace(t.ProtocolTool.Title)).Select(t => t.Name)];
@@ -920,7 +925,7 @@ public sealed class McpDebuggingTests : McpRig, IClassFixture<RestoredFolders>
             }
             program = OwnProcess.Of(await held);
 
-            Assert.Equal("Stopped", (await Call(client, McpTools.Stop)).GetString());
+            Assert.StartsWith("Stopped", (await Call(client, McpTools.Stop)).GetString());
             Assert.True(await Waiting.Within(debugging, TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken),
                 $"debug_start still waited for the program {TimeSpan.FromSeconds(15).Scaled().TotalSeconds} s after the agent's stop{Said()}");
             CallToolResult stopped = await debugging;

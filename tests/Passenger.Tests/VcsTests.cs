@@ -9,6 +9,7 @@ using Passenger.App.History;
 using Passenger.App;
 using Passenger.App.ToolWindows;
 using Passenger.App.Vcs;
+using Passenger.App.Workspace;
 using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Text;
@@ -248,6 +249,7 @@ public sealed partial class VcsTests : IDisposable
     {
         Flow.Step("a worktree chosen in Open Worktree or the branches panel opens showing what this window shows of the repository (true)", () => A_worktree_chosen_in_Open_Worktree_or_the_branches_panel_opens_showing_what_this_window_shows_of_the_repository(true));
         Flow.StepApart<VcsTests>("delete in Open Worktree removes the worktree chosen once asked and keeps the rest listed", t => t.Delete_in_Open_Worktree_removes_the_worktree_chosen_once_asked_and_keeps_the_rest_listed());
+        Flow.StepApart<VcsTests>("a worktree being removed says so on its rows until it has gone or why it stayed while the others open", t => t.A_worktree_being_removed_says_so_on_its_rows_until_it_has_gone_or_why_it_stayed_while_the_others_open());
         Flow.StepApart<VcsTests>("Open Worktree lists the worktrees last used first and marks one another window has open which Delete leaves", t => t.Open_Worktree_lists_the_worktrees_last_used_first_and_marks_one_another_window_has_open_which_Delete_leaves());
     }
 
@@ -344,6 +346,7 @@ public sealed partial class VcsTests : IDisposable
             scope.Step("coming back to the window reads no last commit text again and head moved elsewhere moves every files bars in one read", t => t.Coming_back_to_the_window_reads_no_last_commit_text_again_and_head_moved_elsewhere_moves_every_files_bars_in_one_read(scope));
             scope.Step("a program writing in the folder without pause has the status read a second apart and its writes git ignores none", t => t.A_program_writing_in_the_folder_without_pause_has_the_status_read_a_second_apart_and_its_writes_git_ignores_none(scope));
         }
+        Flow.StepApart<VcsTests>("what the window did or read itself shows at once and costs nothing as the system tells of it late", t => t.What_the_window_did_or_read_itself_shows_at_once_and_costs_nothing_as_the_system_tells_of_it_late());
         Flow.StepApart<VcsTests>("a folder holding a second repository lists and commits each from the commit windows tab of it", t => t.A_folder_holding_a_second_repository_lists_and_commits_each_from_the_commit_windows_tab_of_it());
     }
 
@@ -1846,7 +1849,7 @@ public sealed partial class VcsTests : IDisposable
     {
         Assert.True(window.Perform(AppActions.Push), window.Status);
         Ui.PumpUntil(() => window.PushWindow is { IsVisible: true }, "the Push dialog to show");
-        PushDialog asked = DialogButtonsTests.Check(window.PushWindow!);
+        PushDialog asked = DialogButtonsTests.Check(DialogButtonsTests.Keyed(window.PushWindow!));
         Assert.Equal($"Push {window.Vcs.Branch}", asked.Title);
         return asked;
     }
@@ -3311,6 +3314,95 @@ public sealed partial class VcsTests : IDisposable
         }
     }
 
+    /// <summary>#3489: agreed to, a worktree's removal is said on its row in Open Worktree… and the branches panel for as long
+    /// as its folder takes, the popup the person's meanwhile: that row opens nothing, asked for again the list opens with it
+    /// marked, and another worktree opens. Gone, the row leaves; one that stays says why in the popup.</summary>
+    private void A_worktree_being_removed_says_so_on_its_rows_until_it_has_gone_or_why_it_stayed_while_the_others_open()
+    {
+        string worktrees = PathNames.Canonical(TestFolders.Create("git-worktree-"));
+        foreach (string name in (string[])["one", "two", "three"])
+        {
+            Git("worktree", "add", "-q", "-b", name, Path.Combine(worktrees, name));
+        }
+        MainWindow window = Ui.OpenFolder(folder, languageServer: false);
+        Ui.Landed(() => window.Vcs.Branch == "main", "the window's repository read");
+        window.Perform(AppActions.ShowGit);
+        Ui.Landed(() => window.GitBranches.Worktrees.Count == 4, "the worktrees in the branches panel");
+        // In sight, so what its row draws is what the person sees.
+        Ui.Row((ListBox)Find(window.GitBranches, window.GitBranches.Rows), window.GitBranches.Rows.Single(r => r.Worktree is { Name: "one" }));
+        window.Confirm = (_, _, _) => Task.FromResult(true);
+        string delete = AppActions.Keymap().ShortcutsFor(EditorActions.Delete)[0].First.Notation();
+
+        WorktreesPopup popup = Listed();
+        TaskCompletionSource trashed = Remove(popup, "one");
+        Assert.True(Row(popup, "one") is { Going: true }, "The row of the worktree being removed does not say so");
+        Assert.Equal(VcsWords.BeingRemoved, WorktreesPopup.Removing(window.Vcs.RemovalOf(window.GitBranches.Worktrees.Single(w => w.Name == "one"))));
+        Ui.PumpUntil(() => Drawn(window.GitBranches).Any(words => words.Contains(VcsWords.BeingRemoved.Shown, StringComparison.Ordinal)), "the branches panel's row to say it is being removed");
+        Ui.Press(window, "ENTER", settle: false);
+        Assert.True(window.Popup == popup && PassengerApp.Windows.Count == 1, "Enter took the worktree being removed");
+
+        // Asked for again, it opens with the row marked and another chosen, which opens.
+        Ui.Press(window, "ESCAPE", settle: false);
+        popup = Listed();
+        Assert.True(Row(popup, "one") is { Going: true } && popup.Selected is { Going: false, Here: false }, $"Open Worktree… opened on {popup.Selected?.Label.Shown}, its row for one going {Row(popup, "one")?.Going}");
+        Choose(popup, "two");
+        Ui.Press(window, Ui.Command("ENTER"), settle: false);
+        Ui.PumpUntil(() => PassengerApp.Windows.Any(w => w != window && w.Folder is { } shown && PathNames.Same(shown, Path.Combine(worktrees, "two"))), "the worktree two in a window of its own while one is going");
+        PassengerApp.Windows.Single(w => w != window).Close();
+        PassengerApp.BringForward(window);
+        popup = Listed();
+        trashed.SetResult();
+        Ui.WaitFor(() => Row(popup, "one") is null && window.GitBranches.Worktrees.All(w => w.Name != "one"), "the worktree gone from both lists");
+        Assert.Null(popup.SaidUnder);
+
+        // The Trash refuses the next, with no popup open: why it stayed is said as one opens, until that one closes.
+        trashed = Remove(popup, "three");
+        Ui.Press(window, "ESCAPE", settle: false);
+        Trash.Folder = Path.Combine(folder, "Shop.cs");
+        trashed.SetResult();
+        WorktreeInfo three = window.GitBranches.Worktrees.Single(w => w.Name == "three");
+        Ui.WaitFor(() => window.Vcs.RemovalOf(three)?.Stayed is not null, "the removal that failed known");
+        popup = Listed();
+        Assert.True(Row(popup, "three")?.Removal?.Stayed is { } why && popup.SaidUnder == why.Shown, $"The popup says {popup.SaidUnder ?? "nothing"} of the worktree that stayed");
+        Assert.True(window.GitBranches.Rows.Single(r => r.Worktree?.Name == "three").Removal is { Stayed: not null }, "The branches panel does not say that it stayed");
+        Ui.Press(window, "ESCAPE");
+        Assert.Null(window.GitBranches.Rows.Single(r => r.Worktree?.Name == "three").Removal);
+        popup = Listed();
+        Assert.True(Row(popup, "three") is { Removal: null } && popup.SaidUnder is null, "Seen once, why the worktree stayed is said again");
+        window.Close();
+
+        WorktreesPopup Listed()
+        {
+            Assert.True(window.Perform(AppActions.Worktrees), window.Status);
+            Ui.PumpUntil(() => window.Popup is WorktreesPopup, "Open Worktree's list");
+            return (WorktreesPopup)window.Popup!;
+        }
+
+        static WorktreeRow? Row(WorktreesPopup listed, string name) => listed.Rows.FirstOrDefault(r => r.Label.Shown == name);
+
+        void Choose(WorktreesPopup listed, string name)
+        {
+            for (int moved = 0; moved < listed.Rows.Count && listed.Selected?.Label.Shown != name; moved++)
+            {
+                Ui.Press(window, listed.Rows.ToList().FindIndex(r => r.Label.Shown == name) < listed.Rows.ToList().IndexOf(listed.Selected!) ? "UP" : "DOWN", settle: false);
+            }
+            Assert.Equal(name, listed.Selected?.Label.Shown);
+        }
+
+        // Delete on a row, its folder's move to the Trash held until what is given back is set.
+        TaskCompletionSource Remove(WorktreesPopup listed, string name)
+        {
+            Choose(listed, name);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task trashing = window.Vcs.HoldNextTrash(release.Task);
+            Ui.Press(window, delete, settle: false);
+            Ui.PumpUntil(() => trashing.IsCompleted, $"the move of {name} to the Trash, held");
+            return release;
+        }
+
+        static IEnumerable<string> Drawn(Avalonia.Controls.Control view) => view.GetVisualDescendants().OfType<TextBlock>().Select(words => words.Text ?? string.Empty);
+    }
+
     /// <summary>Delete in Open Worktree… (the keymap's Delete, ⌘⌫ too on a Mac, as its hint names it) removes the worktree
     /// chosen as Remove Worktree… asks, its row gone, the rest listed and the search keeping the keys; the main worktree, a
     /// locked one, one another window shows or opens meanwhile, and a window's own are refused saying why, Cancel keeps it,
@@ -4251,7 +4343,8 @@ public sealed partial class VcsTests : IDisposable
     /// <summary>A program writing a log git ignores, sixty times 50 ms apart, has the status read for none of it; writing a
     /// file git lists as often has it read no more than once a second, where a read followed the last at once and so ran
     /// for every few writes, the file listed once the writes stop; and the first change after a quiet spell is read at
-    /// once, waiting for no pause.</summary>
+    /// once, waiting for no pause. Each count begins once the window heard of all that changed before it, which a busy Mac
+    /// tells of seconds late.</summary>
     private void A_program_writing_in_the_folder_without_pause_has_the_status_read_a_second_apart_and_its_writes_git_ignores_none(SharedScope scope)
     {
         File.WriteAllText(Path.Combine(folder, ".gitignore"), "logs/\n");
@@ -4264,6 +4357,7 @@ public sealed partial class VcsTests : IDisposable
         Task opened = window.Vcs.RefreshAsync();
         Ui.Landed(() => opened.IsCompleted && window.Vcs.Branch == "main", "the working tree read");
 
+        HearAll(window, "opened");
         long reads = window.Vcs.StatusReads;
         Write(log, 60);
         Assert.True(window.Vcs.StatusReads == reads, $"Sixty writes of a log git ignores had the status read {window.Vcs.StatusReads - reads} times");
@@ -4278,10 +4372,13 @@ public sealed partial class VcsTests : IDisposable
         Assert.True(made <= seconds + 2, $"Sixty writes of a file git lists, over {seconds:F1} s, had the status read {made} times, not a second apart");
         Assert.Contains(window.Vcs.Changes, c => c.Name == "notes.txt");
 
+        string late = Path.Combine(folder, "logs", "late.txt");
+        File.WriteAllText(late, "late\n");
+        HearAll(window, "written");
         Ui.Hold(TimeSpan.FromSeconds(2), "a quiet spell past the pause between reads");
         (reads, long paused) = (window.Vcs.StatusReads, window.Vcs.PausedReads);
-        string late = Path.Combine(folder, "late.txt");
-        File.WriteAllText(late, "late\n");
+        // Moved in as it is, so it comes as one change, where one made and then written may come as two.
+        File.Move(late, Path.Combine(folder, "late.txt"));
         Ui.WaitFor(() => window.Vcs.Changes.Any(c => c.Name == "late.txt"), "the file written after a quiet spell listed");
         Assert.True(window.Vcs.StatusReads > reads && window.Vcs.PausedReads == paused, "The first change after a quiet spell waited for the pause between reads");
 
@@ -4295,6 +4392,91 @@ public sealed partial class VcsTests : IDisposable
             }
             Ui.Settle();
         }
+    }
+
+    /// <summary>With the system's word of changes held back, as a busy machine's comes seconds late, the branches panel has at
+    /// once a branch the window made and a worktree another program added, which Open Worktree… just read; the word of both,
+    /// once it comes, has nothing read again; and what another program does after it is read, a merge of no file's too, its end
+    /// where that alone is written, and its start and end where the window read between them before the system told of either.</summary>
+    private void What_the_window_did_or_read_itself_shows_at_once_and_costs_nothing_as_the_system_tells_of_it_late()
+    {
+        File.WriteAllText(Path.Combine(folder, ".gitignore"), "logs/\n");
+        Git("add", ".gitignore");
+        Git("commit", "-q", "-m", "Logs ignored");
+        string added = Path.Combine(TestFolders.Create("git-late-"), "w");
+        MainWindow window = Open();
+        try
+        {
+            window.Perform(AppActions.ShowGit);
+            HearAll(window, "opened");
+            long reads;
+            using (window.FolderWatcher!.HoldBack())
+            {
+                Assert.True(Ui.Await(window.Vcs.NewBranchAtAsync("late", "HEAD"), "the branch made").Succeeded, window.Status);
+                Ui.Landed(() => window.GitBranches.Branches.Any(b => b.Name == "late"), "the branch it made in the branches panel, the system's word of it held back");
+                Git("worktree", "add", "-q", "-b", "w", added);
+                Assert.True(window.Perform(AppActions.Worktrees), window.Status);
+                Ui.WaitFor(() => window.Popup is WorktreesPopup, () => $"Open Worktree's list: the status bar says \"{window.Status}\"");
+                Ui.Press(window, "ESCAPE");
+                Ui.Landed(() => window.GitBranches.Worktrees.Any(w => !w.IsMain), "the worktree its list just read in the branches panel, the system's word of it held back");
+                Ui.WaitFor(() => window.FolderWatcher.HeldBack > 0, "the system to tell of the changes held back");
+                reads = window.Vcs.StatusReads;
+            }
+            IReadOnlyList<FolderChanges> heard = HearAll(window, "late");
+            // Changes the system dropped, as a Mac far behind does, may have been anything's: they are read again, rightly.
+            Assert.True(window.Vcs.StatusReads == reads || heard.Any(changes => changes.Lost || changes.Overflowed),
+                $"The system's late word of what the window had read already had the status read {window.Vcs.StatusReads - reads} times more, told of {string.Join("; ", heard.SelectMany(changes => changes.Paths))}");
+
+            // Another program's change is read, a merge that changes no file and its end too, which leave the index as it was.
+            TestGit.Run(added, "commit", "-q", "--allow-empty", "-m", "Made in the worktree");
+            Merge();
+            Ui.WaitFor(() => window.Vcs.Merge.Operation == MergeOperation.Merge, "another program's merge, which changes no file, to be shown under way");
+            Git("merge", "--abort");
+            Ui.WaitFor(() => window.Vcs.Merge.Operation == MergeOperation.None, "its end to be shown");
+            Merge();
+            Ui.WaitFor(() => window.Vcs.Merge.Operation == MergeOperation.Merge, "a second merge to be shown under way");
+            Git("merge", "--quit");
+            Ui.WaitFor(() => window.Vcs.Merge.Operation == MergeOperation.None, "the end of a merge let go of, which writes neither the index nor a ref, to be shown");
+            using (window.FolderWatcher.HoldBack())
+            {
+                TaskCompletionSource asks = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                Task begun = window.Vcs.HoldNextRead(asks.Task);
+                Task between = window.Vcs.RefreshAsync();
+                Ui.PumpUntil(() => begun.IsCompleted, "the read to begin");
+                Merge();
+                asks.SetResult();
+                Ui.Await(between, "the read of the merge begun under it");
+                Assert.True(window.Vcs.Merge.Operation == MergeOperation.Merge, "The read passed over the merge begun before it asked git, so what was to be checked was not");
+                Git("merge", "--abort");
+                Ui.WaitFor(() => window.FolderWatcher.HeldBack > 0, "the system to tell of the merge and its end, held back");
+            }
+            Ui.WaitFor(() => window.Vcs.Merge.Operation == MergeOperation.None, "the end of a merge read half way, told of late with its start, to be shown");
+            reads = window.Vcs.StatusReads;
+            Git("commit", "-q", "--allow-empty", "-m", "Made outside");
+            Ui.WaitFor(() => window.Vcs.StatusReads > reads, "another program's commit read as the system tells of it");
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        // The worktree's branch merged by another program, no file changed, and left uncommitted.
+        void Merge() => Git("merge", "-q", "-s", "ours", "--no-commit", "w");
+    }
+
+    /// <summary>What changed until now heard of by the window, as the system tells of changes in their order: a file made last
+    /// in logs, which git is to ignore. What it heard.</summary>
+    private IReadOnlyList<FolderChanges> HearAll(MainWindow window, string last)
+    {
+        List<FolderChanges> all = [];
+        EventHandler<FolderChanges> hears = (_, changes) => all.Add(changes);
+        window.FolderWatcher!.Changed += hears;
+        Directory.CreateDirectory(Path.Combine(folder, "logs"));
+        File.WriteAllText(Path.Combine(folder, "logs", last), "\n");
+        Ui.WaitFor(() => all.Any(changes => changes.Lost || changes.Paths.Any(path => Path.GetFileName(path) == last)), $"the window to hear of {last}, and so of all that changed before it");
+        Ui.Settle();
+        window.FolderWatcher.Changed -= hears;
+        return all;
     }
 
     private static IReadOnlyList<ChangeMark> Bars(MainWindow window, string name) =>

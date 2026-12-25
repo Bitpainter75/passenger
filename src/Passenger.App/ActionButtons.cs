@@ -50,11 +50,19 @@ public static class ActionButtons
     }
 
     /// <summary>Has a button that asks for its action its own way (a tool window's, made by ToolButtons.Of over the action,
-    /// its tip naming the action's keys already) grey as the action does and show its work, as a bound one does.</summary>
+    /// its tip naming the action's keys already) grey as the action does and show its work, as a bound one does: as it
+    /// comes into the window too, since a view first shown may come after the window's buttons were last greyed.</summary>
     public static void Greys(Button button, string id, ActionRegistry actions)
     {
         Show(button, id, actions);
         Bound.GetOrCreateValue(actions).Add((button, id));
+        button.AttachedToVisualTree += (_, _) =>
+        {
+            if (!IsWorking(button))
+            {
+                Grey(button, id, actions, actions.Context());
+            }
+        };
     }
 
     /// <summary>Each button bound to the window's actions greyed as its action is now, in the window's context, its tip
@@ -136,16 +144,30 @@ public static class ActionButtons
     /// toggle while what it turns on works.</summary>
     public static void Ring(Button button, bool on)
     {
-        if (on && button.Content is Control icon and not Panel { Children: [_, WorkingRing] })
+        Control? mark = button.Content is WordedIcon worded ? worded.Icon : button.Content as Control;
+        if (on && mark is not null and not Panel { Children: [_, WorkingRing] })
         {
             WorkingRing ring = new() { Margin = new Thickness(-RingOutset), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
-            button.Content = null;
-            button.Content = new Panel { Children = { icon, ring } };
+            Put(null);
+            Put(new Panel { Children = { mark, ring } });
         }
-        else if (!on && button.Content is Panel { Children: [Control own, WorkingRing] } shown)
+        else if (!on && mark is Panel { Children: [Control own, WorkingRing] } shown)
         {
             shown.Children.Clear();
-            button.Content = own;
+            Put(own);
+        }
+
+        // Round the icon alone where a word stands beside it.
+        void Put(Control? shown)
+        {
+            if (button.Content is WordedIcon held)
+            {
+                held.Icon = shown;
+            }
+            else
+            {
+                button.Content = shown;
+            }
         }
     }
 }

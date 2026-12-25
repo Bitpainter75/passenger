@@ -65,15 +65,15 @@ public sealed class PopupHost
         PopupFrame.HoldKeys(overlayHost);
         overlay.PointerPressed += OnLayerPressed;
         overlay.SizeChanged += (_, _) => Refit(overlay, overlayHost);
-        // Another theme's tabs stand otherwise, and a popup open under them follows.
-        Tokens.Follow(overlayHost, () =>
+        // Another theme's toolbar and tabs stand otherwise, and a popup open under them follows once they are laid out.
+        overlay.LayoutUpdated += (_, _) =>
         {
-            if (overlay.IsVisible && centred is { } shadow && overlayHost.Content is Control popup)
+            if (overlay.IsVisible && centred is { } shadow && overlayHost.Content is Control popup && Under(windowTop(), shadow) is var place && overlayHost.Margin != place)
             {
-                overlayHost.Margin = Under(windowTop(), shadow);
+                overlayHost.Margin = place;
                 Fit(popup, overlayHost, overlay.Bounds.Size);
             }
-        });
+        };
     }
 
     private (Panel Layer, ContentControl Host) Layers => shown ??= (overlay, overlayHost);
@@ -140,6 +140,17 @@ public sealed class PopupHost
         }
         Fit(framed, host, room);
         layer.IsVisible = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => GiveKeys(popup), Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>A popup's keys as it opens, by the rule a dialog's follow (<see cref="KeysRule.GiveAsItOpens"/>), while it is
+    /// the one open.</summary>
+    private void GiveKeys(Control popup)
+    {
+        if (handed == popup && IsOpen)
+        {
+            KeysRule.GiveAsItOpens(popup);
+        }
     }
 
     /// <summary>A popup that answers, shown as <see cref="Show(Control, Point?)"/> shows one: as it answers, it closes

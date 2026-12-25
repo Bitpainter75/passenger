@@ -88,12 +88,20 @@ public static class PassengerApp
 
     /// <summary>The process runs on the headless platform, as <c>--mcp</c>, <c>--headless</c> and a screenshot choose it
     /// before their window is made, and nothing it starts has a display to reach (<see cref="NoDisplay"/>). Nobody is here
-    /// to ask whether a folder is trusted: whoever started it chose the folder, so every one is (<see cref="WorkspaceTrust"/>).</summary>
+    /// to ask whether a folder is trusted: whoever started it chose the folder, so every one is (<see cref="WorkspaceTrust"/>),
+    /// but in one that answers about a worktree (<see cref="Mcp.McpProxy.Worktree"/>), which trusts that alone.</summary>
     internal static void RunsHeadless()
     {
         headless = true;
         NoDisplay.Take();
-        WorkspaceTrust.TrustEverything();
+        if (Mcp.McpProxy.Worktree is { } alone)
+        {
+            WorkspaceTrust.TrustOnly(alone);
+        }
+        else
+        {
+            WorkspaceTrust.TrustEverything();
+        }
     }
 
     /// <summary>A window came in front, or one closed: Discord follows the front one.</summary>
@@ -227,7 +235,7 @@ public static class PassengerApp
     /// saving its files, the last opened first, and each one's solution is reopened by the next start. A window that
     /// cannot close (a file it could not save) keeps itself and those not yet closed open; false then, and
     /// <paramref name="givenUp"/> is told. One that asks the person first holds the quit until they answer, when it
-    /// carries on or is given up (<see cref="Answered"/>).</summary>
+    /// carries on or is given up (<see cref="Answered"/>); none asks where the system ends Passenger (<see cref="SystemEnd.Asked"/>).</summary>
     public static bool Quit(Action? givenUp = null)
     {
         UiThread.Check();
@@ -395,20 +403,29 @@ public static class PassengerApp
     /// <summary>The window watching for updates, or null before one does.</summary>
     internal static MainWindow? UpdatesWatcher => updates;
 
-    /// <summary>Once every window has closed: waits, for at most each one's limit, for what they started to end
-    /// (<see cref="MainWindow.Ended"/>), then installs an update made ready, and last writes the state's changes still
-    /// waiting, of the store's documents and any other (<see cref="State.StateStore.LandWaiting"/>). It needs no UI thread.</summary>
+    /// <summary>Once every window has closed: writes the state's changes still waiting, of the store's documents and any other
+    /// (<see cref="State.StateStore.LandWaiting"/>), as the system may give no longer; waits, for at most each one's limit, for
+    /// what they started to end (<see cref="MainWindow.Ended"/>), then installs an update made ready, but where the system
+    /// ends Passenger, which would cut it short, and last writes what changed meanwhile. It needs no UI thread.</summary>
     public static void End()
     {
-        updates?.HoldRelaysForUpdate();
+        State.StateStore.LandWaiting();
+        if (!SystemEnd.Asked)
+        {
+            updates?.HoldRelaysForUpdate();
+        }
         Task[] ending;
         lock (Ending)
         {
             ending = [.. Ending];
         }
         // Main's last act before the process ends, with no loop left to await on; a save still landing is never cut short.
-        Synchronously.Run(() => Task.WhenAll([.. ending, FileText.AllLanded()]));
-        updates?.InstallUpdate();
+        Task ended = Task.WhenAll([.. ending, FileText.AllLanded()]);
+        Synchronously.Run(() => SystemEnd.Asked ? SystemEnd.EndedInTime(ended) : ended);
+        if (!SystemEnd.Asked)
+        {
+            updates?.InstallUpdate();
+        }
         State.StateStore.LandWaiting();
     }
 

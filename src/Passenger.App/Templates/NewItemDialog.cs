@@ -5,7 +5,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Threading;
 using Passenger.Core;
 using Passenger.Editor;
 
@@ -125,7 +124,7 @@ public sealed class NewItemDialog : IdeWindow
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ToolButtons.Grey(create, TemplateWords.ChooseTemplate);
 
-        list = new ListBox { Classes = { StyleClasses.Tree }, Padding = new Thickness(Gaps.Normal, 0) };
+        list = new RowList { Classes = { StyleClasses.Tree }, Padding = new Thickness(Gaps.Normal, 0) };
         ReusedRows.Use(list, Item);
         ListRow.Headings(list, item => item is TemplateRow { Heading: not null });
         list.SelectionChanged += (_, _) =>
@@ -197,11 +196,7 @@ public sealed class NewItemDialog : IdeWindow
             Show(ready);
         }
         TemplatesRead = RefreshAsync(read);
-        Opened += (_, _) =>
-        {
-            search.Focus();
-            Dispatcher.UIThread.Post(() => search.Focus(), DispatcherPriority.Loaded);
-        };
+        FirstKeys = search;
     }
 
     /// <summary>The read of the templates, done once they are listed or the dialog says why they could not be.</summary>

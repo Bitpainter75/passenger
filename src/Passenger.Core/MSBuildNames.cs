@@ -13,6 +13,9 @@ public static class MSBuildNames
     /// salt.</summary>
     public const string NodeHandshakeSalt = "MSBUILDNODEHANDSHAKESALT";
 
+    /// <summary>How long a node waits for the build that started it to connect, in milliseconds; 15 minutes where unset.</summary>
+    public const string NodeConnectionTimeout = "MSBUILDNODECONNECTIONTIMEOUT";
+
     /// <summary>"0" keeps a build out of MSBuild's server, by MSBuild's own switch.</summary>
     public const string UseServer = "MSBUILDUSESERVER";
 
@@ -64,6 +67,10 @@ public static class MSBuildNames
     public const string SelfContained = "SelfContained";
     public const string Language = "Language";
     public const string Nullable = "Nullable";
+
+    /// <summary>Whether the SDK gives the project's C# global usings (enable, disable), its UI framework's namespaces among
+    /// them, which code Passenger writes into it needs no using for.</summary>
+    public const string ImplicitUsings = "ImplicitUsings";
 
     /// <summary>The runtime identifier of the SDK's own machine.</summary>
     public const string NETCoreSdkRuntimeIdentifier = "NETCoreSdkRuntimeIdentifier";
@@ -118,6 +125,10 @@ public static class MSBuildNames
     public const string GlobalPackageReference = "GlobalPackageReference";
     public const string PackageDownload = "PackageDownload";
     public const string PackageVersion = "PackageVersion";
+
+    /// <summary>The projects a restore restores together in place of the one it is run on, separated by ';'.</summary>
+    public const string RestoreGraphProjectInput = "RestoreGraphProjectInput";
+    public const string RestoreUseStaticGraphEvaluation = "RestoreUseStaticGraphEvaluation";
     public const string Version = "Version";
     public const string VersionOverride = "VersionOverride";
     public const string IsImplicitlyDefined = "IsImplicitlyDefined";

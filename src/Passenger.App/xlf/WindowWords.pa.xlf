@@ -22,6 +22,11 @@
         <target state="translated" state-qualifier="leveraged-mt">{file}, ਐਡੀਟਰ</target>
         <note>What a screen reader is told as Next Region enters the editors; {file} is the file shown.</note>
       </trans-unit>
+      <trans-unit id="TitleBarRegion">
+        <source>Title bar</source>
+        <target state="translated" state-qualifier="leveraged-mt">ਸਿਰਲੇਖ ਬਾਰ</target>
+        <note>What a screen reader is told as Next Region enters the title bar, where the toolbar stands in a row of its own under it.</note>
+      </trans-unit>
       <trans-unit id="ToolbarRegion">
         <source>Toolbar</source>
         <target state="translated" state-qualifier="leveraged-mt">ਟੂਲਬਾਰ</target>
@@ -737,6 +742,11 @@ Stop takes them down, {leaving, select, quit {as Passenger quits} window {as the
         <source>Copy and Close</source>
         <target state="translated" state-qualifier="leveraged-mt">ਕਾਪੀ ਕਰੋ ਅਤੇ ਬੰਦ ਕਰੋ</target>
         <note>About's button that copies its facts for a bug report and closes it.</note>
+      </trans-unit>
+      <trans-unit id="SearchField">
+        <source>Search</source>
+        <target state="translated" state-qualifier="leveraged-mt">ਖੋਜੋ</target>
+        <note>The title bar's search field's words, a click on it opening Search Everywhere, which its tip names with its keys. A verb, as in every other search field.</note>
       </trans-unit>
       <trans-unit id="BuildConfigurationTip">
         <source>Build configuration: {configuration}</source>
@@ -2511,6 +2521,16 @@ Encoding ''{encoding}'' does not support some characters from the text, ''{chara
         <target state="translated" state-qualifier="leveraged-mt">{path} ਹੁਣ ਮੌਜੂਦ ਨਹੀਂ ਹੈ: ਇਸ ਨੂੰ ਭੇਜਿਆ ਜਾਂ ਮਿਟਾਇਆ ਗਿਆ, ਜਾਂ ਇਸ ਦੀ ਡਰਾਈਵ ਕਨੈਕਟ ਨਹੀਂ ਹੈ</target>
         <note>The status bar and the Welcome screen as a recent folder, solution or project chosen is no longer there.</note>
       </trans-unit>
+      <trans-unit id="RecentMissing">
+        <source>{name} (missing)</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} (ਗੈਰ-ਮੌਜੂਦ)</target>
+        <note>A recent solution's line in a menu where its file or folder is no longer there: its name, with the folder that tells it from another of its name where there is one (RecentApart), marked as the Welcome screen's rows are (Missing).</note>
+      </trans-unit>
+      <trans-unit id="RecentApart">
+        <source>{name} – {where}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{name} – {where}</target>
+        <note>A recent solution in a list of them (the Welcome screen, a menu, the Windows taskbar's list, the macOS Dock's) where another has its name: its name, then the last names of the folder it is in, as many as tell the two apart (Shop – orders/src).</note>
+      </trans-unit>
       <trans-unit id="NotReopened">
         <source>{name} was not reopened: {path} no longer exists</source>
         <target state="translated" state-qualifier="leveraged-mt">{name} ਦੁਬਾਰਾ ਨਹੀਂ ਖੋਲ੍ਹਿਆ ਗਿਆ: {path} ਹੁਣ ਮੌਜੂਦ ਨਹੀਂ ਹੈ</target>
@@ -2806,6 +2826,21 @@ Encoding ''{encoding}'' does not support some characters from the text, ''{chara
         <target state="translated" state-qualifier="leveraged-mt">ਲੁਕਾਓ</target>
         <note>A link of a banner over the window's middle (.NET, the mobile projects' needs): hides what it says in every window until it says something else.</note>
       </trans-unit>
+      <trans-unit id="WorktreeGone">
+        <source>The worktree {name} is gone: {path} no longer exists</source>
+        <target state="translated" state-qualifier="leveraged-mt">worktree {name} ਹੁਣ ਨਹੀਂ ਹੈ: {path} ਹੁਣ ਮੌਜੂਦ ਨਹੀਂ ਹੈ</target>
+        <note>The status bar and the Welcome screen as the Git worktree the window showed was removed, moved or deleted by another program.</note>
+      </trans-unit>
+      <trans-unit id="KeptUnsaved">
+        <source>{count, plural, one {{path} no longer exists. A file still open here has changes that were not saved: save it elsewhere to keep them.} other {{path} no longer exists. # files still open here have changes that were not saved: save them elsewhere to keep them.}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{count, plural, one {{path} ਹੁਣ ਮੌਜੂਦ ਨਹੀਂ ਹੈ। ਇੱਥੇ ਅਜੇ ਵੀ ਖੁੱਲ੍ਹੀ ਇੱਕ ਫ਼ਾਈਲ ਵਿੱਚ ਅਜਿਹੇ ਬਦਲਾਅ ਹਨ ਜੋ ਸੰਭਾਲੇ ਨਹੀਂ ਗਏ: ਉਹਨਾਂ ਨੂੰ ਰੱਖਣ ਲਈ ਫ਼ਾਈਲ ਨੂੰ ਕਿਤੇ ਹੋਰ ਸੰਭਾਲੋ।} other {{path} ਹੁਣ ਮੌਜੂਦ ਨਹੀਂ ਹੈ। ਇੱਥੇ ਅਜੇ ਵੀ ਖੁੱਲ੍ਹੀਆਂ # ਫ਼ਾਈਲਾਂ ਵਿੱਚ ਅਜਿਹੇ ਬਦਲਾਅ ਹਨ ਜੋ ਸੰਭਾਲੇ ਨਹੀਂ ਗਏ: ਉਹਨਾਂ ਨੂੰ ਰੱਖਣ ਲਈ ਫ਼ਾਈਲਾਂ ਨੂੰ ਕਿਤੇ ਹੋਰ ਸੰਭਾਲੋ।}}</target>
+        <note>A banner over the window's middle where the folder open was removed from disk with files changed and not saved, which stay open in their tabs; {path} is the folder's path, {count} how many files.</note>
+      </trans-unit>
+      <trans-unit id="SaveElsewhere">
+        <source>Save Elsewhere…</source>
+        <target state="translated" state-qualifier="leveraged-mt">ਕਿਤੇ ਹੋਰ ਸੰਭਾਲੋ…</target>
+        <note>A link of the banner over files whose folder was removed from disk: asks where to save the file in front, then writes it there. Also, less the "…", the title of the system's panel that asks and the name Undo gives the change.</note>
+      </trans-unit>
       <trans-unit id="PartOfSolutionAbove">
         <source>This folder is part of {solution}, in a folder above. Usage counts, Find Usages and builds here see only this folder.</source>
         <target state="translated" state-qualifier="leveraged-mt">ਇਹ ਫੋਲਡਰ ਉੱਪਰਲੇ ਇੱਕ ਫੋਲਡਰ ਵਿੱਚ {solution} ਦਾ ਹਿੱਸਾ ਹੈ। ਇੱਥੇ ਵਰਤੋਂ ਦੀ ਗਿਣਤੀ, ਵਰਤੋਂ ਲੱਭੋ ਅਤੇ ਬਿਲਡ ਸਿਰਫ਼ ਇਸ ਫੋਲਡਰ ਨੂੰ ਦੇਖਦੇ ਹਨ।</target>
@@ -2815,6 +2850,21 @@ Encoding ''{encoding}'' does not support some characters from the text, ''{chara
         <source>Open Solution</source>
         <target state="translated" state-qualifier="leveraged-mt">ਸੋਲਿਊਸ਼ਨ ਖੋਲ੍ਹੋ</target>
         <note>A link of the banner naming the solution in a folder above the open folder: opens that solution in the window, the files open now kept in its tabs.</note>
+      </trans-unit>
+      <trans-unit id="NodesRestricted">
+        <source>Passenger is running with restricted rights, as in a sandbox, so MSBuild can't reach the processes it starts. Projects load one at a time, and building several projects at once can fail. Starting Passenger outside the sandbox avoids both.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passenger ਸੀਮਤ ਅਧਿਕਾਰਾਂ ਨਾਲ ਚੱਲ ਰਿਹਾ ਹੈ, ਜਿਵੇਂ ਕਿਸੇ ਸੈਂਡਬਾਕਸ ਵਿੱਚ, ਇਸ ਲਈ MSBuild ਆਪਣੇ ਸ਼ੁਰੂ ਕੀਤੇ ਪ੍ਰੋਸੈੱਸਾਂ ਨਾਲ ਕਨੈਕਟ ਨਹੀਂ ਕਰ ਸਕਦਾ। ਪ੍ਰੋਜੈਕਟ ਇੱਕ-ਇੱਕ ਕਰਕੇ ਲੋਡ ਹੁੰਦੇ ਹਨ, ਅਤੇ ਇੱਕੋ ਵੇਲੇ ਕਈ ਪ੍ਰੋਜੈਕਟਾਂ ਦਾ ਬਿਲਡ ਅਸਫਲ ਹੋ ਸਕਦਾ ਹੈ। Passenger ਨੂੰ ਸੈਂਡਬਾਕਸ ਤੋਂ ਬਾਹਰ ਸ਼ੁਰੂ ਕਰਨ ਨਾਲ ਦੋਵਾਂ ਤੋਂ ਬਚਿਆ ਜਾ ਸਕਦਾ ਹੈ।</target>
+        <note>A banner over the window's middle where the system lets the programs Passenger starts open no channel to each other, as Passenger itself was started with fewer rights than the person has (in the sandbox of an AI coding agent, for example). MSBuild builds .NET projects, several at once in processes of its own; without them projects load slower, one after another.</note>
+      </trans-unit>
+      <trans-unit id="NodesOtherRights">
+        <source>This computer gives the .NET processes MSBuild starts other rights than Passenger has, as a tool that manages programs' rights does, so MSBuild can't reach them. Projects load one at a time. With Passenger and dotnet given the same rights, they load several at once.</source>
+        <target state="translated" state-qualifier="leveraged-mt">ਇਹ ਕੰਪਿਊਟਰ MSBuild ਦੇ ਸ਼ੁਰੂ ਕੀਤੇ .NET ਪ੍ਰੋਸੈੱਸਾਂ ਨੂੰ Passenger ਤੋਂ ਵੱਖਰੇ ਅਧਿਕਾਰ ਦਿੰਦਾ ਹੈ, ਜਿਵੇਂ ਪ੍ਰੋਗਰਾਮਾਂ ਦੇ ਅਧਿਕਾਰ ਸੰਭਾਲਣ ਵਾਲਾ ਟੂਲ ਕਰਦਾ ਹੈ, ਇਸ ਲਈ MSBuild ਉਨ੍ਹਾਂ ਨਾਲ ਕਨੈਕਟ ਨਹੀਂ ਕਰ ਸਕਦਾ। ਪ੍ਰੋਜੈਕਟ ਇੱਕ-ਇੱਕ ਕਰਕੇ ਲੋਡ ਹੁੰਦੇ ਹਨ। Passenger ਅਤੇ dotnet ਨੂੰ ਇੱਕੋ ਜਿਹੇ ਅਧਿਕਾਰ ਮਿਲਣ ਉੱਤੇ ਕਈ ਪ੍ਰੋਜੈਕਟ ਇੱਕੋ ਵੇਲੇ ਲੋਡ ਹੁੰਦੇ ਹਨ।</target>
+        <note>A banner over the window's middle where the system runs the processes MSBuild starts with other rights than Passenger's (a company's tool that raises some programs' rights, for example), so they can't be connected to. MSBuild builds .NET projects, several at once in processes of its own; "dotnet" is the .NET command line's program, dotnet.exe. The last sentence is what a person, or who manages the computer, can do.</note>
+      </trans-unit>
+      <trans-unit id="NodesUnreached">
+        <source>MSBuild can't reach the processes it starts on this computer. Projects load one at a time, and building several projects at once can fail. The log has what MSBuild said of it.</source>
+        <target state="translated" state-qualifier="leveraged-mt">MSBuild ਇਸ ਕੰਪਿਊਟਰ ਉੱਤੇ ਆਪਣੇ ਸ਼ੁਰੂ ਕੀਤੇ ਪ੍ਰੋਸੈੱਸਾਂ ਨਾਲ ਕਨੈਕਟ ਨਹੀਂ ਕਰ ਸਕਦਾ। ਪ੍ਰੋਜੈਕਟ ਇੱਕ-ਇੱਕ ਕਰਕੇ ਲੋਡ ਹੁੰਦੇ ਹਨ, ਅਤੇ ਇੱਕੋ ਵੇਲੇ ਕਈ ਪ੍ਰੋਜੈਕਟਾਂ ਦਾ ਬਿਲਡ ਅਸਫਲ ਹੋ ਸਕਦਾ ਹੈ। MSBuild ਨੇ ਇਸ ਬਾਰੇ ਜੋ ਦੱਸਿਆ, ਉਹ ਲੌਗ ਵਿੱਚ ਹੈ।</target>
+        <note>A banner over the window's middle where MSBuild, which builds .NET projects several at once in processes of its own, starts them but can't connect to them, for a reason Passenger doesn't know. Without them projects load slower, one after another. The banner has a link that shows the log.</note>
       </trans-unit>
     </body>
   </file>

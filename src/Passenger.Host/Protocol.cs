@@ -237,6 +237,14 @@ public static class CarriedProperties
     /// package management: the nearest above it, or the one the project names; none where the project turns it off.</summary>
     public const string DirectoryPackagesPropsPath = "DirectoryPackagesPropsPath";
 
+    /// <summary>Whether a package the project gets only through others takes its central version (transitive pinning), as
+    /// one it references does.</summary>
+    public const string CentralPackageTransitivePinningEnabled = "CentralPackageTransitivePinningEnabled";
+
+    /// <summary>Whether the project's restore keeps to its lock file, failing where the two differ (NU1004), rather than
+    /// write it.</summary>
+    public const string RestoreLockedMode = "RestoreLockedMode";
+
     /// <summary>The folder of the Godot project Godot.NET.Sdk builds the project for, which holds its project.godot (the
     /// project's own folder unless it names another); a project of another SDK may name one too, as a program running that
     /// game with Godot as a library of its own does.</summary>
@@ -284,10 +292,6 @@ public static class CarriedProperties
     /// designer writes follows.</summary>
     public const string Nullable = "Nullable";
 
-    /// <summary>Whether the SDK gives the project's C# global usings (enable, disable), its UI framework's namespaces among
-    /// them, which an item template of Passenger's own writes no using for.</summary>
-    public const string ImplicitUsings = "ImplicitUsings";
-
     /// <summary>Whether WPF's markup compiler records each element's place in the BAML it makes ("true" in a Debug build),
     /// which WPF tells a debugger of as the app reads it.</summary>
     public const string XamlDebuggingInformation = "XamlDebuggingInformation";
@@ -313,14 +317,18 @@ public static class CarriedProperties
         EnableDefaultItems, EnableDefaultCompileItems, EnableSdkContainerSupport, ContainerRepository, ContainerImageName, ContainerBaseImage, DockerfileFile, DockerfileContext,
         DockerfileFastModeStage, ContainerDevelopmentMode, DockerDefaultTargetOS, UserSecretsId, IsPublishable, ProjectAssetsFile,
         NuGetPackageRoot, NuGetPackageFolders, TargetPath, NuGetLockFilePath, RootNamespace, PublishProfileRootFolder, ManagePackageVersionsCentrally,
-        DirectoryPackagesPropsPath, GodotProjectDir, GodotProjectDirBase64, UsingGodotNETSdk, StaticWebAssetBasePath, PackageId, AspireHostingSDKVersion,
+        DirectoryPackagesPropsPath, CentralPackageTransitivePinningEnabled, RestoreLockedMode, GodotProjectDir, GodotProjectDirBase64, UsingGodotNETSdk, StaticWebAssetBasePath, PackageId, AspireHostingSDKVersion,
         AndroidApplication, Configurations, Platforms, AzureFunctionsVersion, EnableAvaloniaXamlCompilation, MSBuildNames.UseMaui,
-        MSBuildNames.EnableMsixTooling, MSBuildNames.WindowsPackageType, Nullable, ImplicitUsings, XamlDebuggingInformation, UnityPlatformInclude, RestoreSuccess,
+        MSBuildNames.EnableMsixTooling, MSBuildNames.WindowsPackageType, Nullable, MSBuildNames.ImplicitUsings, XamlDebuggingInformation, UnityPlatformInclude, RestoreSuccess,
     ];
 }
 
 public sealed record FrameworkDependencies(string? Framework, IReadOnlyList<PackageDependency> Packages, IReadOnlyList<string> Projects)
 {
+    /// <summary>The versions its central package management gives, whichever packages it references: the PackageVersion
+    /// items of the project's own files, none the SDK or a package adds; none where it is off.</summary>
+    public IReadOnlyList<CentralVersion> Central { get; init; } = [];
+
     /// <summary>The shared frameworks it references (FrameworkReference: Microsoft.NETCore.App, WPF's
     /// Microsoft.WindowsDesktop.App.WPF), the SDK's implicit ones included.</summary>
     public IReadOnlyList<string> FrameworkReferences { get; init; } = [];
@@ -362,6 +370,10 @@ public sealed record FrameworkSymbols(string Framework, IReadOnlyList<string> Sy
 /// <summary>A package reference, its version as restore takes it: its own, its VersionOverride, or the central one.</summary>
 public sealed record PackageDependency(string Name, string? Version, bool Implicit);
 
+/// <summary>A central version (a PackageVersion item): the package, its version as given, and the file that gives it, null
+/// for the project's Directory.Packages.props (<see cref="CarriedProperties.DirectoryPackagesPropsPath"/>).</summary>
+public sealed record CentralVersion(string Name, string Version, string? File = null);
+
 /// <summary>A file of the project: its item type, full path, its Link (where it shows when it lives elsewhere), the file
 /// it depends on, relative to its own folder, as MSBuild's DependentUpon is, the shared project's items file
 /// (<see cref="SharedItemsExtension"/>) that names it, for a file a shared project brings in, and whether a NuGet
@@ -385,12 +397,32 @@ public sealed record BuildParams(IReadOnlyList<string> Projects, IReadOnlyDictio
     /// <summary>How many projects at the front must finish before the others start, for the file shown.</summary>
     public int First { get; init; }
 
+    /// <summary>Whether the host builds in its own process alone, as another host's MSBuild reached no node it started.</summary>
+    public bool Alone { get; init; }
+
     /// <summary>The global properties some projects take beyond <see cref="Properties"/>, by path: the configuration and
     /// platform a build gives each.</summary>
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Each { get; init; }
 }
 
-public sealed record BuildDone(int Built, double Seconds);
+public sealed record BuildDone(int Built, double Seconds, NodeReach Nodes = NodeReach.Reached);
+
+/// <summary>Whether MSBuild reaches the nodes it starts, the processes that build projects beside each other.</summary>
+public enum NodeReach
+{
+    /// <summary>As far as the host knows: none it started was out of reach.</summary>
+    Reached,
+
+    /// <summary>One it started was not, for a reason the host does not know.</summary>
+    Unreached,
+
+    /// <summary>One it started was not, as it runs with other rights than the host's.</summary>
+    OtherRights,
+
+    /// <summary>One it started was not, as the system lets the host open no pipe made for its user alone, not even its own:
+    /// it runs with restricted rights, as in a sandbox.</summary>
+    Restricted,
+}
 
 /// <summary>A project's design-time builds as Roslyn's server takes them (a JSON array of its ProjectFileInfo, one a target
 /// framework, carried as its bytes), what they read (the project file, its imports outside the SDK and package folders and those it would import

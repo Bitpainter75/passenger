@@ -267,7 +267,7 @@ internal class InfoCard : Border, IHoverCard, IGivesWayInHeight, IHeardPopup
         (SelectableWords words, WordsLink link) = ((SelectableWords, WordsLink))next;
         stepped = (words, link);
         words.Stepped = link;
-        words.BringIntoView(words.BoundsOf(link).Inflate(FocusRing.RingWidth));
+        words.BringIntoView(words.BoundsOf(link).Inflate(FocusRing.Reach));
         LinkStepped?.Invoke(this, words.TextOf(link));
         return true;
     }
@@ -414,7 +414,7 @@ internal class InfoCard : Border, IHoverCard, IGivesWayInHeight, IHeardPopup
         }
         if (overloads.Count > listed)
         {
-            AddText(AssistWords.MoreOverloads(overloads.Count - listed).Shown);
+            AddText(AssistWords.MoreOverloads(overloads.Count - listed));
         }
     }
 
@@ -433,18 +433,21 @@ internal class InfoCard : Border, IHoverCard, IGivesWayInHeight, IHeardPopup
     }
 
     /// <summary>Words at the caption's step, muted, or in a problem's colour where they say one (an error's, a warning's).</summary>
-    public void AddText(string text, MarkerKind? problem = null)
+    public void AddText(string text, MarkerKind? problem = null) => AddText(Words.Verbatim(text), problem);
+
+    /// <inheritdoc cref="AddText(string, MarkerKind?)"/>
+    public void AddText(Words text, MarkerKind? problem = null)
     {
         problems += problem is null ? 0 : 1;
         Into.Children.Add(new SelectableWords
         {
-            Text = text,
+            [ShownWords.TextProperty] = text,
             TextWrapping = TextWrapping.Wrap,
             Classes = { StyleClasses.Caption, problem switch { MarkerKind.Error => StyleClasses.Error, MarkerKind.Warning => StyleClasses.Warning, _ => StyleClasses.Muted } },
         });
     }
 
-    void IHoverCard.AddText(Words text) => AddText(text.Shown);
+    void IHoverCard.AddText(Words text) => AddText(text);
 
     void IHoverCard.AddCode(Words code, Languages.Language? language) => AddCode(code.Shown, language);
 
@@ -843,10 +846,13 @@ internal sealed class SignatureCard(Words called, Action<Uri> browse) : InfoCard
 }
 
 /// <summary>One completion row: the badge for its kind (a coloured letter, its colour the theme's resource of that key,
-/// found as it is shown), its label and the detail the server gives (a type, a namespace). Made where the list is
-/// filtered, off the UI thread.</summary>
-internal sealed record CompletionRow(Lsp.CompletionItem Item, string Letter, string BadgeKey, string Detail)
+/// found as it is shown), its label and the detail the server gives (<paramref name="Served"/>: a type, a namespace) or the
+/// item's own words. Made where the list is filtered, off the UI thread.</summary>
+internal sealed record CompletionRow(Lsp.CompletionItem Item, string Letter, string BadgeKey, string Served)
 {
+    /// <summary>The detail as it reads now, an own item's words in the language in force.</summary>
+    public string Detail => Item.Said?.Shown ?? Served;
+
     public string Label => Item.Label + (Item.LabelDetails?.Detail ?? string.Empty);
 }
 
@@ -1378,6 +1384,9 @@ public sealed class ChoicePopup : FittingFrame, IHeardPopup, IHeldToEditor
 
     /// <summary>Where the choice selected stands among <see cref="Titles"/>; -1 with none.</summary>
     public int ChosenAt => list.SelectedIndex;
+
+    /// <summary>The choice selected; null with none.</summary>
+    public Choice? Chosen => list.SelectedItem as Choice;
 
     /// <summary>The choice made.</summary>
     public event EventHandler<Choice>? Done;
